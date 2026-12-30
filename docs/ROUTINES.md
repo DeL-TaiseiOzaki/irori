@@ -216,10 +216,11 @@ again every five seconds and whenever a vault's files change.
   - The step fails when the CLI's turn fails or the report (the agent's words
     after its last tool call, request or hand-off) begins with `[FAILED]`;
     the reason after the marker is the step's detail.
-  - The step waits (**待機中**) while its agent or a handed vault is running,
-    while Git, a save or a connection keeps agents from starting, and while that
-    agent has queued instructions. Instructions held in a conversation closed on
-    the session board do not count; they stay queued and do not run.
+  - The step runs beside the other sessions of its vault and its agent, the
+    irori agent's conversations among them, and does not wait for instructions
+    queued in them. It waits (**待機中**) only while Git, a save or a
+    connection keeps agents from starting
+    ([ADR 114](decisions/114-a-hand-off-and-a-routine-do-not-wait.md)).
 - While a routine runs, Git operations wait, as they do for an agent run.
   Closing irori asks before stopping running routines.
 - The rail's routines button carries the marks a vault's tile does: running,
@@ -349,8 +350,9 @@ line) and no saved session. Document content cannot start a routine.
   write-back line; the Git change record including a path
   dirty before the run; an agent step in a fresh session that leaves the
   person's session, with the preamble, the environment and its conversation
-  line; a `[FAILED]` report; a step waiting for the vault and **停止** during
-  an agent step; an irori agent routine handing a named vault; an
+  line; a `[FAILED]` report; a step running beside the person's run with an
+  instruction queued, waiting for Git, and **停止** during an agent step; an
+  irori agent routine handing a named vault; an
   unfinished run marked unknown and not repeated; a new routine's folder
   name and template, a new routine given its text, the folder's files for
   the editor, an edit refused after a crossing change, a deletion (refused

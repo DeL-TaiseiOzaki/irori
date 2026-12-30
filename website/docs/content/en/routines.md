@@ -46,6 +46,8 @@ Each step receives `IRORI_WORK` for temporary work, `IRORI_STATE` for persistent
 
 Results show each step's status, output or AI report, and changed files. Each routine keeps its last 20 runs. **Conversation** opens an AI step's conversation. A step that waits for a permission or an answer reads **Needs you**, and you can answer it there.
 
+An AI step starts beside your other conversations, in the same vault too, and does not wait for them to end. It waits only while a Git operation, a save or a connection setup is in progress.
+
 If irori exits during a run, its result becomes **Unknown** next time. It is never automatically repeated; check what happened before choosing to run it again.
 
 ## Edit, delete, and move routines

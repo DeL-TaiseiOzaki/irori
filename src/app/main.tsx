@@ -3420,7 +3420,8 @@ function App() {
   // The vault panel folds to nothing and comes back as wide as it was.
   const [brainHidden, setBrainHidden] = useState(false);
   // A run, a send, queued work or a connection holds what changes the brain on show.
-  // Your AI's run holds the brains handed to it as a brain's own run holds it.
+  // The irori agent's run holds the vaults handed to it for what moves their files or
+  // changes their connections; Git waits only for a run in the vault itself (ADR 114).
   const heldHere = !!active && heldByYou(active.scopeId);
   // The queues of the vault columns' conversations, which follow the vault on show.
   const queuedHere = columns.reduce(
@@ -4608,12 +4609,12 @@ function App() {
           revision={revision}
           beforeAction={act.gitBeforeAction}
           onChanged={act.gitChanged}
-          held={running || heldHere}
+          held={running}
           unsaved={unsavedHere}
           onDraftReview={(text) => act.draftReview(active.scopeId, text)}
         />
       ),
-    [active, gitDetailTarget, revision, act, language, running, heldHere, unsavedHere],
+    [active, gitDetailTarget, revision, act, language, running, unsavedHere],
   );
   /** Shows a brain, from the rail or the Overview: its note, or its vault agent. */
   async function enterBrain(

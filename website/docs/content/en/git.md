@@ -31,7 +31,7 @@ On a Mac, Git comes with the Command Line Developer Tools. Until they are instal
 
 For a [vault on an SSH host](ssh-hosts.md#section-10), Git runs on the host, with the host's configuration, authentication and commit author.
 
-While an agent runs, you can still stage, commit, push, and fetch. **Pull**, **Merge history**, resolving a conflict, and fetching a submodule change the vault's files, so they wait until runs in that vault end; runs in other vaults do not hold them. While a routine runs, every Git operation waits so that its record of changes stays right.
+While an agent runs, you can still stage, commit, push, and fetch. **Pull**, **Merge history**, resolving a conflict, and fetching a submodule change the vault's files, so they wait until runs in that vault end; runs in other vaults do not hold them, and neither does a conversation of the irori agent that has handed no work to the vault. While a routine runs, every Git operation waits so that its record of changes stays right.
 
 ## Switch branches
 

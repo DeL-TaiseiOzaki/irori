@@ -414,6 +414,9 @@ test(
     // The person's conversations in them still run beside it (ADR 020).
     assert.equal(service.busy(product.scopeId), true);
     assert.equal(service.busy(research.scopeId), true);
+    // No work is handed yet: nothing works in them, so their Git goes on (ADR 114).
+    assert.equal(service.working(product.scopeId), false);
+    assert.equal(service.working(research.scopeId), false);
     await pending;
     assert.equal(service.busy(product.scopeId), false);
     assert.equal(

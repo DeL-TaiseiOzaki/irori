@@ -856,12 +856,9 @@ export function routineList(routines: ListedRoutine[], workspace: string | undef
 }
 
 /** `irori run`: the routine started; nothing of what it handles comes back. */
-export function routineStarted(name: string, agentSteps: boolean) {
+export function routineStarted(name: string) {
   return [
-    `Started the routine ${JSON.stringify(name)}. It runs in irori; the person follows it on the routines page.`,
-    ...(agentSteps
-      ? ['Its agent steps wait while an agent they need, such as you in this request, is running.']
-      : []),
+    `Started the routine ${JSON.stringify(name)}. It runs in irori beside this request; the person follows it on the routines page.`,
     'Run `irori routines` later to see how it ended.',
   ].join('\n');
 }

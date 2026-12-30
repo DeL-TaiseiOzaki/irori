@@ -354,6 +354,8 @@ type Run = {
   handedFrom?: string;
   /** For your AI: its hand-offs to vaults on SSH hosts, by vault, to stop with the run. */
   held?: Map<string, HandOff>;
+  /** For your AI: the vaults a hand-off of its is starting or running in. */
+  handing?: Set<string>;
   /** A routine's agent step: a new native session that is never kept. */
   step?: StepRun;
   /** Work folders outside the run's own folder, which its agents may change too. */
@@ -710,9 +712,15 @@ export class AgentService {
   private puts = new Set<Promise<void>>();
   private catalog = new ModelCatalog();
   private commandCatalog = new CommandCatalog();
-  // Brains handed to the irori agent's runs in progress, with the runs that hold
-  // them. A brain is busy while a sub-agent may be working in its checkout.
+  // Vaults handed to the irori agent's runs in progress, with the runs that hold
+  // them. Such a vault is in a run's reach; a run works in it only while a task
+  // handed to its agent is running (ADR 050, ADR 114).
   private delegated = new Map<string, Set<string>>();
+  /**
+   * Throws while Git, a save or a connection keeps any agent from starting, as it
+   * does before a person's own run. A hand-off waits for it and then starts (ADR 114).
+   */
+  mayStart?: () => void;
   /**
    * Carries out the irori agent's `irori` command (its arguments, the folder it
    * ran in, and where the request came from). Without it the command is not offered.
@@ -819,9 +827,21 @@ export class AgentService {
   running(scopeId: string) {
     return this.scopeRuns(scopeId).length > 0;
   }
-  /** Whether any run works in the space, its own or a sub-agent's: irori's own changes there wait. */
+  /**
+   * Whether a run works in the vault now: its agent's own, or a task handed to its
+   * agent, here or on its SSH host. What rewrites the vault's files waits for it: a
+   * pull, a switch of branch, the undoing of a run (ADR 020 D5, ADR 114).
+   */
+  working(scopeId: string) {
+    return this.running(scopeId) || [...this.runs.values()].some((run) => run.held?.has(scopeId));
+  }
+  /**
+   * Whether the vault is in a run's reach: a run works in it, or it is handed to a run
+   * of the irori agent that is in progress. What moves or removes the vault's files or
+   * changes its connections waits for it, since that run was told where they are.
+   */
   busy(scopeId: string) {
-    return this.scopeRuns(scopeId).length > 0 || this.delegated.has(scopeId);
+    return this.working(scopeId) || this.delegated.has(scopeId);
   }
   private scopeRuns(scopeId: string) {
     return [...this.runs.values()].filter((run) => run.binding.scopeId === scopeId);
@@ -922,7 +942,7 @@ export class AgentService {
     changed: (scopeId: string) => void,
   ) {
     const scopes = await this.copies.scopes(scopeId, runId);
-    if (scopes.some((scope) => this.busy(scope)))
+    if (scopes.some((scope) => this.working(scope)))
       throw Error(
         t(
           'この vault の実行が終わってから行ってください。',
@@ -1046,10 +1066,6 @@ export class AgentService {
   }
   removeQueued(conversationId: string, id: string) {
     return this.conversations.removeQueued(conversationId, id);
-  }
-  /** Instructions waiting across the owner's conversations (the irori agent's in `workspace`). */
-  pending(scopeId: string, workspace?: string) {
-    return this.conversations.pending(scopeId, this.historyOf(scopeId, workspace));
   }
   /**
    * Starts the oldest queued instruction of one of the owner's conversations
@@ -3237,12 +3253,22 @@ export class AgentService {
     );
     return { brain, runOn };
   }
+  /** Whether nothing keeps an agent from starting now (`mayStart`). */
+  private startable() {
+    try {
+      this.mayStart?.();
+      return true;
+    } catch {
+      return false;
+    }
+  }
   /** Throws when a hand-off to `brain` cannot start now. */
   private mayHandOff(holder: Run, brain: HandedVault, signal: AbortSignal) {
     if (holder.cancelled || signal.aborted) throw Error('The irori agent’s run has stopped.');
     if (!this.delegated.get(brain.scopeId)?.has(holder.id))
       throw Error(`The ${brain.name} vault is not handed to this request.`);
     if (
+      holder.handing?.has(brain.scopeId) ||
       holder.held?.has(brain.scopeId) ||
       [...this.runs.values()].some(
         (run) => run.holder === holder.id && run.binding.scopeId === brain.scopeId,
@@ -3254,6 +3280,23 @@ export class AgentService {
   }
   /** Runs one hand-off that `mayHandOff` allowed, and answers with its report. */
   private async handOver(
+    holder: Run,
+    input: StartRun,
+    to: { brain: HandedVault; runOn: HandOffRun },
+    task: string,
+    signal: AbortSignal,
+  ) {
+    // The vault takes no second hand-off of this run from here on, while its own
+    // run is still to start as well.
+    const handing = (holder.handing ??= new Set());
+    handing.add(to.brain.scopeId);
+    try {
+      return await this.runHandOff(holder, input, to, task, signal);
+    } finally {
+      handing.delete(to.brain.scopeId);
+    }
+  }
+  private async runHandOff(
     holder: Run,
     input: StartRun,
     { brain, runOn }: { brain: HandedVault; runOn: HandOffRun },
@@ -3325,7 +3368,7 @@ export class AgentService {
       }
       (holder.held ??= new Map()).set(brain.scopeId, started);
     } else {
-      started = await this.startHanded(given, { holder: holder.id }, follow);
+      started = await this.startHanded(given, { holder: holder.id }, follow, signal);
       this.event(holder, 'status', label, delegate('started'));
     }
     // Only the hand-off stops: the person's own runs in that vault go on.
@@ -3370,6 +3413,7 @@ export class AgentService {
     task: HandedTask,
     from: { holder: string } | { conversationId?: string },
     follow: (event: AgentEvent) => void = () => {},
+    signal?: AbortSignal,
   ): Promise<HandOff & { runId: string }> {
     const own = vaultAgentDefinition(
       (await readAgentDefinitions(this.files.get(task.scopeId).root)).definitions,
@@ -3377,6 +3421,12 @@ export class AgentService {
     );
     const model =
       (task.chosen ? task.model : undefined) ?? definitionModel(own, task.agent) ?? task.model;
+    // A pull or a save in progress ends first, as it must before a person's run
+    // starts. The run starts in the same step as the check, so none begins between.
+    while (!this.startable()) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (signal?.aborted) throw Error('The irori agent’s run has stopped.');
+    }
     const runId = this.start(
       {
         scopeId: task.scopeId,

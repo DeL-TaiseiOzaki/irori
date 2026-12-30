@@ -42,7 +42,9 @@ nobody answers a request but the person or their own hook.
    card stays closed.
 6. **A later success of the same routine step settles** the earlier failure.
 7. **A conversation closed on the board does not hold routines** with its held
-   instructions. They stay queued and do not run.
+   instructions. They stay queued and do not run. *(Since 0.3.103 no queued
+   instruction holds a routine, on show or closed:
+   [ADR 114](114-a-hand-off-and-a-routine-do-not-wait.md).)*
 8. **The rail's routines button carries a vault's marks**: running, needs you,
    failed, program steps included.
 9. **Only a change from outside irori is reviewed.** A routine made with the

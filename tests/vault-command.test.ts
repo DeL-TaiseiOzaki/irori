@@ -2,6 +2,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -631,6 +632,11 @@ test(
       check();
     });
     assert.equal(service.busy(product.scopeId), true);
+    // Work is running in Product only. Research is in the run's reach and nothing
+    // works there, so a pull or a routine's step in it goes on (ADR 114).
+    assert.equal(service.working(product.scopeId), true);
+    assert.equal(service.busy(research.scopeId), true);
+    assert.equal(service.working(research.scopeId), false);
     await service.cancel(id);
     await held.done;
     const productDone = events.filter(
@@ -641,6 +647,62 @@ test(
     // The irori agent's log says the person stopped it, not that it failed.
     const handed = events.filter((event) => event.runId === held.runId && event.delegate);
     assert.equal(handed.at(-1)?.delegate?.state, 'stopped');
+    assert.equal(service.busy(product.scopeId), false);
+    assert.equal(service.working(product.scopeId), false);
+  },
+);
+
+test(
+  'a hand-off starts once Git, a save and a connection have ended, and not twice in one vault (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { base, brains, id, root, service, events, run, log } = await handOffs(t);
+    const [product] = brains;
+    const inProduct = () => events.filter((event) => event.scopeId === product.scopeId);
+    const until = async (check: () => boolean, what: string) => {
+      for (let n = 0; n < 1500; n++) {
+        if (check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw Error(`Timed out waiting for ${what}`);
+    };
+    // A pull is in progress: what a person's own run waits for, a hand-off waits for too.
+    let git = true;
+    let asked = 0;
+    service.mayStart = () => {
+      asked++;
+      if (git) throw Error('A pull is in progress.');
+    };
+    // While the first hand-off waits to start, the vault takes no second one of this run.
+    const first = path.join(base, 'first-waits');
+    const second = path.join(base, 'second-answered');
+    const waited = await run(
+      `run: irori call Product "run: echo tidied" & while [ ! -e '${first}' ]; do sleep 0.1; done; irori call Product "run: echo again"; touch '${second}'; wait`,
+    );
+    await until(() => asked > 0, 'the hand-off to wait');
+    await writeFile(first, '');
+    await until(() => existsSync(second), 'the second hand-off to be answered');
+    assert.equal(inProduct().length, 0, 'no run started in Product');
+    assert.equal(service.working(product.scopeId), false);
+    git = false;
+    await waited.done;
+    const command = (await log(root)).find((call) => call.type === 'command');
+    assert.match(command.stdout, /tidied/);
+    assert.doesNotMatch(command.stdout, /again/);
+    assert.match(command.stderr, /The Product agent is already working on a hand-off/);
+    assert.equal(inProduct().filter((event) => event.type === 'done').length, 1);
+    assert.equal(inProduct().at(-1)?.outcome, 'completed');
+
+    // Stopped while it waits, the hand-off never starts.
+    git = true;
+    const before = asked;
+    const stopped = await run('run: irori call Product "run: echo never"');
+    await until(() => asked > before, 'the hand-off to wait again');
+    await service.cancel(id);
+    await stopped.done;
+    git = false;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.equal(inProduct().filter((event) => event.type === 'done').length, 1);
     assert.equal(service.busy(product.scopeId), false);
   },
 );
