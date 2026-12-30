@@ -87,6 +87,27 @@ test('a phone receives the files a run changed without their lines (ADR 105)', (
   assert.deepEqual(remoteEventOf(event).changes, [file]);
   assert.equal(event.changes![0].diff!.length, 1);
 });
+test('a sub-session’s report reaches a client as an agent’s words, not the person’s', () => {
+  const report: AgentEvent = {
+    id: 'report',
+    runId: 'run',
+    type: 'status',
+    role: 'user',
+    text: 'The note is written.',
+    preamble: 'irori: the report of Product',
+    delegate: { scopeId: 'vault', task: 'task', state: 'reported' },
+  };
+  assert.deepEqual(remoteEventOf(report), {
+    id: 'report',
+    runId: 'run',
+    type: 'text',
+    text: 'The note is written.',
+    delegate: { scopeId: 'vault', task: 'task', state: 'reported' },
+  });
+  // The person's own line is theirs.
+  const own: AgentEvent = { id: 'own', runId: 'run', type: 'status', role: 'user', text: 'Go on.' };
+  assert.deepEqual(remoteEventOf(own), own);
+});
 test('seals bind their key and their label, and base64url round-trips every length', () => {
   const key = randomBytes(32);
   const sealed = seal(key, 'こんにちは', 'label a');

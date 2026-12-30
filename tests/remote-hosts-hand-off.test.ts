@@ -45,15 +45,23 @@ async function handing(t: TestContext) {
   t.after(() => service.cancel());
   const run = async (
     prompt: string,
-    center?: { workspace: string; centerId: string; conversationId: string },
+    center?: { conversationId: string; workspace?: string; centerId?: string },
+    attended = false,
   ) => {
-    const runId = await service.startAccepted({
-      scopeId: id,
-      agent: 'antigravity',
-      prompt,
-      brains: [notes.scopeId, vault.scopeId],
-      ...center,
-    });
+    // As an external tool's job starts it: the turn waits for its hand-offs' reports,
+    // where a person's turn hands each as a sub-session and ends (ADR 114).
+    const runId = await service.startAccepted(
+      {
+        scopeId: id,
+        agent: 'antigravity',
+        prompt,
+        brains: [notes.scopeId, vault.scopeId],
+        ...center,
+      },
+      undefined,
+      undefined,
+      !attended,
+    );
     const done = new Promise<void>((resolve) => waiting.set(runId, resolve));
     return { runId, done, mine: () => events.filter((event) => event.runId === runId) };
   };
@@ -322,6 +330,73 @@ test(
 );
 
 test(
+  'a person’s turn hands a vault on a host its task as a sub-session: the report comes in a turn of its own, and it stops with its conversation (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { far, vault, id, root, service, events, run, log } = await handing(t);
+    const ended = () => events.filter((event) => event.scopeId === id && event.type === 'done');
+    const reports = () => events.filter((event) => event.role === 'user' && event.delegate);
+    const first = await run(
+      'Hand over.\nrun: irori call vault-code "run: echo made-there > made.txt && echo finished-there"',
+      undefined,
+      true,
+    );
+    await first.done;
+    assert.equal(first.mine().at(-1)?.outcome, 'completed', JSON.stringify(first.mine()));
+    const conversationId = first.mine().find((event) => event.conversationId)!.conversationId!;
+    // The command answered at once; the vault's agent works there as a sub-session.
+    const command = (await log(root)).find((call) => call.type === 'command');
+    assert.equal(command.code, 0, command.stderr);
+    assert.match(
+      command.stdout,
+      /^Handed to Code\. It works as a sub-session of this conversation\./,
+    );
+    const started = first.mine().find((event) => event.delegate?.state === 'started');
+    assert.equal(started?.delegate?.scopeId, vault.scopeId);
+    // Its report comes from the host as the request of a turn irori starts here.
+    await until(() => ended().length === 2);
+    assert.equal(ended()[1].outcome, 'completed');
+    assert.deepEqual(reports()[0]?.delegate, {
+      scopeId: vault.scopeId,
+      task: started!.delegate!.task,
+      state: 'reported',
+    });
+    assert.equal(reports()[0].conversationId, conversationId);
+    assert.match(reports()[0].text, /finished-there/);
+    assert.equal((await readFile(path.join(far.code, 'made.txt'), 'utf8')).trim(), 'made-there');
+    assert.equal(service.working(vault.scopeId), false);
+
+    // At work there, it holds what rewrites the vault's files, and stops with its conversation.
+    const again = await run(
+      'run: irori call vault-code "run: sleep 30 && echo late > late.txt"',
+      { conversationId },
+      true,
+    );
+    await again.done;
+    const subs = async () =>
+      (await service.conversation(id, 'antigravity', conversationId)).subSessions ?? [];
+    assert.deepEqual(
+      (await subs()).map((sub) => [sub.scopeId, sub.state]),
+      [[vault.scopeId, 'working']],
+    );
+    assert.equal(service.working(vault.scopeId), true);
+    await service.cancel(id, conversationId);
+    assert.deepEqual(await subs(), []);
+    assert.equal(service.working(vault.scopeId), false);
+    const { execFileSync } = await import('node:child_process');
+    await until(() => {
+      const left = execFileSync('sh', ['-c', 'pgrep -f "[s]leep 30" || true'], {
+        encoding: 'utf8',
+      });
+      return !left.trim();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.equal(reports().length, 1, 'no turn started by itself');
+    await assert.rejects(readFile(path.join(far.code, 'late.txt')));
+  },
+);
+
+test(
   'a hand-off on a host asks nothing but what its agent asks the person, which is answered on this device (protocol fixture)',
   posixOnly,
   async (t) => {
@@ -373,12 +448,19 @@ test(
     );
     service.remote = remote;
     t.after(() => service.cancel());
-    await service.startAccepted({
-      scopeId: id,
-      agent: 'claude',
-      prompt: 'Hand a note over. Ask first.',
-      brains: [vault.scopeId],
-    });
+    // A turn that waits for its hand-offs, as an external tool's job does: what the vault
+    // agent asks shows with it. A sub-session's request is answered in its own conversation.
+    await service.startAccepted(
+      {
+        scopeId: id,
+        agent: 'claude',
+        prompt: 'Hand a note over. Ask first.',
+        brains: [vault.scopeId],
+      },
+      undefined,
+      undefined,
+      true,
+    );
     await done;
     assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-6)));
     // Neither the vault's hooks nor the write asked this device.

@@ -133,7 +133,7 @@ The vault agent's column works for such a vault as for one on this computer. A l
 
 ## Hand work to its agent from irori mode
 
-In [irori mode](irori-mode.md), the irori agent can hand the vault work too. When the irori agent hands it work, the vault's agent runs **on the host**, in the vault. Its steps and permission requests show in the irori agent's conversation, and you answer them here. Stopping the irori agent stops the run there.
+In [irori mode](irori-mode.md), the irori agent can hand the vault work too. When the irori agent hands it work, the vault's agent runs **on the host**, in the vault, as a sub-session of the irori agent's conversation. What it asks you shows in that conversation, and you answer it here. Stopping the conversation stops the run there.
 
 The irori agent reads the vault when it needs to, with `irori ls`, `irori read` and `irori search`, and gives it a file with `irori send`, which puts it in the conversation's `incoming` directory in the vault's work folder. A handed task holds 30,000 characters; longer material goes this way.
 

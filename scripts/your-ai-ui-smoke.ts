@@ -202,21 +202,29 @@ try {
   const run = runSettings(island);
   await run.access('full-access');
   // A request goes to your AI with the workspace's vaults; it hands a note to
-  // Product's agent with `irori call`. That agent writes without asking (ADR 050
-  // decision 2, amended), and what it asks the person shows here.
+  // Product's agent with `irori call`. That agent works as a sub-session of the
+  // conversation (ADR 114): the irori agent's turn ends without waiting for it, and
+  // the conversation takes the person's next words. The vault agent writes without
+  // asking (ADR 050 decision 2, amended), and what it asks the person shows here.
   await composer.fill('Write a decision note. Ask first.');
   await island.getByRole('button', { name: '送信', exact: true }).click();
   const request = island.getByRole('group', { name: 'エージェントからの質問' });
   await expect(request).toContainText('Product agent から');
-  await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText(
-    'Write a note in Product',
-  );
-  await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText('要対応');
-  // The hand-off is nested under its parent and counts in the same lane.
+  const handOffs = island.getByRole('list', { name: 'vault への依頼' });
+  await expect(handOffs).toContainText('Write a note in Product');
+  await expect(handOffs).toContainText('要対応');
+  await expect(island).toContainText('Handed the note to the Product agent');
+  // The turn is over while the sub-session waits: nothing of the conversation's own runs,
+  // and the sub-session can be stopped alone.
+  await expect(handOffs.getByRole('button', { name: '停止', exact: true })).toBeVisible();
+  await expect(island.getByRole('button', { name: '停止', exact: true })).toHaveCount(1);
+  await expect(composer).toBeEnabled();
+  // The sub-session is nested under the conversation it belongs to, which stands with it
+  // among those that need the person; only the sub-session waits for an answer.
   const board = page.locator('.session-board:visible');
   await expect(board.locator('.session-lane.attention .hand-off')).toHaveCount(1);
   await expect(board.locator('.session-board-head')).toContainText('2');
-  await expect(board.locator('.session-lane.attention h3')).toContainText('2');
+  await expect(board.locator('.session-lane.attention h3')).toContainText('1');
   // The map draws the hand-off, and the brains are held while your AI works. A label the
   // pill cuts short is read whole on hover.
   await expect(map.locator('.map-pill.hand-off')).toContainText('Write a note in Product');
@@ -286,14 +294,18 @@ try {
   await expect(page.getByRole('textbox', { name: 'エージェントへの指示' })).toBeEnabled();
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
 
-  // Answered here, the vault agent writes in its vault and reports.
+  // Answered here, the vault agent writes in its vault. Its report comes to the
+  // conversation, and the irori agent reads it in a turn of its own.
   await request.getByRole('radio', { name: 'From your AI' }).click();
   await expect(island.getByRole('group', { name: '許可の要求' })).toHaveCount(0);
   await expect(island.locator('.message.report')).toContainText(
     'Wrote Knowledge_Base/from-your-ai.md.',
   );
-  await expect(island).toContainText('Handed the note to the Product agent');
-  await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText('完了');
+  await expect(island).toContainText('Read the report of the Product agent.');
+  await expect(handOffs).toContainText('完了');
+  await expect(handOffs.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await expect(island.getByRole('group', { name: 'エージェントからの質問' })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/irori-sub-session-report.png' });
   expect(await readFile(path.join(roots[0], 'Knowledge_Base', 'from-your-ai.md'), 'utf8')).toBe(
     '# From your AI\n',
   );
@@ -350,6 +362,11 @@ try {
     .poll(async () => (await fixtureLog(roots[0])).filter((entry) => 'written' in entry).length)
     .toBe(2);
   await expect(island.getByRole('group', { name: '許可の要求' })).toHaveCount(0);
+  // Its report is read before the next request goes.
+  await expect
+    .poll(async () => (await fixtureLog()).filter((entry) => entry.reported).length)
+    .toBe(2);
+  await expect(island.locator('.message.report')).toHaveCount(2);
   const log = await fixtureLog();
   expect(log.some((entry) => entry.direct === 'denied')).toBe(true);
   await expect(readFile(path.join(roots[0], 'direct.md'))).rejects.toThrow();
@@ -402,8 +419,20 @@ try {
   expect(sent).toContain('with `irori call` in your shell');
   expect(sent).not.toContain('AGENTS.md');
   expect(sent.endsWith('run: irori call Product "Tidy the Product notes."')).toBe(true);
+  // The command answered at once; the report came in a turn of its own.
   const command = (await otherLog()).find((entry) => entry.type === 'command');
-  expect(command).toMatchObject({ code: 0, stdout: '日本語\u2028の応答\n' });
+  expect(command.code).toBe(0);
+  expect(command.stdout).toMatch(/^Handed to Product\. It works as a sub-session/);
+  await expect
+    .poll(async () => (await otherLog()).filter((entry) => entry.type === 'prompt').length)
+    .toBe(2);
+  expect((await otherLog()).filter((entry) => entry.type === 'prompt')[1].message).toMatch(
+    /irori: the report of Product, the sub-session you handed "Tidy the Product notes\."\. It finished\./,
+  );
+  // The conversation on Codex is its own: it shows this one report, the vault agent's words.
+  await expect(island.locator('.message.report')).toHaveCount(1);
+  await expect(island.locator('.message.report')).toContainText('の応答');
+  await expect(island.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   // The hand-off is Product's own run, kept in a Product conversation of its own
   // for this irori agent conversation, titled with the task (ADR 017).
   const productRun = await page.evaluate(async (scopeId) => {
@@ -451,7 +480,7 @@ try {
   expect(registered.stdout).toContain('Registered the vault "Notes"');
   expect(registered.stdout).toContain('Added it to this workspace');
   // Whole on the session's first request, one line after it (ADR 039).
-  expect((await otherLog()).filter((entry) => entry.type === 'prompt')[1].message).toMatch(
+  expect((await otherLog()).filter((entry) => entry.type === 'prompt')[2].message).toMatch(
     /the `irori` command (is|given earlier in this session is still) on your PATH/,
   );
   await expect(rail.getByRole('button', { name: /^Notes/ })).toBeVisible();
@@ -489,7 +518,7 @@ try {
   await expect(composer).toBeVisible();
   expect(errors).toEqual([]);
   console.log(
-    'Your-AI UI passed: setup from the Overview, an error shown over the window in irori mode, a hand-off to a vault agent with irori call that writes without asking, its question answered from irori mode after a view change, and its report, the map’s hand-off line, vaults held while your AI works, your AI kept out of the vaults, no definitions written and each vault agent named on the Your AI screen, the irori agent’s Schema settings (instructions, a rule, a skill, editable while it runs) and its files, your AI on Codex with a listed model handing a brain to its vault agent with irori call, the standard skills offered again when one is missing, and a folder registered with the irori command joining the workspace, the irori agent island widened by its handle, paths in its reply opened where they are rather than in the vault on show, and a folder chosen for the workspace, a folder already holding files refused beside the button. Protocol fixtures only.',
+    'Your-AI UI passed: setup from the Overview, an error shown over the window in irori mode, a hand-off to a vault agent with irori call that works as a sub-session while the turn ends, writes without asking, its question answered from irori mode after a view change, its stop control, and its report read in a turn of its own, the map’s hand-off line, vaults held while your AI works, your AI kept out of the vaults, no definitions written and each vault agent named on the Your AI screen, the irori agent’s Schema settings (instructions, a rule, a skill, editable while it runs) and its files, your AI on Codex with a listed model handing a brain to its vault agent with irori call, the standard skills offered again when one is missing, and a folder registered with the irori command joining the workspace, the irori agent island widened by its handle, paths in its reply opened where they are rather than in the vault on show, and a folder chosen for the workspace, a folder already holding files refused beside the button. Protocol fixtures only.',
   );
 } finally {
   const [first] = app.windows();

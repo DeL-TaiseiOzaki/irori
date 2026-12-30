@@ -1,5 +1,5 @@
 import type { AgentEvent } from './types';
-import { eventKey } from './conversation';
+import { eventKey, type SubSession } from './conversation';
 import { runStateWords, type RunState } from './run-state';
 
 export { eventTarget } from './event-target';
@@ -60,35 +60,48 @@ export interface RunTask {
 
 /**
  * The hand-offs of one run of your AI, each with its brain, what it was asked
- * and how far it is: a request it waits on, a report, or still working.
+ * and how far it is: a request it waits on, a report, or still working. A task
+ * handed as a sub-session outlives the run (ADR 114): its report comes with a later
+ * turn of the conversation, and until then `live` says how far it is.
  */
 export function runTasks(
   events: AgentEvent[],
   runId: string,
   active: boolean,
   ended = endedRequests(events),
+  live: readonly SubSession[] = [],
 ): RunTask[] {
   const tasks = new Map<string, { scopeId: string; label: string; state: TaskState }>();
   for (const event of events) {
     const delegate = event.delegate;
-    if (event.runId !== runId || !delegate) continue;
+    if (!delegate) continue;
     const task = tasks.get(delegate.task);
-    if (delegate.state === 'started')
-      tasks.set(delegate.task, { scopeId: delegate.scopeId, label: event.text, state: 'working' });
-    else if (
+    if (delegate.state === 'started') {
+      if (event.runId === runId)
+        tasks.set(delegate.task, {
+          scopeId: delegate.scopeId,
+          label: event.text,
+          state: 'working',
+        });
+    } else if (
       task &&
       (delegate.state === 'reported' || delegate.state === 'failed' || delegate.state === 'stopped')
     )
       task.state = delegate.state;
     else if (
       task &&
+      event.runId === runId &&
       (event.type === 'permission' || event.type === 'question') &&
       !ended.has(event)
     )
       task.state = 'waiting';
   }
-  for (const task of tasks.values())
-    if (!active && (task.state === 'working' || task.state === 'waiting')) task.state = 'stopped';
+  for (const [id, task] of tasks) {
+    if (task.state !== 'working' && task.state !== 'waiting') continue;
+    const sub = live.find((sub) => sub.task === id);
+    if (sub) task.state = sub.state;
+    else if (!active) task.state = 'stopped';
+  }
   return [...tasks.entries()].map(([id, task]) => ({ id, ...task }));
 }
 
@@ -134,6 +147,8 @@ export function logItems(
   groups?: Map<string, string>,
   /** The events of a replaced exchange, opened: shown as they are, not folded again. */
   opened = false,
+  /** The conversation's sub-sessions at work now, or ended and not yet reported (ADR 114). */
+  live: readonly SubSession[] = [],
 ): LogItem[] {
   const ended = endedRequests(events);
   const shown = new Map<string, string>();
@@ -190,7 +205,9 @@ export function logItems(
     if (event.type !== 'tool') flushSteps();
     if (event.role === 'user') {
       labelled = '';
-      items.push({ kind: 'user', key, event });
+      // A sub-session's report begins a turn as a person's message does, and reads as
+      // the vault agent's words.
+      items.push({ kind: event.delegate ? 'report' : 'user', key, event });
       return;
     }
     // The agent names itself once at the start of each reply.
@@ -206,7 +223,7 @@ export function logItems(
           kind: 'tasks',
           key: `tasks-${key}`,
           runId: event.runId,
-          tasks: runTasks(events, event.runId, event.runId === activeRun, ended),
+          tasks: runTasks(events, event.runId, event.runId === activeRun, ended, live),
         });
       }
       return;

@@ -11,6 +11,7 @@ import {
   runOutcomes,
   type AgentEvent,
   type AgentId,
+  type Delegate,
   type StartRun,
 } from '../domain/types';
 import {
@@ -129,6 +130,8 @@ export const deviceState = z
         eventId: z.uuid(),
         at: z.iso.datetime(),
         input: messageInput,
+        /** The message is a sub-session's report, which irori gave the agent (ADR 114). */
+        reported: delegate.optional(),
       })
       .optional(),
   })
@@ -584,6 +587,7 @@ export class ConversationStore {
             text: active.input.prompt,
             attachments: active.input.attachments,
             about: messageAbout({ ...active.input, scopeId: state.owner }),
+            ...(active.reported && { delegate: active.reported }),
           },
           active.at,
         ),
@@ -1272,6 +1276,8 @@ export class ConversationStore {
     run: { runId: string; eventId: string },
     input: StartRun,
     queuedId?: string,
+    /** The message is a sub-session's report that irori gives the agent (ADR 114), not the person's. */
+    reported?: Delegate,
   ) {
     return this.queued(id, async () => {
       await this.init();
@@ -1292,7 +1298,13 @@ export class ConversationStore {
       await this.writeState({
         ...state,
         queued: queuedId ? state.queued.slice(1) : state.queued,
-        active: { runId: run.runId, eventId: run.eventId, at, input: message },
+        active: {
+          runId: run.runId,
+          eventId: run.eventId,
+          at,
+          input: message,
+          ...(reported && { reported }),
+        },
       });
       try {
         await this.append(id, [
@@ -1305,6 +1317,7 @@ export class ConversationStore {
               text: input.prompt,
               attachments: input.attachments,
               about: messageAbout(input),
+              ...(reported && { delegate: reported }),
             },
             at,
           ),
@@ -1318,7 +1331,8 @@ export class ConversationStore {
           updatedAt: at,
           archived: false,
           ...noted(meta, messageAbout(input)),
-          request: input.prompt.trim().slice(0, 400),
+          // What the person last asked stays: a report is not a request of theirs.
+          ...(!reported && { request: input.prompt.trim().slice(0, 400) }),
           model: input.model ?? null,
           ...(input.effort && { effort: input.effort }),
           access: input.access ?? 'default',
@@ -1480,6 +1494,8 @@ export class ConversationStore {
       if (
         !message ||
         message.role !== 'user' ||
+        // A sub-session's report is not the person's to write again.
+        message.delegate ||
         before.some((line) => line.runId === message.runId)
       )
         throw Error(

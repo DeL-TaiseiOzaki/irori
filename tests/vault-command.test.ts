@@ -18,8 +18,9 @@ import { FileService } from '../src/host/files';
 import { YourAiService } from '../src/host/you';
 import { AgentService, handedParts } from '../src/agents/service';
 import type { AgentEvent, Space, StartRun } from '../src/domain/types';
-import type { ConversationSummary } from '../src/domain/conversation';
+import type { ConversationSummary, SubSession } from '../src/domain/conversation';
 import { conversationMetas } from './fixtures/conversations';
+import { until } from './fixtures/remote-hosts';
 
 const posixOnly = {
   skip: process.platform === 'win32' && 'POSIX launcher and executable fixtures',
@@ -342,17 +343,27 @@ async function handOffs(t: TestContext) {
     you,
   );
   t.after(() => service.cancel());
+  // As an external tool's job starts it, a turn waits for its hand-offs' reports; with a
+  // person there (`attended`), each hand-off is a sub-session and the turn ends (ADR 114).
   const run = async (
     prompt: string,
     handed = [brains[0]],
     on: Pick<StartRun, 'agent' | 'model' | 'effort'> = { agent: 'antigravity' },
+    attended = false,
+    conversationId?: string,
   ) => {
-    const runId = await service.startAccepted({
-      scopeId: id,
-      ...on,
-      prompt,
-      brains: handed.map((brain) => brain.scopeId),
-    });
+    const runId = await service.startAccepted(
+      {
+        scopeId: id,
+        ...on,
+        prompt,
+        brains: handed.map((brain) => brain.scopeId),
+        ...(conversationId && { conversationId }),
+      },
+      undefined,
+      undefined,
+      !attended,
+    );
     const done = new Promise<void>((resolve) => waiting.set(runId, resolve));
     return { runId, done };
   };
@@ -704,6 +715,251 @@ test(
     await new Promise((resolve) => setTimeout(resolve, 600));
     assert.equal(inProduct().filter((event) => event.type === 'done').length, 1);
     assert.equal(service.busy(product.scopeId), false);
+  },
+);
+
+/** The person's turns in one conversation of the irori agent, whose hand-offs are sub-sessions. */
+async function session(t: TestContext) {
+  const made = await handOffs(t);
+  const { id, service, events, brains } = made;
+  const conversationId = service.createConversation(id, 'antigravity');
+  const told: SubSession[][] = [];
+  service.subSessionsChanged = (conversation, subs) => {
+    if (conversation === conversationId) told.push(subs);
+  };
+  const turn = (prompt: string, handed = [brains[0]]) =>
+    made.run(prompt, handed, undefined, true, conversationId);
+  /** The turns of the conversation that ended, the person's and those irori started. */
+  const ended = () => events.filter((event) => event.scopeId === id && event.type === 'done');
+  const reports = () => events.filter((event) => event.role === 'user' && event.delegate);
+  const subs = async () =>
+    (await service.conversation(id, 'antigravity', conversationId)).subSessions ?? [];
+  return { ...made, conversationId, told, turn, ended, reports, subs };
+}
+
+test(
+  'a person’s turn hands a vault its task as a sub-session and ends, and the report brings a turn of its own (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const {
+      base,
+      brains,
+      id,
+      root,
+      service,
+      events,
+      log,
+      conversationId,
+      told,
+      turn,
+      ended,
+      subs,
+    } = await session(t);
+    const [product] = brains;
+    const asked = 'Hand over.\nrun: irori call vault-product "Tidy the notes."';
+    const first = await turn(asked);
+    await first.done;
+    const mine = events.filter((event) => event.runId === first.runId);
+    assert.equal(mine.at(-1)?.outcome, 'completed', JSON.stringify(mine));
+    // The command answered at once, without the report: the turn did not wait for it.
+    const command = (await log(root)).find((call) => call.type === 'command');
+    assert.equal(command.code, 0, command.stderr);
+    assert.match(
+      command.stdout,
+      /^Handed to Product\. It works as a sub-session of this conversation\.\nYou do not wait\./,
+    );
+    const started = mine.find((event) => event.delegate?.state === 'started');
+    assert.equal(started?.delegate?.scopeId, product.scopeId);
+    assert.equal(started?.text, 'Tidy the notes.');
+    assert.ok(!mine.some((event) => event.delegate && event.delegate.state !== 'started'));
+    // The person was told how to hand work in these words.
+    const heard = (await log(root)).filter((call) => call.type === 'prompt');
+    assert.match(heard[0].message, /as a sub-session of this conversation and answers at once/);
+    // The report is the request of a turn irori starts in the same conversation.
+    await until(() => ended().length === 2);
+    const report = events.find((event) => event.role === 'user' && event.delegate);
+    assert.equal(report?.conversationId, conversationId);
+    assert.notEqual(report?.runId, first.runId);
+    assert.deepEqual(report?.delegate, {
+      scopeId: product.scopeId,
+      task: started!.delegate!.task,
+      state: 'reported',
+    });
+    // Views read the vault agent's words; irori's words before them stay with the message.
+    assert.equal(report?.text, '日本語\u2028の応答');
+    assert.match(
+      report!.preamble!,
+      /^irori: the report of Product, the sub-session you handed "Tidy the notes\."\. It finished\. The person did not send this message/,
+    );
+    const prompts = (await log(root)).filter((call) => call.type === 'prompt');
+    assert.equal(prompts.length, 2);
+    assert.ok(prompts[1].message.endsWith(`${report!.preamble}${report!.text}`));
+    // It goes on in the conversation's own CLI session.
+    assert.ok(prompts[1].args.includes('--conversation'), prompts[1].args.join(' '));
+    assert.equal(ended()[1].outcome, 'completed');
+    const read = await service.conversation(id, 'antigravity', conversationId);
+    const kept = read.events.find((event) => event.role === 'user' && event.delegate);
+    assert.equal(kept?.text, report?.text);
+    assert.equal(kept?.preamble, report?.preamble);
+    assert.deepEqual(kept?.delegate, report?.delegate);
+    // What the person asked stays the conversation's request, and its queue was not used.
+    const metas = await conversationMetas(path.join(base, 'device'), await service.sessions());
+    assert.equal(metas.find((meta) => meta.id === conversationId)?.request, asked);
+    assert.deepEqual(read.queued, []);
+    // The windows heard it start, end, and be read.
+    assert.deepEqual(
+      told.map((list) => list.map((sub) => [sub.label, sub.state])),
+      [[['Tidy the notes.', 'working']], [['Tidy the notes.', 'reported']], []],
+    );
+    assert.deepEqual(await subs(), []);
+    assert.equal(service.working(product.scopeId), false);
+    // The vault's own conversation of it names the session it belongs to.
+    assert.ok(metas.some((meta) => meta.handedBy?.conversationId === conversationId));
+  },
+);
+
+test(
+  'a sub-session takes one task of its conversation at a time, is stopped alone, and stops with its conversation (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { brains, id, root, service, events, log, conversationId, turn, ended, reports, subs } =
+      await session(t);
+    const [product] = brains;
+    const inProduct = () => events.filter((event) => event.scopeId === product.scopeId);
+    const commands = async () => (await log(root)).filter((call) => call.type === 'command');
+    // The vault agent works on while the turn that handed its task ends.
+    const hand = `run: irori call Product "$(printf 'Wait here.\\nhold')"`;
+    await (
+      await turn(hand)
+    ).done;
+    assert.equal(ended().length, 1);
+    const [working] = await subs();
+    assert.deepEqual(
+      [working.scopeId, working.label, working.state],
+      [product.scopeId, 'Wait here.', 'working'],
+    );
+    // A run works in the vault: what rewrites its files waits, as for any run there.
+    assert.equal(service.working(product.scopeId), true);
+    // The conversation does not wait: the person writes on, and the vault takes no second task of it.
+    await (
+      await turn('run: irori call Product "Another."')
+    ).done;
+    assert.equal(ended().length, 2);
+    const refused = (await commands()).at(-1);
+    assert.equal(refused.code, 1);
+    assert.match(
+      refused.stderr,
+      /The Product agent is already working as a sub-session of this conversation/,
+    );
+    // Stopped alone, it tells the conversation's agent in a turn of its own.
+    await service.stopSubSession(working.task);
+    await until(() => ended().length === 3);
+    assert.equal(inProduct().at(-1)?.outcome, 'cancelled');
+    assert.deepEqual(
+      reports().map((event) => event.delegate),
+      [{ scopeId: product.scopeId, task: working.task, state: 'stopped' }],
+    );
+    assert.match(
+      reports()[0].preamble!,
+      /you handed "Wait here\."\. The person stopped it before it finished: do not hand that task again unless they ask\./,
+    );
+    assert.deepEqual(await subs(), []);
+    assert.equal(service.working(product.scopeId), false);
+
+    // A conversation that is stopped stops its sub-sessions, and nothing goes on by itself.
+    await (
+      await turn(hand)
+    ).done;
+    const [again] = await subs();
+    assert.equal(again.state, 'working');
+    const held = await turn('hold');
+    await until(() => events.some((event) => event.runId === held.runId && event.type === 'tool'));
+    await service.cancel(id, conversationId);
+    await held.done;
+    const stopped = events.filter((event) => event.runId === held.runId && event.delegate);
+    assert.deepEqual(
+      stopped.map((event) => event.delegate),
+      [{ scopeId: product.scopeId, task: again.task, state: 'stopped' }],
+      'the turn that was stopped says its sub-session stopped with it',
+    );
+    await until(() => inProduct().at(-1)?.type === 'done');
+    assert.equal(inProduct().at(-1)?.outcome, 'cancelled');
+    const turns = ended().length;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.equal(ended().length, turns, 'no turn started by itself');
+    assert.equal(reports().length, 1);
+    assert.deepEqual(await subs(), []);
+    assert.equal(service.working(product.scopeId), false);
+  },
+);
+
+test(
+  'a report waits for the conversation’s turn and for what the person queued (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { brains, id, service, events, conversationId, turn, ended, reports, subs } =
+      await session(t);
+    const [product] = brains;
+    const first = await turn('run: irori call Product "Tidy."; sleep 1');
+    // The person queues an instruction while the turn works: it goes before any report.
+    await service.queueMessage({
+      scopeId: id,
+      agent: 'antigravity',
+      conversationId,
+      prompt: 'Queued by the person.',
+      brains: [product.scopeId],
+    });
+    await first.done;
+    await until(async () => (await subs())[0]?.state === 'reported');
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.equal(reports().length, 0, 'the report waits behind the queue');
+    assert.equal(ended().length, 1);
+    await service.startNextQueued(id, conversationId);
+    await until(() => ended().length === 3);
+    const said = events
+      .filter((event) => event.role === 'user' && event.conversationId === conversationId)
+      .map((event) => (event.delegate ? `report:${event.delegate.state}` : event.text));
+    assert.deepEqual(said.slice(1), ['Queued by the person.', 'report:reported']);
+    assert.deepEqual(await subs(), []);
+  },
+);
+
+test(
+  'a conversation that goes on by itself hands no more work after twelve turns, until the person writes (protocol fixture)',
+  { ...posixOnly, timeout: 120000 },
+  async (t) => {
+    const { base, brains, root, log, turn, ended, reports, subs } = await session(t);
+    const [product] = brains;
+    // Each report is a line that hands the vault the same task again: with nobody there,
+    // a report would bring a hand-off that brings a report, without end.
+    const again = 'run: irori call Product "run: cat ../again.txt"';
+    await writeFile(path.join(base, 'again.txt'), `${again}\n`);
+    await (
+      await turn(again)
+    ).done;
+    const refusal = async () =>
+      (await log(root))
+        .filter((call) => call.type === 'command')
+        .find((call) => /has gone on by itself for 12 turns/.test(call.stderr));
+    await until(refusal, 100000);
+    const commands = (await log(root)).filter((call) => call.type === 'command');
+    // The person's turn and eleven of irori's handed work; its twelfth turn could not.
+    assert.equal(commands.filter((call) => call.code === 0).length, 12);
+    assert.equal(commands.at(-1).code, 1);
+    assert.equal(reports().length, 12);
+    await until(() => ended().length === 13);
+    assert.deepEqual(await subs(), []);
+    assert.equal(
+      (await log(product.root)).filter((call) => call.type === 'prompt').length,
+      12,
+      'the vault agent worked twelve times, and not again',
+    );
+    // The person writes: work is handed again.
+    await (
+      await turn('run: irori call Product "Tidy."')
+    ).done;
+    assert.equal((await log(root)).filter((call) => call.type === 'command').at(-1).code, 0);
+    await until(() => ended().length === 15);
   },
 );
 

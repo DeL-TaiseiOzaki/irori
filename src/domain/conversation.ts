@@ -222,6 +222,25 @@ export interface DamagedConversation {
 export type ConversationRow = ConversationSummary | DamagedConversation;
 export const isDamaged = (row: ConversationRow): row is DamagedConversation => 'damaged' in row;
 
+/**
+ * A vault agent at work as a sub-session of one of the irori agent's sessions
+ * (ADR 114): the task it was handed, by the id its `delegate` events carry, its
+ * vault, and how far it is. One that ended stays until the session's agent has
+ * been given its report.
+ */
+export interface SubSession {
+  task: string;
+  scopeId: string;
+  /** The first line of what it was handed. */
+  label: string;
+  state: 'working' | 'waiting' | 'reported' | 'failed' | 'stopped';
+  /**
+   * What it asks the person while it waits: answered in the session it belongs to, or
+   * in its own conversation, whichever the person has on show.
+   */
+  requests?: AgentEvent[];
+}
+
 export interface Conversation {
   /** The conversation on show; absent when its owner has none for this CLI yet. */
   id?: string;
@@ -238,6 +257,8 @@ export interface Conversation {
   activeRunId?: string;
   /** Permissions and questions the active run is waiting on now. */
   requests?: AgentEvent[];
+  /** The irori agent's sub-sessions at work for this conversation, or ended and not yet reported. */
+  subSessions?: SubSession[];
   /** This device's native session for the conversation. */
   session: AgentSession;
   /**

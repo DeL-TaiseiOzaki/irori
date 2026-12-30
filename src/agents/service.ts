@@ -74,6 +74,7 @@ import {
   type ConversationOwner,
   type QueuedMessage,
   type SentNow,
+  type SubSession as SubSessionState,
   messageAbout,
 } from '../domain/conversation';
 import { DeviceIdentity } from '../host/device';
@@ -84,6 +85,11 @@ import {
   commentsPointer,
   commentsSummary,
   handedTask,
+  handedLater,
+  subSessionWorking,
+  ownTurnsReached,
+  reportParts,
+  subSessionReport,
   permissionDenied,
   personLinesSummary,
   promptWithSkill,
@@ -358,6 +364,11 @@ type Run = {
   handing?: Set<string>;
   /** A routine's agent step: a new native session that is never kept. */
   step?: StepRun;
+  /**
+   * For the irori agent: this turn reads the report of a sub-session of its
+   * conversation, which irori gave it and no person sent (ADR 114).
+   */
+  reported?: Delegate;
   /** Work folders outside the run's own folder, which its agents may change too. */
   work?: string[];
   /** Its tool calls still waiting for a result, by id. */
@@ -484,6 +495,44 @@ type PendingRequest = {
 const steerable = new Set(steeringAgents);
 /** Whether a run works on a task the irori agent handed its vault, from this device or another. */
 const handed = (run: Run) => run.holder !== undefined || run.handedFrom !== undefined;
+/**
+ * A vault agent at work as a sub-session of one of the irori agent's sessions
+ * (ADR 114). It belongs to that session, whose turn has ended or goes on beside it,
+ * and its report is given to the session's agent in a turn of its own.
+ */
+type SubSession = {
+  /** The session: the irori agent's conversation that handed the task. */
+  parent: string;
+  /** The id the task's `delegate` events carry. */
+  task: string;
+  scopeId: string;
+  /** The vault's name and the task's first line, as the report names them. */
+  name: string;
+  label: string;
+  /** What the session's agent runs on, for the turn that reads the report. */
+  input: StartRun;
+  cancel: () => Promise<void>;
+  /** On an SSH host: no run of this device works on it. */
+  remote?: boolean;
+  /** Its requests the person has yet to answer, by id. */
+  asking: Map<string, AgentEvent>;
+  /** Stopped with its session: nothing more is told of it. */
+  silent?: boolean;
+  /** How it ended, once it has, with the report the session's agent has yet to read. */
+  ended?: { state: 'reported' | 'failed' | 'stopped'; report: string };
+  /** The turn that is being started to read the report, and how often one could not be. */
+  giving?: string;
+  refused?: number;
+};
+/**
+ * Whether a run's hand-offs are waited for in its turn: a routine's step and an
+ * external tool's job are one turn, with nobody to read a report that comes later.
+ */
+const waitsForReports = (run: Run) => !!run.step || !!run.unattended;
+/** What a sub-session's report keeps for the turn that reads it, within a request's length. */
+const reportGiven = 24000;
+/** How many turns in a row a session's agent takes by itself before it hands no more work. */
+const ownTurnLimit = 12;
 /** The CLIs whose session irori continues from a point of its own after a rewind or a copy (ADR 017 D6). */
 const branching = new Set<AgentId>(['claude', 'codex']);
 /** Deltas of a streamed reply are sent together after at most this long, not one by one. */
@@ -558,7 +607,13 @@ export function handedParts(message: string): { preamble: string; task: string }
 }
 /** A person's message as views show it: a handed task without irori's words before it. */
 function readable(event: AgentEvent): AgentEvent {
-  const parts = event.role === 'user' ? handedParts(event.text) : undefined;
+  if (event.role !== 'user') return event;
+  // A sub-session's report shows as the vault agent's words, without irori's before them.
+  if (event.delegate) {
+    const report = reportParts(event.text);
+    return report ? { ...event, text: report.report, preamble: report.preamble } : event;
+  }
+  const parts = handedParts(event.text);
   return parts ? { ...event, text: parts.task, preamble: parts.preamble } : event;
 }
 const alreadyRunning = () =>
@@ -717,6 +772,18 @@ export class AgentService {
   // handed to its agent is running (ADR 050, ADR 114).
   private delegated = new Map<string, Set<string>>();
   /**
+   * The irori agent's sub-sessions by task (ADR 114): at work, or ended with a report
+   * its session's agent has yet to read.
+   */
+  private subSessions = new Map<string, SubSession>();
+  /** Those that ended, oldest first: each report is read in a turn of its own. */
+  private reports: SubSession[] = [];
+  private delivering?: NodeJS.Timeout;
+  /** The turns each session's agent took by itself since a person last wrote there. */
+  private ownTurns = new Map<string, number>();
+  /** Tells the windows that a session's sub-sessions changed. */
+  subSessionsChanged?: (conversationId: string, subSessions: SubSessionState[]) => void;
+  /**
    * Throws while Git, a save or a connection keeps any agent from starting, as it
    * does before a person's own run. A hand-off waits for it and then starts (ADR 114).
    */
@@ -833,7 +900,28 @@ export class AgentService {
    * pull, a switch of branch, the undoing of a run (ADR 020 D5, ADR 114).
    */
   working(scopeId: string) {
-    return this.running(scopeId) || [...this.runs.values()].some((run) => run.held?.has(scopeId));
+    return (
+      this.running(scopeId) ||
+      [...this.runs.values()].some((run) => run.held?.has(scopeId)) ||
+      [...this.subSessions.values()].some(
+        (sub) => sub.remote && !sub.ended && sub.scopeId === scopeId,
+      )
+    );
+  }
+  /** A session's sub-sessions as its views show them, in the order they were handed. */
+  private subSessionsOf(conversationId: string): SubSessionState[] {
+    return [...this.subSessions.values()]
+      .filter((sub) => sub.parent === conversationId)
+      .map((sub) => ({
+        task: sub.task,
+        scopeId: sub.scopeId,
+        label: sub.label,
+        state: sub.ended?.state ?? (sub.asking.size ? 'waiting' : 'working'),
+        ...(sub.asking.size && { requests: [...sub.asking.values()] }),
+      }));
+  }
+  private told(conversationId: string) {
+    this.subSessionsChanged?.(conversationId, this.subSessionsOf(conversationId));
   }
   /**
    * Whether the vault is in a run's reach: a run works in it, or it is handed to a run
@@ -1022,6 +1110,7 @@ export class AgentService {
       requests,
       session: native?.entry ? { state: 'saved', access: native.entry.access } : { state: 'empty' },
       access: value.meta.access ?? native?.entry?.access,
+      ...(this.isYou(scopeId) && { subSessions: this.subSessionsOf(id) }),
     };
   }
   /** Where an instruction that names no conversation goes: the owner's latest with this CLI, or a new one. */
@@ -1278,6 +1367,7 @@ export class AgentService {
     holder?: string,
     step?: StepRun,
     title?: string,
+    reported?: Delegate,
   ): string {
     input = startInput.parse(input);
     const access = this.accessOf(input.scopeId, input.agent, input.access);
@@ -1317,6 +1407,7 @@ export class AgentService {
       steering: new Steering(),
       holder,
       step,
+      ...(reported && { reported }),
       queuedId,
       reached: new Set(),
       heard: {},
@@ -1618,15 +1709,49 @@ export class AgentService {
   }
   /** Stops the runs in a space, or that of one of its conversations; with neither, every run. */
   async cancel(scopeId?: string, conversationId?: string) {
-    await Promise.all(
-      [...this.runs.values()]
-        .filter(
-          (run) =>
-            (scopeId === undefined || run.binding.scopeId === scopeId) &&
-            (conversationId === undefined || run.conversationId === conversationId),
-        )
-        .map((run) => this.stop(run)),
+    const runs = [...this.runs.values()].filter(
+      (run) =>
+        (scopeId === undefined || run.binding.scopeId === scopeId) &&
+        (conversationId === undefined || run.conversationId === conversationId),
     );
+    // A session stops with its sub-sessions (ADR 114): those of the irori agent's
+    // conversations stopped here, whether or not one has a turn in progress.
+    const stopping = [...this.subSessions.values()].filter((sub) =>
+      scopeId === undefined
+        ? conversationId === undefined || sub.parent === conversationId
+        : sub.input.scopeId === scopeId &&
+          (conversationId === undefined || sub.parent === conversationId),
+    );
+    const stopped: SubSession[] = [];
+    for (const sub of stopping) {
+      const run = runs.find(
+        (run) => run.conversationId === sub.parent && this.isYou(run.binding.scopeId),
+      );
+      // What is stopped here goes on by itself no more: a report that had come shows in
+      // the turn being stopped, and brings no turn of its own.
+      if (run && !run.ended && sub.giving !== run.id)
+        this.event(run, 'status', sub.ended ? sub.ended.report || noReport() : handOffStopped(), {
+          delegate: {
+            scopeId: sub.scopeId,
+            task: sub.task,
+            state: sub.ended?.state ?? 'stopped',
+          },
+        });
+      sub.silent = true;
+      this.subSessions.delete(sub.task);
+      if (!sub.ended) stopped.push(sub);
+    }
+    this.reports = this.reports.filter((sub) => !sub.silent);
+    for (const id of new Set(stopping.map((sub) => sub.parent))) this.told(id);
+    await Promise.all([
+      ...runs.map((run) => this.stop(run)),
+      ...stopped.map((sub) => sub.cancel().catch(() => {})),
+    ]);
+  }
+  /** Stops one sub-session by its task. Its session goes on, and its agent is told (ADR 114). */
+  async stopSubSession(task: string) {
+    const sub = this.subSessions.get(task);
+    if (sub && !sub.ended) await sub.cancel();
   }
   private async stop(run: Run) {
     run.cancelled = true;
@@ -2479,14 +2604,21 @@ export class AgentService {
         { runId: run.id, eventId },
         input,
         run.queuedId,
+        run.reported,
       );
       run.recorded = true;
       run.accept();
-      // The conversation keeps the whole message the CLI heard; views read the task.
-      const handedOver = handedParts(input.prompt);
-      this.publish(run, 'status', handedOver?.task ?? input.prompt, {
+      // A person wrote here: the turns its agent takes by itself are counted anew.
+      if (!run.reported) this.ownTurns.delete(placed.id);
+      // The conversation keeps the whole message the CLI heard; views read the task,
+      // or a sub-session's report as the vault agent's words.
+      const report = run.reported ? reportParts(input.prompt) : undefined;
+      const handedOver = report ? undefined : handedParts(input.prompt);
+      this.publish(run, 'status', report?.report ?? handedOver?.task ?? input.prompt, {
         role: 'user',
         id: eventId,
+        ...(run.reported && { delegate: run.reported }),
+        ...(report && { preamble: report.preamble }),
         ...(handedOver && { preamble: handedOver.preamble }),
         ...(input.attachments?.length && { attachments: input.attachments }),
         ...(messageAbout(input) && { about: messageAbout(input) }),
@@ -2653,11 +2785,16 @@ export class AgentService {
         const models = this.catalog.known(input.agent);
         if (!models) void this.catalog.models(input.agent);
         promptParts.push(
-          brainsCommandPreamble(brains, comments, {
-            cli: agentNames[input.agent],
-            own: { model: input.model, effort: input.effort },
-            ...(models && { models }),
-          }),
+          brainsCommandPreamble(
+            brains,
+            comments,
+            {
+              cli: agentNames[input.agent],
+              own: { model: input.model, effort: input.effort },
+              ...(models && { models }),
+            },
+            waitsForReports(run),
+          ),
         );
       }
       // What irori is, how the vault is laid out and the `irori` command: whole on
@@ -3164,6 +3301,8 @@ export class AgentService {
         ...(handed(run) && { handed: true }),
       });
       run.close();
+      // A report that waited for this conversation's turn to end is read now.
+      if (this.reports.length) this.deliver();
     }
   }
   /** Stops the vault agents' runs your AI's run handed work to. */
@@ -3222,6 +3361,17 @@ export class AgentService {
       ),
     );
     for (const { brain } of ready) this.mayHandOff(holder, brain, signal);
+    // A turn a person follows does not wait (ADR 114): each vault agent works as a
+    // sub-session of the conversation, and its report brings a turn of its own. A
+    // routine's step and an external tool's job are one turn, which waits for its reports.
+    if (!waitsForReports(holder))
+      return this.handLater(
+        holder,
+        input,
+        ready,
+        calls.map(({ task }) => task),
+        signal,
+      );
     if (!several) return this.handOver(holder, input, ready[0], calls[0].task, signal);
     const ended = await Promise.allSettled(
       ready.map((to, index) => this.handOver(holder, input, to, calls[index].task, signal)),
@@ -3277,6 +3427,257 @@ export class AgentService {
       throw Error(
         `The ${brain.name} agent is already working on a hand-off. Wait for its report before handing it another.`,
       );
+    if (waitsForReports(holder)) return;
+    const parent = holder.conversationId!;
+    if (
+      [...this.subSessions.values()].some(
+        (sub) => sub.parent === parent && sub.scopeId === brain.scopeId,
+      )
+    )
+      throw Error(subSessionWorking(brain.name));
+    // A report that brings a hand-off that brings a report could go on with nobody there.
+    if (holder.reported && (this.ownTurns.get(parent) ?? 0) >= ownTurnLimit)
+      throw Error(ownTurnsReached(ownTurnLimit));
+  }
+  /**
+   * Hands each task to its vault's agent as a sub-session of the calling turn's
+   * conversation, and answers once they have started (ADR 114). A hand-off that did
+   * not start is answered here, under its vault's name when there are several.
+   */
+  private async handLater(
+    holder: Run,
+    input: StartRun,
+    ready: { brain: HandedVault; runOn: HandOffRun }[],
+    tasks: string[],
+    signal: AbortSignal,
+  ) {
+    // No vault takes a second task of this turn while its first is starting.
+    const handing = (holder.handing ??= new Set());
+    for (const { brain } of ready) handing.add(brain.scopeId);
+    const started = await Promise.allSettled(
+      ready.map((to, index) => this.subSession(holder, input, to, tasks[index], signal)),
+    ).finally(() => {
+      for (const { brain } of ready) handing.delete(brain.scopeId);
+    });
+    const names = ready
+      .filter((_, index) => started[index].status === 'fulfilled')
+      .map(({ brain }) => brain.name);
+    const failed = started.flatMap((end, index) =>
+      end.status === 'rejected'
+        ? [{ name: ready[index].brain.name, reason: end.reason as unknown }]
+        : [],
+    );
+    if (!failed.length) return handedLater(names);
+    if (ready.length === 1) throw failed[0].reason;
+    const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    throw new ReportedError(
+      `${failed.length} of ${ready.length} hand-offs did not start: ${failed.map(({ name }) => name).join(', ')}.`,
+      [
+        ...(names.length ? [handedLater(names)] : []),
+        ...failed.map(({ name, reason }) => `irori: no hand-off to ${name}\n${why(reason)}`),
+      ].join('\n\n'),
+    );
+  }
+  /** Starts one sub-session that `mayHandOff` allowed, and follows it to its report. */
+  private async subSession(
+    holder: Run,
+    input: StartRun,
+    { brain, runOn }: { brain: HandedVault; runOn: HandOffRun },
+    task: string,
+    signal: AbortSignal,
+  ) {
+    const parent = holder.conversationId!;
+    const id = randomUUID();
+    const sub: SubSession = {
+      parent,
+      task: id,
+      scopeId: brain.scopeId,
+      name: brain.name,
+      label: clipStart(task.trim().split('\n')[0], 120),
+      // The session's agent reads the report on what this turn runs on.
+      input: {
+        scopeId: input.scopeId,
+        agent: input.agent,
+        prompt: task,
+        ...(input.access && { access: input.access }),
+        ...(input.model && { model: input.model }),
+        ...(input.effort && { effort: input.effort }),
+        ...(input.brains && { brains: input.brains }),
+        ...(input.workspace && { workspace: input.workspace }),
+        ...(input.centerId && { centerId: input.centerId }),
+      },
+      cancel: async () => {},
+      asking: new Map(),
+      ...(brain.host && { remote: true }),
+    };
+    // What it asks the person shows in the session too, and is answered in either place:
+    // the answer reaches its run by the request's id.
+    const follow = (event: AgentEvent) => {
+      if (event.type === 'permission' || event.type === 'question') {
+        if (brain.host) this.remoteAsked.add(event.requestId!);
+        sub.asking.set(event.requestId!, event);
+      } else if (event.type === 'status' && event.resolved) {
+        this.remoteAsked.delete(event.resolved);
+        if (!sub.asking.delete(event.resolved)) return;
+      } else return;
+      if (this.subSessions.get(id) === sub && !sub.ended) this.told(parent);
+    };
+    const given: HandedTask = {
+      scopeId: brain.scopeId,
+      agent: input.agent,
+      ...(runOn.model && { model: runOn.model }),
+      ...(runOn.effort && { effort: runOn.effort }),
+      ...(runOn.chosen && { chosen: true }),
+      // As for a hand-off that is waited for: the person's request is the permission.
+      access: defaultAgentAccess(input.agent, 'full-access'),
+      task,
+    };
+    const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    const delegate = (state: Delegate['state']) => ({
+      delegate: { scopeId: brain.scopeId, task: id, state },
+    });
+    // The turn's log names the task, as it does for a hand-off that is waited for.
+    const say = (state: Delegate['state'], text: string) => {
+      if (!holder.ended) this.event(holder, 'status', text, delegate(state));
+    };
+    let started: HandOff & { runId?: string };
+    if (brain.host) {
+      say('started', sub.label);
+      try {
+        started = await this.remote!.handOff(given, parent, follow);
+      } catch (error) {
+        say('failed', why(error));
+        throw Error(`The ${brain.name} agent did not start: ${why(error)}`);
+      }
+    } else {
+      started = await this.startHanded(given, { conversationId: parent }, follow, signal);
+      say('started', sub.label);
+    }
+    // The session was stopped while this started: it stops too, as its others did.
+    if (holder.cancelled) {
+      void started.cancel().catch(() => {});
+      say('stopped', handOffStopped());
+      throw Error('The irori agent’s run has stopped.');
+    }
+    sub.cancel = started.cancel;
+    this.subSessions.set(id, sub);
+    this.told(parent);
+    void started.result
+      .catch((error): HandOffResult => ({ outcome: 'failed', report: '', error: why(error) }))
+      .then((ended) => this.returned(sub, ended));
+    // A run this device could not begin is answered here, not in a turn of its own.
+    const run = started.runId && this.runs.get(started.runId);
+    if (run)
+      try {
+        await run.accepted;
+      } catch (error) {
+        if (!sub.silent) {
+          sub.silent = true;
+          this.subSessions.delete(id);
+          this.told(parent);
+          say('failed', why(error));
+        }
+        throw Error(`The ${brain.name} agent did not start: ${why(error)}`);
+      }
+    // The session was stopped meanwhile, and this sub-session with it.
+    if (sub.silent) throw Error('The irori agent’s run has stopped.');
+  }
+  /** A sub-session ended: its report waits for its session's agent, unless the session was stopped. */
+  private returned(sub: SubSession, ended: HandOffResult) {
+    sub.asking.clear();
+    if (sub.silent || this.subSessions.get(sub.task) !== sub) return;
+    const state =
+      ended.outcome === 'completed'
+        ? 'reported'
+        : ended.outcome === 'cancelled'
+          ? 'stopped'
+          : 'failed';
+    const words = ended.report.trim();
+    sub.ended = {
+      state,
+      report: clipStart(
+        state === 'reported' ? words : [ended.error, words].filter(Boolean).join('\n\n'),
+        reportGiven,
+      ),
+    };
+    this.reports.push(sub);
+    this.told(sub.parent);
+    this.deliver();
+  }
+  /**
+   * Gives each report that waits to its session's agent, oldest first, in a turn the
+   * host starts (ADR 114): once the session's conversation has no turn in progress and
+   * no instruction of the person's waiting, and nothing keeps an agent from starting.
+   * It is not put in the conversation's queue, which holds only what the person wrote.
+   */
+  private deliver() {
+    clearTimeout(this.delivering);
+    this.delivering = undefined;
+    const sessions = new Set<string>();
+    for (const sub of [...this.reports]) {
+      // One turn at a time in a conversation: its next report follows that turn.
+      if (sessions.has(sub.parent)) continue;
+      sessions.add(sub.parent);
+      if (sub.giving || this.conversationRun(sub.parent) || !this.startable()) continue;
+      void this.give(sub);
+    }
+    if (this.reports.length) {
+      this.delivering = setTimeout(() => this.deliver(), 500);
+      this.delivering.unref();
+    }
+  }
+  private async give(sub: SubSession) {
+    const forget = () => {
+      this.reports = this.reports.filter((other) => other !== sub);
+      if (this.subSessions.get(sub.task) === sub) this.subSessions.delete(sub.task);
+      this.told(sub.parent);
+    };
+    sub.giving = 'starting';
+    try {
+      // The person's own instructions go first.
+      if ((await this.conversations.queuedItems(sub.parent)).length) return;
+      if (sub.silent || this.conversationRun(sub.parent) || !this.startable()) return;
+      const { state, report } = sub.ended!;
+      // A vault that left the workspace since is handed no more; the turn goes on with the rest.
+      const brains = sub.refused
+        ? sub.input.brains?.filter(
+            (scopeId) =>
+              this.remoteVault(scopeId) ||
+              this.files.list().some((space) => space.scopeId === scopeId),
+          )
+        : sub.input.brains;
+      const { centerId: center, ...rest } = sub.input;
+      const centerId = center && brains?.includes(center) ? center : undefined;
+      const runId = this.start(
+        {
+          ...rest,
+          ...(brains && { brains }),
+          ...(centerId && { centerId }),
+          conversationId: sub.parent,
+          prompt: subSessionReport(sub.name, sub.label, state, report),
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { scopeId: sub.scopeId, task: sub.task, state },
+      );
+      sub.giving = runId;
+      await this.runs.get(runId)!.accepted;
+      this.ownTurns.set(sub.parent, (this.ownTurns.get(sub.parent) ?? 0) + 1);
+      forget();
+    } catch (error) {
+      // A conversation that is gone, or that cannot take the turn after a few tries, keeps
+      // the report only where the sub-session's own conversation has it.
+      sub.refused = (sub.refused ?? 0) + 1;
+      if (sub.refused >= 3 || sub.silent) {
+        if (!sub.silent)
+          console.warn('A sub-session’s report could not be given to its session', String(error));
+        forget();
+      }
+    } finally {
+      sub.giving = undefined;
+    }
   }
   /** Runs one hand-off that `mayHandOff` allowed, and answers with its report. */
   private async handOver(

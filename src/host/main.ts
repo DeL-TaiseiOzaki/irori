@@ -487,6 +487,8 @@ app
       authorship,
       you,
     );
+    agents.subSessionsChanged = (conversationId, subSessions) =>
+      emit({ type: 'subSessions', conversationId, subSessions });
     let fileMutations = 0;
     // Git runs in a repository whose own configuration runs programs only once the
     // person has seen what it runs, and again after it changes.
@@ -1684,6 +1686,7 @@ app
       deleteConversation: (id) => agents.deleteConversation(id),
       queueAgentMessage: (input) => agents.queueMessage(input),
       removeQueuedMessage: (...args) => agents.removeQueued(...args),
+      stopSubSession: (task) => agents.stopSubSession(task),
       startNextQueued: (scopeId, conversationId, workspaceId, follows) =>
         agents.startNextQueued(scopeId, conversationId, canStartAgent, workspaceId, follows),
       sendQueuedNow: (scopeId, conversationId, queuedId, workspaceId) =>

@@ -234,7 +234,8 @@ export function foldSession(
     return {
       runId: event.runId,
       requests: [],
-      prompt: clip(event.text.trim(), textLimit),
+      // A sub-session's report starts a turn; what the person asked stays the card's words.
+      prompt: event.delegate ? base.prompt : clip(event.text.trim(), textLimit),
       startedAt: now,
       changedAt: now,
       subAgents: [],

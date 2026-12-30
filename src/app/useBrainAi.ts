@@ -5,8 +5,9 @@ import {
   lastIndex,
   withRequests,
   type QueuedMessage,
+  type SubSession,
 } from '../domain/conversation';
-import { requestEnded, runTasks } from '../domain/agent-log';
+import { requestEnded, runTasks, type RunTask } from '../domain/agent-log';
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 
@@ -21,6 +22,8 @@ export interface BrainAi {
   access?: AgentAccess;
   events: AgentEvent[];
   queued: QueuedMessage[];
+  /** The conversation's sub-sessions at work now, or ended and not yet reported (ADR 114). */
+  subSessions: SubSession[];
   /** Instructions waiting across the owner's conversations. */
   pending: number;
   running: boolean;
@@ -46,6 +49,7 @@ export function useBrainAi(
   const [state, setState] = useState<BrainAi>({
     events: [],
     queued: [],
+    subSessions: [],
     pending: 0,
     running: false,
     ready: false,
@@ -103,6 +107,7 @@ export function useBrainAi(
             .filter((event) => !event.redone)
             .slice(-120),
           queued: value.queued,
+          subSessions: value.subSessions ?? [],
           pending: value.pending,
           running: !!value.activeRunId,
           ready: true,
@@ -114,6 +119,11 @@ export function useBrainAi(
       (error) => current && setState((previous) => ({ ...previous, error: errorText(error) })),
     );
     const stop = hostEvents.onEvent((event) => {
+      if (event.type === 'subSessions') {
+        if (event.conversationId === shown)
+          setState((previous) => ({ ...previous, subSessions: event.subSessions }));
+        return;
+      }
       if (event.type !== 'agent') return;
       const incoming = event.event;
       if (incoming.scopeId !== scopeId) return;
@@ -157,22 +167,19 @@ export function openRequest(ai: BrainAi) {
   return undefined;
 }
 
-/** The person's latest instruction and how the run it started went. */
+/**
+ * The person's latest instruction and how the work it started went: its own run, and the
+ * turns irori started since to read a sub-session's report (ADR 114), which go on from it.
+ */
 export function lastRun(ai: BrainAi) {
-  const request = ai.events[lastIndex(ai.events, (event) => event.role === 'user')];
-  const done = request && ai.events[lastIndex(ai.events, (event) => event.runId === request.runId)];
-  const said =
-    request &&
-    ai.events[
-      lastIndex(
-        ai.events,
-        (event) => event.runId === request.runId && event.type === 'text' && event.role !== 'user',
-      )
-    ];
+  const at = lastIndex(ai.events, (event) => event.role === 'user' && !event.delegate);
+  const since = at < 0 ? [] : ai.events.slice(at);
+  const last = since.at(-1);
+  const said = since[lastIndex(since, (event) => event.type === 'text' && event.role !== 'user')];
   return {
-    request: request?.text,
+    request: since[0]?.text,
     answer: said?.text,
-    outcome: done?.type === 'done' ? done.outcome : undefined,
+    outcome: last?.type === 'done' ? last.outcome : undefined,
   };
 }
 
@@ -192,12 +199,23 @@ export function latestRun(ai: BrainAi) {
   return last ? { runId: last.runId, active: ai.running } : undefined;
 }
 
-/** The irori agent's hand-offs still under way in a conversation, for the map's lines. */
-export function openTasks(ai: BrainAi) {
+/**
+ * The irori agent's hand-offs still under way in a conversation, for the map's lines:
+ * its sub-sessions at work, which outlive the turn that handed them (ADR 114), and
+ * those its turn in progress waits for.
+ */
+export function openTasks(ai: BrainAi): RunTask[] {
   const run = latestRun(ai);
-  return run && run.active
-    ? runTasks(ai.events, run.runId, true).filter(
-        (task) => task.state === 'working' || task.state === 'waiting',
-      )
-    : [];
+  return [
+    ...ai.subSessions
+      .filter((sub) => sub.state === 'working' || sub.state === 'waiting')
+      .map(({ task, ...sub }) => ({ id: task, ...sub })),
+    ...(run && run.active
+      ? runTasks(ai.events, run.runId, true, undefined, ai.subSessions).filter(
+          (task) =>
+            (task.state === 'working' || task.state === 'waiting') &&
+            !ai.subSessions.some((sub) => sub.task === task.id),
+        )
+      : []),
+  ];
 }

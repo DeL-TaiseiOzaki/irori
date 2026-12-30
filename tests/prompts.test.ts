@@ -183,15 +183,57 @@ test('The irori agent hands vaults with irori call on every CLI, and hears each 
   assert.match(handed, /vault agent "vault-lab", its agent: "Papers and reading notes\."/);
   assert.match(handed, /irori call <vault agent or vault name> "<task>"/);
   assert.match(handed, /Not your CLI's own sub-agents/);
-  // One task at a time per vault, and different vaults at once.
-  assert.match(handed, /one task at a time to a vault/);
+  // A person's turn does not wait (ADR 114): the vault agent is a sub-session of the
+  // conversation, and its report comes later as a message from irori.
+  assert.match(handed, /as a sub-session of this conversation and answers at once/);
+  assert.match(handed, /a message from irori that begins "irori: the report of "/);
+  assert.match(handed, /do not wait or look for it/);
+  assert.match(handed, /A vault works on one task of this conversation at a time/);
   assert.match(handed, /Different vaults can work at once/);
+  assert.doesNotMatch(handed, /waits until it finishes/);
   // In one call, since a CLI may run shell commands one after another (ADR 094).
   assert.match(
     handed,
     /in one call, each vault followed by its task in quotes, irori call <vault> "<task>" <vault> "<task>"/,
   );
-  assert.match(handed, /Calls in separate commands may run one after another\./);
+  // A routine's step or an external tool's job is one turn, which waits for its reports.
+  const waiting = prompts.brainsCommandPreamble(
+    [{ name: 'Lab', agent: 'vault-lab', root: '/kb/lab' }],
+    [],
+    undefined,
+    true,
+  );
+  assert.match(waiting, /waits until it finishes, however long that takes, and prints its report/);
+  assert.match(waiting, /one task at a time to a vault/);
+  assert.match(waiting, /Calls in separate commands may run one after another\./);
+  assert.doesNotMatch(waiting, /sub-session/);
+  // The report is the whole request of a turn irori starts; views read the vault agent's words.
+  const report = prompts.subSessionReport(
+    'Lab',
+    'Tidy the inbox.',
+    'reported',
+    'Done.\n\nTwo notes.',
+  );
+  assert.match(
+    report,
+    /^irori: the report of Lab, the sub-session you handed "Tidy the inbox\."\. It finished\./,
+  );
+  assert.match(report, /The person did not send this message/);
+  assert.deepEqual(prompts.reportParts(report)?.report, 'Done.\n\nTwo notes.');
+  assert.equal(prompts.reportParts(report)!.preamble + prompts.reportParts(report)!.report, report);
+  assert.match(
+    prompts.subSessionReport('Lab', 'Tidy.', 'stopped', ''),
+    /The person stopped it before it finished: do not hand that task again unless they ask\.[^]*There is no report\.$/,
+  );
+  assert.match(
+    prompts.subSessionReport('Lab', 'Tidy.', 'failed', 'Fixture provider error'),
+    /It did not finish: hand the task again only if you can tell what to change\.[^]*Fixture provider error$/,
+  );
+  assert.equal(prompts.reportParts('Please read: irori: the report of Lab'), undefined);
+  assert.match(
+    prompts.handedLater(['Lab', 'Notes']),
+    /^Handed to Lab\.[^]*\nHanded to Notes\.[^]*\nYou do not wait\./,
+  );
   assert.doesNotMatch(handed, /sub-agent "|spawn_agent|task tool/);
   // The command's own help and refusal say the same: no CLI is left out (ADR 050).
   const help = prompts.iroriCommandHelp('/kb');
