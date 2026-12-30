@@ -241,6 +241,10 @@
   color: var(--tx);
   font-weight: 500;
 }
+/* Drawn inside the row: the arrow keys bring rows to the edge that clips the list. */
+.chrome .tree-row:focus-visible {
+  outline-offset: calc(-1 * var(--focus-outline-width));
+}
 .tree-row.muted {
   color: var(--tx-3);
 }

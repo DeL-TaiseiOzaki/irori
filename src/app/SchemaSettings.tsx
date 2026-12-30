@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { Document, Entry, Space } from '../domain/types';
 import { t } from '../domain/i18n';
 import { kindWord } from '../domain/layers';
@@ -41,6 +41,7 @@ import { Crumbs } from './NoteBar';
 import { StageView } from './StageView';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
+import { useRowKeys } from './useRowKeys';
 import { useSchemaDrafts, type SchemaDrafts, type SchemaWords } from './schema-drafts';
 import { Button, NONE } from './controls';
 import './schema-settings.css';
@@ -134,6 +135,13 @@ function DraftDot() {
       <span className="sr-only">{label}</span>
     </span>
   );
+}
+
+/** One kind's heading and rows, the rows one Tab stop as the other layers' trees are. */
+function RowGroup(props: ComponentProps<'div'>) {
+  const group = useRef<HTMLDivElement>(null);
+  const { handlers } = useRowKeys(group);
+  return <div {...props} {...handlers} ref={group} />;
 }
 
 /** The Schema section as settings: what the agent reads, grouped by what it is. */
@@ -263,7 +271,7 @@ export function SchemaList({
   return (
     <div className="schema-list">
       {groups.map((group) => (
-        <div
+        <RowGroup
           key={group.kind}
           className="schema-group"
           role="group"
@@ -356,7 +364,7 @@ export function SchemaList({
             );
           })}
           {group.note && <small className="tree-empty">{group.note}</small>}
-        </div>
+        </RowGroup>
       ))}
     </div>
   );

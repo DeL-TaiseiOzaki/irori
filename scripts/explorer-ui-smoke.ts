@@ -99,6 +99,8 @@ try {
   expect(await readFile(path.join(root, 'main.py'), 'utf8')).toBe('print(42)');
   await createFile('Makefile', '');
   await expect(row(knowledge, 'Makefile')).toHaveAttribute('aria-current', 'page');
+  // A tree not entered yet takes Tab at the file on show.
+  await expect(knowledge.locator('.tree-row[tabindex="0"]')).toHaveText('Makefile');
   // Code beside the knowledge folder leaves the vault's home listing the folder's notes.
   // A note beside it, as an opened folder of notes has, keeps the root's entries there,
   // with the folder among them, as the tree shows them (#883).
@@ -253,10 +255,120 @@ try {
   await expect(row(knowledge, 'table.csv')).toBeVisible();
   await page.evaluate(() => delete (navigator as unknown as { platform?: string }).platform);
 
-  // Schema's files and folders are renamed in place too; `.irori` keeps its name.
+  // Tab stops once at each list of rows, however many it holds, and once more at the
+  // actions of that row.
   const schema = panel.getByRole('region', { name: 'Schema', exact: true });
+  const tabStops = async () => {
+    const stops: { list: number; kind: string }[] = [];
+    await panel.locator('.brain-home-link').focus();
+    for (;;) {
+      const stop = await page.evaluate(() => {
+        const at = document.activeElement!;
+        if (!at.closest('.brain-panel')) return undefined;
+        const lists = [
+          ...document.querySelectorAll('.brain-panel :is(.schema-group, .tree:not(.tree .tree))'),
+        ].filter((list) => list.querySelector('.tree-row'));
+        return {
+          list: lists.findIndex((list) => list.contains(at)),
+          kind: at.matches('.tree-row') ? 'row' : at.matches('.tree-action') ? 'action' : 'control',
+        };
+      });
+      if (!stop) return stops;
+      stops.push(stop);
+      expect(stops.length).toBeLessThan(100);
+      await page.keyboard.press('Tab');
+    }
+  };
+  const expectOneStopEach = async (lists: number) => {
+    const rows = await panel.locator('.tree-row').count();
+    const stops = await tabStops();
+    const at = (kind: string) => stops.filter((stop) => stop.kind === kind).map(({ list }) => list);
+    console.log(`Explorer: ${stops.length} Tab stops, ${rows} rows in ${lists} lists`);
+    expect(at('row')).toEqual([...Array(lists).keys()]);
+    expect(new Set(at('action')).size).toBe(at('action').length);
+    expect(rows).toBeGreaterThan(lists);
+  };
+  const focusedEntry = () =>
+    page.evaluate(() => (document.activeElement as HTMLElement).dataset.entry);
+  // The arrows reach every row on screen, across the levels, and stay at the ends.
+  const expectArrowsReachAll = async (region: typeof knowledge) => {
+    const shown = await region
+      .locator('.tree-row')
+      .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.entry));
+    await page.keyboard.press('Home');
+    for (const entry of shown) {
+      expect(await focusedEntry()).toBe(entry);
+      await page.keyboard.press('ArrowDown');
+    }
+    expect(await focusedEntry()).toBe(shown.at(-1));
+    for (const entry of [...shown].reverse()) {
+      expect(await focusedEntry()).toBe(entry);
+      await page.keyboard.press('ArrowUp');
+    }
+    expect(await focusedEntry()).toBe(shown[0]);
+    await page.keyboard.press('End');
+    expect(await focusedEntry()).toBe(shown.at(-1));
+  };
+  // Schema as settings holds a list for each kind that has rows.
+  await mkdir(path.join(root, '.claude/rules'), { recursive: true });
+  for (const name of ['first', 'second'])
+    await writeFile(path.join(root, `.claude/rules/${name}.md`), `# ${name}\n`);
+  await expect(row(schema, 'second.md')).toBeVisible();
+  await expect(row(contents, '共有')).toBeVisible();
+  await expectOneStopEach(5);
+  await row(schema, 'first.md').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(row(schema, 'second.md')).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(row(schema, 'first.md')).toBeFocused();
+  await rm(path.join(root, '.claude'), { recursive: true });
+  await expect(row(schema, 'first.md')).toHaveCount(0);
+
+  await row(knowledge, 'topics').focus();
+  await expectArrowsReachAll(knowledge);
+  // Left closes an open folder and then goes to the one above; Right opens it and then
+  // goes to its first row. A file has nothing to open.
+  await row(knowledge, '話題').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(row(knowledge, '話題')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(knowledge, 'topics')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(knowledge, 'topics')).toHaveAttribute('aria-expanded', 'false');
+  await expect(row(knowledge, '話題')).toHaveCount(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(knowledge, 'Knowledge_Base')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  expect(path.dirname((await focusedEntry())!)).toBe('Knowledge_Base');
+  await row(knowledge, 'topics').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(row(knowledge, '話題')).toBeVisible();
+  await expect(row(knowledge, 'topics')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  expect(path.dirname((await focusedEntry())!)).toBe('Knowledge_Base/topics');
+  // Enter and Space still press a row.
+  await row(knowledge, 'topics').focus();
+  await page.keyboard.press('Enter');
+  await expect(row(knowledge, 'topics')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Space');
+  await expect(row(knowledge, 'topics')).toHaveAttribute('aria-expanded', 'true');
+  // Tab goes from the row to its own actions and then out of the tree, and back.
+  await page.keyboard.press('Tab');
+  const topicsActions = knowledge.getByRole('button', { name: 'topics の操作', exact: true });
+  await expect(topicsActions).toBeFocused();
+  await expect(topicsActions).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement!.closest('.tree-item'))).toBe(false);
+  await page.keyboard.press('Shift+Tab');
+  await expect(topicsActions).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(row(knowledge, 'topics')).toBeFocused();
+
+  // Schema's files and folders are renamed in place too; `.irori` keeps its name.
   await schema.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
   await expect(row(schema, 'AGENTS.md')).toBeVisible();
+  // Without the file on show among its rows, a tree takes Tab at the first.
+  await expect(schema.locator('.tree-row').first()).toHaveAttribute('tabindex', '0');
   await row(schema, 'AGENTS.md').click({ button: 'right' });
   await menuItem('名前を変更').click();
   await expect(nameField('AGENTS.md')).toBeFocused();
@@ -280,6 +392,10 @@ try {
   await page.keyboard.press('Enter');
   await expect(row(schema, 'review-skill')).toBeVisible();
   expect(await readdir(path.join(root, '.agents/skills'))).toEqual(['review-skill']);
+  // Schema's files are one tree as the other layers are.
+  await expectOneStopEach(3);
+  await row(schema, 'skills').focus();
+  await expectArrowsReachAll(schema);
   // The Delete key sends a Schema folder to the system trash.
   await row(schema, 'review-skill').focus();
   await page.keyboard.press('Delete');
