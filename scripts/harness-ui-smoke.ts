@@ -468,10 +468,8 @@ try {
   // A price is no formula.
   await expect(typeset).toContainText('費用は $5 から $10 です。');
   await expect(typeset.locator('table .katex')).toHaveCount(1);
-  // The vault's file is drawn; one that is not there and one on the web are only links.
+  // A figure that is not there and one on the web are only links.
   const figure = typeset.locator('.reply-image');
-  await expect(figure.locator('img')).toHaveCount(1);
-  await expect(figure.locator('img')).toHaveJSProperty('naturalWidth', 1);
   await expect(typeset.locator('.message-image')).toHaveText(['ない図', '外部の図']);
   await expect(typeset.getByRole('link', { name: '外部の図' })).toHaveAttribute(
     'href',
@@ -495,6 +493,11 @@ try {
     '- lr = 0.01\n+ lr = 0.001',
   );
   await page.screenshot({ path: 'test-results/irori-typeset-reply.png' });
+  // The vault's file is drawn once it is on show. Whether the end of the reply leaves it there
+  // is a matter of a few pixels of layout, so it is brought there.
+  await figure.scrollIntoViewIfNeeded();
+  await expect(figure.locator('img')).toHaveCount(1);
+  await expect(figure.locator('img')).toHaveJSProperty('naturalWidth', 1);
   await figure.getByRole('button').click();
   await expect(page.locator('.image-view img')).toBeVisible();
   await page.getByRole('button', { name: 'note', exact: true }).click();
