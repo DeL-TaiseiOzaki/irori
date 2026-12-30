@@ -2211,6 +2211,10 @@ function App() {
         if (event.scopeId === current.current.doc?.scopeId) void reconcileNow.current();
       } else if (event.type === 'windows') {
         void host.otherWindows().then(setOtherTabs).catch(report);
+      } else if (event.type === 'providers') {
+        // A CLI the settings installed or updated is offered, with its version, at once,
+        // whatever is still being done to another.
+        void host.agents().then(setInfos).catch(report);
       } else if (event.type === 'tabOver') {
         const name = event.name ?? '';
         const index = event.x === undefined ? undefined : stripIndexAt(event.x);

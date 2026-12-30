@@ -11,7 +11,7 @@ If it was already installed, record the error and the app version (**Settings �
 
 ## AI is unavailable
 
-Check that the chosen CLI starts from a terminal and is authenticated. The CLIs irori found, with their versions, are under **CLIs on this device** in **Settings → Agents → Shared**. irori uses that CLI; installing the app does not install it for you.
+Check that the chosen CLI starts from a terminal and is authenticated. The CLIs irori found, with their versions, are under **CLIs on this device** in **Settings → Agents → Shared**; one that is not found can be installed there with **Install**. irori uses that CLI and its sign-in; installing the app does not install the CLI or sign in to it for you. If **Install** or **Update** fails, the program's own message is under **Details** below the row, and the command in the button's hint shows the same in a terminal.
 
 Answer any permission request or question waiting in the panel. Use **Resume sending** if the queue is paused. See [AI agents](agents.md) for model and access settings, and [conversations](conversations.md) for resume conditions.
 

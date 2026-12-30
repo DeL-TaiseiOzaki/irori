@@ -5,6 +5,8 @@ amended on 2026-12-11 for 0.3.44 (the model and level are each conversation's).
 Decisions 2 and 5 amended for 0.3.49 after [vault lanes](089-vault-lanes.md).
 Builds on [ADR 053](053-priority-and-colour-roles.md) (one subject per screen)
 and [ADR 057](057-settings-by-part.md) (the settings, one part at a time).
+Decision 6's list of the CLIs gains a button per CLI in 0.3.105, to install or
+update it ([ADR 115](115-the-clis-are-kept-from-the-settings.md)).
 
 ## Context
 

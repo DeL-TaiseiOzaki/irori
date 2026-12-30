@@ -67,7 +67,16 @@ Under **Shared → Access for new vault agent conversations**, choose **Standard
 
 **The irori agent always has full access**, including in routines. With full access the agent can run commands and change files without asking, with all the permissions of your user account. Vault agent routine steps use the access selected for each step.
 
-Open **Shared Schema** for the instructions, skills, rules and hooks available to all agents ([Schema settings](schema.md)). **CLIs on this device** shows each CLI's version or reports that it could not be found.
+Open **Shared Schema** for the instructions, skills, rules and hooks available to all agents ([Schema settings](schema.md)).
+
+**CLIs on this device** lists Codex, Claude Code and the Antigravity CLI, each with its version or as not found, and one button:
+
+- **Install**, on a CLI that is not found, runs the installer its vendor publishes, the same one the vendor's website gives for a terminal. The CLI lands where that installer puts it (`~/.local/bin` on macOS and Linux), so a terminal finds the same one. irori keeps no copy of its own. On Windows, Claude Code's installer puts it in `%USERPROFILE%\.local\bin` without adding that folder to your Path: irori looks there too, and a terminal outside irori finds it once the folder is on your Path.
+- **Update**, on a CLI that is found, runs the CLI's own update (`claude update`, `codex update`, `agy update`). A CLI that npm installed is updated with npm, and one that Homebrew installed with `brew`.
+
+Hold the pointer over a button to see the command it runs. While it works the button says so, and the other CLIs' buttons stay available. When an update ends, the row says whether the version changed. If the installer or the update fails, its own message is under **Details** below the row. A CLI that is installed but does not start reads **Does not start** and is offered **Update**. Quitting irori while an installer or an update runs asks first.
+
+A CLI that WinGet or the system's package manager (apt, dnf, apk) keeps, or that is in a folder your account may not change, has no **Update** button. Update it the way it was installed. Signing in to a CLI is still done in a terminal.
 
 Choose an **irori agent Schema folder** for each workspace. New agent terminals also open there. Choose where to keep temporary files with **Work in** in [irori mode](irori-mode.md).
 

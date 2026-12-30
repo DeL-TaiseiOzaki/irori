@@ -275,7 +275,7 @@ try {
   await expect(sheet.getByRole('heading', { name: 'この端末の CLI', exact: true })).toBeVisible();
   for (const name of ['Codex', 'Claude Code', 'Antigravity CLI'])
     await expect(sheet.getByText(name, { exact: true })).toBeVisible();
-  await expect(sheet.getByText(/^(使えます|未検出)$/)).toHaveCount(agentIds.length);
+  await expect(sheet.getByText(/^(使えます|未検出|起動できません)$/)).toHaveCount(agentIds.length);
   await close();
   await run.access('full-access');
   await expect(run.button).toContainText('フルアクセス');

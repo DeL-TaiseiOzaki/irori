@@ -29,6 +29,20 @@ test('Windows child processes retain native Path spelling and provider configura
   assert(agentEnv({ PATH: '/custom/bin' }, 'linux').PATH?.startsWith('/custom/bin:'));
 });
 
+test('Windows looks last in the person’s .local\\bin, where Claude Code’s installer puts it', () => {
+  const home = 'C:\\Users\\User';
+  assert.equal(
+    agentEnv({ Path: 'C:\\Windows\\System32', USERPROFILE: home }, 'win32').Path,
+    'C:\\Windows\\System32;C:\\Users\\User\\.local\\bin',
+  );
+  // Already there, however it is written: nothing is repeated or moved.
+  const there = 'c:\\users\\user\\.LOCAL\\bin\\;C:\\Windows\\System32';
+  assert.equal(agentEnv({ Path: there, UserProfile: home }, 'win32').Path, there);
+  // No home folder, or one that is no place: the Path as it is, and none where there was none.
+  assert.equal(agentEnv({ Path: 'C:\\bin', USERPROFILE: 'Users' }, 'win32').Path, 'C:\\bin');
+  assert.equal(agentEnv({ USERPROFILE: home }, 'win32').Path, undefined);
+});
+
 test('a bare command is found on the search path alone, never in the working folder', async (t) => {
   const { mkdtemp, mkdir, writeFile, chmod, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
