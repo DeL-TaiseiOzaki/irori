@@ -86,11 +86,12 @@ The owner has not confirmed these. Numbers are those of the prototype's notes
 
 - (3) `Workspace` stays a choice of 作業の中心. That task's Sandbox is in the
   workspace's work place, in no vault, with the same life.
-- (4) A session joins a task from the task (**セッションを追加**) or by moving a
-  session without a task onto one.
+- (4) A session joins a task from the **+** beside the conversation's tabs,
+  which are the task's sessions, or by dragging a session without a task onto
+  the task in the home's list.
 - (7) The reminder comes two days before, where sessions that need the person
-  are listed and in the Sandbox's frame, and offers to close, to extend, or to
-  let it go.
+  are listed and in the Sandbox's frame, and offers to extend. Opening it shows
+  the Sandbox, where the task can be closed.
 - (8) ADR 097 decision 7 keeps checking a reply for temporary paths and asks for
   a correction, but no longer protects the folder: deletion has no exception.
   What still stops a deletion is only what guards against deleting the wrong

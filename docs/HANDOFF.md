@@ -33,14 +33,16 @@ requests are on GitHub and are not listed here.
   ADR 088 D3 decides (#885). Each can be changed on its own. Still undecided:
   where the first new note goes in an opened notes folder (#883).
 
-- **Session-centric screens, tasks and the Sandbox** (interview of 2026-12-29):
+- **Session-centric screens, tasks and the Sandbox** (interview of 2026-12-29,
+  the owner's reading of the prototype on 2026-12-30):
   [ADR 112](decisions/112-a-task-holds-sessions-and-one-sandbox.md),
   [113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md) and
   [114](decisions/114-a-hand-off-and-a-routine-do-not-wait.md) are drafts of
   what the owner answered, and nothing is built. Each lists under "Assumed, to
   confirm" what the owner has not confirmed; the
   [prototype](prototypes/session-centric/index.html) marks the same points 仮
-  with the same numbers. Waiting for the owner to correct them.
+  with the same numbers once its 仮 button is pressed. Waiting for the owner
+  to correct them.
 
 - **What notes should gain next** (asked 2026-12-26): of what Notion has and
   irori's notes lack, text colour, columns, a page cover, and table or board

@@ -2,212 +2,453 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>irori · セッション中心の 3 画面(試作)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>irori: session-centric screens (prototype)</title>
+<!-- A click-through picture for the session-centric plan (irori ADR drafts 112-114).
+     Made-up data, no agent, nothing saved. It is not irori's code. -->
 <style>
-/* Values are irori's own tokens (src/app/tokens.css, astryx-tokens.css, hearth theme),
-   written out so that this page needs no other file. */
+/* Sizes, colours and class names follow irori's own style sheets on main (0.3.102):
+   tokens.css and astryx-tokens.css (hearth theme), shell.css, brain-panel.css,
+   agent-panel.css, session-board.css, startup.css. They are written out here so
+   that this page needs no other file. */
 :root{
-  --bg:#1b1b1b; --raised:#262626; --raised-2:#303030; --hair:#ffffff1a; --hair-3:#525252;
-  --tx:#fff; --tx-2:#9e9e9e; --solid:#f1f1f1; --on-solid:#111; --brand:#e06d26;
-  --act-soft:#474747;
+  --bg:#1b1b1b; --panel:#1b1b1b; --raised:#262626; --raised-2:#303030; --field:#262626;
+  --hair:#ffffff1a; --hair-2:#525252b8; --hair-3:#525252;
+  --tx:#fff; --tx-2:#9e9e9e; --tx-3:#9e9e9e; --solid:#f1f1f1; --on-solid:#111; --brand:#e06d26;
+  --act:#f1f1f1; --act-soft:#474747; --act-line:#f1f1f175; --run:#9e9e9e;
   --attn:#ffce2f; --attn-tx:#eec448; --attn-soft:#e2b6233d; --attn-line:#c29900;
   --danger-tx:#ffaea7; --danger-soft:#ff98903d; --danger-line:#fa6762;
-  --schema:#eaacf8; --cont:#90d7c8; --ok:#90ca90;
-  --stage:#fff; --stage-2:#f1f1f1; --ink:#000; --ink-2:#474747; --rule:#00000014; --rule-2:#d4d4d4;
+  --schema:#eaacf8; --know:#fff; --cont:#90d7c8;
+  --stage:#fff; --stage-2:#f1f1f1; --ink:#000; --ink-2:#474747; --ink-3:#777; --rule:#00000014;
+  --chip:#ffffff1a; --chip-2:#474747; --composer:#262626; --hover:#ffffff0d;
+  --r-inner:6px; --r-el:10px; --r-box:12px; --r-chat:28px;
+  --pop:0 12px 32px #0008, 0 0 0 1px #ffffff14; --low:0 1px 2px #0005, 0 0 0 1px #ffffff12;
   --note:#a1caff;
-  --font:'Figtree','Noto Sans JP','Noto Sans CJK JP','Hiragino Sans','Yu Gothic UI',Meiryo,system-ui,sans-serif;
-  --mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --font-ui:'Figtree','Noto Sans JP','Noto Sans CJK JP','Hiragino Sans','Yu Gothic UI',Meiryo,system-ui,sans-serif;
+  --font-jp:'Noto Sans JP','Noto Sans CJK JP','Hiragino Sans','Yu Gothic UI',Meiryo,'Figtree',sans-serif;
+  --font-mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--tx);font:13px/1.5 var(--font);display:grid;grid-template-rows:auto 1fr;min-width:1040px;overflow:hidden}
+body{background:var(--bg);color:var(--tx);font:13px/1.5 var(--font-ui);min-width:1000px;overflow:hidden;color-scheme:dark}
 button,select,textarea,input{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
-button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--solid);outline-offset:1px}
-h1,h2,h3,p{margin:0}
-h2{font-size:11px;font-weight:600;color:var(--tx-2);letter-spacing:.04em}
-code{font-family:var(--mono);font-size:12px}
-.muted{color:var(--tx-2)}
+select{cursor:pointer}
+textarea{background:none;border:0;outline:0}
+:focus-visible{outline:2px solid var(--solid);outline-offset:1px}
+h1,h2,h3,h4,p,ul{margin:0}
+.ui-icon{flex:none;display:block}
 .sp{flex:1}
-.row{display:flex;align-items:center;gap:8px}
-.btn{height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--hair-3);background:var(--raised);white-space:nowrap}
-.btn:hover{background:var(--raised-2)}
-.btn.solid{background:var(--solid);color:var(--on-solid);border-color:var(--solid);font-weight:600}
-.btn.solid:disabled{opacity:.4;cursor:default}
-.btn.ghost{border-color:transparent;background:none;color:var(--tx-2)}
-.btn.ghost:hover{background:var(--raised-2);color:var(--tx)}
-.btn.sm{height:24px;padding:0 8px;font-size:12px;border-radius:6px}
-.btn.danger{color:var(--danger-tx);border-color:var(--danger-line)}
-.sel{height:28px;border-radius:8px;border:1px solid var(--hair-3);background:var(--raised);padding:0 6px;max-width:100%}
-.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;background:var(--raised-2);font-size:12px;white-space:nowrap}
-.chip.label{border:1px solid var(--hair-3);background:none;color:var(--tx-2);height:18px;padding:0 6px;font-size:11px}
-.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--tx-2)}
-.dot.attn{background:var(--attn)}
-.dot.fail{background:var(--danger-tx)}
-.dot.run{background:none;border:2px solid var(--tx-2);border-top-color:transparent;width:10px;height:10px;animation:spin 1s linear infinite}
+.filename{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+time{flex:none;font-size:11.5px;color:var(--tx-3);white-space:nowrap}
+@keyframes blink{50%{opacity:.35}}
 @keyframes spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.dot.run{animation:none;border-top-color:var(--tx-2);border-style:dotted}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 
-/* a vault's mark: an octagon and three lamps, Schema, Knowledge, Contents (ADR 078) */
-.vt{display:inline-flex;flex-direction:column;align-items:center;gap:3px;flex:none}
-.tile{display:grid;place-items:center;width:28px;height:28px;font-size:12px;font-weight:700;
-  clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)}
-.tile.s{width:18px;height:18px;font-size:9px}
-.lamps{display:flex;gap:3px}
-.lamps i{width:5px;height:5px;border-radius:50%;border:1px solid var(--tx-2)}
-.lamps i.on{background:var(--tx-2)}
-.t-ai{background:#253c5a;color:#a1caff}.t-koke{background:#2b422b;color:#90ca90}.t-seiji{background:#28413c;color:#90d7c8}
-.t-fuji{background:#4a2f51;color:#eaacf8}.t-sakura{background:#572b3d;color:#ffa9ca}.t-suna{background:#453a1c;color:#eec448}
+.app{height:100vh;display:flex;flex-direction:column}
+#app{flex:1;min-height:0;display:flex;flex-direction:column}
 
-/* the strip of workspace tabs along the top (ADR 037) */
-.strip{display:flex;align-items:center;gap:4px;height:40px;padding:0 10px;border-bottom:1px solid var(--hair)}
-.mark{width:18px;height:18px;border-radius:5px;background:var(--brand);flex:none}
-.tab{height:28px;padding:0 12px;border-radius:8px;color:var(--tx-2);display:flex;align-items:center;gap:6px}
-.tab:hover{background:var(--raised)}
-.tab[aria-current=page]{background:var(--raised-2);color:var(--tx)}
-.proto{font-size:11px;color:var(--tx-2);border:1px dashed var(--hair-3);border-radius:6px;padding:1px 6px}
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:var(--r-el);background:var(--chip);font-size:13px;font-weight:600;white-space:nowrap}
+.btn:hover{background:var(--chip-2)}
+.btn.sm{height:26px;padding:0 10px;font-size:12px}
+.btn.primary{background:var(--solid);color:var(--on-solid)}
+.btn.primary:hover{background:#fff}
+.btn.danger{color:var(--danger-tx)}
+.btn:disabled{opacity:.4;cursor:default}
+.text-btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:var(--r-el);color:var(--tx-2);font-size:12.5px;font-weight:500;white-space:nowrap}
+.text-btn:hover{background:var(--hover);color:var(--tx)}
+.icon-btn{flex:none;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:var(--r-inner);color:var(--tx-3)}
+.icon-btn:hover{background:var(--raised-2);color:var(--tx)}
+.field{height:30px;padding:0 10px;border-radius:var(--r-el);border:0;background:var(--bg);box-shadow:inset 0 0 0 1px var(--hair-2);min-width:0}
+.field.num{width:64px}
+select.field{padding-right:6px}
 
-/* notes of this prototype, never part of the product */
-.annot{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:4px;border:1px dashed var(--note);color:var(--note);font-size:10px;font-weight:600;vertical-align:middle;white-space:nowrap}
-body.clean .annot{display:none}
-
-#app{min-height:0;display:grid}
-.pane{background:var(--raised);border:1px solid var(--hair);border-radius:12px;min-height:0;min-width:0;display:flex;flex-direction:column}
-.pane>header,.col section>header{display:flex;align-items:center;gap:8px;padding:10px 12px 6px;min-height:40px}
-.scroll{overflow:auto;min-height:0;flex:1}
-
-/* 1: home */
-.home{display:grid;grid-template-columns:minmax(320px,2fr) 3fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;padding:12px;min-height:0}
-.home .new{grid-row:1}.home .vaults{grid-row:2/4}.home .list{grid-column:2;grid-row:1/3}.home .bins{grid-column:2;grid-row:3}
-.composer{display:flex;flex-direction:column;gap:8px;padding:0 12px 12px;flex:1;min-height:0}
-.composer textarea{flex:1;min-height:64px;resize:none;background:var(--bg);border:1px solid var(--hair-3);border-radius:10px;padding:10px}
-.wsgroup{padding:4px 12px 10px}
-.wsgroup h3{font-size:12px;color:var(--tx-2);font-weight:600;display:flex;align-items:center;gap:8px;margin-bottom:6px}
-.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
-.vcard{display:flex;align-items:center;gap:8px;padding:8px;border-radius:10px;border:1px solid var(--hair);background:var(--bg);text-align:left;min-width:0}
-.vcard:hover{border-color:var(--hair-3)}
-.vcard[aria-pressed=true]{border-color:var(--solid);background:var(--raised-2)}
-.vcard b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vcard small{color:var(--tx-2);font-size:11px}
-.trow{display:flex;align-items:center;gap:8px;padding:7px 12px;border-top:1px solid var(--hair);min-height:40px;width:100%;text-align:left}
-.trow:hover{background:var(--raised-2)}
-.trow .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.trow.sess{padding-left:38px;min-height:34px}
-.trow.sess .name{font-weight:400}
-.trow .meta{color:var(--tx-2);font-size:11px;white-space:nowrap}
-.trow .acts{display:none;gap:4px}
-.trow:hover .acts,.trow:focus-within .acts{display:flex}
-.caret{width:16px;color:var(--tx-2);flex:none;text-align:center}
+/* a vault's mark: an octagon, its letter and a lamp each for Schema, Knowledge and Contents */
+.brain-tile{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;font-family:var(--font-jp);font-weight:700;line-height:1;isolation:isolate}
+.brain-tile.lamps{margin-bottom:calc(var(--lamp) + 5px)}
+.brain-tile>*{position:relative}
+.brain-tile>.brain-tile-shape{position:absolute;inset:0;width:100%;height:100%;overflow:visible;z-index:-1}
+.brain-tile-fill{fill:var(--tile)}
+.brain-tile-ring{fill:none;stroke:none;stroke-width:2px;vector-effect:non-scaling-stroke;transform-origin:50% 50%;transform:scale(1.22)}
+.brain-tile.active .brain-tile-ring{stroke:var(--solid)}
+.brain-tile>.brain-lamps{position:absolute;top:calc(100% + 5px);display:flex;gap:calc(var(--lamp)*.75)}
+.brain-lamps>i{width:var(--lamp);height:var(--lamp);border:1px solid var(--lamp-color);border-radius:50%}
+.brain-lamps>i.on{background:var(--lamp-color)}
 .tiles{display:flex;gap:3px;flex:none}
-.bins{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.bin{border:1px dashed var(--hair-3);border-radius:12px;padding:10px 12px;min-height:56px;background:var(--raised)}
-.bin.over{border-color:var(--solid);border-style:solid;background:var(--raised-2)}
-.bin ul{margin:6px 0 0;padding:0;list-style:none}
-.bin li{display:flex;align-items:center;gap:8px;padding:3px 0;color:var(--tx-2)}
 
-/* 2 and 3: the rail, the column, the dialogue, the right frame */
-.work{display:grid;gap:12px;padding:12px;min-height:0}
-.work.irori{grid-template-columns:52px 300px minmax(0,1fr)}
-.work.irori.right{grid-template-columns:52px 280px minmax(0,1fr) 340px}
-.work.vault{grid-template-columns:52px 230px minmax(0,1fr) 340px}
-.rail{align-items:center;padding:8px 0;gap:8px;overflow:hidden}
-.rail button{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;color:var(--tx-2)}
-.rail button:hover{background:var(--raised-2)}
-.rail button[aria-current=page]{background:var(--raised-2);outline:1px solid var(--hair-3);color:var(--tx)}
-.rail .badge{position:absolute;top:4px;right:4px}
-.hearth{width:22px;height:22px;border-radius:50%;border:2px solid currentColor;position:relative}
-.hearth::after{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--brand)}
-.col section{border-top:1px solid var(--hair);display:flex;flex-direction:column;min-height:0}
-.col section:first-child{border-top:0}
-.col section.need{flex:3}.col section.prop{flex:2}.col section.runn{flex:1.2}
-.card{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:10px;border:1px solid var(--hair);background:var(--bg);margin-bottom:6px}
-.card:hover{border-color:var(--hair-3)}
-.card.attn{border-color:var(--attn-line)}
-.card[aria-current=true]{outline:1px solid var(--solid)}
-.card .t{font-weight:600;display:flex;align-items:center;gap:6px}
-.card .t span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.card p{color:var(--tx-2);font-size:12px;margin-top:3px}
-.card .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
-.cards{padding:0 10px 4px}
-.empty{color:var(--tx-2);padding:8px 12px 14px;font-size:12px}
-.dlg header{border-bottom:1px solid var(--hair);padding-bottom:8px;flex-wrap:wrap}
-.dlg h1{font-size:14px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.stabs{display:flex;gap:4px;padding:6px 12px;border-bottom:1px solid var(--hair);align-items:center;flex-wrap:wrap}
-.stab{height:24px;padding:0 10px;border-radius:6px;color:var(--tx-2);font-size:12px;display:flex;align-items:center;gap:6px}
-.stab[aria-current=true]{background:var(--raised-2);color:var(--tx)}
-.msgs{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
-.msg{max-width:78%;padding:8px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--hair)}
-.msg.me{align-self:flex-end;background:var(--raised-2)}
-.msg.sys{align-self:center;max-width:92%;background:none;border:0;color:var(--tx-2);font-size:12px;padding:0;text-align:center}
-.msg.ask{border-color:var(--attn-line)}
-.msg .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
-.msg b.dest{color:var(--cont);font-weight:600}
-.send{border-top:1px solid var(--hair);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
-.send textarea{min-height:52px;resize:none;background:var(--bg);border:1px solid var(--hair-3);border-radius:10px;padding:8px 10px;width:100%}
-.tree{padding:0 6px 10px}
-.tree h3{font-size:11px;font-weight:600;padding:8px 6px 2px;display:flex;align-items:center;gap:6px}
-.tree h3.k{color:var(--tx)}.tree h3.c{color:var(--cont)}.tree h3.s{color:var(--schema)}
-.tree button{display:flex;align-items:center;gap:6px;width:100%;text-align:left;height:24px;border-radius:6px;padding-right:6px;white-space:nowrap;overflow:hidden}
-.tree button:hover{background:var(--raised-2)}
-.tree button[aria-current=true]{background:var(--act-soft)}
-.tree .dir{color:var(--tx-2);cursor:default}
-.tree .st{margin-left:auto;font-size:10px;color:var(--tx-2);flex:none}
-.rightf{display:grid;gap:12px;min-height:0;grid-template-rows:minmax(0,1fr)}
-.rightf.withfile{grid-template-rows:minmax(0,1.7fr) minmax(0,1fr)}
-.paper{background:var(--stage);color:var(--ink);border-radius:0 0 12px 12px;padding:16px 18px;font-size:13px}
-.paper h1{font-size:17px;margin-bottom:8px}
-.paper h2{font-size:13px;color:var(--ink);letter-spacing:0;margin:12px 0 4px}
-.paper p,.paper li{color:var(--ink-2)}
-.paper ul{margin:4px 0;padding-left:18px}
-.paper pre{background:var(--stage-2);border-radius:8px;padding:8px;font:12px/1.5 var(--mono);white-space:pre-wrap;margin:6px 0}
-.sbx .life{display:flex;align-items:center;gap:8px;padding:0 12px 8px;color:var(--tx-2);font-size:12px;flex-wrap:wrap}
-.sbx .life b{color:var(--tx)}
-.sbx .life.soon b{color:var(--attn-tx)}
-.frow{border-top:1px solid var(--hair);padding:7px 12px}
-.frow .n{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px}
-.frow .n button{text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.frow .n button:hover{text-decoration:underline}
-.frow .d{color:var(--tx-2);font-size:11px;margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.frow .d .to{color:var(--cont)}
-.frow .out{color:var(--ok);font-size:11px;margin-left:auto;white-space:nowrap}
-.sbx footer{border-top:1px solid var(--hair);padding:10px 12px;display:flex;gap:6px;flex-wrap:wrap}
+/* title bar and workspace tabs */
+.titlebar{height:37px;flex:none;display:flex;align-items:center;border-bottom:1px solid var(--hair);color:var(--tx-3);user-select:none}
+.titlebar-start{width:52px;flex:none;display:grid;place-items:center}
+.titlebar-menu,.titlebar-tool{width:30px;height:26px;display:grid;place-items:center;border-radius:var(--r-el);color:var(--tx-3)}
+.titlebar-menu:hover,.titlebar-tool:hover{background:var(--raised-2);color:var(--tx)}
+.titlebar-tool{margin-right:106px}
+.lane-tool{width:30px;height:26px;display:grid;place-items:center;border-radius:var(--r-el);color:var(--tx-3)}
+.lane-tool:hover{background:var(--raised-2);color:var(--tx)}
+.workspace-tabs{min-width:0;height:100%;flex:1;display:flex;align-items:center;gap:4px;padding:0 12px 0 4px;font-size:12.5px}
+.workspace-tab-list{min-width:0;display:flex;align-items:center;gap:2px}
+.workspace-tab{position:relative;height:26px;max-width:220px;display:flex;align-items:center;border-radius:var(--r-el);color:var(--tx-2)}
+.workspace-tab:hover{background:var(--hover);color:var(--tx)}
+.workspace-tab[data-current]{color:var(--tx)}
+.workspace-tab[data-current]::after{content:'';position:absolute;left:12px;right:12px;bottom:0;height:2px;border-radius:99px;background:var(--act)}
+.workspace-tab-name{height:100%;display:flex;align-items:center;gap:7px;padding:0 4px 0 12px;font-weight:500}
+.workspace-tab[data-current] .workspace-tab-name{font-weight:600}
+.workspace-tab-ai{width:7px;height:7px;flex:none;border-radius:50%;background:var(--run)}
+.workspace-tab-ai[data-ai=waiting]{background:var(--attn)}
+.workspace-tab-close{width:20px;height:20px;flex:none;display:grid;place-items:center;margin-right:4px;border-radius:var(--r-inner);color:var(--tx-3);opacity:0}
+.workspace-tab:hover .workspace-tab-close,.workspace-tab[data-current] .workspace-tab-close,.workspace-tab-close:focus-visible{opacity:1}
+.workspace-tab-add{width:26px;height:26px;margin-left:2px;display:grid;place-items:center;border-radius:var(--r-el);color:var(--tx-3)}
+.workspace-tab-close:hover,.workspace-tab-add:hover,.workspace-tab-add[aria-pressed=true]{background:var(--raised-2);color:var(--tx)}
+
+/* the rail */
+.app-body{flex:1;min-height:0;display:grid;grid-template-columns:auto minmax(0,1fr)}
+.rail{width:52px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0;border-right:1px solid var(--hair);min-height:0}
+.rail-vaults{flex:0 1 auto;min-height:0;align-self:stretch;display:flex;flex-direction:column;align-items:center;gap:4px;margin:-2px 0;padding:2px 0;overflow:hidden auto;scrollbar-width:none}
+.rail>:not(.rail-vaults,.rail-spacer),.rail-vaults>*{flex:none}
+.rail button{color:var(--tx-2)}
+.rail-button,.rail-home{width:36px;height:36px;border-radius:var(--r-el);display:flex;align-items:center;justify-content:center;position:relative}
+.rail-button:hover,.rail-home:hover{background:var(--hover);color:var(--tx)}
+.rail-overview[aria-current]{background:var(--act-soft);color:var(--brand)}
+.rail-slot{position:relative;width:100%;height:46px;display:flex;align-items:center;justify-content:center}
+.rail-slot.rail-tool{height:36px}
+.rail-home-slot+.rail-slot{height:44px;margin-top:4px}
+.rail-rule{width:20px;height:1px;background:var(--hair-2);margin:5px 0}
+.rail-brain{position:relative;display:flex;border-radius:var(--r-el)}
+.rail-brain:hover{filter:brightness(1.08)}
+.rail-bar{position:absolute;left:0;top:10px;width:2.5px;height:20px;border-radius:0 2px 2px 0;background:var(--solid)}
+.rail-dot{position:absolute;z-index:2;top:-3px;right:-3px;width:11px;height:11px;border-radius:50%;background:var(--attn);box-shadow:0 0 0 2px var(--bg)}
+.rail-run{position:absolute;z-index:2;top:-3px;right:-3px;width:11px;height:11px;border-radius:50%;border:2px solid var(--run);border-top-color:transparent;background:var(--bg);animation:spin 1.8s linear infinite}
+.rail-add-slot{margin-top:4px}
+.rail-add{width:36px;height:36px;border-radius:var(--r-el);border:1px dashed var(--hair-2);display:flex;align-items:center;justify-content:center;color:var(--tx-3)}
+.rail-add:hover{background:var(--raised);border-color:var(--hair-3);color:var(--tx)}
+.rail-spacer{flex:1}
+
+/* a screen beside the rail */
+.screen{min-width:0;min-height:0;display:flex;flex-direction:column}
+.lane-header{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 10px 0 12px;border-top:2px solid var(--lane,transparent);border-bottom:1px solid var(--hair)}
+.lane-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}
+.overview-header{flex:none;display:flex;align-items:center;gap:10px;height:46px;padding:0 8px 0 14px;border-bottom:1px solid var(--hair);white-space:nowrap}
+.overview-header h1{font-size:16px;font-weight:650}
+.overview-sub{font-size:12.5px;color:var(--tx-2)}
+.lane-parts{display:flex;align-items:center;gap:4px;margin-left:auto}
+.part-btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:var(--r-el);font-size:13px;font-weight:600;color:var(--tx-2)}
+.part-btn:hover{background:var(--hover);color:var(--tx)}
+.part-btn[aria-pressed=true]{background:var(--chip);color:var(--tx)}
+.lane-body{flex:1;min-height:0;display:flex;gap:1px;background:var(--hair)}
+.lane-part{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--panel)}
+.files-part{flex:0 0 240px}
+.board-part{flex:0 0 280px}
+.right-part{flex:0 0 380px}
+.status-bar{height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 150px 0 14px;font-size:11.5px;color:var(--tx-3);white-space:nowrap}
+.status-item{display:flex;align-items:center;gap:7px}
+.status-message{color:var(--tx-2);overflow:hidden;text-overflow:ellipsis}
+
+/* the explorer */
+.brain-header{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 10px 8px 12px}
+.brain-identity{display:flex;align-items:center;gap:9px;min-width:0}
+.brain-names{flex:1;min-width:0;display:flex;flex-direction:column}
+.brain-names strong{font-family:var(--font-jp);font-size:14px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.segmented{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px}
+.segmented>button{display:flex;align-items:center;justify-content:center;gap:6px;height:26px;border-radius:8px;background:var(--raised-2);font-size:12px;font-weight:600;color:var(--tx-2)}
+.segmented>button:hover{color:var(--tx)}
+.segmented>button[aria-pressed=true]{background:var(--bg);color:var(--tx);box-shadow:inset 0 0 0 1px var(--hair-3)}
+.side-sections{flex:1;min-height:0;overflow:auto;padding-bottom:10px}
+.brain-section{margin:0 4px}
+.brain-section+.brain-section{border-top:1px solid var(--hair);margin-top:4px;padding-top:2px}
+.section-heading{display:flex;align-items:center;gap:2px;height:30px;padding:0 4px}
+.section-toggle{flex:1;min-width:0;display:flex;align-items:center;gap:7px;height:24px;padding:0 6px;border-radius:var(--r-inner);color:var(--tx-3);font-size:12px;font-weight:600;text-align:left}
+.section-toggle>span{color:var(--tx)}
+.brain-section.schema .layer-icon{color:var(--schema)}
+.brain-section.knowledge .layer-icon{color:var(--know)}
+.brain-section.contents .layer-icon{color:var(--cont)}
+.section-action{width:24px;height:24px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-inner);color:var(--tx-3)}
+.section-action:hover{background:var(--raised);color:var(--tx)}
+.section-body{padding:0 4px 8px}
+.tree{display:flex;flex-direction:column;gap:1px}
+.tree[role=group]{position:relative}
+.tree[role=group]::before{content:'';position:absolute;top:0;bottom:4px;left:var(--guide-x,16px);width:1px;background:var(--hair-3);pointer-events:none}
+.tree-item{position:relative}
+.tree-row{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding-right:8px;border-radius:var(--r-el);color:var(--tx);font-size:13px;text-align:left}
+button.tree-row:hover{background:var(--hover)}
+.tree-row.selected{background:var(--act-soft);font-weight:500}
+.tree-row.muted{color:var(--tx-3)}
+.tree-chevron{color:var(--tx-3)}
+.tree-icon{color:var(--tx-3)}
+.tree-icon.drive{color:var(--cont)}
+.tree-empty{display:block;padding:5px 10px;font-size:12px;color:var(--tx-3)}
+.tree-item:has(>.tree-action)>.tree-row{padding-right:34px}
+.tree-item:has(>.tree-action+.tree-action)>.tree-row{padding-right:60px}
+.tree-action{position:absolute;top:3px;right:4px;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-inner);color:var(--tx-3);opacity:0}
+.tree-action+.tree-action{right:28px}
+.tree-row:hover~.tree-action,.tree-action:hover,.tree-action:focus-visible{opacity:1}
+.tree-action:hover{background:var(--raised-2);color:var(--tx)}
+
+/* a conversation */
+.agent-panel{flex:1 1 0;position:relative;container-type:inline-size;--log-width:820px}
+.agent-header{position:relative;height:42px;flex:none;display:flex;align-items:center;gap:5px;padding:0 8px 0 10px;box-shadow:inset 0 -1px 0 var(--hair)}
+.agent-picker{position:relative;display:flex;align-items:center;gap:8px;height:30px;padding:0 7px 0 5px;border-radius:var(--r-el);min-width:0}
+.agent-picker:hover:not(:has(select:disabled)){background:var(--raised)}
+.agent-mark{position:relative;display:flex;flex:none}
+.overview-orb{width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:var(--r-el);background:var(--solid);color:var(--on-solid)}
+.agent-picker select{appearance:none;min-width:0;padding:0 16px 0 0;margin-right:-16px;border:0;background:none;color:var(--tx);font-size:13.5px;font-weight:600}
+.agent-picker select:focus-visible{outline:none}
+.agent-picker:has(select:focus-visible){outline:2px solid var(--solid);outline-offset:1px}
+.agent-picker option,.composer-pill option{background:var(--panel);color:var(--tx)}
+.agent-picker-caret{color:var(--tx-3);pointer-events:none}
+.agent-picker select:disabled{opacity:1;cursor:default;margin-right:0;padding-right:0}
+.agent-picker.work-center{flex:none;align-self:flex-start;margin:2px 8px;color:var(--tx-2);font-size:12px;white-space:nowrap}
+.work-center select{font-size:inherit}
+.agent-header-space{flex:1}
+.conversation-tabs{flex:none;display:flex;align-items:center;padding:0 8px;overflow-x:auto;scrollbar-width:none;box-shadow:inset 0 -1px 0 var(--hair)}
+.conversation-tab{position:relative;flex:0 1 auto;min-width:112px;max-width:200px;display:flex;align-items:center;color:var(--tx-2)}
+.conversation-tab::after{content:'';position:absolute;left:12px;right:12px;bottom:0;height:2px;border-radius:99px;background:transparent}
+.conversation-tab:hover{color:var(--tx)}
+.conversation-tab.current{flex-shrink:0;color:var(--tx)}
+.conversation-tab.current::after{background:var(--act)}
+.conversation-tab>button{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;font-size:12px}
+.conversation-tab.current>button{font-weight:600}
+.conversation-tab>button>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conversation-tab>button>i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--run);animation:blink 1.4s ease-in-out infinite}
+.conversation-tab.waiting>button>i{background:var(--attn);animation:none}
+.conversation-add{flex:none;display:grid;place-items:center;width:24px;height:24px;margin-left:2px;border-radius:var(--r-inner);color:var(--tx-3)}
+.conversation-add:hover{background:var(--hover);color:var(--tx)}
+.conversation-history{position:absolute;z-index:30;top:40px;right:8px;width:300px;max-height:320px;overflow:auto;padding:5px;border-radius:var(--r-box);background:var(--panel);box-shadow:var(--pop)}
+.history-row{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:0 10px;border-radius:var(--r-el);font-size:12.5px;text-align:left}
+.history-row:hover{background:var(--raised-2)}
+.log{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:14px;padding:18px max(16px,(100% - var(--log-width))/2) 14px;font-size:13.5px;line-height:1.65}
+.conversation-empty{margin:auto;padding:12px 0 28px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+.conversation-empty-mark{width:38px;height:38px;margin-bottom:2px;display:flex;align-items:center;justify-content:center;border-radius:var(--r-el);background:var(--chip);box-shadow:inset 0 0 0 1px var(--hair);color:var(--tx-2)}
+.conversation-empty>strong{color:var(--tx-2);font-size:13px;font-weight:600}
+.message{overflow-wrap:anywhere}
+.message.user{align-self:flex-end;max-width:88%;margin-top:6px;padding:12px 16px;border-radius:var(--r-box);background:var(--chip);white-space:pre-wrap}
+.message.status{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx-2)}
+.message.status>.ui-icon{color:var(--tx-3)}
+.path-link{font-family:var(--font-mono);font-size:12.5px;padding:1px 6px;border-radius:var(--r-inner);background:var(--chip)}
+.agent-question{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:6px;min-width:0;max-width:520px}
+.agent-question legend{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;margin-bottom:6px;padding:0;font-size:12.5px}
+.question-header{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:var(--r-inner);background:var(--attn-soft);color:var(--attn-tx);font-size:12px;font-weight:500}
+.choices{display:flex;flex-direction:column;gap:5px}
+.choice{display:flex;align-items:flex-start;gap:9px;width:100%;padding:8px 10px;border-radius:var(--r-el);background:var(--field);box-shadow:inset 0 0 0 1px var(--hair-2);text-align:left;font-size:12.5px}
+.choice:hover{box-shadow:inset 0 0 0 1px var(--hair-3);background:#2b2b2b}
+.choice-mark{flex:none;width:15px;height:15px;margin-top:1px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--hair-3)}
+.agent-state{display:flex;align-items:center;gap:6px;height:24px;color:var(--tx-2);font-size:11.5px;font-weight:500}
+.agent-state>i{width:8px;height:8px;border-radius:50%;background:var(--run);animation:blink 1.4s ease-in-out infinite}
+.composer{flex:none;display:flex;flex-direction:column;gap:8px;padding:0 max(12px,(100% - var(--log-width))/2 - 4px) 12px}
+.composer-box{display:flex;flex-direction:column;gap:8px;padding:11px;border-radius:var(--r-chat);background:var(--composer);box-shadow:var(--low)}
+.composer-context{display:flex;flex-wrap:wrap;gap:4px}
+.context-chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:var(--r-inner);background:var(--chip);font-size:11.5px;font-weight:500;white-space:nowrap}
+.context-chip>button{display:grid;place-items:center;width:16px;height:16px;margin-right:-4px;border-radius:50%;color:var(--tx-3)}
+.context-chip>button:hover{background:var(--hover);color:var(--tx)}
+.composer-box textarea{resize:none;padding:4px 3px 2px;width:100%;min-height:56px;max-height:240px;font-size:13.5px;line-height:1.6;color:var(--tx)}
+.composer-box textarea::placeholder{color:var(--tx-3)}
+.composer-box textarea:focus-visible{outline:0}
+.composer-box:focus-within{box-shadow:var(--low),0 0 0 1px var(--hair-3)}
+.composer-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.composer-tool{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:var(--tx-2)}
+.composer-tool:hover{background:var(--chip);color:var(--tx)}
+.composer-selects{min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.composer-pill{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 8px;border-radius:var(--r-el);font-size:12px;font-weight:500;color:var(--tx-2);white-space:nowrap}
+.composer-pill:hover{background:var(--chip)}
+.composer-pill select{appearance:none;field-sizing:content;border:0;outline:0;background:none;color:inherit;font-weight:inherit;max-width:180px}
+.composer-send{margin-left:auto;display:flex;align-items:center;gap:6px}
+.composer-settings{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 7px 0 9px;border-radius:var(--r-el);color:var(--tx-2);font-size:12px;font-weight:500;white-space:nowrap}
+.composer-settings:hover{background:var(--chip);color:var(--tx)}
+.composer-settings>.ui-icon{color:var(--tx-3)}
+.send-btn{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--solid);color:var(--on-solid)}
+.send-btn:disabled{background:none;box-shadow:inset 0 0 0 1px var(--hair-3);color:var(--tx-3);cursor:default}
+
+/* the column of sessions in irori mode, in the session board's own words */
+.session-board-head{flex:none;display:flex;align-items:center;gap:6px;height:42px;padding:0 12px;font-size:12px;font-weight:600;color:var(--tx-2);border-bottom:1px solid var(--hair)}
+.session-lanes{flex:1;min-height:0;overflow-y:auto;padding:6px 8px 12px;display:flex;flex-direction:column;gap:10px}
+.session-lane>h3{flex:none;margin:4px 2px 6px;display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:650;letter-spacing:.04em;color:var(--tx-3)}
+.session-lane.need.has>h3{color:var(--attn-tx)}
+.session-lane>ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.session-subs{list-style:none;margin:5px 0 0 9px;padding:0 0 0 8px;border-left:1px solid #eaacf873;display:flex;flex-direction:column;gap:5px}
+.session-card-row{position:relative}
+.session-card{width:100%;display:flex;flex-direction:column;gap:4px;padding:7px 10px;border:1px solid var(--hair);border-radius:var(--r-box);background:var(--raised);text-align:left}
+.session-card:hover{border-color:var(--hair-3)}
+.session-card.current{border-color:var(--act-line);background:var(--act-soft)}
+.session-card.waiting{border-color:var(--attn-line);background:color-mix(in srgb,var(--attn) 7%,var(--raised))}
+.session-card.idle{background:transparent}
+.session-card.idle:hover{background:var(--hover)}
+.session-card.sub{border-color:#eaacf899;background:color-mix(in srgb,var(--schema) 6%,var(--raised));padding:5px 8px}
+.session-card-head{display:flex;align-items:flex-start;gap:6px;min-width:0}
+.session-owner-mark{flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:var(--r-inner);background:var(--chip);color:var(--tx-2)}
+.session-card-title{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:12px;font-weight:600;line-height:1.35}
+.session-card-head>.session-dot,.session-card-head>.session-owner-mark{margin-top:2px}
+.session-card-request{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--tx-2);font-size:11px;line-height:1.35}
+.session-card.idle .session-card-title{font-weight:500}
+.session-card-foot{display:flex;align-items:center;gap:6px;min-width:0;color:var(--tx-3);font-size:10.5px;white-space:nowrap}
+.session-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--tx-3);opacity:.45}
+.session-dot.running{background:var(--run);opacity:1;animation:blink 1.4s ease-in-out infinite}
+.session-dot.waiting{background:var(--attn);opacity:1}
+.session-close{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;color:var(--tx-3);opacity:0}
+.session-card-row:hover .session-close,.session-card-row:focus-within .session-close{opacity:1}
+.session-close:hover{background:var(--hover);color:var(--tx)}
+.card-acts{display:none;gap:4px;padding:0 2px 2px}
+.session-card-row:hover .card-acts,.session-card-row:focus-within .card-acts{display:flex}
+.card-acts>button{height:22px;padding:0 8px;border-radius:var(--r-inner);background:var(--chip);font-size:11px;font-weight:600}
+.card-acts>button:hover{background:var(--chip-2)}
+
+/* the right frame: a file on its paper, the Sandbox under it */
+.stage{flex:1.7 1 0;min-height:0;display:flex;flex-direction:column;margin:6px 6px 6px 6px;border-radius:var(--r-box);background:var(--stage);color:var(--ink);overflow:hidden}
+.stage-bar{flex:none;display:flex;align-items:center;gap:8px;height:42px;padding:0 8px 0 14px}
+.crumbs{flex:1;min-width:0;display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink-3);white-space:nowrap;overflow:hidden}
+.crumb{display:flex;align-items:center;gap:6px;flex:none}
+.crumb.here{flex:0 1 auto;min-width:40px;color:var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;display:block}
+.crumb-separator{opacity:.6}
+.crumb .schema{color:#8a3fa0}.crumb .contents{color:#1f7a68}
+.stage-tool{display:grid;place-items:center;width:28px;height:28px;border-radius:var(--r-el);color:var(--ink-3)}
+.stage-tool:hover{background:var(--stage-2);color:var(--ink)}
+.stage-body{flex:1;min-height:0;overflow:auto;padding:6px 28px 24px;font-size:14px;line-height:1.7}
+.stage-body h1{font-size:24px;font-weight:700;line-height:1.3;margin:6px 0 12px}
+.stage-body h2{font-size:15px;font-weight:650;margin:18px 0 6px}
+.stage-body p{color:var(--ink-2)}
+.stage-body pre{margin:0;padding:10px 12px;border-radius:var(--r-el);background:var(--stage-2);font:12px/1.6 var(--font-mono);white-space:pre-wrap;color:var(--ink-2)}
+.skel{height:9px;border-radius:5px;background:var(--stage-2);margin:11px 0}
+.right-lower{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.right-part>.section-handle{flex:none;height:1px;margin:0 8px;background:var(--hair)}
+.right-lower>.segmented{flex:none;margin:10px 10px 2px 12px}
+.sbx{flex:1;min-height:0;display:flex;flex-direction:column}
+.sbx-head{position:relative;flex:none;display:flex;align-items:center;gap:7px;height:38px;padding:0 6px 0 14px;font-size:12px;font-weight:600;color:var(--tx-3)}
+.sbx-head>.name{color:var(--tx)}
+.sbx-task{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:var(--tx-2)}
+.sbx-days{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:500;color:var(--tx-3);white-space:nowrap}
+.sbx-days.soon{color:var(--attn-tx);font-weight:600}
+.sbx-body{flex:1;min-height:0;overflow:auto;padding:0 6px 8px}
+.sbx-body .tree-row{padding-left:8px}
+.tree-item.out .filename{color:var(--tx-3)}
+.sbx-dest{flex:0 1 auto;max-width:52%;display:inline-flex;align-items:center;gap:5px;min-width:0;font-size:11px;color:var(--tx-3)}
+.sbx-dest>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sbx-dest .c{color:var(--cont)}.sbx-dest .k{color:var(--know)}
+.sbx-foot{flex:none;display:flex;gap:6px;padding:8px 12px 10px}
+.entry-menu{position:absolute;z-index:30;top:34px;right:6px;min-width:150px;padding:5px;border-radius:var(--r-box);background:var(--panel);box-shadow:var(--pop);font-size:12.5px;font-weight:400;color:var(--tx)}
+.entry-menu button{display:flex;align-items:center;width:100%;min-height:30px;padding:0 10px;border-radius:var(--r-el);text-align:left}
+.entry-menu button:hover{background:var(--raised-2)}
+.entry-menu button.danger{color:var(--danger-tx)}
+
+/* the home, in the start screen's own shapes */
+.start{flex:1;min-height:0;display:flex;justify-content:center;overflow:auto}
+.start-column{width:min(1180px,100%);min-height:100%;padding:40px 32px 24px;display:flex;flex-direction:column;gap:32px}
+.start-brand{flex:none;display:flex;align-items:center;gap:10px;min-width:0}
+.brand-icon{flex:none;width:28px;height:28px}
+.start-title{color:var(--tx);font-size:15px;font-weight:700;white-space:nowrap}
+.start-title>span{font-weight:500;color:var(--tx-2)}
+.start-brand small{margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--tx-3)}
+.home-grid{flex:1 0 auto;display:grid;grid-template-columns:minmax(340px,2fr) 3fr;gap:48px}
+.home-left{display:flex;flex-direction:column;gap:28px;min-width:0}
+.home-right{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0}
+.start h3{font-size:12.5px;font-weight:600;color:var(--tx-2);display:flex;align-items:center;gap:8px}
+.start section{display:flex;flex-direction:column;gap:12px;min-height:0}
+.home-left .composer-box textarea{min-height:104px}
+.start-group{display:flex;flex-direction:column;gap:8px}
+.start-group-head{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--tx-3)}
+.start-library{display:flex;flex-wrap:wrap;gap:8px}
+.start-chip{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 12px 0 8px;border-radius:var(--r-el);box-shadow:inset 0 0 0 1px var(--hair-3);font-size:13px;font-weight:500;cursor:pointer}
+.start-chip:hover{background:var(--hover)}
+.start-chip:has(:checked){background:var(--act-soft);box-shadow:inset 0 0 0 1.5px var(--act)}
+.start-check{position:relative;display:flex;flex:none}
+.start-check input{appearance:none;width:16px;height:16px;margin:2px;border:0;border-radius:var(--r-inner);background:var(--field);box-shadow:inset 0 0 0 1px var(--hair-3);cursor:pointer}
+.start-check input:checked{background:var(--act);box-shadow:none}
+.start-check .ui-icon{position:absolute;inset:5px;color:var(--on-solid);pointer-events:none;opacity:0}
+.start-check input:checked+.ui-icon{opacity:1}
+.start-add{width:36px;height:36px;border-radius:var(--r-el);border:1px dashed var(--hair-2);display:grid;place-items:center;color:var(--tx-3)}
+.start-add:hover{background:var(--raised);border-color:var(--hair-3);color:var(--tx)}
+.hlist{flex:1 0 auto;border-top:1px solid var(--hair)}
+.hgroup{border-bottom:1px solid var(--hair);padding:2px 0}
+.hrow{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 6px 0 4px;border-radius:var(--r-el);cursor:pointer}
+.hrow:hover{background:var(--raised)}
+.hrow.sub{min-height:34px;padding-left:38px}
+.hrow-chev{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:var(--r-inner);color:var(--tx-3)}
+button.hrow-chev:hover{background:var(--raised-2);color:var(--tx)}
+.hrow-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;font-weight:600}
+.hrow.sub .hrow-name{font-size:13px;font-weight:400}
+.hrow-soon{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:var(--attn-tx)}
+.hrow .hover{opacity:0}
+.hrow:hover .hover,.hrow:focus-within .hover{opacity:1}
+.hgroup.over{background:var(--act-soft);box-shadow:inset 0 0 0 1px var(--act-line);border-radius:var(--r-el)}
+.bins{flex:none;display:flex;align-items:center;gap:8px}
+.bin{flex:1;display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-radius:var(--r-el);border:1px dashed var(--hair-2);color:var(--tx-2);font-size:12.5px;font-weight:500}
+.bin:hover,.bin[aria-expanded=true]{background:var(--hover);color:var(--tx)}
+.bin.over{background:var(--act-soft);border:1px solid var(--act-line);color:var(--tx)}
+.bin .count{margin-left:auto;font-size:12px;color:var(--tx-3)}
+.binlist{flex:none;list-style:none;max-height:132px;overflow:auto;padding:4px;border-radius:var(--r-box);box-shadow:inset 0 0 0 1px var(--hair)}
+.binlist li{display:flex;align-items:center;gap:10px;min-height:30px;padding:0 4px 0 10px;font-size:12.5px;color:var(--tx-2)}
+.start-footer{flex:none;margin-top:auto;padding-top:16px;border-top:1px solid var(--hair);display:flex;gap:4px;margin-left:0}
+.start-footer>.text-btn:first-child{margin-left:-10px}
 
 /* sheets */
-.veil{position:fixed;inset:0;background:#0009;display:grid;place-items:center;z-index:5}
-.sheet{width:min(820px,94vw);max-height:88vh;background:var(--raised);border:1px solid var(--hair-3);border-radius:14px;display:flex;flex-direction:column}
-.sheet>header{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--hair)}
-.sheet>header h1{font-size:15px}
-.sheet .body{padding:14px 16px;overflow:auto}
-.sheet>footer{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--hair)}
-.set{display:grid;grid-template-columns:170px 1fr;min-height:380px}
-.set nav{border-right:1px solid var(--hair);padding:10px;display:flex;flex-direction:column;gap:2px}
-.set nav button{text-align:left;height:30px;padding:0 10px;border-radius:8px;color:var(--tx-2)}
-.set nav button[aria-current=true]{background:var(--raised-2);color:var(--tx)}
-.kv{display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--hair)}
-.kv:first-of-type{border-top:0}
-.kv small{display:block;color:var(--tx-2)}
-.prov{border:1px solid var(--hair);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--bg)}
-.prov .st{font-size:12px;color:var(--tx-2)}
-.prov .st.warn{color:var(--attn-tx)}
-.num{width:64px;height:28px;border-radius:8px;border:1px solid var(--hair-3);background:var(--bg);padding:0 8px}
-.txt{height:28px;border-radius:8px;border:1px solid var(--hair-3);background:var(--bg);padding:0 8px;min-width:220px}
-table{border-collapse:collapse;width:100%}
-td,th{text-align:left;padding:6px 8px;border-top:1px solid var(--hair);font-weight:400;vertical-align:top}
-th{color:var(--tx-2);font-size:12px}
-ol.plain{margin:6px 0;padding-left:20px}
-ol.plain li{margin:4px 0}
-.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--solid);color:var(--on-solid);padding:8px 14px;border-radius:10px;z-index:9;font-weight:600;max-width:80vw}
+.veil{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:#000a}
+.sheet{position:relative;width:min(520px,calc(100vw - 48px));max-height:calc(100vh - 104px);display:flex;flex-direction:column;border-radius:var(--r-box);background:var(--bg);box-shadow:var(--pop)}
+.sheet-head{flex:none;display:flex;align-items:center;gap:10px;padding:20px 24px 4px;font-size:16px;font-weight:650}
+.sheet-body{min-height:0;overflow:auto;padding:14px 24px 20px;display:flex;flex-direction:column;gap:14px}
+.sheet-body p{color:var(--tx-2);line-height:1.7}
+.sheet-body ol{margin:0;padding-left:20px;color:var(--tx-2);line-height:1.7}
+.sheet-foot{flex:none;display:flex;justify-content:flex-end;gap:8px;padding:0 24px 20px}
+.sheet-close{position:absolute;top:14px;right:14px}
+.settings-sheet{width:min(960px,calc(100vw - 48px));height:min(720px,calc(100vh - 104px));display:grid;grid-template-columns:244px minmax(0,1fr);overflow:hidden}
+.settings-side{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:16px 12px;border-right:1px solid var(--hair)}
+.settings-side h2{margin:2px 8px 4px;font-size:14px;font-weight:650}
+.settings-filter{flex:none;display:flex;align-items:center;gap:7px;height:30px;padding:0 8px;border-radius:var(--r-el);background:var(--field);color:var(--tx-3)}
+.settings-filter>input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--tx);font-size:12.5px}
+.settings-nav-group{display:flex;flex-direction:column;gap:2px}
+.settings-nav-label{padding:0 8px 3px;font-size:11px;font-weight:600;color:var(--tx-3)}
+.settings-side nav{display:flex;flex-direction:column;gap:12px}
+.settings-side nav button{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:9px;row-gap:1px;align-items:center;min-height:38px;padding:5px 8px;border-radius:var(--r-el);text-align:left}
+.settings-side nav button>svg{grid-row:1/3;color:var(--tx-3)}
+.settings-side nav button:hover{background:var(--raised)}
+.settings-side nav button[aria-current=page]{background:var(--raised-2)}
+.settings-side nav button[aria-current=page]>svg{color:var(--act)}
+.settings-nav-name{grid-column:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:500}
+[aria-current=page] .settings-nav-name{font-weight:600}
+.settings-nav-value{grid-column:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--tx-3)}
+.settings-nav-value.attention{color:var(--attn-tx)}
+.settings-body{min-height:0;overflow:auto;padding:28px 32px 32px;display:flex;flex-direction:column;gap:20px}
+.settings-body>h3{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:650}
+.settings-body>h3>svg{color:var(--tx-2)}
+.settings-block{display:flex;flex-direction:column;gap:8px}
+.settings-block>h4{margin:0 2px;font-size:12px;font-weight:600;color:var(--tx-2);display:flex;align-items:center;gap:8px}
+.settings-group{display:flex;flex-direction:column;border-radius:var(--r-el);background:var(--raised);box-shadow:inset 0 0 0 1px var(--hair)}
+.settings-row{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px}
+.settings-row+.settings-row{border-top:1px solid var(--hair)}
+.settings-row-text{flex:1;min-width:0;display:flex;flex-direction:column}
+.settings-row-label{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.settings-row-text small{font-size:11.5px;color:var(--tx-3)}
+.settings-row-text small.attention{color:var(--attn-tx)}
+.switch{position:relative;flex:none;width:34px;height:20px}
+.switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.switch i{position:absolute;inset:0;border-radius:99px;background:var(--chip-2);box-shadow:inset 0 0 0 1px var(--hair-3)}
+.switch i::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--tx-2);transition:transform .12s ease}
+.switch input:checked+i{background:var(--solid);box-shadow:none}
+.switch input:checked+i::after{transform:translateX(14px);background:var(--on-solid)}
+.switch input:focus-visible+i{outline:2px solid var(--solid);outline-offset:2px}
+.tagchip{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:var(--r-inner);background:var(--chip);font-size:11.5px;font-weight:500}
+
+/* what belongs to this prototype and not to the product */
+.annot{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:4px;border:1px dashed var(--note);color:var(--note);font-size:10px;font-weight:600;white-space:nowrap;flex:none}
+body.clean .annot{display:none}
+.proto-pill{position:fixed;z-index:40;right:8px;bottom:4px;display:flex;align-items:center;gap:2px;height:20px;padding:0 3px 0 8px;border-radius:99px;border:1px dashed var(--hair-3);background:var(--bg);color:var(--tx-3);font-size:10.5px}
+.proto-pill button{height:16px;min-width:18px;padding:0 5px;border-radius:99px;color:var(--tx-2);font-size:10.5px;font-weight:600}
+.proto-pill button:hover,.proto-pill button[aria-pressed=true]{background:var(--chip);color:var(--tx)}
+
 </style>
 </head>
-<body>
-<div class="strip" id="strip"></div>
+<body class="app clean">
+<header class="titlebar" id="titlebar"></header>
 <main id="app"></main>
 <div id="over"></div>
 <script>
 'use strict';
 /* A click-through picture of the three screens, with made-up data. Nothing is saved,
-   no agent runs and nothing leaves the page. */
+   no agent runs and nothing leaves the page. The frame around the new parts is drawn
+   the way irori draws it today. */
+
+// ---------- icons (Lucide, the set irori uses) and irori's line mark ----------
+const ICON = {"archive":"<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>","arrow-right":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","arrow-up":"<path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/>","book-open":"<path d=\"M12 5v16\"/><path d=\"M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z\"/>","box":"<path d=\"M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z\"/><path d=\"m3.3 7 8.7 5 8.7-5\"/><path d=\"M12 22V12\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","chevron-down":"<path d=\"m6 9 6 6 6-6\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>","cloud":"<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\"/>","ellipsis":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>","file-text":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","flame":"<path d=\"M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4\"/>","folder":"<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\"/>","folder-input":"<path d=\"M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1\"/><path d=\"M2 13h10\"/><path d=\"m9 16 3-3-3-3\"/>","git-branch":"<path d=\"M15 6a9 9 0 0 0-9 9V3\"/><circle cx=\"18\" cy=\"6\" r=\"3\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/>","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>","languages":"<path d=\"m5 8 6 6\"/><path d=\"m4 14 6-6 2-3\"/><path d=\"M2 5h12\"/><path d=\"M7 2h1\"/><path d=\"m22 22-5-10-5 10\"/><path d=\"M14 18h6\"/>","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","menu":"<path d=\"M4 5h16\"/><path d=\"M4 12h16\"/><path d=\"M4 19h16\"/>","messages-square":"<path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\"/><path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\"/>","paperclip":"<path d=\"m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","refresh-cw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>","rotate-ccw-clock":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>","scroll-text":"<path d=\"M15 12h-5\"/><path d=\"M15 8h-5\"/><path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","sliders-horizontal":"<path d=\"M10 5H3\"/><path d=\"M12 19H3\"/><path d=\"M14 3v4\"/><path d=\"M16 17v4\"/><path d=\"M21 12h-9\"/><path d=\"M21 19h-5\"/><path d=\"M21 5h-7\"/><path d=\"M8 10v4\"/><path d=\"M8 12H3\"/>","square-pen":"<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\"/><path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\"/>","tag":"<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","terminal":"<path d=\"M12 19h8\"/><path d=\"m4 17 6-6-6-6\"/>","trash-2":"<path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>","undo-2":"<path d=\"M9 14 4 9l5-5\"/><path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\"/>","workflow":"<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M7 11v4a2 2 0 0 0 2 2h4\"/><rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\"/>","wrench":"<path d=\"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>"};
+const LINE = 'M774 1524 c-14 -5 -17 -16 -10 -42 32 -126 6 -203 -113 -347 -118 -141 -157 -231 -150 -339 7 -107 52 -178 182 -286 43 -36 73 -65 88 -84 58 -75 62 -160 13 -284 -9 -25 -9 -25 -13 -14 -9 19 -16 42 -28 85 -39 141 -60 177 -134 226 -34 22 -54 47 -76 92 -16 32 -23 54 -54 157 -46 155 -76 176 -182 129 -182 -81 -233 -111 -258 -149 -34 -50 -31 -97 15 -235 37 -110 63 -156 101 -182 24 -16 26 -16 162 -54 162 -45 289 -91 355 -129 74 -43 144 -44 213 -2 40 24 135 63 226 92 33 11 99 30 161 47 114 32 125 36 153 64 34 34 68 112 104 243 20 68 19 108 -2 146 -23 42 -61 66 -220 139 -92 42 -104 46 -129 42 -46 -7 -68 -45 -110 -192 -7 -27 -17 -58 -18 -57 0 1 -1 5 -1 9 -4 43 -23 87 -64 149 -20 30 -41 63 -41 64 0 0 8 8 17 18 140 147 132 281 -29 541 -72 116 -123 165 -158 153z m38 -54 c68 -54 107 -171 82 -246 -16 -49 -51 -82 -145 -137 -58 -33 -67 -39 -88 -53 -31 -20 -59 -42 -78 -61 -6 -6 -6 -5 2 9 17 30 41 64 93 128 61 75 82 106 103 149 31 65 39 131 25 203 -2 14 -2 14 -1 14 0 0 3 -3 7 -6z m137 -201 c61 -107 84 -203 67 -278 -12 -54 -41 -98 -107 -161 -99 -93 -134 -138 -157 -194 -6 -14 -5 -14 -7 9 -5 75 17 154 77 265 7 11 19 34 28 51 68 125 89 195 89 293 0 17 1 31 1 31 0 0 4 -7 9 -16z m-64 -140 c-12 -44 -28 -77 -82 -178 -59 -110 -78 -157 -90 -223 -12 -67 -4 -143 20 -204 2 -6 3 -10 3 -10 -3 0 -73 61 -95 82 -107 103 -131 218 -66 312 31 45 74 79 173 136 74 42 100 61 128 88 7 6 13 12 13 12 0 -1 -2 -7 -4 -15z m-493 -333 c17 -14 30 -45 59 -141 23 -77 34 -109 48 -139 3 -7 6 -13 6 -13 -2 -1 -191 117 -207 129 -3 2 -3 2 5 26 38 110 67 156 89 138z m793 2 c19 -10 46 -63 72 -142 6 -18 7 -23 6 -24 -1 0 -18 -11 -37 -24 -20 -12 -43 -27 -51 -32 -45 -29 -120 -75 -120 -74 0 0 3 7 6 14 13 27 25 61 39 107 4 14 10 36 15 50 30 101 49 136 70 125z m-263 -22 c4 -5 16 -23 27 -40 36 -54 47 -76 56 -108 23 -77 -2 -159 -58 -194 -43 -27 -70 -55 -92 -96 -4 -6 -4 -6 -5 -2 -5 34 -14 57 -47 124 -33 67 -35 72 -32 102 7 66 38 118 118 198 31 31 26 28 33 16z m-613 -4 c-11 -24 -24 -56 -39 -96 -4 -12 -7 -22 -7 -22 -1 0 -5 2 -10 5 -33 19 -74 34 -112 39 -8 1 103 56 169 84 5 2 5 3 -1 -10z m1003 -18 c20 -10 76 -36 97 -47 l16 -8 -12 -2 c-35 -5 -83 -23 -110 -40 -3 -1 -5 -3 -6 -3 0 0 -4 8 -7 18 -13 38 -29 80 -39 100 -4 6 -6 11 -6 11 0 1 37 -15 67 -29z m-1163 -95 c24 -4 47 -12 72 -25 50 -25 74 -54 163 -197 94 -152 134 -211 183 -272 12 -15 12 -14 -3 -9 -68 27 -142 50 -250 80 -127 35 -132 37 -155 61 -28 29 -68 127 -97 237 -25 97 4 139 87 125z m1312 0 c40 -8 55 -50 39 -114 -28 -113 -71 -219 -101 -250 -21 -21 -35 -27 -140 -55 -124 -34 -202 -59 -266 -85 -13 -5 -13 -5 -1 9 49 59 92 124 189 281 83 134 109 165 160 191 41 21 89 30 120 23z m-1078 -125 c36 -22 85 -53 134 -82 95 -57 106 -65 127 -91 25 -32 37 -60 61 -147 19 -71 28 -95 45 -125 8 -15 8 -13 1 -13 -68 8 -146 84 -253 249 -21 31 -32 48 -92 146 -15 23 -31 49 -38 59 -13 21 -12 20 -11 20 0 0 12 -7 26 -16z m820 15 c0 -1 -4 -7 -9 -14 -10 -16 -38 -60 -56 -90 -105 -171 -152 -237 -209 -296 -48 -49 -101 -78 -122 -67 -9 4 -9 5 -7 8 4 5 17 33 22 47 5 14 11 32 24 77 35 117 59 151 143 203 46 28 64 39 122 75 98 62 94 59 92 57z';
+const APP_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADgAAAA4CAYAAACohjseAAAQAElEQVR4AeyZeZBVdXbHz+/ed9/WNE13I7RA44JEhAZBAYUawWWcoOOGC2YmKUUhcaQis8TSQi3FmTgTJ4HKmMxUxjKpicmUEStVxqpYZSVmJopoGBBlE6GbrRd6ff32u/2WfM993W0DKuPMa/6Ymtf3vLv+zu98zjm/8/vd1xb9jn9+D1jNABtjxkFmQ1LV1Pt5us5qBMPQbQkC/1Up5bcAWfd5hlXr3lkFdBx9FGAXAHBDEATfwXG6WiCfpeesAhLV9AhhHSdjao02D7quewMgx9SGMVV+qleFEAZynEgQkZmIzh/P5/MX4mTMNvQxZro/VTHQFAlDhrTQZOYHnvdgV1fXmKXqWQVEOgpt9FRED1lKhGgCVd9XLpcv4Xs0Bp+zCkhUmgyQC435hMRx4vXC6M09PT1jEsWzCuj7sTsB55ARUQQZ07Jt8n3vynKh8FU+r7acNUBErgHGrzdaC2M0ARGnlc1zvbgMg6fa29urvgA4K4DGGIEpYY3W6nwDOCLkKKoNxiBppRBBn/wwuFgIvaqCXL3vswIIuMXIyW8brRwTwQEQMSRIqVgEnE9hGNqBHz5+6PXXE1TFz5gDlkqlKYjYJqVVkzbAgxDAOHpKSSrkc4CTJBHJwPeaU/NmL6UqfsYU0AwOTkAHG7XWi2CzABcJYZGAaKUpO9BHg9ksYemGVNV4xDiWsNcaYyycVGWrmqJTrYGRKTeRWI3I3A2YOM4RSGYUFPoB9fd0kee6lMvmAKeQwZqU0jZgr+jo6Jhwqr7f9HxMALds2WKX8/lrYOwGbfR4g3HHaFxQspl+6jnRiaiFFIQhlQE5bLwxmmQYptOxWNPwtd92/8UAf83err/++mYl6EeompO4idYaYy1LPV0d2OfIjlnkxOM0MJBBBfWIBIILOIPxCYc4Uut6qtKn6oAw0o7FrJ8CbgaOozQ80dFO2cwAERZmiUSC4hApFXV2dUapyQUHbDjm6mpICQlkqsqn6oComn+Mkn8dxpPI9PfTic4OGK4pFncQtQT2cbLtGGUGs5QdHCTbssgSAkE0EDBpIy1LZHFUla2qgH19fbVSyu8rpWwGy2UHKRazAeZQzHHIBpht2RQGIe3bszsCs7FUswFoWVYE6DjxQqkUtleFDkosSNU2Y8yNvudO7OrsJM/zCLkaibBssmA+OAgH1N3dRZyyDsPbFtksloAdiJ4t/nXGjBk5nFRls6qiBUoAB3vtdf39/XHf9ciybbI4KrAbGxHoLNvGlKBp53vvUsIWlESxidsWOThmvmQycYys+D9SFT9WtXRlMpnJZbd8frFQEMK2yAKQsBgNwhuOLQAf3LeH3Pwg4IYAY4KwUSLuZBJOfH1zc3NntWxiPb8RIKIFk7n5J6I9b9JgJpNEwScR/RG+WSpnDGewevlg2/9SyiZKgSqJfQIWJOOJbDKZ+va7Oz98gz7j82l9fsajJ12G+pPOP/fEmOJkLJzXoJC8Mzgw8F+Dg73zhxv4xkxwy67N5Z4hec/CxwhmBHv4o30UIHop2yCCRHHsEyT9hGN/09P2v61atUoN6xveF4vFS5Edb6Aybw1cdzVAo7l1+P6Z9mcEhEKBnxSm+r7/Pbywvo9J+ye7d3945fYdv7q2s7P3ZYw5/ARBWGapIJSh0dpQJKAzPHkLIiEExWIObX/zdUoCKhWjyt6EZG/9Wbz256vr5uxvOQ0O74dTDx46uGX79u1f3r9//xIsAH6K4rULtjyN6QiLeIJ2+tzPZwIaYxzIua7v/wj7vYHvPwHFU3p7e+P7PzogSuWy1dvfMw1Tw9cMYQp3zIDSOtRYtWikIlYkWKDhDuEDwALmvNJAD1KTkKKIoPJJ7Ph3asjtE43NjU95pRXNePKkDY5dNdA/MA0w1p69e0RPb08ckZyC31SfjGwKgr9BhJtw7JzUcNTJaYDwWiqbzV4AsE1o/FHgew9B4QQ/CAjpSW9v3Uq4TuWSS27JS5fLxRWthw7VhqWwMxaL5TiEAEUUNQSA2ARk4EQHJRyLauIxSgpFzkdvUv3AXmqYVEfWhIbG2DmTXuja8Wcjv8scOHCgNpcbvAFOTXG/pWKJ3nlnW7Qygj0EqXfdMv94vN913b+G4GXaoAbQSZ8RQHhBwPDJ9fX1D9m2/Zbvun8O5XUBVv7YQ6FP3T09kN4KnFuOgHP5wgw4ZMbMmTPzCNTLoZSY5yWnbDQlaKSsQSb1tB+hNOAi6dpDdf37aWJDiuLja8lKp4mS6WsnxyatYTvYwmIxc34ul7sQURRISyzKPfTdR93dPVi/+rAnwFzr83F94PsPSRm8hUivKxQKk4Z1sJ4RQNxo1FiFhGHwJICmhWEoYClhH4kP0L179lAhX4BiDx26BIUEz06CAUuh1CpJ90VNZkDiRVZJFUGyDtyjUjZDKQCO8/pofPcumljnUGr8OLJSKRLxBJEdF0bYj1Hb5ml4Hs4OriyXvckAjPryPZ8KhTzthg1BUAGUUuKtRAI2tGBfM6L6XaPUXxYKhUaGY4kAodAWQiyTWt8ppapho+RQY40xxQ+WSkU6dryDfKxQfHTguQBEFBH1FBR+6dVXXx2/9c2t+N+DfkZKpVFwiCWCxdu6RYrSGCn1nf9HjTVENePTZNekieFMLEaYOFFwrUZtWbe99tpr45AVSwrFYg3GOjLFI4/7BGR7RweGSIkszKtsm2Q7hxyK45pQqbuVUlcxE9sdAaISphGpO3CjVuuK50caQwEiSolEklrmzCYnEScGdAFaLpWpUCyIfKFwGdo2bdy4UdfU1L6gSL/kY8z6WHMGkDAMaHzdBGood1C9KFJNTZJi6STg4kQOw9mwRZDRKma0vgtOOyeby12ey+cFA3p+lIoR1MyZF1EqmSQfGQWgKEs0HKhgt0YwtFbIebqdmaCULP7y4nEHD0zFTaSlxtipQCr2TCQKaRBQS8scWrvmfjpv+nnkw5tlFJoiBj+i2xyG4QzoEkuXLnUDL3wQx68hdSPvszENU6bT1NJhqk3HKZFKkIVXJuPEibAAJxJEyhAFUgi/3GTC7EX5fH46D4dyqUy+71FjQwPde889dPlll1EQhgCTQzJsK+wGoFJahH44DX07hE8EyDkpSPTjJuA0AXakMYpGlOdKKcKgJ0sIunvVXXTXnXdibrOpXHapWCimyuXyrT/+8ZYa6KRbb7214Lr+vYjei65bDkowMpVOUYPjUyqdIBvZYGJxggIiYRGhEBGMRmqQLLrU01dcAJ11brmMvhVdvXw5rb3/PqqBjkFMN3AmHg/x9i9xHwLbOHpsI++FEL3pdFoSPtBOhH9+uAj3VuStrsApACqMIeyRomooingGVaybAqTf9OnT6b77VtOl8+YR2hFSaYVS3ZOhU0Bo5cqVWa3NN0Opni2UioO+nTaJSdPIQVGhJAqLww5G9wpPh5IM0tD4rsoXZGuh5N/lB4FoamqiNfevpssWLCAP97tOdFeAYJOUiiTARtumEUHYoqSUbzc0NLjQTOiBqKWlJbAsawceGESaRnB4KNorpUlCmWJlUFBGcYFDSAI6huKwZMmVdOONN9I550yalkqn/+K5555DaFg1RZBCWH8VBPLRXMnrLlxysxFJVEzAGcLY04IM9BqMU4M01K4rtx+xD42rHTdn+fJlaH8b1dbWkgQQ/neBdEdE0S/bwtdYFOzj82gcQhcYMpD3EcWQrYgAowPLOkJaf8wPf9KIwy8jUFbGStAYKdQblWxOFX6+sbGRrr3manHF4sVfX7Bgwe3w4ojem2++uez7/j/7QfiNYzUXd8tUI1Y4KCr4/wRFqYlMCgLi9CwF8X5rypW333H7yuS8eXMJTo+ypVgsRplTyS4dAUeBQGGRgIquw/lsG+QAbDrKTCwjhiC3+7Ux78A43FdDUNgjegzHiiS8BwWkcK2t7XDUOUOy2LZN06ZNrZszZ85mPP8Y9PD/IrgPWrVqVYAx+p95mVibaVyQw4RHxEUFqUmIHouuu4ho0bqGyxctmTp+/PgIgoeCD/jDhw9HY477hW6CgSQZDBI5fTiKRmMRpd/JN+f7o47xNQI4c+ZMFEa5TUqV5UZqqBEriwRpwh3wPQPP5/NF4rRhODaEJWSDiZpKpdJjiNprgITV6AUbIJUbBG8ci898UhnLEPSRLxHNFMn5f0LBFevIqmtOIbUE64IxEVRfb19U3CJ7ECWFdhISncPRbBufa9wDXgb2bG0RLUgJdIptBBDHKBZyO4w6AjeQRvi5MYtE5CS8xcKKDN4StFF05PBRAgzKuB8JG8aCDlOe6y5xXfdFY8x5rJuFIesze/7J6NiHJtRk7BqSy9ZT+AdfIWmnIyA4hlDiifWw7ta2NvhCwTZTqfBDdjAo26K0hK06iqrSqg3td3Bfw3IS4KxZs7pw4z8A5Smlo4YScAyMa+hARYo0AGE4YUFOhw61RoaxQbwA8FEs+DiU0oI3F7m++y08m4LeaJvTt9+Lu8WXSMdILvw6hVPnk8Sv9ngWRcSN4HxUzBCp2draivMy7EC/oxzOtkgGjSJpcD+ytayk2jJ37tyeqKOhr5MA+RoWRf9iyHTBO4aVRHBIBU5NPmdRgDecEui0t6+fenp7KcBqpbIwDxBNjwIsrQAck4FcifF3CeuO5KlfKumr9+icC42ceVU0FLktoo12fiTsoN6+Pujtg0N1JXroTylZgQEc2xPZhmtKKfjQdMXj8ZejPkZ9nQa44JIFx4U2m9GorKF0WBSgVOQxhU5V1BFDAiKKIqcTRyECwzLKw0qHDcU1XjwvhwWV6UNgXj+3pRi2fJWkk4YjArwCwa1Y+kWRw4TPug4dPETsMIMFDtoS9wWbRvoetkvDLhyXcO+HQxk4Co8q8+DoKxjkWGTEf4YS/YwgajfaGFai2FMAVvCe4oii0HDnhH02l6PW1sNIJx8Gh5CgIgCFkTbarMSCvDbqBwZbU2ZPCJvniwAV1BsCC5CWAdKSz9vaDptcvoBEMgQbyKAjdrBG/6PF4AT2HoU8DXt/Huk/5eu0CPL9Sy+9tJTNZjej9K/E0uxhIei/DVEnFMoKnCboRgWEDWhg4MVjx45TX38fcbpVolhJN44wDJ8FyAogGcub+5V54VD0OGo+ID3A4djgFwM6frydIyUi94OQAbm/IeEJvEMI8QbkO0R0e0dHx3MLFy4s4/i07VMB+SmsTvyrrrpqZyaT+Xsouhv98DvfDZYlXsD9j4GGxNckcIO/+NVox873o7Wpz5Fjg1kqkWlEZZ0HQ7m/mGmctgI/4ETjjSMGOAMnGD7e9cFuw7ps2zKWZcOvAn7FuxaZj2zb/gchxAql4kuh72sTJkz4yfLly3ehOo9MC7DtpI07POnCqSfceMWKFZlbbrnl+N69e/8HkV1XKhUvQ2RnW7azUVjWLnQsLcsiH+Pu3XffQ1mXBIMhiCIgYbiFZd0d+/bti+E1Jg64yxEt8lBxPd83HvYYq7Rt23vk+x7AV6fd0AAAAe1JREFULGPZdgCYXwkyjwfCXIwCcjmcvX7lypW/uO22P2y/6aabBhE1juapJp90fkbA0U/z+94DDzwQQsr33nvvwT9dc9/Tb/3yF4vIqLm2HXvSiTlt2cGsu/P9D3SAYhFgjAWIIAAR2fLSiRMnOjD6Olxr5Gue65kwCIzCAmHnjvfVYDZXcpzYgZgTe0SGwZzenu4la9eu/cEDq1e3wdEu+g3RHlEdbdXnH38hwE9T9corr6iHH374wOMbHv3exIn1c+Lx2Je7e068dPTI0U4UGHAgioDENHAhQntFqVT6BoTnPOP7Pov78ccH2/Hr3Atk5NUnurrmb3j00U2PPPJIGzv00/r8Itd+a8DRna1fv95/5plntqWTyXt6erqvzmQG/g6F4SBAgmKpJPCSuBlpdh3mRaSn70ot9/b39n8fz33p2Wd/sG7Tpk07n3/++TOm3eg+z3RcVcDhztjzGzZsaMW89ASRucsYsQkrmx2uW25AoelERX0btWmjMOKOpilNP3ziiSfahRBfKPWG+zrTfkwAhzvl98xly5btPvfcyd81St2h/eBWJ52+xRpn/VEymfzba665phWC96XhFtXfjyngsLkXXHCBt3jx4vb5ixbtmjtr1u6FsxeeOK0CDj9c5f1ZAayyzV9I3f8DAAD//+Brqp4AAAAGSURBVAMAGTc+NNomb6YAAAAASUVORK5CYII=';
+const I = (n, s = 16, cls = '') => `<svg class="ui-icon${cls ? ' ' + cls : ''}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n] || ''}</svg>`;
+const lineMark = (s) => `<svg class="ui-icon" width="${s}" height="${s}" viewBox="0 0 1560 1560" fill="currentColor" stroke="currentColor" stroke-width="24" stroke-linejoin="round" aria-hidden="true"><path transform="translate(0 1560) scale(1 -1)" d="${LINE}"/></svg>`;
 
 // ---------- data ----------
 const WS = {
@@ -215,120 +456,121 @@ const WS = {
   w2: { name: '仕事', vaults: ['v5', 'v6'] },
 };
 const V = {
-  v1: { name: '研究ノート', kind: 'Vault', c: 't-ai', L: 'skc', label: '個人' },
-  v2: { name: '論文コーパス', kind: 'Corpus', c: 't-fuji', L: 'sk', label: '' },
-  v3: { name: '実験コード', kind: 'Container', c: 't-koke', L: 'sc', label: '' },
-  v4: { name: '共同研究', kind: 'Vault', c: 't-suna', L: 'skc', label: '会社' },
-  v5: { name: 'チーム計画', kind: 'Vault', c: 't-seiji', L: 'skc', label: '会社' },
-  v6: { name: 'アプリ', kind: 'Container', c: 't-sakura', L: 'sc', label: '会社' },
+  v1: { name: '研究ノート', kind: 'Vault', bg: '#253c5a', fg: '#a1caff', L: 'skc', label: '個人' },
+  v2: { name: '論文コーパス', kind: 'Corpus', bg: '#4a2f51', fg: '#eaacf8', L: 'sk', label: '' },
+  v3: { name: '実験コード', kind: 'Container', bg: '#2b422b', fg: '#90ca90', L: 'sc', label: '' },
+  v4: { name: '共同研究', kind: 'Vault', bg: '#453a1c', fg: '#eec448', L: 'skc', label: '会社' },
+  v5: { name: 'チーム計画', kind: 'Vault', bg: '#28413c', fg: '#90d7c8', L: 'skc', label: '会社' },
+  v6: { name: 'アプリ', kind: 'Container', bg: '#572b3d', fg: '#ffa9ca', L: 'sc', label: '会社' },
 };
 const PROV = {
   cc1: { cli: 'Claude Code', acct: '個人', on: true, state: 'ok', ver: '2.1.290', latest: '2.1.290' },
   cc2: { cli: 'Claude Code', acct: '仕事', on: true, state: 'expired', ver: '2.1.290', latest: '2.1.290' },
-  cx1: { cli: 'Codex', acct: '個人', on: true, state: 'ok', ver: '0.170.0', latest: '0.172.0' },
+  cx1: { cli: 'Codex', acct: '', on: true, state: 'ok', ver: '0.170.0', latest: '0.172.0' },
   ag1: { cli: 'Antigravity CLI', acct: '', on: false, state: 'missing', ver: '', latest: '1.26.0' },
 };
 // Explorer contents per vault: k = Knowledge, c = Contents, d = a connected Drive folder (streamed).
 const TREE = {
-  v1: { k: ['輪読会/outline.md', '用語集.md', '日誌/2026-12-27.md'], c: ['talks/2026-11-拡散モデル.md', 'papers-pdf/attention.pdf'], d: null },
+  v1: { k: ['輪読会/outline.md', '日誌/2026-12-27.md', '用語集.md'], c: ['talks/2026-11-拡散モデル.md', 'papers-pdf/attention.pdf'], d: null },
   v2: { k: ['transformer/attention-is-all-you-need.md', 'transformer/bert.md', 'index.md'], c: null, d: null },
   v3: { k: null, c: ['bench/bench.py', 'bench/README.md', 'reports/2026-11.md'], d: null },
-  v4: { k: ['論点メモ.md'], c: ['契約/NDA.pdf'], d: { name: '共同研究 共有', files: [{ p: '議事録/議事録-12月.md', got: false }, { p: '議事録/議事録-11月.md', got: true }, { p: '日程表.xlsx', got: false }] } },
-  v5: { k: ['方針/2027-上期.md'], c: ['資料/予算.xlsx'], d: { name: 'チーム計画 共有', files: [{ p: '来期/要望一覧.md', got: false }, { p: '来期/体制図.pdf', got: false }] } },
-  v6: { k: null, c: ['src/main.ts', 'package.json', 'docs/build.md'], d: null },
+  v4: { k: ['論点メモ.md'], c: ['契約/NDA.pdf'], d: { name: '共同研究 共有', files: [{ p: '議事録-12月.md', got: false }, { p: '議事録-11月.md', got: true }, { p: '日程表.xlsx', got: false }] } },
+  v5: { k: ['方針/2027-上期.md'], c: ['資料/予算.xlsx'], d: { name: 'チーム計画 共有', files: [{ p: '要望一覧.md', got: false }, { p: '体制図.pdf', got: false }] } },
+  v6: { k: null, c: ['src/main.ts', 'docs/build.md', 'package.json'], d: null },
 };
 const T = {
-  t1: { name: '輪読会の発表資料を作る', ws: 'w1', vaults: ['v1', 'v2'], center: 'v1', sessions: ['s1', 's2'], closed: false, gone: false, idle: 2, extra: 0, when: '今日 14:20',
+  t1: { name: '輪読会の発表資料を作る', ws: 'w1', vaults: ['v1', 'v2'], center: 'v1', sessions: ['s1', 's2'], closed: false, gone: false, idle: 2, extra: 0, when: '14:20',
     files: [
-      { n: 'slides-draft.md', size: '18 KB', dest: 'Contents/talks/attention-輪読会.md', out: false },
-      { n: 'figures/attention.png', size: '240 KB', dest: 'Contents/talks/figures/attention.png', out: false },
-      { n: 'outline.md', size: '3 KB', dest: 'Knowledge/輪読会/outline.md', out: true },
-      { n: 'notes-scratch.md', size: '6 KB', dest: '', out: false },
+      { n: 'slides-draft.md', dest: 'Contents/talks/attention-輪読会.md', out: false },
+      { n: 'attention.png', dest: 'Contents/talks/figures/attention.png', out: false },
+      { n: 'outline.md', dest: 'Knowledge/輪読会/outline.md', out: true },
+      { n: 'notes-scratch.md', dest: '', out: false },
     ] },
-  t2: { name: 'ベンチマークを回して表にまとめる', ws: 'w1', vaults: ['v3'], center: 'v3', sessions: ['s3'], closed: false, gone: false, idle: 0, extra: 0, when: '今日 15:02',
+  t2: { name: 'ベンチマークを回して表にまとめる', ws: 'w1', vaults: ['v3'], center: 'v3', sessions: ['s3'], closed: false, gone: false, idle: 0, extra: 0, when: '15:02',
     files: [
-      { n: 'results.csv', size: '1.2 MB', dest: '', out: false },
-      { n: 'run.log', size: '88 KB', dest: '', out: false },
-      { n: 'table.md', size: '4 KB', dest: 'Contents/reports/2026-12.md', out: false },
+      { n: 'results.csv', dest: '', out: false },
+      { n: 'run.log', dest: '', out: false },
+      { n: 'table.md', dest: 'Contents/reports/2026-12.md', out: false },
     ] },
   t3: { name: '来期の計画ドラフト', ws: 'w2', vaults: ['v5'], center: 'v5', sessions: ['s4'], closed: false, gone: false, idle: 5, extra: 0, when: '12/24',
     files: [
-      { n: 'plan-draft.md', size: '11 KB', dest: 'Contents/資料/来期計画-草案.md', out: false },
-      { n: 'interview-notes.md', size: '7 KB', dest: '', out: false },
+      { n: 'plan-draft.md', dest: 'Contents/資料/来期計画-草案.md', out: false },
+      { n: 'interview-notes.md', dest: '', out: false },
     ] },
-  t4: { name: '共同研究の議事録から論点を拾う', ws: 'w1', vaults: ['v4', 'v1'], center: 'v1', sessions: ['s6'], closed: false, gone: false, idle: 0, extra: 0, when: '今日 15:40',
-    files: [{ n: '論点.md', size: '2 KB', dest: 'Knowledge/論点/共同研究-12月.md', out: false }] },
+  t4: { name: '共同研究の議事録から論点を拾う', ws: 'w1', vaults: ['v4', 'v1'], center: 'v1', sessions: ['s6'], closed: false, gone: false, idle: 0, extra: 0, when: '15:40',
+    files: [{ n: '論点.md', dest: 'Knowledge/論点/共同研究-12月.md', out: false }] },
 };
+const P = (s) => `<span class="path-link">${s}</span>`;
 const SS = {
-  s1: { title: '資料の構成と下書き', task: 't1', ws: 'w1', vaults: ['v1', 'v2'], center: 'v1', prov: 'cc1', state: 'needs', when: '今日 14:20', sent: true,
-    need: { kind: 'question', text: '発表は 20 分と 40 分のどちらを想定しますか?', opts: ['20 分', '40 分'] },
+  s1: { title: '資料の構成と下書き', task: 't1', ws: 'w1', vaults: ['v1', 'v2'], center: 'v1', prov: 'cc1', state: 'needs', when: '14:20',
+    need: { head: '', text: '発表は 20 分と 40 分のどちらを想定しますか?', opts: ['20 分', '40 分'] },
     msgs: [
-      { w: 'me', h: '来週の輪読会で Attention の論文を紹介する資料を作って。研究ノートのメモと論文コーパスを使って。' },
-      { w: 'ai', h: '承知しました。成果物は <b class="dest">研究ノート の Contents/talks/attention-輪読会.md</b> に置く予定です(図は Contents/talks/figures/)。途中のファイルはこのタスクの Sandbox に置き、最後に取り出します。' },
-      { w: 'sys', h: 'タスク「輪読会の発表資料を作る」と Sandbox(研究ノート)ができました' },
-      { w: 'ai', h: '論文コーパスに要約を頼みました。終わったら知らせます。このまま続けて話せます。' },
-      { w: 'sys', h: '論文コーパス から結果が届きました: 要約 3 件' },
+      { w: 'me', h: '来週の輪読会で Attention の論文を紹介する資料を作って。' },
+      { w: 'ai', h: `成果物は ${P('研究ノート/Contents/talks/attention-輪読会.md')} に置く予定です。` },
+      { w: 'sys', i: 'box', h: 'Sandbox · 輪読会の発表資料を作る' },
+      { w: 'ai', h: '論文コーパスに要約を頼みました。' },
+      { w: 'sys', i: 'check', h: '論文コーパス · 要約 3 件' },
     ] },
-  s2: { title: '図の作り直し', task: 't1', ws: 'w1', vaults: ['v1', 'v2'], center: 'v1', prov: 'cx1', state: 'idle', when: '12/27', sent: true, need: null,
+  s2: { title: '図の作り直し', task: 't1', ws: 'w1', vaults: ['v1', 'v2'], center: 'v1', prov: 'cx1', state: 'idle', when: '12/27', need: null,
     msgs: [
       { w: 'me', h: '図 2 を論文の Figure 1 に合わせて作り直して。' },
-      { w: 'ai', h: '同じタスクの Sandbox にある <code>figures/attention.png</code> を作り直しました。置く予定の場所は変わりません。' },
+      { w: 'ai', h: `${P('attention.png')} を作り直しました。` },
     ] },
-  s3: { title: 'ベンチマークの実行', task: 't2', ws: 'w1', vaults: ['v3'], center: 'v3', prov: 'cc1', state: 'running', when: '今日 15:02', sent: true, need: null,
+  s3: { title: 'ベンチマークの実行', task: 't2', ws: 'w1', vaults: ['v3'], center: 'v3', prov: 'cc1', state: 'running', when: '15:02', need: null,
     msgs: [
       { w: 'me', h: 'bench.py を全条件で回して、結果を表にまとめて。' },
-      { w: 'ai', h: '成果物は <b class="dest">Contents/reports/2026-12.md</b> に置く予定です。生の結果とログは Sandbox に置きます。' },
-      { w: 'sys', h: 'タスク「ベンチマークを回して表にまとめる」と Sandbox ができました' },
-      { w: 'sys', h: '実行中 … 12 条件のうち 7 件が終わりました' },
+      { w: 'ai', h: `成果物は ${P('Contents/reports/2026-12.md')} に置く予定です。` },
+      { w: 'sys', i: 'box', h: 'Sandbox · ベンチマークを回して表にまとめる' },
+      { w: 'sys', i: 'clock', h: '12 条件のうち 7 件' },
     ] },
-  s4: { title: '要望の整理', task: 't3', ws: 'w2', vaults: ['v5'], center: 'v5', prov: 'cc2', state: 'idle', when: '12/24', sent: true, need: null,
+  s4: { title: '要望の整理', task: 't3', ws: 'w2', vaults: ['v5'], center: 'v5', prov: 'cc2', state: 'idle', when: '12/24', need: null,
     msgs: [
       { w: 'me', h: '来期の計画のたたき台を作って。' },
-      { w: 'ai', h: '成果物は <b class="dest">Contents/資料/来期計画-草案.md</b> に置く予定です。' },
-      { w: 'sys', h: 'タスク「来期の計画ドラフト」と Sandbox ができました' },
+      { w: 'ai', h: `成果物は ${P('Contents/資料/来期計画-草案.md')} に置く予定です。` },
+      { w: 'sys', i: 'box', h: 'Sandbox · 来期の計画ドラフト' },
     ] },
-  s5: { title: '用語の確認: RAG と fine-tuning の違い', task: null, ws: 'w1', vaults: ['v1'], center: 'v1', prov: 'cc1', state: 'idle', when: '昨日', sent: true, need: null,
+  s5: { title: 'RAG と fine-tuning の違い', task: null, ws: 'w1', vaults: ['v1'], center: 'v1', prov: 'cc1', state: 'idle', when: '昨日', need: null,
     msgs: [
       { w: 'me', h: 'RAG と fine-tuning の違いを一言で教えて?' },
       { w: 'ai', h: 'RAG は答えるときに資料を引いて読ませる方法、fine-tuning はモデル自体を学習し直す方法です。' },
     ] },
-  s6: { title: '議事録から論点を拾う', task: 't4', ws: 'w1', vaults: ['v4', 'v1'], center: 'v1', prov: 'cc1', state: 'needs', when: '今日 15:40', sent: true,
-    need: { kind: 'hold', text: '「共同研究」(会社)から「研究ノート」(個人)への持ち込みを止めています: 議事録-12月.md。規則「会社 → それ以外すべて は不可」に当たります。', opts: ['今回だけ許可', 'やめる'] },
+  s6: { title: '議事録から論点を拾う', task: 't4', ws: 'w1', vaults: ['v4', 'v1'], center: 'v1', prov: 'cc1', state: 'needs', when: '15:40',
+    need: { head: '会社 → 個人', text: '議事録-12月.md を 共同研究 から 研究ノート へ持ち込む', opts: ['今回だけ許可', 'やめる'] },
     msgs: [
       { w: 'me', h: '共同研究の 12 月の議事録から、うちの研究に関係する論点を拾って研究ノートにまとめて。' },
-      { w: 'ai', h: '成果物は <b class="dest">研究ノート の Knowledge/論点/共同研究-12月.md</b> に置く予定です。' },
-      { w: 'sys', h: 'タスク「共同研究の議事録から論点を拾う」と Sandbox(研究ノート)ができました' },
+      { w: 'ai', h: `成果物は ${P('研究ノート/Knowledge/論点/共同研究-12月.md')} に置く予定です。` },
+      { w: 'sys', i: 'box', h: 'Sandbox · 共同研究の議事録から論点を拾う' },
     ] },
-  s7: { title: 'ビルドが遅い理由の相談', task: null, ws: 'w2', vaults: ['v6'], center: 'v6', prov: 'cx1', state: 'idle', when: '12/26', sent: true, need: null,
+  s7: { title: 'ビルドが遅い理由の相談', task: null, ws: 'w2', vaults: ['v6'], center: 'v6', prov: 'cx1', state: 'idle', when: '12/26', need: null,
     msgs: [
       { w: 'me', h: 'ビルドが急に遅くなった。心当たりはある?' },
       { w: 'ai', h: 'package.json を見る限り、型検査がビルドごとに 2 回走っています。' },
     ] },
 };
 const PROPOSALS = [
-  { id: 'p1', ws: 'w1', kind: '提案', title: '発表資料の図 2 を新しい結果で差し替える', why: '「輪読会の発表資料を作る」で図 2 が古いデータのままと 2 回出ています。ベンチマークは今日終わる見込みです。', vaults: ['v1', 'v3'], text: '実験コードの最新の結果から図 2 を作り直して、発表資料の下書きに入れてください。' },
-  { id: 'p2', ws: 'w1', kind: '提案', title: '先週読んだ 3 本を論文コーパスに登録する', why: '「用語の確認」と「資料の構成と下書き」で引いた論文が、コーパスにまだありません。', vaults: ['v2'], text: '先週のセッションで引いた論文 3 本を、要約を付けてコーパスに登録してください。' },
-  { id: 'p3', ws: 'w1', kind: 'リマインド', title: '輪読会は 1 月 8 日です', why: '発表資料のタスクが 2 日止まっています。質問が 1 件、返事待ちです。', vaults: ['v1'], text: '' },
-  { id: 'p4', ws: 'w2', kind: '提案', title: '要望一覧を計画の草案に反映する', why: '共有フォルダの「要望一覧」が 12/26 に更新されています。草案は 12/24 のままです。', vaults: ['v5'], text: '共有フォルダの要望一覧を読んで、来期計画の草案に反映してください。' },
+  { id: 'p1', ws: 'w1', kind: 'p', title: '発表資料の図 2 を新しい結果で差し替える', why: '図 2 が古いデータのまま · ベンチマークは今日終わる見込み', vaults: ['v1', 'v3'], text: '実験コードの最新の結果から図 2 を作り直して、発表資料の下書きに入れて。' },
+  { id: 'p2', ws: 'w1', kind: 'p', title: '先週読んだ 3 本を論文コーパスに登録する', why: '2 つのセッションで引いた論文がコーパスに無い', vaults: ['v2'], text: '先週のセッションで引いた論文 3 本を、要約を付けてコーパスに登録して。' },
+  { id: 'p3', ws: 'w1', kind: 'r', title: '輪読会は 1 月 8 日', why: '発表資料のタスクが 2 日止まっている', vaults: ['v1'], text: '' },
+  { id: 'p4', ws: 'w2', kind: 'p', title: '要望一覧を計画の草案に反映する', why: '共有フォルダの要望一覧が 12/26 に更新', vaults: ['v5'], text: '共有フォルダの要望一覧を読んで、来期計画の草案に反映して。' },
 ];
 const ASSUMED = [
   'トラッシュもドラッグ先にし、30 日のあいだ戻せて、その後に消えます。タスクなら Sandbox も一緒に消え、ログと取り出した成果物は残ります。',
-  'irori mode でファイルを読むときは、対話面の右に 3 枚目と同じ枠(ファイルが主、Sandbox が下)を開きます。',
+  'irori mode の「ファイル」は右の枠に出します。ワークスペース全体のツリーと Sandbox を切り替え、開いたファイルはその上に主として出ます。',
   '作業の中心には Workspace も選べます。その Sandbox はどの vault にも属さず、寿命は同じです。',
-  'タスクにセッションを足すのは、タスクの「セッションを追加」と、一覧でセッションをタスクの行に重ねる操作です。',
+  'タスクにセッションを足すのは、会話のタブの「+」と、一覧でセッションをタスクの行に重ねる操作です。',
   'vault が 1 つのセッションはその vault の agent、複数のセッションは irori agent が受け持ちます。',
   '提案とリマインドは、既定では 1 日 1 回 9:00 に更新します(irori を閉じていたら次に開いた時)。「今すぐ更新」もあります。',
-  '消える 2 日前に予告します。対応が必要なセッションの欄と Sandbox の枠に出て、閉じる・延長する・そのまま、を選べます。',
+  '消える 2 日前に予告します。要対応の欄と Sandbox の枠に出て、延長するか、開いて閉じるかを選べます。',
   '「成果物の確認に失敗したら作業フォルダを消さずに守る」という今の例外(ADR 097)はやめ、期限が来たら例外なく消えます。',
   'スマートフォンは今のワークスペース単位のままにし、3 画面がパソコンで固まってからホームを足します。',
   'ログを読める範囲は今の irori sessions と同じにします(vault の agent は自分の vault のタスクだけ)。',
   'SSH ホストの vault のタスクも、手元の ~/irori/logs に記録します。',
   'ラベルは 1 つの vault に 1 つです。',
   '取得した Drive のファイルは、Sandbox と同じ日数、使わなければ端末から消えます。',
-  '対応が必要なセッションは、vault が 1 つでも irori mode の対話面に開き、「vault の画面で開く」で移れます。',
+  '対応が必要なセッションは、vault が 1 つでも irori mode の対話面に開きます。その vault の画面の履歴からも開けます。',
   'ログの書式はこの試作の例です(実行ごとの事実の行と、閉じる時の要約)。',
   'irori mode の「Web」の表示は聞いていません。今のまま残す前提です。',
-  '実行が終わってまだ見ていないセッション(今のボードの「完了」)は、「対応が必要なセッション」の欄に控えめに出します。',
+  '実行が終わってまだ見ていないセッション(今のボードの「完了」)は、要対応の欄に控えめに出します。',
   'ノートの編集も右の枠で行い、枠の幅はドラッグで変えられます。今の「列を好きな順に並べる」を残すかは未定です。',
   'Sandbox のフォルダは、今の作業フォルダ(既定は contents/work)の下に、会話ごとではなくタスクごとに作ります。',
   '渡した仕事の結果が届くと、irori agent が自分で 1 回動いて続きを進めます(その分 CLI の利用枠を使います)。',
@@ -339,10 +581,11 @@ const ASSUMED = [
 // ---------- state ----------
 const S = {
   screen: 'home', ws: 'w1', tabs: [], left: {},
-  sel: [], draft: '', center: '', prov: 'cc1', open: { t1: true },
-  cur: null, vault: 'v1', vs: {}, right: false, file: null,
+  sel: [], draft: '', center: '', center2: 'ws', prov: 'cc1', open: {},
+  cur: null, vault: 'v1', vs: {}, right: false, rtab: 'sbx', file: null,
+  parts: { files: true, right: true }, side: 'files', sect: { schema: false, knowledge: true, contents: true }, wsOpen: {},
   arch: [{ t: 'session', id: 'x1', name: '文献リストの重複を消す', when: '12/20' }], trash: [{ t: 'session', id: 'x2', name: 'テスト用の会話', when: '12/22' }], binOpen: '',
-  hand: [], sheet: null, setTab: 'prov', clean: false, toast: '', closing: null,
+  hand: [], sheet: null, menu: null, setTab: 'prov', clean: true, toast: '', closing: null, wiping: null,
   N: 7, warn: 2, logPath: '~/irori/logs', propOn: true, propTimes: '9:00',
   rules: [{ from: '会社', to: 'それ以外すべて' }], labels: ['個人', '会社'], seq: 10, drafts: {},
   order: ['t4', 't2', 't1', 's5', 's7', 't3'],
@@ -351,230 +594,269 @@ const S = {
 // ---------- helpers ----------
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const A = (n) => `<button class="annot" data-a="annot" data-n="${n}" title="${esc(ASSUMED[n - 1])}">仮${n}</button>`;
-const tile = (id, small) => {
-  const v = V[id];
-  const lamps = small ? '' : `<span class="lamps" title="Schema・Knowledge・Contents">${['s', 'k', 'c'].map((l) => `<i class="${v.L.includes(l) ? 'on' : ''}"></i>`).join('')}</span>`;
-  return `<span class="vt" title="${esc(v.name)} · ${v.kind}"><span class="tile ${v.c}${small ? ' s' : ''}">${esc(v.name[0])}</span>${lamps}</span>`;
+const OCT = '29.29,0 70.71,0 100,29.29 100,70.71 70.71,100 29.29,100 0,70.71 0,29.29';
+const tile = (id, size = 28, o = {}) => {
+  const v = V[id], lamp = Math.max(5, Math.round(size * 0.12));
+  return `<span class="brain-tile${o.lamps ? ' lamps' : ''}${o.active ? ' active' : ''}" title="${esc(v.name)}" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;--tile:${v.bg};color:${v.fg};--lamp:${lamp}px;--lamp-color:${v.fg}"><svg class="brain-tile-shape" viewBox="0 0 100 100" aria-hidden="true"><polygon class="brain-tile-fill" points="${OCT}"/><polygon class="brain-tile-ring" points="${OCT}"/></svg><span>${esc(v.name[0])}</span>${o.lamps ? `<span class="brain-lamps" aria-hidden="true">${['s', 'k', 'c'].map((l) => `<i class="${v.L.includes(l) ? 'on' : ''}"></i>`).join('')}</span>` : ''}</span>`;
 };
-const tiles = (ids) => `<span class="tiles">${ids.map((i) => tile(i, true)).join('')}</span>`;
+const tiles = (ids) => `<span class="tiles">${ids.map((i) => tile(i, 16)).join('')}</span>`;
 const provName = (id) => { const p = PROV[id]; return p.cli + (p.acct ? ' · ' + p.acct : ''); };
-const provOpts = (cur) => Object.keys(PROV).filter((k) => PROV[k].on).map((k) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(provName(k))}</option>`).join('');
+const provOpts = (cur) => Object.keys(PROV).filter((k) => PROV[k].on || k === cur).map((k) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(provName(k))}</option>`).join('');
 const left = (t) => Math.max(0, S.N - t.idle + t.extra);
+const soon = (t) => !t.gone && !t.closed && left(t) <= S.warn && t.files.some((f) => !f.out);
 const taskOf = (sid) => (SS[sid] && SS[sid].task ? T[SS[sid].task] : null);
-const stateDot = (st) => (st === 'needs' ? '<span class="dot attn" title="対応が必要"></span>' : st === 'running' ? '<span class="dot run" title="実行中"></span>' : '');
+const stateClass = (st) => (st === 'needs' ? 'waiting' : st === 'running' ? 'running' : '');
+const dot = (st) => `<i class="session-dot ${stateClass(st)}"${st === 'needs' ? ' title="要対応"' : st === 'running' ? ' title="実行中"' : ''}></i>`;
 const taskState = (t) => (t.sessions.some((s) => SS[s].state === 'needs') ? 'needs' : t.sessions.some((s) => SS[s].state === 'running') ? 'running' : 'idle');
 const hidden = (kind, id) => S.arch.concat(S.trash).some((x) => x.t === kind && x.id === id);
+const gone = (sid) => hidden('session', sid) || !!(SS[sid].task && hidden('task', SS[sid].task));
 const say = (m) => { S.toast = m; clearTimeout(say.t); say.t = setTimeout(() => { S.toast = ''; render(); }, 2600); };
 const centerName = (c) => (c === 'ws' ? 'Workspace' : V[c].name);
+const homeVault = (t) => (t.center === 'ws' ? t.vaults[0] : t.center);
+const wsState = (w) => { const ss = Object.keys(SS).filter((k) => SS[k].ws === w && !gone(k)); return ss.some((k) => SS[k].state === 'needs') ? 'waiting' : ss.some((k) => SS[k].state === 'running') || S.hand.some((h) => h.ws === w && h.state === 'running') ? 'running' : ''; };
 
-// ---------- top strip ----------
-function strip() {
-  const tabs = S.tabs.map((w) => {
-    const need = Object.values(SS).some((s) => s.ws === w && s.state === 'needs');
-    return `<button class="tab" data-a="tab" data-w="${w}" ${S.screen !== 'home' && S.ws === w ? 'aria-current="page"' : ''}>${esc(WS[w].name)}${need ? '<span class="dot attn"></span>' : ''}</button>`;
-  }).join('');
-  return `<span class="mark" aria-hidden="true"></span>
-    <button class="tab" data-a="home" ${S.screen === 'home' ? 'aria-current="page"' : ''}>ホーム</button>${tabs}
-    <span class="sp"></span><span class="proto">試作 · 作り物のデータ</span>
-    <button class="btn ghost sm" data-a="clean">${S.clean ? '仮置きの印を出す' : '仮置きの印を隠す'}</button>
-    <button class="btn ghost sm" data-a="sheet" data-s="about">この試作について</button>
-    <button class="btn ghost sm" data-a="sheet" data-s="settings">設定</button>`;
+// ---------- title bar ----------
+function titlebar() {
+  const tabs = S.tabs.map((w) => { const st = wsState(w), cur = S.screen !== 'home' && S.ws === w;
+    return `<div class="workspace-tab"${cur ? ' data-current' : ''}><button class="workspace-tab-name" data-a="tab" data-w="${w}">${st ? `<i class="workspace-tab-ai" data-ai="${st}"></i>` : ''}<span>${esc(WS[w].name)}</span></button><button class="workspace-tab-close" data-a="closetab" data-w="${w}" aria-label="閉じる">${I('x', 12)}</button></div>`; }).join('');
+  return `<div class="titlebar-start"><button class="titlebar-menu" aria-label="メニュー">${I('menu', 16)}</button></div>
+    <div class="workspace-tabs"><div class="workspace-tab-list">${tabs}</div><button class="workspace-tab-add" data-a="home" aria-label="ホーム" title="ホーム" aria-pressed="${S.screen === 'home'}">${I('plus', 14)}</button></div>
+    ${S.screen === 'irori' ? `<button class="titlebar-tool" aria-label="ターミナル" title="ターミナル">${I('terminal', 15)}</button>` : ''}`;
 }
 
 // ---------- 1: home ----------
 function home() {
-  const selWs = S.sel.length ? Object.keys(WS).find((w) => WS[w].vaults.includes(S.sel[0])) : '';
   const many = S.sel.length > 1;
-  const centerSel = many ? `<label class="row"><span class="muted">作業の中心</span>
-      <select class="sel" data-c="center">${S.sel.map((v) => `<option value="${v}"${S.center === v ? ' selected' : ''}>${esc(V[v].name)}</option>`).join('')}<option value="ws"${S.center === 'ws' ? ' selected' : ''}>Workspace</option></select>${A(3)}</label>` : '';
-  const hint = !S.sel.length ? '下の「Vault の並び」から vault を選びます。' : many ? `irori mode で始まります。Sandbox は作業の中心に置かれます。` : `「${esc(V[S.sel[0]].name)}」の画面で始まります。`;
-  const groups = Object.keys(WS).map((w) => `<div class="wsgroup"><h3>${esc(WS[w].name)}<span class="sp"></span><button class="btn ghost sm" data-a="tab" data-w="${w}">開く</button></h3>
-      <div class="vgrid">${WS[w].vaults.map((v) => `<button class="vcard" data-a="pick" data-v="${v}" aria-pressed="${S.sel.includes(v)}">${tile(v)}<span style="min-width:0"><b>${esc(V[v].name)}</b><small>${V[v].kind}${V[v].label ? ' · ' + esc(V[v].label) : ''}</small></span></button>`).join('')}</div></div>`).join('');
+  const chips = S.sel.map((v) => `<span class="context-chip">${tile(v, 14)}<span>${esc(V[v].name)}</span><button data-a="unpick" data-v="${v}" aria-label="外す">${I('x', 11)}</button></span>`).join('');
+  const center = many ? `<label class="composer-pill"><span>作業の中心</span><select data-c="center" aria-label="作業の中心">${S.sel.map((v) => `<option value="${v}"${S.center === v ? ' selected' : ''}>${esc(V[v].name)}</option>`).join('')}<option value="ws"${S.center === 'ws' ? ' selected' : ''}>Workspace</option></select>${I('chevron-down', 11)}</label>${A(3)}` : '';
+  const groups = Object.keys(WS).map((w) => `<div class="start-group"><div class="start-group-head"><span>${esc(WS[w].name)}</span><button class="icon-btn" data-a="tab" data-w="${w}" aria-label="${esc(WS[w].name)} を開く" title="開く">${I('arrow-right', 14)}</button></div>
+      <div class="start-library">${WS[w].vaults.map((v) => `<label class="start-chip"><span class="start-check"><input type="checkbox" data-c="pick" data-v="${v}"${S.sel.includes(v) ? ' checked' : ''}>${I('check', 8)}</span>${tile(v, 22)}<span>${esc(V[v].name)}</span></label>`).join('')}</div></div>`).join('');
   // tasks and sessions without a task, newest first (the order of this list)
-  const rows = S.order.filter((id) => T[id] || (SS[id] && !SS[id].task)).map((id) => {
+  const rows = S.order.map((id) => {
     if (T[id]) {
       const t = T[id]; if (hidden('task', id)) return '';
-      const st = taskState(t), op = S.open[id];
-      const sb = t.gone ? 'Sandbox は消えました' : `Sandbox 残り ${left(t)} 日`;
-      return `<div draggable="true" data-drag="task:${id}" data-droptask="${id}"><div class="trow" role="button" tabindex="0" data-a="toggle" data-t="${id}">
-          <span class="caret">${op ? '▾' : '▸'}</span>${stateDot(st)}<span class="name">${esc(t.name)}</span>${tiles(t.vaults)}
-          <span class="meta">${esc(WS[t.ws].name)}</span><span class="sp"></span>
-          <span class="meta">${t.closed ? '閉じた · ' : ''}${sb}</span><span class="meta">${t.when}</span>
-          <span class="acts"><button class="btn sm" data-a="arch" data-k="task" data-id="${id}">アーカイブ</button></span></div>
-        ${op ? t.sessions.map((s) => sessRow(s, true)).join('') + `<div class="trow sess"><button class="btn ghost sm" data-a="addsess" data-t="${id}">+ セッションを追加</button>${A(4)}</div>` : ''}</div>`;
+      const op = S.open[id], live = t.sessions.filter((s) => !hidden('session', s));
+      const first = live.find((s) => SS[s].state === 'needs') || live[0];
+      return `<div class="hgroup" data-droptask="${id}"><div class="hrow" role="button" tabindex="0" draggable="true" data-drag="task:${id}" data-a="open" data-s="${first}">
+          <button class="hrow-chev" data-a="toggle" data-t="${id}" aria-expanded="${!!op}" aria-label="セッション">${I(op ? 'chevron-down' : 'chevron-right', 14)}</button>${dot(taskState(t))}<span class="hrow-name">${esc(t.name)}</span>${tiles(t.vaults)}<span class="sp"></span>
+          ${soon(t) ? `<span class="hrow-soon">${I('clock', 12)}あと ${left(t)} 日</span>${A(7)}` : ''}<time>${t.when}</time>
+          <button class="icon-btn hover" data-a="arch" data-k="task" data-id="${id}" aria-label="アーカイブ" title="アーカイブ">${I('archive', 14)}</button></div>
+        ${op ? live.map((s) => sessRow(s, true)).join('') : ''}</div>`;
     }
-    return hidden('session', id) ? '' : sessRow(id, false);
+    return SS[id] && !SS[id].task && !hidden('session', id) ? `<div class="hgroup">${sessRow(id, false)}</div>` : '';
   }).join('');
-  const bin = (k, title, sub, n) => `<div class="bin" data-bin="${k}"><div class="row"><b>${title}</b><span class="muted">${S[k].length} 件</span>${n ? A(n) : ''}<span class="sp"></span><button class="btn ghost sm" data-a="bin" data-k="${k}">${S.binOpen === k ? '閉じる' : '見る'}</button></div>
-      <div class="muted" style="font-size:12px">${sub}</div>
-      ${S.binOpen === k ? `<ul>${S[k].map((x, i) => `<li><span>${esc(x.name)}</span><span class="sp"></span><button class="btn sm" data-a="restore" data-k="${k}" data-i="${i}">戻す</button></li>`).join('') || '<li>空です</li>'}</ul>` : ''}</div>`;
-  return `<div class="home">
-    <section class="pane new"><header><h2>新規セッション</h2></header>
-      <div class="composer"><textarea id="newtext" data-c="draft" placeholder="何を頼みますか?" aria-label="依頼">${esc(S.draft)}</textarea>
-        <div class="row" style="flex-wrap:wrap">${S.sel.map((v) => `<span class="chip">${tile(v, true)}${esc(V[v].name)}</span>`).join('') || '<span class="muted">vault はまだ選ばれていません</span>'}</div>
-        ${centerSel}
-        <div class="row"><select class="sel" data-c="prov" aria-label="プロバイダーとアカウント">${provOpts(S.prov)}</select><span class="sp"></span>
-          <button class="btn solid" data-a="start" ${S.sel.length && S.draft.trim() ? '' : 'disabled'}>始める</button></div>
-        <div class="muted" style="font-size:12px">${hint}${selWs ? ` ワークスペース「${esc(WS[selWs].name)}」のタブで開きます。` : ''}</div></div></section>
-    <section class="pane vaults"><header><h2>VAULT の並び</h2><span class="muted" style="font-size:12px">ワークスペースごと。1 つでも複数でも選べます</span></header><div class="scroll">${groups}</div></section>
-    <section class="pane list"><header><h2>既存セッションリスト</h2><span class="muted" style="font-size:12px">タスクごと · 新しい順 · 全ワークスペース</span></header><div class="scroll">${rows}</div></section>
-    <div class="bins">${bin('arch', 'アーカイブ', 'セッションやタスクをここにドラッグすると、しまわれます。何も消えません。', 0)}${bin('trash', 'トラッシュ', 'ここにドラッグすると、30 日後に消えます。それまで戻せます。', 1)}</div>
-  </div>`;
+  const bin = (k, icon, title) => `<button class="bin" data-bin="${k}" data-a="bin" data-k="${k}" aria-expanded="${S.binOpen === k}">${I(icon, 15)}<span>${title}</span><span class="count">${S[k].length || ''}</span></button>`;
+  const binList = S.binOpen ? `<ul class="binlist">${S[S.binOpen].map((x, i) => `<li><span class="filename">${esc(x.name)}</span><time>${x.when}</time><button class="text-btn" data-a="restore" data-k="${S.binOpen}" data-i="${i}">戻す</button></li>`).join('') || '<li><span class="tree-empty">—</span></li>'}</ul>` : '';
+  return `<div class="start"><div class="start-column">
+    <header class="start-brand"><img class="brand-icon" src="${APP_ICON}" alt="" width="28" height="28"><span class="start-title">irori <span>- IDE for Second Brain</span></span><small>試作</small></header>
+    <div class="home-grid">
+      <div class="home-left">
+        <section><h3>新規セッション</h3>
+          <div class="composer-box">${chips ? `<div class="composer-context">${chips}</div>` : ''}
+            <textarea id="newtext" data-c="draft" placeholder="依頼を書く…" aria-label="依頼">${esc(S.draft)}</textarea>
+            <div class="composer-actions"><button class="composer-tool" aria-label="添付">${I('paperclip', 16)}</button>
+              <div class="composer-selects"><label class="composer-pill"><select data-c="prov" aria-label="プロバイダー">${provOpts(S.prov)}</select>${I('chevron-down', 11)}</label>${center}</div>
+              <div class="composer-send"><button class="send-btn" data-a="start" aria-label="始める" ${S.sel.length && S.draft.trim() ? '' : 'disabled'}>${I('arrow-up', 16)}</button></div></div></div></section>
+        <section><h3>vault</h3>${groups}<div><button class="start-add" aria-label="vault を追加" title="vault を追加">${I('plus', 15)}</button></div></section>
+      </div>
+      <div class="home-right">
+        <h3>セッション</h3>
+        <div class="hlist">${rows}</div>
+        ${binList}
+        <div class="bins">${bin('arch', 'archive', 'アーカイブ')}${bin('trash', 'trash-2', 'トラッシュ')}${A(1)}</div>
+      </div>
+    </div>
+    <footer class="start-footer"><button class="text-btn">${I('languages', 14)}English</button><button class="text-btn" data-a="sheet" data-s="settings">${I('sliders-horizontal', 14)}設定</button></footer>
+  </div></div>`;
 }
 function sessRow(id, inTask) {
   const s = SS[id]; if (hidden('session', id)) return '';
-  return `<div class="trow${inTask ? ' sess' : ''}" role="button" tabindex="0" draggable="true" data-drag="session:${id}" data-a="open" data-s="${id}">
-    ${inTask ? '' : '<span class="caret"></span>'}${stateDot(s.state)}<span class="name">${esc(s.title)}</span>${inTask ? '' : tiles(s.vaults)}
-    <span class="meta">${inTask ? esc(provName(s.prov)) : esc(WS[s.ws].name) + ' · タスクなし'}</span><span class="sp"></span><span class="meta">${s.when}</span>
-    <span class="acts"><button class="btn sm" data-a="arch" data-k="session" data-id="${id}">アーカイブ</button></span></div>`;
+  return `<div class="hrow${inTask ? ' sub' : ''}" role="button" tabindex="0" draggable="true" data-drag="session:${id}" data-a="open" data-s="${id}">
+    ${inTask ? '' : '<span class="hrow-chev"></span>'}${dot(s.state)}<span class="hrow-name">${esc(s.title)}</span>${inTask ? '' : tiles(s.vaults)}<span class="sp"></span><time>${s.when}</time>
+    <button class="icon-btn hover" data-a="arch" data-k="session" data-id="${id}" aria-label="アーカイブ" title="アーカイブ">${I('archive', 14)}</button></div>`;
 }
 
-// ---------- shared: rail, dialogue, right frame ----------
+// ---------- shared: rail, conversation, right frame ----------
 function rail() {
-  const need = (v) => Object.values(SS).some((s) => s.ws === S.ws && s.state === 'needs' && s.center === v);
-  return `<nav class="pane rail" aria-label="Vault リスト">
-    <button data-a="irori" title="irori mode" ${S.screen === 'irori' ? 'aria-current="page"' : ''}><span class="hearth"></span></button>
-    ${WS[S.ws].vaults.map((v) => `<button data-a="vault" data-v="${v}" title="${esc(V[v].name)}" ${S.screen === 'vault' && S.vault === v ? 'aria-current="page"' : ''}>${tile(v)}${need(v) ? '<span class="dot attn badge"></span>' : ''}</button>`).join('')}
-    <span class="sp"></span><button data-a="sheet" data-s="settings" title="設定">⚙</button></nav>`;
+  const st = (v) => { const ss = Object.keys(SS).filter((k) => SS[k].ws === S.ws && SS[k].center === v && !gone(k)); return ss.some((k) => SS[k].state === 'needs') ? 'waiting' : ss.some((k) => SS[k].state === 'running') || S.hand.some((h) => h.vault === v && h.state === 'running') ? 'running' : ''; };
+  const slot = (v) => { const active = S.screen === 'vault' && S.vault === v, s = st(v);
+    return `<div class="rail-slot${active ? ' active' : ''}">${active ? '<span class="rail-bar" aria-hidden="true"></span>' : ''}<button class="rail-brain" data-a="vault" data-v="${v}" aria-label="${esc(V[v].name)}"${active ? ' aria-current="page"' : ''}>${tile(v, 32, { lamps: true, active })}${s === 'waiting' ? '<span class="rail-dot" aria-hidden="true"></span>' : s === 'running' ? '<span class="rail-run" aria-hidden="true"></span>' : ''}</button></div>`; };
+  const ov = S.screen === 'irori';
+  return `<nav class="rail" aria-label="vault">
+    <div class="rail-slot rail-tool rail-home-slot"><button class="rail-home" data-a="home" aria-label="ホーム" title="ホーム">${lineMark(26)}</button></div>
+    <div class="rail-slot${ov ? ' active' : ''}">${ov ? '<span class="rail-bar" aria-hidden="true"></span>' : ''}<button class="rail-button rail-overview" data-a="irori" aria-label="irori mode" title="irori mode"${ov ? ' aria-current="page"' : ''}>${I('flame', 18)}</button></div>
+    <div class="rail-slot"><button class="rail-button" aria-label="ルーティン" title="ルーティン">${I('workflow', 18)}</button></div>
+    <div class="rail-slot"><button class="rail-button" aria-label="Web ページ" title="Web ページ">${I('globe', 18)}</button></div>
+    <span class="rail-rule" aria-hidden="true"></span>
+    <div class="rail-vaults">${WS[S.ws].vaults.map(slot).join('')}</div>
+    <div class="rail-slot rail-tool rail-add-slot"><button class="rail-add" aria-label="vault を追加" title="vault を追加">${I('plus', 17)}</button></div>
+    <span class="rail-spacer"></span>
+    <div class="rail-slot rail-tool"><button class="rail-button" aria-label="検索" title="検索">${I('search', 18)}</button></div>
+    <div class="rail-slot rail-tool"><button class="rail-button" data-a="sheet" data-s="settings" aria-label="設定" title="設定">${I('sliders-horizontal', 18)}</button></div></nav>`;
 }
-function dialogue(sid, where) {
-  if (!sid) {
-    const v = where === 'vault' ? S.vault : null;
-    return `<section class="pane dlg"><header><h1>${v ? esc(V[v].name) + ' の新しいセッション' : '新しいセッション'}</h1></header>
-      <div class="scroll"><div class="empty">${v ? 'この vault だけを使うセッションを始めます。' : '左の欄からセッションを選ぶか、下から新しく始めます。このワークスペースの vault を使います。'}</div></div>
-      ${sendBox('new:' + where, null)}</section>`;
-  }
-  const s = SS[sid], t = taskOf(sid);
-  const tabs = t ? `<div class="stabs">${t.sessions.map((x) => `<button class="stab" data-a="open" data-s="${x}" aria-current="${x === sid}">${stateDot(SS[x].state)}${esc(SS[x].title)}</button>`).join('')}
-      <button class="stab" data-a="addsess" data-t="${s.task}">+ セッションを追加</button><span class="muted" style="font-size:11px">同じタスクのセッションは Sandbox を共有します</span></div>` : '';
-  const sb = t ? `<button class="btn sm" data-a="right">Sandbox · ${t.gone ? '消えました' : '残り ' + left(t) + ' 日'}</button>` : '<span class="chip label">タスクなし</span>';
-  const msgs = s.msgs.map((m) => `<div class="msg ${m.w}">${m.h}</div>`).join('') + (s.need ? `<div class="msg ai ask"><b>${s.need.kind === 'hold' ? '止めて確認しています' : '質問'}</b><div>${esc(s.need.text)}</div>
-      <div class="acts">${s.need.opts.map((o, i) => `<button class="btn sm" data-a="answer" data-s="${sid}" data-i="${i}">${esc(o)}</button>`).join('')}</div></div>` : '') + (s.state === 'running' ? '<div class="msg sys"><span class="dot run" style="display:inline-block;vertical-align:-1px"></span> 実行中</div>' : '');
-  const goVault = where === 'irori' && s.vaults.length === 1 ? `<button class="btn sm" data-a="vault" data-v="${s.vaults[0]}" data-s="${sid}">vault の画面で開く</button>${A(14)}` : '';
-  return `<section class="pane dlg"><header><h1>${esc(t ? t.name : s.title)}</h1>${tiles(s.vaults)}<span class="chip label">${esc(provName(s.prov))}</span>
-      ${s.vaults.length > 1 ? `<span class="chip label">作業の中心: ${esc(centerName(s.center))}</span>` : ''}<span class="sp"></span>${goVault}${where === 'irori' ? sb : ''}</header>
-    ${tabs}<div class="scroll" id="msgs"><div class="msgs">${msgs}</div></div>${sendBox('s:' + sid, s)}</section>`;
-}
-function sendBox(key, s) {
-  const fresh = !s;
-  const wsV = WS[S.ws].vaults;
-  const pre = fresh && key === 'new:irori' ? `<label class="row"><span class="muted">作業の中心</span><select class="sel" data-c="center2"><option value="ws"${S.center2 === 'ws' ? ' selected' : ''}>Workspace</option>${wsV.map((v) => `<option value="${v}"${S.center2 === v ? ' selected' : ''}>${esc(V[v].name)} · ${V[v].kind}</option>`).join('')}</select>
-      <span class="muted" style="font-size:12px">最初に送ると決まり、後から変えられません</span></label>` : '';
-  return `<div class="send">${pre}<textarea id="tx-${key}" data-c="msg" data-k="${key}" placeholder="${fresh ? '何を頼みますか?' : '続けて頼む(実行中でも送れます)'}" aria-label="指示">${esc(S.drafts[key] || '')}</textarea>
-    <div class="row">${fresh ? `<select class="sel" data-c="prov" aria-label="プロバイダーとアカウント">${provOpts(S.prov)}</select>` : '<span class="muted" style="font-size:12px">Enter で送信 · Shift+Enter で改行</span>'}<span class="sp"></span><button class="btn solid" data-a="send" data-k="${key}">送る</button></div></div>`;
-}
-function rightFrame(sid) {
-  const t = sid ? taskOf(sid) : null, s = sid ? SS[sid] : null;
-  const f = S.file;
-  const fileBox = f ? `<section class="pane"><header><h2 style="font-family:var(--mono);letter-spacing:0;text-transform:none">${esc(f.title)}</h2><span class="sp"></span><span class="muted" style="font-size:11px">${esc(f.from)}</span><button class="btn ghost sm" data-a="closefile" aria-label="ファイルを閉じる">×</button></header><div class="scroll paper">${f.body}</div></section>` : '';
-  let box;
-  if (!s) box = `<section class="pane sbx"><header><h2>SANDBOX</h2></header><div class="empty">セッションを開くと、そのタスクの Sandbox がここに出ます。</div></section>`;
-  else if (!t) box = `<section class="pane sbx"><header><h2>SANDBOX</h2></header><div class="empty">このセッションにはまだタスクがありません。エージェントが作業場所を使い始めると、タスクと Sandbox が自動でできます。</div></section>`;
-  else if (t.gone) box = `<section class="pane sbx"><header><h2>SANDBOX</h2></header><div class="empty">この Sandbox は消えました。何が消えたかはログに残っています。</div><footer><button class="btn sm" data-a="log" data-t="${s.task}">ログを見る</button></footer></section>`;
+function agentPanel(sid, where) {
+  const s = sid ? SS[sid] : null, t = s ? taskOf(sid) : null, ir = where === 'irori';
+  const mark = ir ? `<span class="agent-mark"><span class="overview-orb">${I('messages-square', 15)}</span></span>` : `<span class="agent-mark">${tile(S.vault, 26)}</span>`;
+  const picker = `<label class="agent-picker">${mark}<select ${s ? 'disabled' : 'data-c="prov"'} aria-label="プロバイダー">${provOpts(s ? s.prov : S.prov)}</select>${s ? '' : I('chevron-down', 12, 'agent-picker-caret')}</label>${A(5)}`;
+  const scope = (ir ? Object.keys(SS).filter((k) => SS[k].ws === S.ws && SS[k].vaults.length > 1) : Object.keys(SS).filter((k) => SS[k].vaults.length === 1 && SS[k].vaults[0] === S.vault)).filter((k) => !gone(k));
+  const hist = S.menu === 'hist' ? `<div class="conversation-history" role="menu">${scope.map((k) => `<button class="history-row" role="menuitem" data-a="open" data-s="${k}">${dot(SS[k].state)}<span class="filename">${esc(SS[k].title)}</span><time>${SS[k].when}</time></button>`).join('') || '<small class="tree-empty">まだありません</small>'}</div>` : '';
+  const tabs = t ? `<div class="conversation-tabs" role="tablist">${t.sessions.filter((x) => !hidden('session', x)).map((x) => `<div class="conversation-tab${x === sid ? ' current' : ''} ${stateClass(SS[x].state)}"><button role="tab" aria-selected="${x === sid}" data-a="open" data-s="${x}">${SS[x].state !== 'idle' ? '<i></i>' : ''}<span>${esc(SS[x].title)}</span></button></div>`).join('')}<button class="conversation-add" data-a="addsess" data-t="${s.task}" aria-label="このタスクにセッションを追加" title="このタスクにセッションを追加">${I('plus', 13)}</button>${A(4)}</div>` : '';
+  const wc = !ir ? '' : s ? (s.vaults.length > 1 ? `<label class="agent-picker work-center"><span>作業の中心</span><select disabled aria-label="作業の中心"><option>${esc(centerName(s.center))}</option></select></label>` : '')
+    : `<label class="agent-picker work-center"><span>作業の中心</span><select data-c="center2" aria-label="作業の中心"><option value="ws"${S.center2 === 'ws' ? ' selected' : ''}>Workspace</option>${WS[S.ws].vaults.map((v) => `<option value="${v}"${S.center2 === v ? ' selected' : ''}>${esc(V[v].name)}</option>`).join('')}</select>${I('chevron-down', 11, 'agent-picker-caret')}${A(3)}</label>`;
+  let log;
+  if (!s || !s.msgs.length) log = `<div class="conversation-empty"><span class="conversation-empty-mark">${I('messages-square', 18)}</span><strong>${ir ? 'irori agent' : esc(V[S.vault].name)}</strong></div>`;
   else {
-    const d = left(t), soon = d <= S.warn && !t.closed;
-    box = `<section class="pane sbx"><header><h2>SANDBOX</h2><span class="muted" style="font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.name)}</span></header>
-      <div class="life${soon ? ' soon' : ''}">${t.closed ? '<span class="chip label">閉じたタスク</span>' : ''}<span>${esc(centerName(t.center))} の中 ·</span><b>残り ${d} 日</b><span>(最後に使ってから ${S.N} 日で消えます)</span><button class="btn sm" data-a="extend" data-t="${s.task}">延長</button>${soon ? A(7) : ''}</div>
-      <div class="scroll">${t.files.map((x, i) => `<div class="frow"><div class="n"><button data-a="sfile" data-t="${s.task}" data-i="${i}">${esc(x.n)}</button><span class="muted">${x.size}</span>${x.out ? '<span class="out">✓ 取り出し済み</span>' : ''}</div>
-        <div class="d">${x.dest ? `<span>行き先:</span><span class="to">${esc(x.dest)}</span>` : '<span>行き先なし(途中のファイル)</span>'}
-          ${x.out ? '' : `<span class="sp"></span>${x.dest ? `<button class="btn sm" data-a="take" data-t="${s.task}" data-i="${i}">ここへ取り出す</button>` : `<button class="btn sm" data-a="takeTo" data-t="${s.task}" data-i="${i}" data-l="Contents">Contents へ</button>${V[t.center === 'ws' ? t.vaults[0] : t.center].L.includes('k') ? `<button class="btn sm" data-a="takeTo" data-t="${s.task}" data-i="${i}" data-l="Knowledge">Knowledge へ</button>` : ''}`}`}</div></div>`).join('')}</div>
-      <footer>${t.closed ? '' : `<button class="btn solid sm" data-a="close" data-t="${s.task}">タスクを閉じる</button>`}<button class="btn sm" data-a="log" data-t="${s.task}">ログを見る</button><span class="sp"></span><button class="btn sm danger" data-a="wipe" data-t="${s.task}">今すぐ消す</button></footer></section>`;
+    log = s.msgs.map((m) => (m.w === 'me' ? `<div class="message user">${m.h}</div>` : m.w === 'sys' ? `<div class="message status">${I(m.i || 'check', 13)}<span>${m.h}</span></div>` : `<div class="message text">${m.h}</div>`)).join('');
+    if (s.need) log += `<fieldset class="agent-question"><legend>${s.need.head ? `<span class="question-header">${I('tag', 11)}${esc(s.need.head)}</span>` : ''}<span>${esc(s.need.text)}</span></legend>
+        <div class="choices" role="radiogroup">${s.need.opts.map((o, i) => `<button class="choice" role="radio" aria-checked="false" data-a="answer" data-s="${sid}" data-i="${i}"><span class="choice-mark"></span><span>${esc(o)}</span></button>`).join('')}</div></fieldset>`;
+    if (s.state === 'running') log += '<div class="agent-state"><i></i>実行中</div>';
   }
-  return `<div class="rightf${f ? ' withfile' : ''}">${fileBox}${box}</div>`;
+  const key = s ? 's:' + sid : 'new:' + where;
+  const ctx = ir ? `<span class="context-chip">${I('messages-square', 12)}<span>${(s ? s.vaults : WS[S.ws].vaults).length} vaults</span></span>` : `<span class="context-chip">${tile(S.vault, 14)}<span>${esc(V[S.vault].name)}</span></span>`;
+  return `<section class="lane-part agent-panel"><div class="agent-header">${picker}<span class="agent-header-space"></span>
+      <button class="icon-btn" data-a="newconv" aria-label="新しいセッション" title="新しいセッション">${I('square-pen', 16)}</button>
+      <button class="icon-btn" data-a="menu" data-m="hist" aria-label="履歴" title="履歴" aria-expanded="${S.menu === 'hist'}">${I('rotate-ccw-clock', 16)}</button>${hist}</div>
+    ${tabs}${wc}<div class="log" id="msgs">${log}</div>
+    <div class="composer"><div class="composer-box"><div class="composer-context">${ctx}</div>
+      <textarea id="tx-${key}" data-c="msg" data-k="${key}" placeholder="${ir ? 'irori agent に指示…' : esc(V[S.vault].name) + ' agent に指示…'}" aria-label="指示">${esc(S.drafts[key] || '')}</textarea>
+      <div class="composer-actions"><div class="composer-selects"><button class="composer-tool" aria-label="添付" title="添付">${I('paperclip', 16)}</button></div>
+        <div class="composer-send"><button class="composer-settings" title="モデル・思考量・アクセス"><span>既定のモデル</span>${I('chevron-down', 12)}</button><button class="send-btn" data-a="send" data-k="${key}" aria-label="送信" ${(S.drafts[key] || '').trim() ? '' : 'disabled'}>${I('arrow-up', 16)}</button></div></div></div></div></section>`;
+}
+// a folder tree from a list of paths
+function grow(paths) { const root = { kids: {} }; paths.forEach((p) => { let n = root; const parts = p.split('/'); parts.forEach((part, i) => { n.kids = n.kids || {}; n = n.kids[part] = n.kids[part] || { name: part, path: parts.slice(0, i + 1).join('/'), file: i === parts.length - 1 }; }); }); return root; }
+function branch(node, depth, v, layer) {
+  return Object.values(node.kids || {}).map((k) => (k.file
+    ? `<div class="tree-item"><button class="tree-row${S.file && S.file.key === v + ':' + layer + ':' + k.path ? ' selected' : ''}" data-a="efile" data-v="${v}" data-l="${layer}" data-p="${esc(k.path)}" style="padding-left:${10 + depth * 14 + 20}px">${I('file-text', 15, 'tree-icon')}<span class="filename">${esc(k.name)}</span></button></div>`
+    : `<div class="tree-item"><div class="tree-row" style="padding-left:${10 + depth * 14}px">${I('chevron-down', 12, 'tree-chevron')}${I('folder', 15, 'tree-icon')}<span class="filename">${esc(k.name)}</span></div><div class="tree" role="group" style="--guide-x:${16 + depth * 14}px">${branch(k, depth + 1, v, layer)}</div></div>`)).join('');
+}
+function driveBranch(v, depth) {
+  const d = TREE[v].d; if (!d) return '';
+  return `<div class="tree-item"><div class="tree-row" style="padding-left:${10 + depth * 14}px">${I('chevron-down', 12, 'tree-chevron')}${I('cloud', 15, 'tree-icon drive')}<span class="filename">${esc(d.name)}</span></div>
+    <button class="tree-action" data-a="sync" aria-label="一覧を更新" title="一覧を更新">${I('refresh-cw', 13)}</button>
+    <div class="tree" role="group" style="--guide-x:${16 + depth * 14}px">${d.files.map((f, i) => `<div class="tree-item"><button class="tree-row${f.got ? '' : ' muted'}${S.file && S.file.key === v + ':d:' + f.p ? ' selected' : ''}" data-a="dfile" data-v="${v}" data-i="${i}" style="padding-left:${10 + (depth + 1) * 14 + 20}px">${I('file-text', 15, 'tree-icon')}<span class="filename">${esc(f.p)}</span></button></div>`).join('')}</div></div>${A(13)}`;
+}
+function sandbox(sid) {
+  const s = sid ? SS[sid] : null, t = s ? taskOf(sid) : null;
+  const head = (rest = '') => `<div class="sbx-head">${I('box', 14)}<span class="name">Sandbox</span>${rest}</div>`;
+  if (!t) return `<section class="sbx">${head()}<small class="tree-empty">フォルダやファイルはありません</small></section>`;
+  const tid = s.task, more = `<button class="section-action" data-a="menu" data-m="sbx" aria-label="その他" aria-expanded="${S.menu === 'sbx'}">${I('ellipsis', 16)}</button>${S.menu === 'sbx' ? `<div class="entry-menu" role="menu">${t.gone ? '' : `<button role="menuitem" data-a="extend" data-t="${tid}">延長</button>`}<button role="menuitem" data-a="log" data-t="${tid}">ログ</button>${t.gone ? '' : `<button role="menuitem" class="danger" data-a="wipe" data-t="${tid}">今すぐ消す</button>`}</div>` : ''}`;
+  const name = `<span class="sbx-task" title="${esc(t.name)}">${t.closed ? I('circle-check', 13) : ''}${esc(t.name)}</span><span class="sp"></span>`;
+  if (t.gone) return `<section class="sbx">${head(name + more)}<small class="tree-empty">—</small></section>`;
+  const d = left(t), near = d <= S.warn && !t.closed, hasK = V[homeVault(t)].L.includes('k');
+  const rows = t.files.map((x, i) => { const m = /^(Knowledge|Contents)\/(.+)$/.exec(x.dest || '');
+    const acts = x.out ? '' : x.dest ? `<button class="tree-action" data-a="take" data-t="${tid}" data-i="${i}" aria-label="取り出す" title="${esc(x.dest)} へ取り出す">${I('folder-input', 14)}</button>`
+      : `<button class="tree-action" data-a="takeTo" data-t="${tid}" data-i="${i}" data-l="Contents" aria-label="Contents へ取り出す" title="Contents へ取り出す">${I('cloud', 14)}</button>${hasK ? `<button class="tree-action" data-a="takeTo" data-t="${tid}" data-i="${i}" data-l="Knowledge" aria-label="Knowledge へ取り出す" title="Knowledge へ取り出す">${I('book-open', 14)}</button>` : ''}`;
+    return `<div class="tree-item${x.out ? ' out' : ''}"><button class="tree-row" data-a="sfile" data-t="${tid}" data-i="${i}">${I('file-text', 15, 'tree-icon')}<span class="filename">${esc(x.n)}</span>${m ? `<span class="sbx-dest" title="${esc(x.dest)}${x.out ? ' · 取り出し済み' : ''}">${x.out ? I('check', 12) : I(m[1] === 'Knowledge' ? 'book-open' : 'cloud', 12, m[1] === 'Knowledge' ? 'k' : 'c')}<span>${esc(m[2])}</span></span>` : ''}</button>${acts}</div>`; }).join('');
+  return `<section class="sbx">${head(`${name}<span class="sbx-days${near ? ' soon' : ''}" title="最後に使ってから ${S.N} 日">${I('clock', 12)}${d} 日</span>${near ? `<button class="text-btn" data-a="extend" data-t="${tid}">延長</button>${A(7)}` : ''}${more}`)}
+    <div class="sbx-body"><div class="tree">${rows}</div></div>
+    ${t.closed ? '' : `<div class="sbx-foot"><button class="btn sm" data-a="close" data-t="${tid}">タスクを閉じる</button></div>`}</section>`;
+}
+function wsTree() {
+  return `<div class="sbx-body" style="padding-top:6px"><div class="tree">${WS[S.ws].vaults.map((v) => { const op = S.wsOpen[v], tr = TREE[v];
+    return `<div class="tree-item"><button class="tree-row" data-a="wsopen" data-v="${v}" aria-expanded="${!!op}" style="padding-left:8px">${I(op ? 'chevron-down' : 'chevron-right', 12, 'tree-chevron')}${tile(v, 18)}<span class="filename">${esc(V[v].name)}</span></button>
+      ${op ? `<div class="tree" role="group" style="--guide-x:14px">${tr.k ? branch(grow(tr.k), 1, v, 'Knowledge') : ''}${tr.c ? branch(grow(tr.c), 1, v, 'Contents') : ''}${driveBranch(v, 1)}</div>` : ''}</div>`; }).join('')}</div></div>`;
+}
+function rightFrame(sid, where) {
+  const f = S.file;
+  const crumb = (f2) => { const parts = f2.path.split('/'); const lay = f2.layer === 'Knowledge' ? I('book-open', 14) : f2.layer === 'Contents' || f2.layer === 'Drive' ? I('cloud', 14, 'contents') : f2.layer === 'Sandbox' ? I('box', 14) : I('clock', 14);
+    return `${f2.vault ? `<span class="crumb">${tile(f2.vault, 18)}</span>${I('chevron-right', 12, 'crumb-separator')}` : ''}<span class="crumb">${lay}</span>${I('chevron-right', 12, 'crumb-separator')}${parts.slice(0, -1).map((p) => `<span class="crumb">${esc(p)}</span>${I('chevron-right', 12, 'crumb-separator')}`).join('')}<span class="crumb here">${esc(parts[parts.length - 1])}</span>`; };
+  const stage = f ? `<section class="stage"><div class="stage-bar"><div class="crumbs">${crumb(f)}</div><button class="stage-tool" data-a="closefile" aria-label="閉じる">${I('x', 15)}</button></div><div class="stage-body">${f.body}</div></section><span class="section-handle" aria-hidden="true"></span>` : '';
+  const seg = where === 'irori' ? `<div class="segmented"><button data-a="rtab" data-k="files" aria-pressed="${S.rtab === 'files'}">${I('layers', 13)}ファイル</button><button data-a="rtab" data-k="sbx" aria-pressed="${S.rtab === 'sbx'}">${I('box', 13)}Sandbox</button></div>` : '';
+  return `<aside class="lane-part right-part${f ? ' withfile' : ''}">${stage}<div class="right-lower">${seg}${where === 'irori' && S.rtab === 'files' ? wsTree() : sandbox(sid)}</div></aside>`;
 }
 
 // ---------- 2: irori mode ----------
 function irori() {
-  const mine = Object.keys(SS).filter((k) => SS[k].ws === S.ws && !hidden('session', k) && !(SS[k].task && hidden('task', SS[k].task)));
-  const need = mine.filter((k) => SS[k].state === 'needs').map((k) => { const s = SS[k], t = taskOf(k);
-    return `<button class="card attn" data-a="open" data-s="${k}" aria-current="${S.cur === k}"><div class="t"><span class="dot attn"></span><span>${esc(t ? t.name : s.title)}</span>${tiles(s.vaults)}</div><p>${s.need.kind === 'hold' ? 'ラベルの規則で止めています · ' : '質問 · '}${esc(s.need.text)}</p></button>`; });
-  Object.keys(T).filter((k) => T[k].ws === S.ws && !T[k].gone && !T[k].closed && !hidden('task', k) && left(T[k]) <= S.warn && T[k].files.some((f) => !f.out)).forEach((k) => { const t = T[k];
-    need.push(`<div class="card attn"><div class="t"><span class="dot attn"></span><span>Sandbox があと ${left(t)} 日で消えます</span>${A(7)}</div><p>${esc(t.name)} · 取り出していないファイルが ${t.files.filter((f) => !f.out).length} 件</p>
-      <div class="acts"><button class="btn sm" data-a="open" data-s="${t.sessions[0]}">開いて閉じる</button><button class="btn sm" data-a="extend" data-t="${k}">延長</button></div></div>`); });
-  const props = PROPOSALS.filter((p) => p.ws === S.ws && !p.gone).map((p) => `<div class="card"><div class="t"><span class="chip label">${p.kind}</span><span>${esc(p.title)}</span></div><p>${esc(p.why)}</p>
-      <div class="acts">${p.text ? `<button class="btn sm" data-a="pdraft" data-p="${p.id}">下書きを開く</button><button class="btn sm" data-a="prun" data-p="${p.id}">すぐ実行</button>` : ''}<button class="btn ghost sm" data-a="pskip" data-p="${p.id}">見送る</button></div></div>`);
-  const run = mine.filter((k) => SS[k].state === 'running').map((k) => `<button class="card" data-a="open" data-s="${k}" aria-current="${S.cur === k}"><div class="t"><span class="dot run"></span><span>${esc(taskOf(k) ? taskOf(k).name : SS[k].title)}</span>${tiles(SS[k].vaults)}</div></button>`)
-    .concat(S.hand.filter((h) => h.ws === S.ws && h.state === 'running').map((h) => `<button class="card" data-a="open" data-s="${h.from}"><div class="t"><span class="dot run"></span><span>${esc(V[h.vault].name)} に渡した仕事</span>${tiles([h.vault])}</div><p>${esc(h.text)}</p></button>`));
-  const showRight = S.right || S.file;
-  return `<div class="work irori${showRight ? ' right' : ''}">${rail()}
-    <aside class="pane col">
-      <section class="need"><header><h2>対応が必要なセッション</h2><span class="muted">${need.length}</span></header><div class="scroll cards">${need.join('') || '<div class="empty">いま対応が必要なものはありません。</div>'}</div></section>
-      <section class="prop"><header><h2>提案タスク</h2><span class="sp"></span><button class="btn ghost sm" data-a="sheet" data-s="settings" data-tab="prop" title="いつ提案するかを設定">${S.propOn ? '毎日 ' + esc(S.propTimes) : '止めています'}</button>${A(6)}</header>
-        <div class="scroll cards">${props.join('') || '<div class="empty">提案はありません。</div>'}</div></section>
-      <section class="runn"><header><h2>実行中タスク</h2><span class="muted">${run.length}</span></header><div class="scroll cards">${run.join('') || '<div class="empty">動いているものはありません。</div>'}</div></section>
-    </aside>
-    ${dialogue(S.cur, 'irori')}
-    ${showRight ? `<div style="display:grid;min-height:0;grid-template-rows:auto minmax(0,1fr);gap:6px"><div class="row"><span class="muted" style="font-size:12px">ファイルと Sandbox</span>${A(2)}<span class="sp"></span><button class="btn ghost sm" data-a="right">閉じる</button></div>${rightFrame(S.cur)}</div>` : ''}
-  </div>`;
+  const mine = Object.keys(SS).filter((k) => SS[k].ws === S.ws && !gone(k));
+  const card = (k, cls, body) => { const s = SS[k], t = taskOf(k);
+    return `<li class="session-card-row"><button class="session-card ${cls}${S.cur === k ? ' current' : ''}" data-a="open" data-s="${k}"><span class="session-card-head">${dot(s.state)}<span class="session-card-title">${esc(t ? t.name : s.title)}</span></span>${body || ''}<span class="session-card-foot">${tiles(s.vaults)}<span class="sp"></span><span>${s.when}</span></span></button></li>`; };
+  const need = mine.filter((k) => SS[k].state === 'needs').map((k) => card(k, 'waiting', `<span class="session-card-request">${SS[k].need.head ? esc(SS[k].need.head) + ' · ' : ''}${esc(SS[k].need.text)}</span>`));
+  Object.keys(T).filter((k) => T[k].ws === S.ws && !hidden('task', k) && soon(T[k])).forEach((k) => { const t = T[k];
+    need.push(`<li class="session-card-row"><button class="session-card waiting" data-a="opensbx" data-s="${t.sessions[0]}"><span class="session-card-head"><span class="session-owner-mark">${I('clock', 11)}</span><span class="session-card-title">Sandbox あと ${left(t)} 日</span></span><span class="session-card-request">${esc(t.name)}</span></button>
+      <div class="card-acts"><button data-a="extend" data-t="${k}">延長</button>${A(7)}</div></li>`); });
+  const props = PROPOSALS.filter((p) => p.ws === S.ws && !p.gone).map((p) => `<li class="session-card-row"><button class="session-card idle" ${p.text ? `data-a="pdraft" data-p="${p.id}"` : ''} title="${esc(p.why)}"><span class="session-card-head"><span class="session-owner-mark">${I(p.kind === 'r' ? 'clock' : 'flame', 11)}</span><span class="session-card-title">${esc(p.title)}</span></span><span class="session-card-request">${esc(p.why)}</span></button>
+      ${p.text ? `<div class="card-acts"><button data-a="pdraft" data-p="${p.id}">下書き</button><button data-a="prun" data-p="${p.id}">実行</button></div>` : ''}<button class="session-close" data-a="pskip" data-p="${p.id}" aria-label="見送る" title="見送る">${I('x', 11)}</button></li>`);
+  const handOf = (k) => S.hand.filter((h) => h.from === k && h.state === 'running');
+  const run = mine.filter((k) => SS[k].state === 'running' || handOf(k).length).map((k) => { const hs = handOf(k), s = SS[k], t = taskOf(k);
+    return `<li class="session-card-row"><button class="session-card${S.cur === k ? ' current' : ''}" data-a="open" data-s="${k}"><span class="session-card-head">${dot('running')}<span class="session-card-title">${esc(t ? t.name : s.title)}</span></span><span class="session-card-foot">${tiles(s.vaults)}</span></button>
+      ${hs.length ? `<ul class="session-subs">${hs.map((h) => `<li><div class="session-card sub"><span class="session-card-head">${dot('running')}<span class="session-card-title">${esc(V[h.vault].name)}</span>${tile(h.vault, 14)}</span></div></li>`).join('')}</ul>` : ''}</li>`; });
+  const lane = (cls, name, items, extra) => `<section class="session-lane ${cls}${items.length ? ' has' : ''}"><h3><span>${name}</span>${items.length ? `<span>${items.length}</span>` : ''}${extra || ''}</h3><ul>${items.join('') || '<li><span class="tree-empty">—</span></li>'}</ul></section>`;
+  const showRight = S.right || !!S.file;
+  return `<div class="screen"><header class="overview-header"><h1>irori mode</h1><span class="overview-sub">${esc(WS[S.ws].name)} · ${WS[S.ws].vaults.length} vaults</span>
+      <div class="lane-parts"><button class="part-btn" data-a="right" aria-pressed="${showRight}">${I('folder', 13)}<span>ファイル</span></button>${A(2)}</div></header>
+    <div class="lane-body"><aside class="lane-part board-part" aria-label="セッション"><div class="session-board-head">セッション</div><div class="session-lanes">${lane('need', '要対応', need)}${lane('prop', '提案', props, A(6))}${lane('runn', '実行中', run)}</div></aside>
+      ${agentPanel(S.cur, 'irori')}${showRight ? rightFrame(S.cur, 'irori') : ''}</div></div>`;
 }
 
 // ---------- 3: one vault ----------
 function vaultScreen() {
   const v = S.vault, tr = TREE[v], sid = S.vs[v] || null;
-  const own = Object.keys(SS).filter((k) => SS[k].vaults.length === 1 && SS[k].vaults[0] === v && !hidden('session', k));
-  const list = (paths, layer) => { let seen = {}, out = '';
-    paths.forEach((p) => { const parts = p.split('/'); parts.slice(0, -1).forEach((d, i) => { const key = parts.slice(0, i + 1).join('/'); if (!seen[key]) { seen[key] = 1; out += `<button class="dir" tabindex="-1" style="padding-left:${8 + i * 14}px">▾ ${esc(d)}</button>`; } });
-      out += `<button data-a="efile" data-l="${layer}" data-p="${esc(p)}" aria-current="${!!(S.file && S.file.key === layer + ':' + p)}" style="padding-left:${8 + (parts.length - 1) * 14}px">${esc(parts[parts.length - 1])}</button>`; });
-    return out; };
-  const drive = tr.d ? `<h3 class="c"><span class="chip label" style="color:inherit;border-color:currentColor">Drive</span><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(tr.d.name)}</span><span class="sp"></span><button class="btn ghost sm" data-a="sync">一覧を更新</button></h3>
-      <div class="muted" style="font-size:11px;padding:0 6px 4px">Drive のフォルダ · ストリーミング(開いた時に取得)</div>
-      ${tr.d.files.map((f, i) => `<button data-a="dfile" data-i="${i}" style="padding-left:14px">${esc(f.p)}<span class="st">${f.got ? '取得済み' : '未取得'}</span></button>`).join('')}` : '';
-  return `<div class="work vault">${rail()}
-    <aside class="pane"><header>${tile(v)}<div style="min-width:0"><b>${esc(V[v].name)}</b><div class="muted" style="font-size:11px">${V[v].kind}${V[v].label ? ' · ラベル: ' + esc(V[v].label) : ''}</div></div></header>
-      <div class="scroll tree">${tr.k ? `<h3 class="k">KNOWLEDGE</h3>${list(tr.k, 'Knowledge')}` : ''}${tr.c ? `<h3 class="c">CONTENTS</h3>${list(tr.c, 'Contents')}` : ''}${drive}
-        <h3 class="s">SCHEMA</h3><button class="dir" tabindex="-1" style="padding-left:8px">AGENTS.md · skills</button></div>
-      <div style="border-top:1px solid var(--hair);padding:8px 10px"><label class="muted" style="font-size:11px">この vault のセッション</label>
-        <select class="sel" data-c="vsess" style="width:100%;margin-top:4px">${own.map((k) => `<option value="${k}"${k === sid ? ' selected' : ''}>${esc(SS[k].title)}</option>`).join('')}<option value=""${sid ? '' : ' selected'}>+ 新しいセッション</option></select></div></aside>
-    ${dialogue(sid, 'vault')}${rightFrame(sid)}</div>`;
+  const sec = (key, icon, name, body) => `<div class="brain-section ${key}"><div class="section-heading"><button class="section-toggle" data-a="sect" data-k="${key}" aria-expanded="${!!S.sect[key]}">${I(S.sect[key] ? 'chevron-down' : 'chevron-right', 12)}${I(icon, 14, 'layer-icon')}<span>${name}</span></button></div>${S.sect[key] ? `<div class="section-body"><div class="tree">${body}</div></div>` : ''}</div>`;
+  const schema = sec('schema', 'scroll-text', 'Schema', `<div class="tree-item"><div class="tree-row" style="padding-left:10px">${I('scroll-text', 15, 'tree-icon')}<span class="filename">AGENTS.md</span></div></div><div class="tree-item"><div class="tree-row" style="padding-left:10px">${I('wrench', 15, 'tree-icon')}<span class="filename">skills</span></div></div>`);
+  const know = tr.k ? sec('knowledge', 'book-open', 'Knowledge', branch(grow(tr.k), 0, v, 'Knowledge')) : '';
+  const cont = tr.c ? sec('contents', 'cloud', 'Contents', branch(grow(tr.c), 0, v, 'Contents') + driveBranch(v, 0)) : '';
+  const files = `<aside class="lane-part files-part"><div class="brain-header"><div class="brain-identity">${tile(v, 28, { lamps: true })}<div class="brain-names"><strong>${esc(V[v].name)}</strong></div><button class="section-action" data-a="sheet" data-s="vault" aria-label="vault の設定" title="vault の設定">${I('ellipsis', 16)}</button></div>
+      <div class="segmented"><button data-a="side" data-k="files" aria-pressed="${S.side === 'files'}">${I('layers', 13)}ファイル</button><button data-a="side" data-k="changes" aria-pressed="${S.side === 'changes'}">${I('git-branch', 13)}変更</button></div></div>
+    ${S.side === 'files' ? `<div class="side-sections">${schema}${know}${cont}</div>` : '<small class="tree-empty">—</small>'}</aside>`;
+  const showRight = S.parts.right || !!S.file;
+  return `<div class="screen"><header class="lane-header" style="--lane:${V[v].fg}66">${tile(v, 18)}<span class="lane-name">${esc(V[v].name)}</span>
+      <div class="lane-parts"><button class="part-btn" data-a="part" data-k="files" aria-pressed="${S.parts.files}">${I('folder', 13)}<span>ファイル</span></button><button class="part-btn" data-a="part" data-k="right" aria-pressed="${showRight}">${I('box', 13)}<span>Sandbox</span></button><button class="lane-tool" aria-label="ターミナル" title="ターミナル">${I('terminal', 15)}</button></div></header>
+    <div class="lane-body">${S.parts.files ? files : ''}${agentPanel(sid, 'vault')}${showRight ? rightFrame(sid, 'vault') : ''}</div></div>`;
 }
 
 // ---------- sheets ----------
+const shut = `<button class="icon-btn sheet-close" data-a="shut" aria-label="閉じる">${I('x', 16)}</button>`;
 function sheet() {
-  if (S.sheet === 'about') return `<div class="veil" data-a="veil"><div class="sheet" role="dialog" aria-label="この試作について"><header><h1>この試作について</h1><span class="sp"></span><button class="btn ghost sm" data-a="shut">閉じる</button></header><div class="body">
-    <p>3 枚の絵(ホーム、irori mode、vault 単体の画面)を、2026-12-29 の聞き取りの答えで組んだものです。データは作り物で、エージェントは動きません。</p>
-    <h2 style="margin-top:14px">押して確かめられること</h2>
-    <ol class="plain"><li>ホームで vault を 1 つ選んで始めると vault の画面、複数選ぶと irori mode で始まります。依頼が質問(「?」で終わる)ならタスクはできず、作業を頼むとタスクと Sandbox が自動でできます。</li>
-      <li>既存セッションリストの行を、アーカイブやトラッシュにドラッグできます(行のボタンでも同じ)。</li>
-      <li>irori mode で仕事を頼むと、渡した仕事は「実行中タスク」に並び、対話は待たずに続けられます。数秒後に結果が届きます。</li>
-      <li>提案タスクは、下書きを開くか、すぐ実行するかを選べます。</li>
-      <li>vault の画面で、エクスプローラや Sandbox のファイルを押すと右の枠にメインで出て、Sandbox は下に下がります。</li>
-      <li>Sandbox の枠で、取り出す、延長、タスクを閉じる、ログを見る、今すぐ消す、を試せます。</li>
-      <li>設定で、プロバイダー、Sandbox とログ、提案の時刻、ラベルと規則を触れます。</li></ol>
-    <h2 style="margin-top:14px">まだ確認していない仮置き(画面の「仮 n」)</h2>
-    <ol class="plain">${ASSUMED.map((a) => `<li>${esc(a)}</li>`).join('')}</ol></div></div></div>`;
-  if (S.sheet === 'annot') return `<div class="veil" data-a="veil"><div class="sheet" style="width:min(520px,92vw)" role="dialog" aria-label="仮置き"><header><h1>仮 ${S.annot} · まだ確認していない仮置き</h1><span class="sp"></span><button class="btn ghost sm" data-a="shut">閉じる</button></header><div class="body"><p>${esc(ASSUMED[S.annot - 1])}</p><p class="muted" style="margin-top:10px">違っていたら、この番号で直せます。</p></div></div></div>`;
+  if (S.sheet === 'about') return `<div class="veil" data-a="veil"><div class="sheet" style="width:min(640px,calc(100vw - 48px))" role="dialog" aria-label="この試作について">${shut}<div class="sheet-head">この試作について</div><div class="sheet-body">
+    <p>ホーム、irori mode、vault の画面を、2026-12-29 と 30 の聞き取りの答えで組んだ絵です。枠は今の irori の形のまま、新しい部分だけを足しています。データは作り物で、エージェントは動きません。プロバイダー、Drive、ラベルは計画だけで、決定の記録はまだありません。</p>
+    <ol><li>ホームで vault を 1 つ選んで送ると vault の画面、複数なら irori mode で始まります。質問だけならタスクはできず、作業を頼むとタスクと Sandbox ができます。</li>
+      <li>一覧の行は、アーカイブ、トラッシュ、タスクの行へドラッグできます。</li>
+      <li>irori mode で頼むと、渡した仕事は「実行中」に並び、対話は待たずに続けられます。</li>
+      <li>提案は、下書きを開くか、すぐ実行するかを選べます。</li>
+      <li>ファイルを開くと右の枠の主になり、Sandbox は下に下がります。</li>
+      <li>Sandbox の行にマウスを置くと取り出せます。延長、ログ、今すぐ消すは「…」の中です。</li></ol>
+    <p>右下の「仮」を押すと、まだ確認していない仮置きの印が出ます。</p>
+    <ol>${ASSUMED.map((a) => `<li>${esc(a)}</li>`).join('')}</ol></div></div></div>`;
+  if (S.sheet === 'annot') return `<div class="veil" data-a="veil"><div class="sheet" role="dialog" aria-label="仮置き">${shut}<div class="sheet-head">仮 ${S.annot}</div><div class="sheet-body"><p>${esc(ASSUMED[S.annot - 1])}</p></div></div></div>`;
+  if (S.sheet === 'vault') { const v = V[S.vault];
+    return `<div class="veil" data-a="veil"><div class="sheet" role="dialog" aria-label="vault の設定">${shut}<div class="sheet-head">${tile(S.vault, 22)}${esc(v.name)}</div><div class="sheet-body">
+      <div class="settings-group"><div class="settings-row"><span class="settings-row-text"><span class="settings-row-label">種類</span></span><span class="tagchip">${v.kind}</span></div>
+        <div class="settings-row"><span class="settings-row-text"><span class="settings-row-label">ラベル${A(12)}</span></span><select class="field" data-c="vlabel" data-v="${S.vault}" aria-label="ラベル"><option value="">なし</option>${S.labels.map((l) => `<option${v.label === l ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div></div></div></div>`; }
+  if (S.sheet === 'wipe') { const t = T[S.wiping], n = t.files.filter((f) => !f.out).length;
+    return `<div class="veil" data-a="veil"><div class="sheet" style="width:min(420px,calc(100vw - 48px))" role="alertdialog" aria-label="Sandbox を消す"><div class="sheet-head">Sandbox を消しますか</div><div class="sheet-body"><p>${n ? `取り出していないファイル ${n} 件も消えます。` : '取り出していないファイルはありません。'}</p></div>
+      <div class="sheet-foot"><button class="btn" data-a="shut">キャンセル</button><button class="btn danger" data-a="wipeok">消す</button></div></div></div>`; }
   if (S.sheet === 'close') {
     const t = T[S.closing], pend = t.files.map((f, i) => ({ f, i })).filter((x) => !x.f.out);
-    return `<div class="veil" data-a="veil"><div class="sheet" role="dialog" aria-label="タスクを閉じる"><header><h1>タスクを閉じる: ${esc(t.name)}</h1></header><div class="body">
-      <p class="muted">閉じる skill の提案です。行き先を直してから確定できます。</p>
-      <table style="margin-top:8px"><tr><th>Sandbox のファイル</th><th>行き先の提案</th></tr>
-      ${pend.map((x) => `<tr><td><code>${esc(x.f.n)}</code></td><td><select class="sel" data-c="cdest" data-i="${x.i}"><option value="take"${x.f.dest ? ' selected' : ''}>${esc(x.f.dest || 'Contents/' + x.f.n)}</option><option value="skip"${x.f.dest ? '' : ' selected'}>取り出さない(Sandbox と一緒に消える)</option></select></td></tr>`).join('') || '<tr><td colspan="2">取り出していないファイルはありません。</td></tr>'}</table>
-      <p style="margin-top:12px">ログ: 実行ごとの記録を要約に整えて <code>${esc(S.logPath)}/2026-12-29-${esc(t.name)}.md</code> に書きます。</p>
-      <p class="muted" style="margin-top:6px">Sandbox は閉じた後も、最後に使ってから ${S.N} 日(あと ${left(t)} 日)は残ります。</p></div>
-      <footer><button class="btn" data-a="shut">やめる</button><button class="btn solid" data-a="closeok">確定して閉じる</button></footer></div></div>`;
+    return `<div class="veil" data-a="veil"><div class="sheet" style="width:min(600px,calc(100vw - 48px))" role="dialog" aria-label="タスクを閉じる"><div class="sheet-head">タスクを閉じる</div><div class="sheet-body">
+      <div class="settings-group">${pend.map((x) => `<div class="settings-row"><span class="settings-row-text"><span class="filename" style="font-family:var(--font-mono);font-size:12.5px">${esc(x.f.n)}</span></span>${I('arrow-right', 13)}<select class="field" data-c="cdest" data-i="${x.i}" aria-label="${esc(x.f.n)} の行き先" style="width:280px"><option value="take"${x.f.dest ? ' selected' : ''}>${esc(x.f.dest || 'Contents/' + x.f.n)}</option><option value="skip"${x.f.dest ? '' : ' selected'}>取り出さない</option></select></div>`).join('') || '<div class="settings-row"><span class="tree-empty">—</span></div>'}</div></div>
+      <div class="sheet-foot"><button class="btn" data-a="shut">キャンセル</button><button class="btn primary" data-a="closeok">閉じる</button></div></div></div>`;
   }
   if (S.sheet === 'settings') {
-    const tabs = [['prov', 'プロバイダー'], ['sbx', 'Sandbox とログ'], ['prop', '提案とリマインド'], ['label', 'ラベル']];
-    let b = '';
-    if (S.setTab === 'prov') b = `<p class="muted" style="margin-bottom:10px">使う CLI とアカウントを選びます。導入、ログイン、更新はここで済み、ターミナルは開きません。(計画のみ。決定の記録はまだ書きません)</p>` +
-      Object.keys(PROV).map((k) => { const p = PROV[k]; const st = p.state === 'missing' ? ['未導入', ''] : p.state === 'expired' ? ['ログインが切れています', 'warn'] : p.state === 'busy' ? ['ブラウザでログインしています…', ''] : ['ログイン済み', ''];
-        const upd = p.state !== 'missing' && p.ver !== p.latest;
-        return `<div class="prov"><div class="row"><b>${esc(p.cli)}</b>${p.acct ? `<span class="chip label">${esc(p.acct)}</span>` : ''}<span class="sp"></span><label class="row muted"><input type="checkbox" data-c="pon" data-k="${k}" ${p.on ? 'checked' : ''}${p.state === 'missing' ? ' disabled' : ''}> 使う</label></div>
-          <div class="row" style="margin-top:6px"><span class="st ${st[1]}">${st[0]}${p.ver ? ' · ' + p.ver : ''}${upd ? ' → ' + p.latest + ' があります' : ''}</span><span class="sp"></span>
-          ${p.state === 'missing' ? `<button class="btn sm" data-a="pinstall" data-k="${k}">導入してログイン</button>` : p.state === 'expired' ? `<button class="btn sm solid" data-a="plogin" data-k="${k}">ログインし直す</button>` : p.state === 'busy' ? '' : `<button class="btn sm" data-a="plogin" data-k="${k}">アカウントを切替</button><button class="btn sm" data-a="plogout" data-k="${k}">ログアウト</button>`}
-          ${upd ? `<button class="btn sm" data-a="pupdate" data-k="${k}">更新</button>` : ''}</div></div>`; }).join('') + `<button class="btn sm" data-a="padd">+ アカウントを追加</button>`;
-    if (S.setTab === 'sbx') b = `<div class="kv"><div>Sandbox を消すまでの日数<small>最後に使ってから数えます。閉じたタスクも同じです。</small></div><input class="num" type="number" min="1" max="90" data-c="N" value="${S.N}"></div>
-      <div class="kv"><div>消える前の予告<small>何日前に知らせるか。${A(7)}</small></div><input class="num" type="number" min="0" max="30" data-c="warn" value="${S.warn}"></div>
-      <div class="kv"><div>ログの場所<small>全部の vault の作業ログをここに集めます。実行のたびに irori が事実を追記し、タスクを閉じる時にエージェントが要約に整えます。</small></div><input class="txt" data-c="logPath" value="${esc(S.logPath)}"></div>`;
-    if (S.setTab === 'prop') b = `<div class="kv"><div>タスクの提案とリマインド<small>複数のセッションの内容(ログ)を読んで提案します。更新のたびに CLI の利用枠を使います。</small></div><input type="checkbox" data-c="propOn" ${S.propOn ? 'checked' : ''}></div>
-      <div class="kv"><div>いつ提案するか<small>時刻をカンマで区切って並べます。irori を閉じていた時は、次に開いた時に更新します。${A(6)}</small></div><input class="txt" data-c="propTimes" value="${esc(S.propTimes)}"></div>
-      <div class="kv"><div>今すぐ更新<small>設定した時刻を待たずに 1 回更新します。</small></div><button class="btn sm" data-a="propnow">今すぐ更新</button></div>`;
-    if (S.setTab === 'label') b = `<p class="muted" style="margin-bottom:8px">ラベルと規則はこの端末の設定です。何も設定しなければ、何も聞かれません。規則に当たる持ち出しは、止めて確認します。(計画のみ。決定の記録はまだ書きません)</p>
-      <table><tr><th>vault</th><th>ラベル ${A(12)}</th></tr>${Object.keys(V).map((v) => `<tr><td>${esc(V[v].name)} <span class="muted">${V[v].kind}</span></td><td><select class="sel" data-c="vlabel" data-v="${v}"><option value="">なし</option>${S.labels.map((l) => `<option${V[v].label === l ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></td></tr>`).join('')}</table>
-      <h2 style="margin:14px 0 6px">規則</h2>${S.rules.map((r, i) => `<div class="row" style="padding:4px 0"><span class="chip">${esc(r.from)}</span>→<span class="chip">${esc(r.to)}</span><span>は不可</span><span class="sp"></span><button class="btn ghost sm" data-a="rdel" data-i="${i}">削除</button></div>`).join('') || '<div class="muted">規則はありません。</div>'}
-      <div class="row" style="margin-top:8px"><select class="sel" id="rfrom">${S.labels.map((l) => `<option>${esc(l)}</option>`).join('')}</select>→<select class="sel" id="rto"><option>それ以外すべて</option>${S.labels.map((l) => `<option>${esc(l)}</option>`).join('')}</select><span>は不可</span><button class="btn sm" data-a="radd">規則を追加</button></div>`;
-    return `<div class="veil" data-a="veil"><div class="sheet" role="dialog" aria-label="設定"><header><h1>設定</h1><span class="sp"></span><button class="btn ghost sm" data-a="shut">閉じる</button></header>
-      <div class="set"><nav>${tabs.map((t) => `<button data-a="settab" data-t="${t[0]}" aria-current="${S.setTab === t[0]}">${t[1]}</button>`).join('')}</nav><div class="body">${b}</div></div></div></div>`;
+    const on = Object.values(PROV).filter((p) => p.on), expired = on.some((p) => p.state === 'expired');
+    const nav = [['エージェント', [['prov', 'messages-square', 'プロバイダー', expired ? 'ログインが必要' : [...new Set(on.map((p) => p.cli))].join('、'), expired]]],
+      ['作業', [['sbx', 'box', 'Sandbox とログ', `${S.N} 日`], ['prop', 'flame', '提案とリマインド', S.propOn ? '毎日 ' + S.propTimes : 'オフ']]],
+      ['境界', [['label', 'tag', 'ラベル', S.rules.length ? `規則 ${S.rules.length}` : 'なし']]]];
+    const row = (label, control, sub, attn) => `<div class="settings-row"><span class="settings-row-text"><span class="settings-row-label">${label}</span>${sub ? `<small${attn ? ' class="attention"' : ''}>${sub}</small>` : ''}</span>${control}</div>`;
+    const sw = (c, on2, extra = '') => `<label class="switch"><input type="checkbox" data-c="${c}" ${extra} ${on2 ? 'checked' : ''}><i></i></label>`;
+    let title, icon, b = '';
+    if (S.setTab === 'prov') { title = 'プロバイダー'; icon = 'messages-square';
+      b = `<div class="settings-block"><div class="settings-group">${Object.keys(PROV).map((k) => { const p = PROV[k], upd = p.state !== 'missing' && p.state !== 'busy' && p.ver !== p.latest;
+        const sub = p.state === 'missing' ? '未導入' : p.state === 'busy' ? 'ブラウザで続けてください…' : p.state === 'expired' ? 'ログインが切れています' : p.ver + (upd ? ' → ' + p.latest : '');
+        const acts = p.state === 'missing' ? `<button class="btn sm" data-a="pinstall" data-k="${k}">導入</button>` : p.state === 'busy' ? '' : p.state === 'expired' ? `<button class="btn sm primary" data-a="plogin" data-k="${k}">ログイン</button>` : `${upd ? `<button class="btn sm" data-a="pupdate" data-k="${k}">更新</button>` : ''}<button class="text-btn" data-a="plogin" data-k="${k}">切替</button><button class="text-btn" data-a="plogout" data-k="${k}">ログアウト</button>`;
+        return row(`${esc(p.cli)}${p.acct ? `<span class="tagchip">${esc(p.acct)}</span>` : ''}`, acts + (p.state === 'missing' ? '' : sw('pon', p.on, `data-k="${k}" aria-label="${esc(provName(k))} を使う"`)), sub, p.state === 'expired'); }).join('')}</div>
+        <div><button class="text-btn" data-a="padd">${I('plus', 14)}アカウントを追加</button></div></div>`; }
+    if (S.setTab === 'sbx') { title = 'Sandbox とログ'; icon = 'box';
+      b = `<div class="settings-block"><h4>Sandbox</h4><div class="settings-group">${row('最後に使ってから消すまでの日数', `<input class="field num" type="number" min="1" max="90" data-c="N" value="${S.N}" aria-label="日数">`)}${row(`予告${A(7)}`, `<input class="field num" type="number" min="0" max="30" data-c="warn" value="${S.warn}" aria-label="何日前に予告するか"><span style="color:var(--tx-2);font-size:12.5px">日前</span>`)}</div></div>
+        <div class="settings-block"><h4>ログ</h4><div class="settings-group">${row('場所', `<input class="field" data-c="logPath" value="${esc(S.logPath)}" aria-label="ログの場所" style="width:240px;font-family:var(--font-mono);font-size:12.5px">`)}</div></div>`; }
+    if (S.setTab === 'prop') { title = '提案とリマインド'; icon = 'flame';
+      b = `<div class="settings-block"><div class="settings-group">${row('提案とリマインド', sw('propOn', S.propOn, 'aria-label="提案とリマインド"'))}${row(`時刻${A(6)}`, `<input class="field" data-c="propTimes" value="${esc(S.propTimes)}" aria-label="時刻" style="width:140px">`)}${row('今すぐ更新', `<button class="btn sm" data-a="propnow">更新</button>`)}</div></div>`; }
+    if (S.setTab === 'label') { title = 'ラベル'; icon = 'tag';
+      b = `<div class="settings-block"><h4>vault${A(12)}</h4><div class="settings-group">${Object.keys(V).map((v) => `<div class="settings-row">${tile(v, 22)}<span class="settings-row-text"><span class="settings-row-label">${esc(V[v].name)}</span></span><select class="field" data-c="vlabel" data-v="${v}" aria-label="${esc(V[v].name)} のラベル"><option value="">なし</option>${S.labels.map((l) => `<option${V[v].label === l ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`).join('')}</div></div>
+        <div class="settings-block"><h4>通さない向き</h4><div class="settings-group">${S.rules.map((r, i) => `<div class="settings-row"><span class="settings-row-text"><span class="settings-row-label"><span class="tagchip">${esc(r.from)}</span>${I('arrow-right', 13)}<span class="tagchip">${esc(r.to)}</span></span></span><button class="icon-btn" data-a="rdel" data-i="${i}" aria-label="削除">${I('x', 14)}</button></div>`).join('')}
+          <div class="settings-row"><select class="field" id="rfrom" aria-label="どのラベルから">${S.labels.map((l) => `<option>${esc(l)}</option>`).join('')}</select>${I('arrow-right', 13)}<select class="field" id="rto" aria-label="どこへ"><option>それ以外すべて</option>${S.labels.map((l) => `<option>${esc(l)}</option>`).join('')}</select><span class="sp"></span><button class="btn sm" data-a="radd">追加</button></div></div></div>`; }
+    return `<div class="veil" data-a="veil"><div class="sheet settings-sheet" role="dialog" aria-label="設定">${shut}
+      <div class="settings-side"><h2>設定</h2><label class="settings-filter">${I('search', 14)}<input type="search" placeholder="設定を検索…" aria-label="設定を検索"></label><nav>${nav.map(([g, items]) => `<div class="settings-nav-group"><span class="settings-nav-label">${g}</span>${items.map(([k, ic, name, val, attn]) => `<button data-a="settab" data-t="${k}"${S.setTab === k ? ' aria-current="page"' : ''}>${I(ic, 16)}<span class="settings-nav-name">${name}</span><span class="settings-nav-value${attn ? ' attention' : ''}">${esc(val)}</span></button>`).join('')}</div>`).join('')}</nav></div>
+      <div class="settings-body"><h3>${I(icon, 18)}${title}</h3>${b}</div></div></div>`;
   }
   return '';
 }
@@ -584,9 +866,12 @@ function render() {
   const ae = document.activeElement, id = ae && ae.id, pos = ae && ae.selectionStart;
   const sc = document.getElementById('msgs'), atEnd = !sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
   document.body.classList.toggle('clean', S.clean);
-  document.getElementById('strip').innerHTML = strip();
-  document.getElementById('app').innerHTML = S.screen === 'home' ? home() : S.screen === 'irori' ? irori() : vaultScreen();
-  document.getElementById('over').innerHTML = sheet() + (S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : '');
+  document.getElementById('titlebar').innerHTML = titlebar();
+  const homeScreen = S.screen === 'home';
+  document.getElementById('app').innerHTML = homeScreen ? home()
+    : `<div class="app-body">${rail()}${S.screen === 'irori' ? irori() : vaultScreen()}</div>
+       <footer class="status-bar"><span class="status-item">${S.screen === 'vault' ? tile(S.vault, 14) + `<span>${esc(V[S.vault].name)}</span>` : `<span>${esc(WS[S.ws].name)}</span>`}</span>${S.toast ? `<span class="status-message" role="status">${esc(S.toast)}</span>` : ''}</footer>`;
+  document.getElementById('over').innerHTML = sheet() + `<div class="proto-pill"><span>試作</span><button data-a="clean" aria-pressed="${!S.clean}" title="まだ確認していない仮置きの印">仮</button><button data-a="sheet" data-s="about" aria-label="この試作について" title="この試作について">?</button></div>`;
   if (id) { const n = document.getElementById(id); if (n) { n.focus(); if (pos != null && n.setSelectionRange) { try { n.setSelectionRange(pos, pos); } catch (e) { /* not a text field */ } } } }
   const sc2 = document.getElementById('msgs'); if (sc2 && (atEnd || render.bottom)) sc2.scrollTop = sc2.scrollHeight;
   render.bottom = false;
@@ -596,92 +881,106 @@ function render() {
 function go(ws) { if (!S.tabs.includes(ws)) S.tabs.push(ws); S.ws = ws; }
 function openSession(sid, forceVault) {
   const s = SS[sid]; go(s.ws); S.file = null;
-  if (forceVault || (S.screen === 'vault' && s.vaults.length === 1) || (S.screen === 'home' && s.vaults.length === 1)) { S.screen = 'vault'; S.vault = s.vaults[0]; S.vs[S.vault] = sid; }
+  if (forceVault || (S.screen !== 'irori' && s.vaults.length === 1)) { S.screen = 'vault'; S.vault = s.vaults[0]; S.vs[S.vault] = sid; }
   else { S.screen = 'irori'; S.cur = sid; }
   render.bottom = true;
 }
 function newSession(text, vaults, center, ws) {
   const id = 's' + (++S.seq);
-  SS[id] = { title: text.slice(0, 22), task: null, ws, vaults, center, prov: S.prov, state: 'running', when: 'たった今', sent: true, need: null, msgs: [{ w: 'me', h: esc(text) }] };
+  SS[id] = { title: text.slice(0, 40), task: null, ws, vaults, center, prov: S.prov, state: 'running', when: '今', need: null, msgs: [{ w: 'me', h: esc(text) }] };
   S.order.unshift(id);
   setTimeout(() => firstReply(id, text), 1100);
   return id;
 }
 function firstReply(id, text) {
   const s = SS[id]; if (!s) return;
-  if (/[?？]\s*$/.test(text) || /教えて/.test(text)) { s.msgs.push({ w: 'ai', h: '(返答の例)質問にはその場で答えます。ファイルを作らないので、タスクも Sandbox もできません。' }); s.state = 'idle'; return render(); }
-  const tid = 't' + (++S.seq), c = s.center, home = c === 'ws' ? null : c;
-  const layer = home && V[home].L.includes('c') ? 'Contents' : 'Knowledge';
-  const dest = home ? `${layer}/${text.slice(0, 10).replace(/[\s/]/g, '')}.md` : '';
-  T[tid] = { name: text.slice(0, 22), ws: s.ws, vaults: s.vaults, center: c, sessions: [id], closed: false, gone: false, idle: 0, extra: 0, when: 'たった今', files: [{ n: '下書き.md', size: '1 KB', dest, out: false }] };
-  s.task = tid; S.open[tid] = true; S.order = S.order.map((x) => (x === id ? tid : x));
-  s.msgs.push({ w: 'ai', h: home ? `承知しました。成果物は <b class="dest">${esc(V[home].name)} の ${esc(dest)}</b> に置く予定です。途中のファイルはこのタスクの Sandbox に置きます。` : '承知しました。作業の中心が Workspace なので、成果物の置き場が決まったら、どの vault に置くかを先に伺います。途中のファイルはこのタスクの Sandbox に置きます。' });
-  s.msgs.push({ w: 'sys', h: `タスク「${esc(T[tid].name)}」と Sandbox(${esc(centerName(c))})ができました` });
+  if (/[?？]\s*$/.test(text) || /教えて/.test(text)) { s.msgs.push({ w: 'ai', h: '回答の例です。' }); s.state = 'idle'; return render(); }
+  const tid = 't' + (++S.seq), c = s.center, hv = c === 'ws' ? null : c;
+  const layer = hv && V[hv].L.includes('c') ? 'Contents' : 'Knowledge';
+  const dest = hv ? `${layer}/${text.split('を')[0].replace(/[\s/]/g, '').slice(0, 16)}.md` : '';
+  T[tid] = { name: text.slice(0, 40), ws: s.ws, vaults: s.vaults, center: c, sessions: [id], closed: false, gone: false, idle: 0, extra: 0, when: '今', files: [{ n: '下書き.md', dest, out: false }] };
+  s.task = tid; S.order = S.order.map((x) => (x === id ? tid : x));
+  s.msgs.push({ w: 'ai', h: hv ? `成果物は ${P(esc(V[hv].name) + '/' + esc(dest))} に置く予定です。` : '置き場が決まったら、どの vault に置くかを先に伺います。' });
+  s.msgs.push({ w: 'sys', i: 'box', h: `Sandbox · ${esc(T[tid].name)}` });
   if (s.vaults.length > 1) handOff(id, s.vaults.filter((v) => v !== c).slice(0, 2), text);
-  else { s.state = 'running'; setTimeout(() => { if (SS[id]) { SS[id].state = 'idle'; SS[id].msgs.push({ w: 'ai', h: '下書きを Sandbox に置きました。右の枠で開けます。' }); render(); } }, 4200); }
+  else { s.state = 'running'; setTimeout(() => { if (SS[id]) { SS[id].state = 'idle'; SS[id].msgs.push({ w: 'ai', h: `${P('下書き.md')} を Sandbox に置きました。` }); render(); } }, 4200); }
   render();
 }
 function handOff(sid, vaults, text) {
-  const s = SS[sid]; if (!vaults.length) { s.state = 'idle'; return; }
-  s.msgs.push({ w: 'ai', h: `${vaults.map((v) => esc(V[v].name)).join(' と ')} に仕事を渡しました。終わったら知らせます。このまま続けて話せます。` });
-  s.state = 'idle';
+  const s = SS[sid]; s.state = 'idle'; if (!vaults.length) return;
+  s.msgs.push({ w: 'ai', h: `${vaults.map((v) => esc(V[v].name)).join(' と ')} に頼みました。` });
   vaults.forEach((v, i) => { const h = { id: 'h' + (++S.seq), from: sid, ws: s.ws, vault: v, text: text.slice(0, 40), state: 'running' }; S.hand.push(h);
-    setTimeout(() => { h.state = 'done'; if (SS[sid]) SS[sid].msgs.push({ w: 'sys', h: `${esc(V[v].name)} から結果が届きました` }); render(); }, 5200 + i * 2600); });
+    setTimeout(() => { h.state = 'done'; if (SS[sid]) SS[sid].msgs.push({ w: 'sys', i: 'check', h: `${esc(V[v].name)} · 完了` }); render(); }, 5200 + i * 2600); });
 }
 function send(key) {
   const text = (S.drafts[key] || '').trim(); if (!text) return;
   S.drafts[key] = '';
-  if (key === 'new:irori') { const c = S.center2 || 'ws'; const vs = c === 'ws' ? WS[S.ws].vaults.slice(0, 2) : [c].concat(WS[S.ws].vaults.filter((v) => v !== c).slice(0, 1)); S.cur = newSession(text, vs, c, S.ws); }
+  if (key === 'new:irori') { const c = S.center2 || 'ws', all = WS[S.ws].vaults; S.cur = newSession(text, c === 'ws' ? all.slice() : [c].concat(all.filter((v) => v !== c)), c, S.ws); }
   else if (key === 'new:vault') { S.vs[S.vault] = newSession(text, [S.vault], S.vault, S.ws); }
   else { const sid = key.slice(2), s = SS[sid], t = taskOf(sid); s.msgs.push({ w: 'me', h: esc(text) });
-    if (t && t.closed) { t.closed = false; s.msgs.push({ w: 'sys', h: 'タスクを開き直しました' }); }
+    if (t && t.closed) { t.closed = false; s.msgs.push({ w: 'sys', i: 'undo-2', h: 'タスクを再開' }); }
     if (t) t.idle = 0;
-    setTimeout(() => { if (SS[sid]) { SS[sid].msgs.push({ w: 'ai', h: '(返答の例)受け取りました。' + (S.hand.some((h) => h.from === sid && h.state === 'running') ? '渡した仕事はまだ動いています。' : '') }); render(); } }, 900); }
+    setTimeout(() => { if (SS[sid]) { SS[sid].msgs.push({ w: 'ai', h: 'わかりました。' }); render(); } }, 900); }
   render.bottom = true; render();
 }
-function fileBody(title, from) { return `<h1>${esc(title.split('/').pop())}</h1><p>(${esc(from)} の中身の例)</p><h2>要点</h2><ul><li>ここにファイルの内容が出ます。</li><li>右の枠ではこのファイルが主で、Sandbox は下に下がります。</li></ul>`; }
+const skel = (w) => w.map((x) => `<div class="skel" style="width:${x}%"></div>`).join('');
+function fileBody(path) { return `<h1>${esc(path.split('/').pop().replace(/\.[a-z]+$/, ''))}</h1>${skel([92, 78, 86, 40])}<h2>&nbsp;</h2>${skel([88, 70, 55])}`; }
 function logBody(t) {
-  const rows = t.sessions.map((s, i) => `- 12/2${7 + i} セッション「${SS[s].title}」· ${provName(SS[s].prov)}\n    依頼: ${SS[s].msgs[0].h.replace(/<[^>]+>/g, '').slice(0, 34)}…\n    変えたファイル: Sandbox ${t.files[i % t.files.length].n}`).join('\n');
-  const out = t.files.filter((f) => f.out).map((f) => `- ${f.n} → ${f.dest}`).join('\n') || '- (まだありません)';
-  const lost = t.gone ? '\n\n## Sandbox と一緒に消えたもの\n' + (t.files.filter((f) => !f.out).map((f) => '- ' + f.n).join('\n') || '- なし') : '';
-  return `<h1>${esc(t.name)}</h1><p>vault: ${t.vaults.map((v) => esc(V[v].name)).join('、')} · Sandbox: ${esc(centerName(t.center))}</p>
-    <h2>実行の記録(実行のたびに irori が追記)</h2><pre>${esc(rows)}</pre><h2>取り出した成果物</h2><pre>${esc(out + lost)}</pre>
-    <h2>要約(タスクを閉じる時にエージェントが整える)</h2><p>${t.closed ? '発表資料の下書きと図を作り、取り出した。構成は 20 分用。残り: 質疑の想定。' : '(まだ閉じていません)'}</p>`;
+  const rows = t.sessions.map((s, i) => `12/2${7 + i}  ${SS[s].title} · ${provName(SS[s].prov)}\n       依頼: ${SS[s].msgs.length ? SS[s].msgs[0].h.replace(/<[^>]+>/g, '').slice(0, 30) : ''}…\n       変更: ${t.files[i % t.files.length].n}`).join('\n');
+  const out = t.files.filter((f) => f.out).map((f) => `${f.n} → ${f.dest}`).join('\n') || '—';
+  const lost = t.gone ? `<h2>Sandbox と一緒に消えたもの</h2><pre>${esc(t.files.filter((f) => !f.out).map((f) => f.n).join('\n') || '—')}</pre>` : '';
+  return `<h1>${esc(t.name)}</h1><h2>実行の記録</h2><pre>${esc(rows)}</pre><h2>取り出した成果物</h2><pre>${esc(out)}</pre>${lost}<h2>要約</h2>${t.closed ? '<p>発表資料の下書きと図を作り、取り出した。構成は 20 分用。残り: 質疑の想定。</p>' : '<p>—</p>'}`;
 }
+function pick(v, on) {
+  const w = Object.keys(WS).find((x) => WS[x].vaults.includes(v));
+  if (S.sel.length && !WS[w].vaults.includes(S.sel[0])) S.sel = []; // a session stays inside one workspace
+  S.sel = on ? S.sel.filter((x) => x !== v).concat(v) : S.sel.filter((x) => x !== v);
+  if (!S.sel.includes(S.center) && S.center !== 'ws') S.center = S.sel[0] || '';
+}
+function addTree(t, f) { const v = homeVault(t); const m = /^(Knowledge|Contents)\/(.+)$/.exec(f.dest); if (!m) return; const key = m[1] === 'Knowledge' ? 'k' : 'c'; if (!TREE[v][key]) return; if (!TREE[v][key].includes(m[2])) TREE[v][key].push(m[2]); }
 
 const DO = {
-  home() { S.left[S.ws] = { screen: S.screen }; S.screen = 'home'; },
-  tab(d) { go(d.w); const l = S.left[d.w]; S.screen = l && l.screen !== 'home' ? l.screen : 'irori'; if (S.screen === 'vault' && !WS[d.w].vaults.includes(S.vault)) S.vault = WS[d.w].vaults[0]; if (S.cur && SS[S.cur].ws !== d.w) S.cur = null; S.file = null; },
+  home() { S.screen = 'home'; S.file = null; },
+  tab(d) { go(d.w); const l = S.left[d.w]; S.screen = l || 'irori'; if (!WS[d.w].vaults.includes(S.vault)) { S.vault = WS[d.w].vaults[0]; if (S.screen === 'vault') S.screen = 'irori'; } if (S.cur && SS[S.cur].ws !== d.w) S.cur = null; S.file = null; },
+  closetab(d) { S.tabs = S.tabs.filter((w) => w !== d.w); delete S.left[d.w]; if (S.ws === d.w && S.screen !== 'home') { if (S.tabs.length) DO.tab({ w: S.tabs[S.tabs.length - 1] }); else S.screen = 'home'; } },
   irori() { S.screen = 'irori'; S.file = null; if (S.cur && SS[S.cur].ws !== S.ws) S.cur = null; },
-  vault(d) { S.screen = 'vault'; S.vault = d.v; S.file = null; if (d.s) S.vs[d.v] = d.s; else if (!(d.v in S.vs)) { const k = Object.keys(SS).find((x) => SS[x].vaults.length === 1 && SS[x].vaults[0] === d.v); S.vs[d.v] = k || null; } },
-  pick(d) { const w = Object.keys(WS).find((x) => WS[x].vaults.includes(d.v)); if (S.sel.length && !WS[w].vaults.includes(S.sel[0])) { S.sel = []; say('セッションは 1 つのワークスペースの中で始めます'); }
-    S.sel = S.sel.includes(d.v) ? S.sel.filter((x) => x !== d.v) : S.sel.concat(d.v); if (!S.sel.includes(S.center) && S.center !== 'ws') S.center = S.sel[0] || ''; },
+  vault(d) { S.screen = 'vault'; S.vault = d.v; S.file = null; if (!(d.v in S.vs)) { const k = Object.keys(SS).find((x) => SS[x].vaults.length === 1 && SS[x].vaults[0] === d.v && !gone(x)); S.vs[d.v] = k || null; } },
+  unpick(d) { pick(d.v, false); },
   start() { const text = S.draft.trim(); if (!text || !S.sel.length) return; const w = Object.keys(WS).find((x) => WS[x].vaults.includes(S.sel[0])); const many = S.sel.length > 1;
     const id = newSession(text, S.sel.slice(), many ? S.center || S.sel[0] : S.sel[0], w); S.draft = ''; S.sel = []; S.center = ''; go(w); S.file = null;
     if (many) { S.screen = 'irori'; S.cur = id; } else { S.screen = 'vault'; S.vault = SS[id].vaults[0]; S.vs[S.vault] = id; } },
   toggle(d) { S.open[d.t] = !S.open[d.t]; },
   open(d) { openSession(d.s); },
-  addsess(d) { const t = T[d.t], id = 's' + (++S.seq); SS[id] = { title: '新しいセッション', task: d.t, ws: t.ws, vaults: t.vaults, center: t.center, prov: S.prov, state: 'idle', when: 'たった今', sent: false, need: null, msgs: [{ w: 'sys', h: `タスク「${esc(t.name)}」に足したセッションです。同じ Sandbox を使います。` }] }; t.sessions.push(id); openSession(id, S.screen === 'vault'); },
-  arch(d) { const name = d.k === 'task' ? T[d.id].name : SS[d.id].title; S.arch.push({ t: d.k, id: d.id, name, when: '今日' }); say('アーカイブしました'); },
+  opensbx(d) { openSession(d.s); if (S.screen === 'irori') { S.right = true; S.rtab = 'sbx'; } else S.parts.right = true; },
+  newconv() { if (S.screen === 'irori') S.cur = null; else S.vs[S.vault] = null; S.file = null; },
+  addsess(d) { const t = T[d.t], id = 's' + (++S.seq); SS[id] = { title: '新しいセッション', task: d.t, ws: t.ws, vaults: t.vaults, center: t.center, prov: S.prov, state: 'idle', when: '今', need: null, msgs: [] }; t.sessions.push(id); openSession(id, S.screen === 'vault'); },
+  arch(d) { const name = d.k === 'task' ? T[d.id].name : SS[d.id].title; S.arch.push({ t: d.k, id: d.id, name, when: '今日' }); },
   bin(d) { S.binOpen = S.binOpen === d.k ? '' : d.k; },
   restore(d) { S[d.k].splice(+d.i, 1); },
-  answer(d) { const s = SS[d.s], o = s.need.opts[+d.i], hold = s.need.kind === 'hold'; s.msgs.push({ w: 'me', h: esc(o) }); s.need = null; s.state = 'idle';
-    s.msgs.push({ w: 'ai', h: hold ? (+d.i === 0 ? '今回だけ許可を受けました。議事録を読んで論点を拾います。' : '持ち込みをやめました。共同研究の中だけでまとめる形に切り替えられます。') : `${esc(o)}で組みます。` }); render.bottom = true; },
-  right() { S.right = !S.right; if (!S.right) S.file = null; },
+  answer(d) { const s = SS[d.s], o = s.need.opts[+d.i], hold = !!s.need.head; s.msgs.push({ w: 'me', h: esc(o) }); s.need = null; s.state = 'idle';
+    s.msgs.push({ w: 'ai', h: hold ? (+d.i === 0 ? '議事録を読んで論点を拾います。' : '持ち込みをやめました。') : `${esc(o)}で組みます。` }); render.bottom = true; },
+  right() { S.right = !(S.right || S.file); if (!S.right) S.file = null; },
+  rtab(d) { S.rtab = d.k; },
+  part(d) { if (d.k === 'right') { S.parts.right = !(S.parts.right || S.file); if (!S.parts.right) S.file = null; } else S.parts[d.k] = !S.parts[d.k]; },
+  side(d) { S.side = d.k; },
+  sect(d) { S.sect[d.k] = !S.sect[d.k]; },
+  wsopen(d) { S.wsOpen[d.v] = !S.wsOpen[d.v]; },
+  menu(d) { S.menu = S.menuWas === d.m ? null : d.m; },
   closefile() { S.file = null; },
-  efile(d) { S.file = { key: d.l + ':' + d.p, title: d.l + '/' + d.p, from: V[S.vault].name, body: fileBody(d.p, d.l) }; },
-  dfile(d) { const f = TREE[S.vault].d.files[+d.i]; const show = () => { S.file = { key: 'd:' + f.p, title: f.p, from: 'Drive · ' + TREE[S.vault].d.name, body: fileBody(f.p, 'Drive') + `<p>取得済み。使わなくなって ${S.N} 日たつと、端末の写しは消えます。</p>` }; };
-    if (f.got) show(); else { say('Drive から取得しています…'); setTimeout(() => { f.got = true; show(); render(); }, 1200); } },
-  sync() { say('フォルダの一覧を更新しました(中身は開いた時に取得します)'); },
-  sfile(d) { const t = T[d.t], f = t.files[+d.i]; S.file = { key: 'sb:' + f.n, title: f.n, from: 'Sandbox · ' + t.name, body: fileBody(f.n, 'Sandbox') }; },
-  take(d) { const f = T[d.t].files[+d.i]; f.out = true; addTree(T[d.t], f); say('取り出しました: ' + f.dest); },
-  takeTo(d) { const f = T[d.t].files[+d.i]; f.dest = d.l + '/' + f.n; f.out = true; addTree(T[d.t], f); say('取り出しました: ' + f.dest); },
-  extend(d) { T[d.t].extra += S.N; say(`${S.N} 日延長しました`); },
+  efile(d) { S.file = { key: d.v + ':' + d.l + ':' + d.p, vault: d.v, layer: d.l, path: d.p, body: fileBody(d.p) }; },
+  dfile(d) { const tr = TREE[d.v].d, f = tr.files[+d.i]; const show = () => { S.file = { key: d.v + ':d:' + f.p, vault: d.v, layer: 'Drive', path: tr.name + '/' + f.p, body: fileBody(f.p) }; };
+    if (f.got) show(); else { say('Drive から取得中…'); setTimeout(() => { f.got = true; S.toast = ''; show(); render(); }, 1200); } },
+  sync() { say('一覧を更新しました'); },
+  sfile(d) { const t = T[d.t], f = t.files[+d.i]; S.file = { key: 'sb:' + d.t + ':' + f.n, vault: t.center === 'ws' ? '' : t.center, layer: 'Sandbox', path: f.n, body: fileBody(f.n) }; },
+  take(d) { const f = T[d.t].files[+d.i]; f.out = true; addTree(T[d.t], f); say('取り出し: ' + f.dest); },
+  takeTo(d) { const f = T[d.t].files[+d.i]; f.dest = d.l + '/' + f.n; f.out = true; addTree(T[d.t], f); say('取り出し: ' + f.dest); },
+  extend(d) { T[d.t].extra += S.N; say(`${S.N} 日延長`); },
   close(d) { S.closing = d.t; S.cdest = {}; S.sheet = 'close'; },
   closeok() { const t = T[S.closing]; t.files.forEach((f, i) => { if (f.out) return; const choice = S.cdest[i] || (f.dest ? 'take' : 'skip'); if (choice === 'take') { if (!f.dest) f.dest = 'Contents/' + f.n; f.out = true; addTree(t, f); } });
-    t.closed = true; t.sessions.forEach((s) => { if (SS[s].state === 'needs') { SS[s].state = 'idle'; SS[s].need = null; } }); SS[t.sessions[0]].msgs.push({ w: 'sys', h: `タスクを閉じました。ログの要約を ${esc(S.logPath)} に書きました。Sandbox はあと ${left(t)} 日残ります。` }); S.sheet = null; say('タスクを閉じました'); },
-  wipe(d) { const t = T[d.t]; if (!S.sure || S.sure !== d.t) { S.sure = d.t; return say('もう一度押すと、取り出していないファイルごと消えます'); } S.sure = ''; t.gone = true; S.file = null; say('Sandbox を消しました。消えたものはログに残しました'); },
-  log(d) { const t = T[d.t]; S.file = { key: 'log:' + d.t, title: `2026-12-29-${t.name}.md`, from: S.logPath, body: logBody(t) }; },
+    t.closed = true; t.sessions.forEach((s) => { if (SS[s].state === 'needs') { SS[s].state = 'idle'; SS[s].need = null; } }); SS[t.sessions[0]].msgs.push({ w: 'sys', i: 'circle-check', h: 'タスクを閉じました' }); S.sheet = null; say('ログ: ' + S.logPath); },
+  wipe(d) { S.wiping = d.t; S.sheet = 'wipe'; },
+  wipeok() { T[S.wiping].gone = true; S.file = null; S.sheet = null; },
+  log(d) { const t = T[d.t]; S.file = { key: 'log:' + d.t, vault: '', layer: 'log', path: `${S.logPath}/2026-12-29-${t.name}.md`, body: logBody(t) }; },
   pdraft(d) { const p = PROPOSALS.find((x) => x.id === d.p); S.cur = null; S.drafts['new:irori'] = p.text; S.center2 = p.vaults[0]; S.screen = 'irori'; setTimeout(() => { const n = document.getElementById('tx-new:irori'); if (n) n.focus(); }, 0); },
   prun(d) { const p = PROPOSALS.find((x) => x.id === d.p); p.gone = true; S.cur = newSession(p.text, p.vaults, p.vaults[0], p.ws); render.bottom = true; },
   pskip(d) { PROPOSALS.find((x) => x.id === d.p).gone = true; },
@@ -693,38 +992,40 @@ const DO = {
   clean() { S.clean = !S.clean; },
   plogin(d) { const p = PROV[d.k]; p.state = 'busy'; setTimeout(() => { p.state = 'ok'; render(); }, 1600); },
   plogout(d) { PROV[d.k].state = 'expired'; },
-  pinstall(d) { const p = PROV[d.k]; p.state = 'busy'; say('導入しています…'); setTimeout(() => { p.state = 'ok'; p.ver = p.latest; p.on = true; p.acct = '個人'; render(); }, 2000); },
-  pupdate(d) { const p = PROV[d.k]; say('更新しています…'); setTimeout(() => { p.ver = p.latest; render(); }, 1500); },
+  pinstall(d) { const p = PROV[d.k]; p.state = 'busy'; setTimeout(() => { p.state = 'ok'; p.ver = p.latest; p.on = true; render(); }, 2000); },
+  pupdate(d) { const p = PROV[d.k]; p.state = 'busy'; setTimeout(() => { p.state = 'ok'; p.ver = p.latest; render(); }, 1500); },
   padd() { const k = 'cx' + (++S.seq); PROV[k] = { cli: 'Codex', acct: '仕事', on: true, state: 'busy', ver: PROV.cx1.ver, latest: PROV.cx1.latest }; setTimeout(() => { PROV[k].state = 'ok'; render(); }, 1600); },
   propnow() { say('提案を更新しました'); },
   rdel(d) { S.rules.splice(+d.i, 1); },
   radd() { S.rules.push({ from: document.getElementById('rfrom').value, to: document.getElementById('rto').value }); },
 };
-function addTree(t, f) { const v = t.center === 'ws' ? t.vaults[0] : t.center; const m = /^(Knowledge|Contents)\/(.+)$/.exec(f.dest); if (!m) return; const key = m[1] === 'Knowledge' ? 'k' : 'c'; if (!TREE[v][key]) return; if (!TREE[v][key].includes(m[2])) TREE[v][key].push(m[2]); }
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-a]'); if (!el) return;
+  const el = e.target.closest('[data-a]');
+  S.menuWas = S.menu;
+  if (!el) { if (S.menu) { S.menu = null; render(); } return; }
   if (el.dataset.a === 'veil') { if (e.target === el) { S.sheet = null; render(); } return; }
   // a control inside a row must not also trigger the row
-  const inner = e.target.closest('button,select,input,textarea,a'); if (inner && inner !== el && el.contains(inner) && !inner.dataset.a) return;
+  const inner = e.target.closest('button,select,input,textarea,a,label'); if (inner && inner !== el && el.contains(inner) && !inner.dataset.a) return;
   const f = DO[el.dataset.a]; if (!f) return;
+  S.menu = null;
   if (!f(el.dataset)) render();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && S.sheet) { S.sheet = null; return render(); }
+  if (e.key === 'Escape' && (S.sheet || S.menu)) { S.sheet = null; S.menu = null; return render(); }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('textarea[data-c=msg]')) { e.preventDefault(); send(e.target.dataset.k); return; }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-a]')) { e.preventDefault(); e.target.click(); }
 });
 document.addEventListener('input', (e) => {
   const el = e.target, c = el.dataset.c; if (!c) return;
-  if (c === 'draft') { const was = !!S.draft.trim(); S.draft = el.value; if (was !== !!S.draft.trim()) render(); }
-  else if (c === 'msg') S.drafts[el.dataset.k] = el.value;
+  if (c === 'draft') { S.draft = el.value; const b = document.querySelector('[data-a=start]'); if (b) b.disabled = !(S.sel.length && S.draft.trim()); }
+  else if (c === 'msg') { S.drafts[el.dataset.k] = el.value; const b = el.closest('.composer-box').querySelector('.send-btn'); if (b) b.disabled = !el.value.trim(); }
   else if (c === 'logPath' || c === 'propTimes') S[c] = el.value;
 });
 document.addEventListener('change', (e) => {
   const el = e.target, c = el.dataset.c; if (!c) return;
   if (c === 'center') S.center = el.value; else if (c === 'center2') S.center2 = el.value; else if (c === 'prov') S.prov = el.value;
-  else if (c === 'vsess') { S.vs[S.vault] = el.value || null; S.file = null; }
+  else if (c === 'pick') pick(el.dataset.v, el.checked);
   else if (c === 'cdest') S.cdest[el.dataset.i] = el.value;
   else if (c === 'pon') PROV[el.dataset.k].on = el.checked;
   else if (c === 'N' || c === 'warn') S[c] = Math.max(0, +el.value || 0);
@@ -736,17 +1037,22 @@ document.addEventListener('change', (e) => {
 // dragging a row of the list onto the archive, the trash or a task
 let dragged = '';
 document.addEventListener('dragstart', (e) => { const el = e.target.closest('[data-drag]'); if (!el) return; dragged = el.dataset.drag; e.dataTransfer.setData('text/plain', dragged); e.dataTransfer.effectAllowed = 'move'; });
-document.addEventListener('dragover', (e) => { const bin = e.target.closest('[data-bin],[data-droptask]'); if (!bin || !dragged) return; e.preventDefault(); if (bin.dataset.bin) bin.classList.add('over'); });
-document.addEventListener('dragleave', (e) => { const bin = e.target.closest('[data-bin]'); if (bin && !bin.contains(e.relatedTarget)) bin.classList.remove('over'); });
+document.addEventListener('dragover', (e) => { const to = e.target.closest('[data-bin],[data-droptask]'); if (!to || !dragged) return; if (to.dataset.droptask && !(dragged.startsWith('session:') && !SS[dragged.slice(8)].task)) return; e.preventDefault(); to.classList.add('over'); });
+document.addEventListener('dragleave', (e) => { const to = e.target.closest('[data-bin],[data-droptask]'); if (to && !to.contains(e.relatedTarget)) to.classList.remove('over'); });
 document.addEventListener('drop', (e) => {
-  const bin = e.target.closest('[data-bin],[data-droptask]'); if (!bin || !dragged) return; e.preventDefault();
+  const to = e.target.closest('[data-bin],[data-droptask]'); if (!to || !dragged) return; e.preventDefault();
   const [kind, id] = dragged.split(':'); dragged = '';
-  if (bin.dataset.bin) { const name = kind === 'task' ? T[id].name : SS[id].title; S[bin.dataset.bin].push({ t: kind, id, name, when: '今日' }); say(bin.dataset.bin === 'arch' ? 'アーカイブしました' : 'トラッシュに入れました(30 日後に消えます)'); }
-  else if (kind === 'session' && !SS[id].task) { const t = T[bin.dataset.droptask]; SS[id].task = bin.dataset.droptask; t.sessions.push(id); S.open[bin.dataset.droptask] = true; say(`タスク「${t.name}」に入れました`); }
+  if (to.dataset.bin) { const name = kind === 'task' ? T[id].name : SS[id].title; S[to.dataset.bin].push({ t: kind, id, name, when: '今日' }); }
+  else if (kind === 'session' && !SS[id].task) { const t = T[to.dataset.droptask]; SS[id].task = to.dataset.droptask; t.sessions.push(id); S.open[to.dataset.droptask] = true; }
   render();
 });
 document.addEventListener('dragend', () => { dragged = ''; });
+// where a workspace's tab was left, so that coming back shows the same screen
+const leave = () => { if (S.screen !== 'home') S.left[S.ws] = S.screen; };
+const render0 = render; // eslint-disable-line no-func-assign
+render = function () { leave(); render0(); };
 render();
+
 </script>
 </body>
 </html>

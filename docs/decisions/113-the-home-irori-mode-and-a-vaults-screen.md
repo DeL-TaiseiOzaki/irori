@@ -1,8 +1,9 @@
 # 113 — The home, irori mode and a vault's screen are built around sessions
 
-Date: 2026-12-29. Status: the owner's three wireframes and answers in interviews
-of 2026-12-28 and 29; **a draft, not implemented.** Nothing ships with this
-record.
+Date: 2026-12-29, with decisions 11 and 12 added on 2026-12-30. Status: the
+owner's three wireframes, answers in interviews of 2026-12-28 and 29, and what
+they said on seeing the prototype; **a draft, not implemented.** Nothing ships
+with this record.
 Would revise [ADR 037](037-workspace-tabs.md) decision 2 and
 [ADR 107](107-settings-apply-and-adding-asks-less.md) decisions 6 to 8 (the
 start screen), [ADR 034](034-irori-mode-threads.md) D1 and
@@ -13,8 +14,9 @@ start screen), [ADR 034](034-irori-mode-threads.md) D1 and
 
 A picture to click through is in
 [`docs/prototypes/session-centric/`](../prototypes/session-centric/index.html):
-one file, made-up data, no agent. Its notes marked 仮 are the assumptions listed
-below.
+one file, made-up data, no agent. It is a picture, not irori's code: its frame
+copies the sizes, colours and wording of irori 0.3.102 and adds the new parts.
+**仮** at its bottom right shows marks for the assumptions listed below.
 
 ## Context
 
@@ -94,6 +96,17 @@ What irori does now (0.3.102):
     named and a mark once it was taken out; the days left, with a way to extend;
     moving a file into Contents or Knowledge by hand; and a button that closes
     the task.
+11. **The details keep the feel of today's irori.** This is a large change of
+    screens, and the owner's condition on it is that the feel is not lost: the
+    title bar and its workspace tabs, the rail, the explorer, the conversation
+    column and its composer, the session cards and the settings stay as they
+    are drawn today, and the new parts are made in the same manner.
+12. **The screens do not explain themselves.** No sentence says what a part is
+    for or what a gesture does: the home has no line telling the person to
+    choose a vault, and the archive and the trash carry their name only. An
+    empty Sandbox says that it has no folder or files, and no more. A vault's
+    kind and label are seen in the vault's settings, not written on its screen.
+    The owner named these as examples of a rule, "見せない美学".
 
 ## Assumed, to confirm
 
@@ -103,8 +116,10 @@ The owner has not confirmed these. The prototype shows the numbered ones.
   brought back for 30 days and is then removed. A task there takes its Sandbox
   with it. The log and results already taken out stay. The owner answered about
   the gesture only.
-- (2) In irori mode a file is read in a right frame like a vault's: the file as
-  the main thing, the Sandbox below, closed until one is asked for.
+- (2) In irori mode a file is read in a right frame like a vault's, closed
+  until **ファイル** in the header is pressed. Its lower part switches between
+  the workspace's files, each vault as a folder, and the session's Sandbox; an
+  opened file is the main thing above it.
 - (5) A session with one vault is that vault's agent; a session with several is
   the irori agent with those vaults handed to it, not every vault of the
   workspace as today. The vault agent is off by default now (ADR 021), which
@@ -119,7 +134,8 @@ The owner has not confirmed these. The prototype shows the numbered ones.
   ([ADR 110](110-the-phone-works-by-workspace.md)) until these screens exist on
   the computer. The home comes to it after.
 - (14) A session that needs the person opens in irori mode's dialogue surface
-  whichever vaults it has, with a button to open it on its vault's screen.
+  whichever vaults it has. It is also in the history of its vault's screen;
+  no button moves it there.
 - (16) The Web layout was not asked about and stays.
 - (17) The board's 完了 lane, a run that ended and was not looked at yet, has no
   part in the owner's column. Assumed: it shows among the sessions that need
