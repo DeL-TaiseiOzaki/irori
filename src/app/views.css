@@ -709,11 +709,15 @@ button.home-row:hover {
   box-shadow: var(--card-shadow);
 }
 /* A run's line is words in a row, so its chevron stands in the line (shell.css draws it). */
+/* A run's line breaks between its parts, not inside a word; a part too long for the line
+   still breaks. */
 .records-view summary {
   list-style: none;
   cursor: pointer;
   font-size: var(--type-strong);
   font-weight: 600;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .records-view summary::before {
   display: inline-block;

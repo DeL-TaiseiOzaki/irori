@@ -358,7 +358,8 @@ before and after pairs. What they found and was changed: irori mode's switch out
 with its head, a label above its icon in the settings' side, icons off the middle of the
 routines' buttons, the 54 px head, two kinds of empty state on one settings page, a dash
 left in the columns view, and the letter-by-letter wraps at 375 px. What they found and
-was left is in UI-DESIGN's "Known departures".
+was left is in UI-DESIGN's "Known departures". A fifth reader went through the fixed
+screens again and found one more, a run's line in the records view broken inside a word.
 
 ## Progress
 
@@ -366,7 +367,7 @@ was left is in UI-DESIGN's "Known departures".
 | --- | --- | --- |
 | Phase 1: current state | done 2026-12-30 | section 1 |
 | Phase 2: direction | approved 2026-12-31 | sections 2–6 |
-| Phase 3.1: tokens | done | branch `feat/ui-refresh` from faa0decf (0.3.103); `main` (0.3.104) merged in on 2026-12-31 |
+| Phase 3.1: tokens | done | branch `feat/ui-refresh` from faa0decf (0.3.103); `main` merged in twice on 2026-12-31, at 0.3.104 and at 0.3.105 |
 | Phase 3.2: shared parts | done | section 7 |
 | Phase 3.3: vault lane | done | explorer keys, chips, heads, chosen fills |
 | Phase 3.4: remaining screens | done | dialogs, stage views, irori mode, routines, start, terminal, status bar |
