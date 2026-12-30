@@ -207,11 +207,14 @@ Consequences of the build:
 - **A session with a sub-session at work is at work**, though no turn of its
   own runs (`subSessionsAtWork` on its row, `AgentService.anyBusy`). Closing
   the last tab or window of its workspace stops it with its sub-sessions, and
-  closing the last tab of a vault stops the sub-sessions at work there; neither
-  brings a report's turn. Quitting asks first. An earlier message of it is not
-  edited, and it is not deleted, until the sub-sessions have reported or been
-  stopped: a report would otherwise come to a conversation without the turn
-  that handed its task.
+  no report's turn follows. Quitting asks first. An earlier message of it is
+  not edited, and it is not deleted, until the sub-sessions have reported or
+  been stopped: a report would otherwise come to a conversation without the
+  turn that handed its task. Its tab in a column closes like any conversation's
+  that is not running, and it stays on the session board.
+- A vault whose runs are stopped alone, as when its last tab closes while the
+  session's workspace stays open elsewhere, leaves the session going: it is
+  told, as for one sub-session stopped alone.
 - **One sub-session is stopped alone** from its task's row in the session's
   log (`stopSubSession`), or by stopping its own conversation. The session's
   agent is then told it was stopped and not to hand the task again unless the

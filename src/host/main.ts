@@ -2406,18 +2406,20 @@ app
     async function windowShare(window: BrowserWindow) {
       const only = tabs.only(window.webContents.id);
       const yours = (await you.load()).id;
-      // A session with a sub-session at work is stopped too, though no turn of its own runs.
-      const conversations = agents.anyBusy
-        ? (
-            await Promise.all(
-              only.workspaces.map((workspace) => agents.conversationList(yours, workspace)),
+      // A session with a sub-session at work, or a report on its way, is stopped too,
+      // though no turn of its own runs.
+      const conversations =
+        agents.anyBusy || agents.reportsWaiting
+          ? (
+              await Promise.all(
+                only.workspaces.map((workspace) => agents.conversationList(yours, workspace)),
+              )
+            ).flatMap((rows) =>
+              rows.flatMap((row) =>
+                !isDamaged(row) && (row.running || row.subSessionsAtWork) ? [row.id] : [],
+              ),
             )
-          ).flatMap((rows) =>
-            rows.flatMap((row) =>
-              !isDamaged(row) && (row.running || row.subSessionsAtWork) ? [row.id] : [],
-            ),
-          )
-        : [];
+          : [];
       return {
         vaults: only.scopeIds,
         running: only.scopeIds.filter((scopeId) => agents.busy(scopeId)),

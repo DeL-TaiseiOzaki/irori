@@ -894,7 +894,7 @@ test(
 );
 
 test(
-  'a conversation whose turn has ended is at work while a sub-session of it is: it stops as a whole, and is not rewound or deleted (protocol fixture)',
+  'a conversation whose turn has ended is at work while a sub-session of it is: it stops as a whole, is not rewound or deleted, and is told when its vault is stopped (protocol fixture)',
   posixOnly,
   async (t) => {
     const { brains, id, service, events, conversationId, turn, ended, reports, subs } =
@@ -933,18 +933,23 @@ test(
     assert.deepEqual(await subs(), []);
     await until(() => !service.anyBusy);
 
-    // Everything in the vault stopped, as closing its last tab does, reports to nobody either.
+    const turns = ended().length;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.equal(ended().length, turns, 'no turn started by itself');
+    assert.equal(reports().length, 0);
+
+    // The vault's runs stopped alone leave the conversation going: it is told, as for one sub-session.
     await (
       await turn(hand)
     ).done;
     assert.equal((await subs())[0]?.state, 'working');
     await service.cancel(product.scopeId);
     await until(() => stoppedInProduct() === 2);
-    const turns = ended().length;
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    assert.equal(ended().length, turns, 'no turn started by itself');
-    assert.equal(reports().length, 0);
+    await until(() => reports().length === 1);
+    assert.equal(reports()[0].delegate?.state, 'stopped');
+    await until(() => ended().length === turns + 2);
     assert.deepEqual(await subs(), []);
+    await until(() => !service.anyBusy);
     const after = (await service.conversationList(id)).find((row) => row.id === conversationId);
     assert.ok(after && !('damaged' in after));
     assert.equal(after.subSessionsAtWork, undefined);

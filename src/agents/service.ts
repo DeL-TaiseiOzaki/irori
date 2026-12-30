@@ -977,9 +977,16 @@ export class AgentService {
       this.isYou(scopeId) ? undefined : this.files.get(scopeId).name,
     );
   }
-  /** Whether any run is in progress, or any sub-session works with no turn of its session's (ADR 114). */
+  /**
+   * Whether any run is in progress, or any sub-session works with no turn of its session's
+   * (ADR 114): on an SSH host it has no run here. A report that only waits to be given is not work.
+   */
   get anyBusy() {
-    return this.runs.size > 0 || this.subSessions.size > 0;
+    return this.runs.size > 0 || [...this.subSessions.values()].some((sub) => !sub.ended);
+  }
+  /** Whether a sub-session's report waits to be given to its session. */
+  get reportsWaiting() {
+    return this.reports.length > 0;
   }
   runningScopes() {
     return [...new Set([...this.runs.values()].map((run) => run.binding.scopeId))];
@@ -1741,20 +1748,17 @@ export class AgentService {
         (conversationId === undefined || run.conversationId === conversationId),
     );
     // A session stops with its sub-sessions (ADR 114): those of the irori agent's
-    // conversations stopped here, whether or not one has a turn in progress. Stopping
-    // everything in a vault, as closing its last tab does, stops the sub-sessions at
-    // work there the same way: nobody is left to read a report.
+    // conversations stopped here, whether or not one has a turn in progress. A vault's
+    // runs stopped alone leave its session going, which is told as for one sub-session.
     const stopping = [...this.subSessions.values()].filter((sub) =>
       scopeId === undefined
         ? conversationId === undefined || sub.parent === conversationId
-        : conversationId === undefined
-          ? sub.input.scopeId === scopeId || (sub.scopeId === scopeId && !sub.ended)
-          : sub.input.scopeId === scopeId && sub.parent === conversationId,
+        : sub.input.scopeId === scopeId &&
+          (conversationId === undefined || sub.parent === conversationId),
     );
     const stopped: SubSession[] = [];
     for (const sub of stopping) {
-      // The session's turn, which goes on when only a vault is stopped.
-      const run = [...this.runs.values()].find(
+      const run = runs.find(
         (run) => run.conversationId === sub.parent && this.isYou(run.binding.scopeId),
       );
       // What is stopped here goes on by itself no more: a report that had come shows in

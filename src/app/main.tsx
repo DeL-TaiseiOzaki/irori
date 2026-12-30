@@ -1563,10 +1563,11 @@ function App() {
     const docks = workspaceId ? [...yourColumns, ...Object.values(columnSets).flat()] : columns;
     const open = new Set(docks.flatMap(({ id }) => tabsOf(slot(id, key)).map((tab) => tab.id)));
     const missing: Tab[] = [];
-    for (const { id, agent, activeRunId } of rows) {
+    for (const { id, agent, activeRunId, running } of rows) {
       if (activeRunId) addRun(activeRunId, scopeId, id, workspaceId);
-      // One the person closed on the board stays closed while its run is stopping.
-      if (!open.has(id) && !board.closed(id)) missing.push({ id, agent });
+      // One the person closed on the board stays closed while its run is stopping. One with
+      // only a sub-session at work has a tab the person can close: it stays closed.
+      if (running && !open.has(id) && !board.closed(id)) missing.push({ id, agent });
     }
     if (missing.length)
       setTabs((all) => ({ ...all, [key]: [...openTabs(all, shown, key), ...missing] }));
