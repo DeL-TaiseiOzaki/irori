@@ -1,6 +1,6 @@
 # irori continuation handoff
 
-The threads still open, as of 2026-12-26 after 0.3.98. What changed is in the
+The threads still open, as of 2026-12-29 after 0.3.102. What changed is in the
 [release notes](releases/) and pull requests, not here; [STATUS](STATUS.md) says
 where each kind of record is kept, and [HANDOFF-HISTORY](HANDOFF-HISTORY.md)
 holds the handoff entries up to 0.3.45.
@@ -33,6 +33,17 @@ requests are on GitHub and are not listed here.
   ADR 088 D3 decides (#885). Each can be changed on its own. Still undecided:
   where the first new note goes in an opened notes folder (#883).
 
+- **Session-centric screens, tasks and the Sandbox** (interview of 2026-12-29,
+  the owner's reading of the prototype on 2026-12-30):
+  [ADR 112](decisions/112-a-task-holds-sessions-and-one-sandbox.md),
+  [113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md) and
+  [114](decisions/114-a-hand-off-and-a-routine-do-not-wait.md) are drafts of
+  what the owner answered, and nothing is built. Each lists under "Assumed, to
+  confirm" what the owner has not confirmed; the
+  [prototype](prototypes/session-centric/index.html) marks the same points 仮
+  with the same numbers once its 仮 button is pressed. Waiting for the owner
+  to correct them.
+
 - **What notes should gain next** (asked 2026-12-26): of what Notion has and
   irori's notes lack, text colour, columns, a page cover, and table or board
   views of pages are not built. Waiting for the owner to say which.
@@ -47,6 +58,15 @@ requests are on GitHub and are not listed here.
   (#687 to #873) were all open. 0.3.64 closed 133 of the third sweep's 146;
   [its release notes](releases/0.3.64-preview.1.md) list the 13 still open:
   eight partly fixed and five Windows or macOS items not started.
+
+- **The session-centric plan** (2026-12-29), in the order the owner chose:
+  (1) providers chosen in the settings, with install, sign-in and updates of the
+  CLIs there and no terminal, and (2) hand-offs and routines that do not wait
+  (ADR 114), both possible on today's screens; (3) the task, its Sandbox and
+  the log (ADR 112); (4) the three screens (ADR 113); (5) proposals and
+  reminders (ADR 113 decision 7); (6) the Drive folder connection and labels on
+  vaults. Steps 1 and 6 have no decision record yet: the owner asked that they
+  wait.
 
 ## Follow-ups to take up when asked
 
