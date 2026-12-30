@@ -894,6 +894,67 @@ test(
 );
 
 test(
+  'a conversation whose turn has ended is at work while a sub-session of it is: it stops as a whole, and is not rewound or deleted (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { brains, id, service, events, conversationId, turn, ended, reports, subs } =
+      await session(t);
+    const [product] = brains;
+    const stoppedInProduct = () =>
+      events.filter(
+        (event) =>
+          event.scopeId === product.scopeId &&
+          event.type === 'done' &&
+          event.outcome === 'cancelled',
+      ).length;
+    const hand = `run: irori call Product "$(printf 'Wait here.\\nhold')"`;
+    const first = await turn(hand);
+    await first.done;
+    assert.equal((await subs())[0]?.state, 'working');
+    // No turn runs in it, yet it is at work: its row says so, and quitting asks first.
+    const row = (await service.conversationList(id)).find((row) => row.id === conversationId);
+    assert.ok(row && !('damaged' in row));
+    assert.equal(row.running, false);
+    assert.equal(row.subSessionsAtWork, 1);
+    assert.equal(service.anyBusy, true);
+    // The turn that handed the task is not taken back from under it, and the conversation stays.
+    const asked = events.find((event) => event.runId === first.runId && event.role === 'user');
+    await assert.rejects(
+      service.rewind(id, conversationId, asked!.id!),
+      /sub-session of this conversation is working|サブセッションが作業中/,
+    );
+    await assert.rejects(
+      service.deleteConversation(conversationId),
+      /Stop the run before deleting|停止してから削除/,
+    );
+    // Stopped with no turn in progress, the conversation stops its sub-session, and nothing reports.
+    await service.cancel(id, conversationId);
+    await until(() => stoppedInProduct() === 1);
+    assert.deepEqual(await subs(), []);
+    await until(() => !service.anyBusy);
+
+    // Everything in the vault stopped, as closing its last tab does, reports to nobody either.
+    await (
+      await turn(hand)
+    ).done;
+    assert.equal((await subs())[0]?.state, 'working');
+    await service.cancel(product.scopeId);
+    await until(() => stoppedInProduct() === 2);
+    const turns = ended().length;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    assert.equal(ended().length, turns, 'no turn started by itself');
+    assert.equal(reports().length, 0);
+    assert.deepEqual(await subs(), []);
+    const after = (await service.conversationList(id)).find((row) => row.id === conversationId);
+    assert.ok(after && !('damaged' in after));
+    assert.equal(after.subSessionsAtWork, undefined);
+    // With nothing of it at work, it is rewound and deleted as any conversation.
+    await service.rewind(id, conversationId, asked!.id!);
+    await service.deleteConversation(conversationId);
+  },
+);
+
+test(
   'a report waits for the conversation’s turn and for what the person queued (protocol fixture)',
   posixOnly,
   async (t) => {

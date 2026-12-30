@@ -202,6 +202,11 @@ export interface ConversationSummary {
   /** For a hand-off: the irori agent's conversation that handed it (ADR 069). */
   handedBy?: string;
   running: boolean;
+  /**
+   * How many sub-sessions of it work or have a report on its way (ADR 114): with one, the
+   * session is not at rest though no turn of its own runs.
+   */
+  subSessionsAtWork?: number;
   /** Identifies a live run to a window opened after its first event. */
   activeRunId?: string;
   /** Vaults handed to the irori agent's current run, independent of queued and earlier turns. */

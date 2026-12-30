@@ -214,10 +214,11 @@ try {
   await expect(handOffs).toContainText('Write a note in Product');
   await expect(handOffs).toContainText('要対応');
   await expect(island).toContainText('Handed the note to the Product agent');
-  // The turn is over while the sub-session waits: nothing of the conversation's own runs,
-  // and the sub-session can be stopped alone.
+  // The turn is over while the sub-session waits: nothing of the conversation's own runs.
+  // The sub-session can be stopped alone, and the conversation as a whole.
   await expect(handOffs.getByRole('button', { name: '停止', exact: true })).toBeVisible();
-  await expect(island.getByRole('button', { name: '停止', exact: true })).toHaveCount(1);
+  await expect(island.getByRole('button', { name: '送信', exact: true })).toBeVisible();
+  await expect(island.getByRole('button', { name: '停止', exact: true })).toHaveCount(2);
   await expect(composer).toBeEnabled();
   // The sub-session is nested under the conversation it belongs to, which stands with it
   // among those that need the person; only the sub-session waits for an answer.
@@ -490,6 +491,24 @@ try {
   );
   expect(lab?.scopeIds.length).toBe(3);
 
+  // A conversation whose turn has ended still stops as a whole while a sub-session of it
+  // works (ADR 114): the sub-session stops with it, and no report brings a turn of its own.
+  await composer.fill(`Hand it over.\nrun: irori call Product "$(printf 'Wait here.\\nhold')"`);
+  await island.getByRole('button', { name: '送信', exact: true }).click();
+  const later = island.getByRole('list', { name: 'vault への依頼' }).last();
+  await expect(later).toContainText('Wait here.');
+  // The turn that handed it ends: the next words would be sent, not queued.
+  await expect(island.getByRole('button', { name: '送信', exact: true })).toBeVisible();
+  await expect(later).toContainText('実行中');
+  const stops = island.getByRole('button', { name: '停止', exact: true });
+  await expect(stops).toHaveCount(2);
+  const heardBefore = (await otherLog()).filter((entry) => entry.type === 'prompt').length;
+  await island.locator('button.stop').click();
+  await expect(stops).toHaveCount(0);
+  await expect(later).toContainText('中断');
+  await page.waitForTimeout(1500);
+  expect((await otherLog()).filter((entry) => entry.type === 'prompt').length).toBe(heardBefore);
+
   // The workspace chooses another folder for the irori agent (ADR 044): it is set
   // up there by itself, and the default comes back with a click.
   const chosen = path.join(base, 'Lab agent');
@@ -518,7 +537,7 @@ try {
   await expect(composer).toBeVisible();
   expect(errors).toEqual([]);
   console.log(
-    'Your-AI UI passed: setup from the Overview, an error shown over the window in irori mode, a hand-off to a vault agent with irori call that works as a sub-session while the turn ends, writes without asking, its question answered from irori mode after a view change, its stop control, and its report read in a turn of its own, the map’s hand-off line, vaults held while your AI works, your AI kept out of the vaults, no definitions written and each vault agent named on the Your AI screen, the irori agent’s Schema settings (instructions, a rule, a skill, editable while it runs) and its files, your AI on Codex with a listed model handing a brain to its vault agent with irori call, the standard skills offered again when one is missing, and a folder registered with the irori command joining the workspace, the irori agent island widened by its handle, paths in its reply opened where they are rather than in the vault on show, and a folder chosen for the workspace, a folder already holding files refused beside the button. Protocol fixtures only.',
+    'Your-AI UI passed: setup from the Overview, an error shown over the window in irori mode, a hand-off to a vault agent with irori call that works as a sub-session while the turn ends, writes without asking, its question answered from irori mode after a view change, its stop control, its report read in a turn of its own, the conversation stopped as a whole after its turn ended, the map’s hand-off line, vaults held while your AI works, your AI kept out of the vaults, no definitions written and each vault agent named on the Your AI screen, the irori agent’s Schema settings (instructions, a rule, a skill, editable while it runs) and its files, your AI on Codex with a listed model handing a brain to its vault agent with irori call, the standard skills offered again when one is missing, and a folder registered with the irori command joining the workspace, the irori agent island widened by its handle, paths in its reply opened where they are rather than in the vault on show, and a folder chosen for the workspace, a folder already holding files refused beside the button. Protocol fixtures only.',
   );
 } finally {
   const [first] = app.windows();

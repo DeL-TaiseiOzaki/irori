@@ -191,7 +191,10 @@ file.
   is not the person's: it is not rewound to, not retold as their words, and a
   phone receives it as an agent's. It starts after the person's queued
   instructions, so a held queue holds it. The host keeps the sub-sessions at
-  work in memory (`AgentService.subSessions`); a restart forgets them.
+  work in memory (`AgentService.subSessions`); a restart forgets them. A
+  conversation with one at work is at work though it has no run: its row
+  carries `subSessionsAtWork`, 停止 stays on show, and it is not rewound or
+  deleted.
 
 ## Damage
 

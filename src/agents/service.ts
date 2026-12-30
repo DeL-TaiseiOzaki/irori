@@ -67,11 +67,13 @@ import {
 import {
   conversationOwner,
   conversationTitle,
+  isDamaged,
   promptLimit,
   startInput,
   steeringAgents,
   type Conversation,
   type ConversationOwner,
+  type ConversationRow,
   type QueuedMessage,
   type SentNow,
   type SubSession as SubSessionState,
@@ -621,6 +623,11 @@ const alreadyRunning = () =>
     'この会話は実行中です。停止するか、送信待ちに追加してください。',
     'This conversation is already running. Stop it or add the instruction to its queue.',
   );
+const subSessionsAtWork = () =>
+  t(
+    'サブセッションが作業中です。停止するか、報告を待ってください。',
+    'A sub-session of this conversation is working. Stop it or wait for its report.',
+  );
 /** A routine's step or a hand-off is not the person's to stop or steer from its queue. */
 const notTheirs = () =>
   t(
@@ -970,8 +977,9 @@ export class AgentService {
       this.isYou(scopeId) ? undefined : this.files.get(scopeId).name,
     );
   }
+  /** Whether any run is in progress, or any sub-session works with no turn of its session's (ADR 114). */
   get anyBusy() {
-    return this.runs.size > 0;
+    return this.runs.size > 0 || this.subSessions.size > 0;
   }
   runningScopes() {
     return [...new Set([...this.runs.values()].map((run) => run.binding.scopeId))];
@@ -987,9 +995,23 @@ export class AgentService {
     return this.isYou(scopeId) ? workspace : undefined;
   }
   /** The owner's conversations for its history list. */
-  async conversationList(scopeId: string, workspace?: string) {
+  async conversationList(scopeId: string, workspace?: string): Promise<ConversationRow[]> {
     this.root(scopeId);
-    return this.conversations.list(scopeId, this.historyOf(scopeId, workspace));
+    const rows = await this.conversations.list(scopeId, this.historyOf(scopeId, workspace));
+    if (!this.subSessions.size) return rows;
+    // A session whose turn has ended still has its sub-sessions at work.
+    const atWork = new Map<string, number>();
+    for (const sub of this.subSessions.values())
+      atWork.set(sub.parent, (atWork.get(sub.parent) ?? 0) + 1);
+    return rows.map((row) =>
+      atWork.has(row.id) && !isDamaged(row)
+        ? { ...row, subSessionsAtWork: atWork.get(row.id) }
+        : row,
+    );
+  }
+  /** Whether the session has a sub-session at work, or one whose report is on its way. */
+  private handing(conversationId: string) {
+    return [...this.subSessions.values()].some((sub) => sub.parent === conversationId);
   }
   /** An id for the owner's next conversation; it is written with its first instruction. */
   createConversation(scopeId: string, agent: AgentId, workspace?: string) {
@@ -1013,7 +1035,7 @@ export class AgentService {
     return this.conversations.archive(id, archived);
   }
   async deleteConversation(id: string) {
-    if ([...this.runs.values()].some((run) => run.conversationId === id))
+    if ([...this.runs.values()].some((run) => run.conversationId === id) || this.handing(id))
       throw Error(stopBeforeDeleting());
     await this.conversations.remove(id);
     await this.attachments.removeConversation(id);
@@ -1229,6 +1251,8 @@ export class AgentService {
           // Taken from the queue first, so nothing else starts it while the CLI is asked.
           const queued = await this.conversations.removeQueued(conversationId, item.id);
           if (!run.cancelled && (await steer(words).catch(() => false))) {
+            // The person wrote: what the conversation did by itself is counted anew.
+            this.ownTurns.delete(conversationId);
             this.flushText(run);
             this.record(
               run,
@@ -1296,6 +1320,8 @@ export class AgentService {
   async rewind(scopeId: string, conversationId: string, eventId: string, workspace?: string) {
     await this.owned(scopeId, conversationId, workspace);
     if (this.conversationRun(conversationId)) throw Error(alreadyRunning());
+    // Its report would come to a conversation that no longer has the turn that handed it.
+    if (this.handing(conversationId)) throw Error(subSessionsAtWork());
     return this.conversations.rewind(conversationId, eventId);
   }
   /**
@@ -1715,16 +1741,20 @@ export class AgentService {
         (conversationId === undefined || run.conversationId === conversationId),
     );
     // A session stops with its sub-sessions (ADR 114): those of the irori agent's
-    // conversations stopped here, whether or not one has a turn in progress.
+    // conversations stopped here, whether or not one has a turn in progress. Stopping
+    // everything in a vault, as closing its last tab does, stops the sub-sessions at
+    // work there the same way: nobody is left to read a report.
     const stopping = [...this.subSessions.values()].filter((sub) =>
       scopeId === undefined
         ? conversationId === undefined || sub.parent === conversationId
-        : sub.input.scopeId === scopeId &&
-          (conversationId === undefined || sub.parent === conversationId),
+        : conversationId === undefined
+          ? sub.input.scopeId === scopeId || (sub.scopeId === scopeId && !sub.ended)
+          : sub.input.scopeId === scopeId && sub.parent === conversationId,
     );
     const stopped: SubSession[] = [];
     for (const sub of stopping) {
-      const run = runs.find(
+      // The session's turn, which goes on when only a vault is stopped.
+      const run = [...this.runs.values()].find(
         (run) => run.conversationId === sub.parent && this.isYou(run.binding.scopeId),
       );
       // What is stopped here goes on by itself no more: a report that had come shows in

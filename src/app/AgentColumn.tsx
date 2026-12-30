@@ -939,11 +939,18 @@ export function AgentColumn({
   // of the latest render, and change only with what they show.
   const handlers = useRef({ editMessage, forkAt });
   handlers.current = { editMessage, forkAt };
+  // The conversation's sub-sessions the host last told of: at work, or with a report on its way.
+  const handed = subSessions?.of === of ? subSessions.list : [];
+  const subSessionsAtWork = handed.some(
+    (sub) => sub.state === 'working' || sub.state === 'waiting',
+  );
   const blocked = shownRunning
     ? t('実行中は編集できません', 'Not while a run is going')
     : queued.length
       ? t('送信待ちがあるときは編集できません', 'Not while instructions are queued')
-      : undefined;
+      : handed.length
+        ? t('サブセッションの作業中は編集できません', 'Not while a sub-session is working')
+        : undefined;
   const logActions = useMemo(
     () => ({
       edit: (event: AgentEvent) => handlers.current.editMessage(event),
@@ -1704,14 +1711,16 @@ export function AgentColumn({
                 onEffort={onEffort}
                 onAccess={onAccess}
               />
-              {shownRunning && (
+              {/* A session stops with its sub-sessions, also after its own turn has ended (ADR 114). */}
+              {(shownRunning || (subSessionsAtWork && !!target)) && (
                 <IconButton
                   className="stop"
                   variant="secondary"
                   label={t('停止', 'Stop')}
                   icon={<span className="stop-mark" />}
                   onClick={() => {
-                    change(of, { held: true, resumed: false });
+                    // A stopped turn holds what waits behind it; with no turn nothing waits.
+                    if (shownRunning) change(of, { held: true, resumed: false });
                     // This conversation's run alone; the owner's others go on.
                     void host.cancel(scopeId!, target?.id).catch(report);
                   }}

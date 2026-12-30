@@ -103,6 +103,10 @@ takes a turn when a result comes back) is now decision 4.
   screens of ADR 113.
 - Whether a report that had come but was not yet given should be given after
   irori is restarted. It is not: see below.
+- The phone lists a sub-session as a run of its vault and can stop that one;
+  it has no control that stops a session whose own turn has ended.
+- An instruction sent in the instant a report's turn starts is refused as
+  already running, and stays in the box to be sent again.
 
 ## Consequences
 
@@ -195,10 +199,19 @@ Consequences of the build:
   characters are given; the whole report stays in the sub-session's
   conversation.
 - **Stopping the session stops its sub-sessions** (`AgentService.cancel` with
-  the conversation): 停止 in the session, whether or not a turn is in progress.
-  A report that had come but was not yet given is then shown in the stopped
-  turn, and no turn starts for it. Stopping one turn's run alone (as 今すぐ送る
-  does) leaves the sub-sessions working.
+  the conversation): 停止 in the session, which stays on show while a
+  sub-session works after the session's own turn has ended, and × on its card
+  of the session board. A report that had come but was not yet given is then
+  shown in the stopped turn, and no turn starts for it. Stopping one turn's run
+  alone (as 今すぐ送る does) leaves the sub-sessions working.
+- **A session with a sub-session at work is at work**, though no turn of its
+  own runs (`subSessionsAtWork` on its row, `AgentService.anyBusy`). Closing
+  the last tab or window of its workspace stops it with its sub-sessions, and
+  closing the last tab of a vault stops the sub-sessions at work there; neither
+  brings a report's turn. Quitting asks first. An earlier message of it is not
+  edited, and it is not deleted, until the sub-sessions have reported or been
+  stopped: a report would otherwise come to a conversation without the turn
+  that handed its task.
 - **One sub-session is stopped alone** from its task's row in the session's
   log (`stopSubSession`), or by stopping its own conversation. The session's
   agent is then told it was stopped and not to hand the task again unless the
@@ -210,7 +223,8 @@ Consequences of the build:
   turns** irori started since the person last wrote in it
   (`ownTurnsReached`): a report that brings a hand-off that brings a report
   could otherwise go on with nobody there. The turns themselves still run, so
-  every report is read.
+  every report is read. What the person sends into such a turn with 今すぐ送る
+  counts as writing.
 - **A routine's agent step and a job an external tool started still wait** for
   the reports of what they hand, as ADR 050 and ADR 094 decide
   (`waitsForReports`): each is one turn. Their request says so.
