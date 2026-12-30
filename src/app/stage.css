@@ -788,12 +788,30 @@ button.save-state > i {
   flex-shrink: 0;
   font-size: var(--type-body);
 }
+/* Forced narrow, nothing in the bar wraps: the vault's name gives way, then the shell's. */
+.terminal-toolbar > * {
+  flex: none;
+  white-space: nowrap;
+}
 .terminal-toolbar strong {
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
   font-weight: 600;
-  white-space: nowrap;
+}
+.terminal-toolbar strong > svg {
+  flex: none;
+}
+.terminal-toolbar strong > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.terminal-toolbar select {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .terminal-toolbar select,
 .terminal-toolbar button:not(:where(.astryx-button)) {

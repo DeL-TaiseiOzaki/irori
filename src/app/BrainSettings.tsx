@@ -579,10 +579,10 @@ export function BrainSettings({
               <span>{t('ノート', 'Note')}</span>
               <div className="preview-note">
                 <BrainTile space={draft} image={picked} size={20} ring="stage" />
-                {draft.name}
+                <span>{draft.name}</span>
                 <Icon name="chevron" size={12} />
                 <Icon name="book" size={14} />
-                {layerLabel(draft, 'Knowledge_Base')}
+                <span>{layerLabel(draft, 'Knowledge_Base')}</span>
               </div>
             </div>
           </section>

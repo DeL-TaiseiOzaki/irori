@@ -708,10 +708,18 @@ button.home-row:hover {
   background: var(--card);
   box-shadow: var(--card-shadow);
 }
+/* A run's line is words in a row, so its chevron stands in the line (shell.css draws it). */
 .records-view summary {
+  list-style: none;
   cursor: pointer;
   font-size: var(--type-strong);
   font-weight: 600;
+}
+.records-view summary::before {
+  display: inline-block;
+  margin: 0 var(--spacing-2-5) var(--spacing-0-5) var(--spacing-0-5);
+  vertical-align: middle;
+  color: var(--ink-3);
 }
 .records-view ul {
   margin: var(--spacing-2) 0 0;
@@ -1136,16 +1144,23 @@ button.home-row:hover {
   justify-content: center;
   gap: var(--spacing-2-5);
 }
+/* Forced narrow, a preview is cut inside its own card instead of lying over the next one. */
 .preview-rail,
 .preview-map {
   background: var(--bg);
   color: var(--tx);
+  overflow: hidden;
 }
 .preview-map {
   flex-direction: column;
   gap: var(--spacing-2);
+  padding: 0 var(--spacing-2);
 }
 .preview-map strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--type-body);
 }
 .preview-note {
@@ -1156,6 +1171,14 @@ button.home-row:hover {
   padding: 0 var(--spacing-2-5);
   white-space: nowrap;
   overflow: hidden;
+}
+.preview-note > svg {
+  flex: none;
+}
+.preview-note > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .brain-sheet-icons {
   display: flex;

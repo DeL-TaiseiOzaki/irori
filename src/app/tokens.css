@@ -413,6 +413,11 @@
 body {
   font-size: var(--type-body);
 }
+/* A `small` with no size of its own is the caption step: the browser's "smaller" is 10.83px
+   under the window's text, which is no step. */
+:where(small) {
+  font-size: var(--type-caption);
+}
 
 /* Surfaces that sit on the paper stage carry its scheme, so native controls
    and scrollbars there are light in the hearth theme. */

@@ -204,7 +204,7 @@ export default function TerminalPanel({
     >
       <div className="terminal-toolbar">
         <strong>
-          <Icon name="terminal" /> {space.name}
+          <Icon name="terminal" /> <span>{space.name}</span>
         </strong>
         {space.host ? (
           <span

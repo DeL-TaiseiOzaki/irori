@@ -88,6 +88,18 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
+  /* A label that has given way takes its place in the button with it, so the icon stands
+     in the middle. */
+  .overview-header span:has(> .overview-label) {
+    display: contents;
+  }
+}
+/* Forced narrow, a button without its label is as wide as the icon buttons beside it, so
+   the last of them is not cut by the pane's edge. */
+@container overview-main (max-width: 360px) {
+  .overview-header .astryx-button:has(.overview-label) {
+    padding-inline: var(--spacing-1-5);
+  }
 }
 .overview-empty {
   flex: 1;
@@ -666,11 +678,13 @@ button.column-row:hover {
 }
 
 /* The island's two faces: your AI, or each brain's own AI. */
-/* As wide as a narrow column, and no wider in a wide one: a switch, not two large buttons. */
+/* As wide as a narrow column, and no wider in a wide one: a switch, not two large buttons.
+   It stands in a band as high as a pane's head, level with the buttons of the head beside
+   it; the control itself is 28px high. */
 .overview-island-tabs {
   align-self: center;
   width: min(calc(100% - var(--spacing-3) * 2), 360px);
-  margin: var(--spacing-2-5) auto var(--spacing-0-5);
+  margin: calc((var(--bar-height) - var(--spacing-7)) / 2) auto;
 }
 .your-ai-setup {
   flex: 1;
