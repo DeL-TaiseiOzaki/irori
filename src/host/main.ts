@@ -487,6 +487,8 @@ app
       authorship,
       you,
     );
+    agents.subSessionsChanged = (conversationId, subSessions) =>
+      emit({ type: 'subSessions', conversationId, subSessions });
     let fileMutations = 0;
     // Git runs in a repository whose own configuration runs programs only once the
     // person has seen what it runs, and again after it changes.
@@ -1684,6 +1686,7 @@ app
       deleteConversation: (id) => agents.deleteConversation(id),
       queueAgentMessage: (input) => agents.queueMessage(input),
       removeQueuedMessage: (...args) => agents.removeQueued(...args),
+      stopSubSession: (task) => agents.stopSubSession(task),
       startNextQueued: (scopeId, conversationId, workspaceId, follows) =>
         agents.startNextQueued(scopeId, conversationId, canStartAgent, workspaceId, follows),
       sendQueuedNow: (scopeId, conversationId, queuedId, workspaceId) =>
@@ -2403,15 +2406,20 @@ app
     async function windowShare(window: BrowserWindow) {
       const only = tabs.only(window.webContents.id);
       const yours = (await you.load()).id;
-      const conversations = agents.busy(yours)
-        ? (
-            await Promise.all(
-              only.workspaces.map((workspace) => agents.conversationList(yours, workspace)),
+      // A session with a sub-session at work, or a report on its way, is stopped too,
+      // though no turn of its own runs.
+      const conversations =
+        agents.anyBusy || agents.reportsWaiting
+          ? (
+              await Promise.all(
+                only.workspaces.map((workspace) => agents.conversationList(yours, workspace)),
+              )
+            ).flatMap((rows) =>
+              rows.flatMap((row) =>
+                !isDamaged(row) && (row.running || row.subSessionsAtWork) ? [row.id] : [],
+              ),
             )
-          ).flatMap((rows) =>
-            rows.flatMap((row) => (!isDamaged(row) && row.running ? [row.id] : [])),
-          )
-        : [];
+          : [];
       return {
         vaults: only.scopeIds,
         running: only.scopeIds.filter((scopeId) => agents.busy(scopeId)),
@@ -2421,8 +2429,9 @@ app
         ),
         stop: async () => {
           await Promise.all([
-            ...only.scopeIds.map((scopeId) => agents.cancel(scopeId)),
+            // Sessions first: their sub-sessions stop with them, and report to nobody.
             ...conversations.map((id) => agents.cancel(yours, id)),
+            ...only.scopeIds.map((scopeId) => agents.cancel(scopeId)),
             ...[...terminalOwners].flatMap(([id, owner]) =>
               owner === window ? [terminals.close(id)] : [],
             ),

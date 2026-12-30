@@ -7,6 +7,14 @@ Decision 3 revised by [ADR 093](093-the-irori-agent-chooses-a-hand-offs-model.md
 (0.3.60): `irori call` may choose the model and effort of a hand-off, and a
 chosen model stands over the vault's own definition's.
 
+Revised by [ADR 114](114-a-hand-off-and-a-routine-do-not-wait.md) (0.3.104)
+for a turn a person follows: `irori call` answers once the vault agent has
+started, the vault agent works as a sub-session of the calling conversation,
+and its report comes in a turn irori starts. What it asks shows in the
+session's log, no longer with a turn that waits (decision 2). The irori agent's
+long shell timeout (decision 6) now matters only where a hand-off is still
+waited for: a routine's agent step and a job an external tool started.
+
 Revises [ADR 014](014-ui-v5.md)'s sub-agent per vault, written by irori since
 the owner's 2026-09-27 answers; [ADR 027](027-shared-schema.md) decision 7; and
 [ADR 033](033-vaults.md) decision 4.

@@ -31,7 +31,7 @@ export function sessionWork(
     center
       ? `This session centers on ${JSON.stringify(center.name)} at ${JSON.stringify(center.root)}. Its agent handles deliverables by default.`
       : 'This session covers the workspace. If a deliverable has no clear destination, ask which vault, container or corpus to use.',
-    'Use `irori call` to have the destination agent save any deliverables and check its report.',
+    'Use `irori call` to have the destination agent save any deliverables, and check its report when it comes.',
     deliverables,
   ].join('\n');
 }

@@ -489,6 +489,12 @@ export type HostEvent =
   | { type: 'terminal'; event: TerminalEvent }
   | { type: 'update'; state: import('./updates').UpdateState }
   | { type: 'routine'; run: import('./routines').RoutineRun }
+  /** The sub-sessions of one of the irori agent's conversations changed (ADR 114). */
+  | {
+      type: 'subSessions';
+      conversationId: string;
+      subSessions: import('./conversation').SubSession[];
+    }
   /** The irori agent registered a vault; `workspace` is the one it joined, as saved. */
   | { type: 'vaults'; workspace?: WorkspaceProfile }
   /** Another window opened or closed a workspace tab, or closed (ADR 051). */
@@ -1236,6 +1242,8 @@ export interface HostAPI {
     conversationId: string,
     id: string,
   ): Promise<import('./conversation').QueuedMessage[]>;
+  /** Stops one sub-session of the irori agent's, by its task; the session goes on (ADR 114). */
+  stopSubSession(task: string): Promise<void>;
   /**
    * Starts the oldest queued instruction of one of the owner's conversations that
    * is not running, or of the named conversation alone. Each conversation's queue

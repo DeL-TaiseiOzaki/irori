@@ -129,6 +129,36 @@ const modelNote = (choices?: HandOffModels) => {
   ];
 };
 
+const reportHead = 'irori: the report of ';
+const reportBreak = '\n\n';
+/** How a sub-session ended, as the session that called it hears and shows it (ADR 114). */
+export type SubSessionEnd = 'reported' | 'failed' | 'stopped';
+/**
+ * What the irori agent hears when a sub-session ends (ADR 114): how it ended and the
+ * vault agent's report, as the request of a turn the person did not send. `task` is
+ * the first line of what was handed.
+ */
+export function subSessionReport(vault: string, task: string, end: SubSessionEnd, report: string) {
+  const how =
+    end === 'reported'
+      ? 'It finished.'
+      : end === 'stopped'
+        ? 'The person stopped it before it finished: do not hand that task again unless they ask.'
+        : 'It did not finish: hand the task again only if you can tell what to change.';
+  const words =
+    report.trim() ||
+    (end === 'reported' ? 'The vault agent finished without a report.' : 'There is no report.');
+  return `${reportHead}${vault}, the sub-session you handed ${JSON.stringify(task)}. ${how} The person did not send this message: go on with what they asked of you, and tell them the result.${reportBreak}${words}`;
+}
+/** A sub-session's report in its two parts: irori's words before it, and the vault agent's. */
+export function reportParts(message: string): { preamble: string; report: string } | undefined {
+  if (!message.startsWith(reportHead)) return undefined;
+  const at = message.indexOf(reportBreak);
+  if (at < 0) return undefined;
+  const end = at + reportBreak.length;
+  return { preamble: message.slice(0, end), report: message.slice(end) };
+}
+
 /**
  * The vaults handed to the irori agent, each on a line naming its vault agent,
  * and how to hand one work: `irori call`, on the `irori` command irori puts on
@@ -141,6 +171,8 @@ export function brainsCommandPreamble(
   brains: Handed[],
   comments: number[] = [],
   models?: HandOffModels,
+  /** A routine's step is one turn: its hand-offs are waited for and reported in it. */
+  waits = false,
 ) {
   return [
     handedHeader,
@@ -149,8 +181,15 @@ export function brainsCommandPreamble(
         `- ${brain.name}${brain.category ? ` (${brain.category})` : ''}: ${place(brain)}, vault agent "${brain.agent}"${described(brain)}${layerList(brain)}${linkedList(brain)}${workItem(brain)}${commentCount(comments[index])}`,
     ),
     "Hand work in a vault to that vault's agent with `irori call` in your shell: irori call <vault agent or vault name> \"<task>\" (or the task on standard input). Not your CLI's own sub-agents: only the vault agent works with that vault's Schema. Do not change a vault's files yourself outside your session's work folder.",
-    'It runs the vault agent inside that vault, waits until it finishes, however long that takes, and prints its report. A non-zero exit status means a hand-off did not complete; the reason is on standard error.',
-    'Hand one task at a time to a vault, and wait for its report before handing it another. Different vaults can work at once: hand independent tasks to them in one call, each vault followed by its task in quotes, irori call <vault> "<task>" <vault> "<task>". It waits for them all and prints each report under its vault\'s name. Calls in separate commands may run one after another.',
+    ...(waits
+      ? [
+          'It runs the vault agent inside that vault, waits until it finishes, however long that takes, and prints its report. A non-zero exit status means a hand-off did not complete; the reason is on standard error.',
+          'Hand one task at a time to a vault, and wait for its report before handing it another. Different vaults can work at once: hand independent tasks to them in one call, each vault followed by its task in quotes, irori call <vault> "<task>" <vault> "<task>". It waits for them all and prints each report under its vault\'s name. Calls in separate commands may run one after another.',
+        ]
+      : [
+          `It starts the vault agent inside that vault as a sub-session of this conversation and answers at once, without the report. The report comes to this conversation later, as a message from irori that begins "${reportHead}", and you go on from it then: do not wait or look for it. After handing work, do what is left that needs no report, tell the person what you handed, and end your turn. A non-zero exit status means a hand-off did not start; the reason is on standard error.`,
+          'A vault works on one task of this conversation at a time: hand it another once its report has come. Different vaults can work at once: hand independent tasks to them in one call, each vault followed by its task in quotes, irori call <vault> "<task>" <vault> "<task>".',
+        ]),
     ...modelNote(models),
     ...remoteNote(brains),
     ...linkedNote(brains),

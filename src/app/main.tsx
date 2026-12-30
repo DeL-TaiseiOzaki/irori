@@ -438,9 +438,13 @@ const columnNumber = (columnId: string) =>
  */
 const slot = (columnId: string, ownerKey: string) =>
   columnNumber(columnId) === 1 ? ownerKey : `${ownerKey}#${columnId}`;
+/** The owner's conversations at work: a turn in progress, or a sub-session of it (ADR 114). */
 async function loadRunningRows(scopeId: string, workspaceId?: string) {
   const rows = await host.agentConversations(scopeId, workspaceId);
-  return rows.filter((row): row is ConversationSummary => !isDamaged(row) && row.running);
+  return rows.filter(
+    (row): row is ConversationSummary =>
+      !isDamaged(row) && (row.running || !!row.subSessionsAtWork),
+  );
 }
 /**
  * Where a dock column keeps the references it sends: under the vault whose columns
@@ -1549,6 +1553,9 @@ function App() {
   const refreshConversations = useCallback((scopeId: string) => {
     setTabRevisions((all) => ({ ...all, [scopeId]: (all[scopeId] ?? 0) + 1 }));
   }, []);
+  // The irori agent's id for the host's events, which are heard by one handler for good.
+  const yourId = useRef<string>(undefined);
+  yourId.current = you?.id;
   function restoreRunningTabs(rows: ConversationSummary[], scopeId: string, workspaceId?: string) {
     const key = workspaceId ? yourKey : scopeId;
     if (!key) return;
@@ -1556,10 +1563,11 @@ function App() {
     const docks = workspaceId ? [...yourColumns, ...Object.values(columnSets).flat()] : columns;
     const open = new Set(docks.flatMap(({ id }) => tabsOf(slot(id, key)).map((tab) => tab.id)));
     const missing: Tab[] = [];
-    for (const { id, agent, activeRunId } of rows) {
+    for (const { id, agent, activeRunId, running } of rows) {
       if (activeRunId) addRun(activeRunId, scopeId, id, workspaceId);
-      // One the person closed on the board stays closed while its run is stopping.
-      if (!open.has(id) && !board.closed(id)) missing.push({ id, agent });
+      // One the person closed on the board stays closed while its run is stopping. One with
+      // only a sub-session at work has a tab the person can close: it stays closed.
+      if (running && !open.has(id) && !board.closed(id)) missing.push({ id, agent });
     }
     if (missing.length)
       setTabs((all) => ({ ...all, [key]: [...openTabs(all, shown, key), ...missing] }));
@@ -2226,6 +2234,9 @@ function App() {
             setWorkspaceTabs((all) => replaceTab(all, joined));
           })
           .catch(report);
+      } else if (event.type === 'subSessions') {
+        // A session is at work while a sub-session of it is: its row says so.
+        if (yourId.current) refreshConversations(yourId.current);
       } else if (event.type === 'agent') {
         const incoming = event.event;
         if (incoming.scopeId) {
@@ -4410,7 +4421,9 @@ function App() {
    */
   function closeSession(card: SessionCard) {
     board.close(card.id);
-    if (card.state === 'running' || card.state === 'waiting')
+    // Its sub-sessions stop with it, also when its own turn has ended (ADR 114).
+    const atWork = (item: SessionCard) => item.state === 'running' || item.state === 'waiting';
+    if (atWork(card) || card.children.some(atWork))
       void host.cancel(card.scopeId, card.id).catch((error) => {
         board.reopen(card.id);
         report(error);
@@ -4677,8 +4690,9 @@ function App() {
         (id) => runningScopes.includes(id) && !elsewhere.some((tab) => tab.scopeIds.includes(id)),
       );
       const gone = only.workspaces.filter((id) => !elsewhere.some((tab) => tab.id === id));
+      // Asked of the host: a session with only sub-sessions at work has no run to see here.
       const conversations =
-        you?.state === 'ready' && runningScopes.includes(you.id) && gone.length
+        you?.state === 'ready' && gone.length
           ? (await Promise.all(gone.map((id) => loadRunningRows(you.id, id))))
               .flat()
               .map((row) => row.id)
@@ -4794,9 +4808,10 @@ function App() {
         }
         return void sendAway(step.tab, step.at);
       }
+      // Sessions first: their sub-sessions stop with them, and report to nobody.
       await Promise.all([
-        ...step.scopes.map((scopeId) => host.cancel(scopeId)),
         ...step.conversations.map((id) => host.cancel(you!.id, id)),
+        ...step.scopes.map((scopeId) => host.cancel(scopeId)),
       ]);
       setWorkspaceTabs((all) => all.filter((tab) => !keys.includes(tab.key)));
       if (shown && next) await openWorkspace(next, next.key);

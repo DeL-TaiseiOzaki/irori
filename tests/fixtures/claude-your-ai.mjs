@@ -2,7 +2,8 @@
 // plays both sides of a hand-off (ADR 050). No model runs.
 // - As the irori agent (a request listing handed vaults), it hands the first
 //   vault a note with `irori call`, run as its Bash tool would, and reports.
-//   "direct" first tries to write in the vault itself.
+//   "direct" first tries to write in the vault itself. Given a sub-session's
+//   report (ADR 114), it says that it read it, and hands nothing more.
 // - As a vault agent handed a task, it writes the note in its vault, asking
 //   for the write unless it runs in bypassPermissions, and reports. A task
 //   that ends "Ask first." asks the person a question before (AskUserQuestion),
@@ -164,6 +165,13 @@ export function run() {
 
   async function play(prompt) {
     if (prompt.includes('irori: the irori agent handed you this task')) return vault(prompt);
+    const reported = /^irori: the report of (.+?), the sub-session you handed /m.exec(prompt);
+    if (reported) {
+      log({ reported: reported[1], prompt, ...launched() });
+      started();
+      assistant([{ type: 'text', text: `Read the report of the ${reported[1]} agent.` }]);
+      return result();
+    }
     const brains = [
       ...prompt.matchAll(
         // A vault on an SSH host is named with its host, and its folder there (ADR 061).

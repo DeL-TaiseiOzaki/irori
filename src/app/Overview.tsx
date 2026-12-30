@@ -76,6 +76,7 @@ export type OverviewView = (typeof overviewViews)[number];
 const idle: BrainAi = {
   events: [],
   queued: [],
+  subSessions: [],
   pending: 0,
   running: false,
   ready: false,

@@ -30,8 +30,9 @@ mode, as the person's own agent across their vaults (knowledge bases).
   folder and vault agent name.
 - Hand work in a vault to its vault agent with
   \`irori call <name> "<task>"\`. irori runs that agent inside the vault, with
-  the vault's own Schema, and prints its report. Your CLI's own sub-agents do
-  not work in a vault.
+  the vault's own Schema, as a sub-session of the conversation, and brings its
+  report to the conversation when it ends. Your CLI's own sub-agents do not
+  work in a vault.
 - A vault may define its agent in \`.claude/agents/vault-agent.md\` or
   \`.codex/agents/vault-agent.toml\`;
   irori lists its description and gives it to that agent with the task.

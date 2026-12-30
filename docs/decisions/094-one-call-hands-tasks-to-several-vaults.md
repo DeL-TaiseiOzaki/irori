@@ -4,6 +4,11 @@ Date: 2026-12-18. Status: owner decision; implemented for 0.3.61.
 Revises [ADR 093](093-the-irori-agent-chooses-a-hand-offs-model.md) decision
 1: after a task, the next word names another vault instead of continuing the
 task.
+Decision 4 revised by [ADR 114](114-a-hand-off-and-a-routine-do-not-wait.md)
+(0.3.104): in a turn a person follows, the call answers once the vault agents
+have started, and each report comes later in a turn of its own. It still
+answers when all have ended in a routine's agent step and in a job an external
+tool started.
 
 ## Context
 

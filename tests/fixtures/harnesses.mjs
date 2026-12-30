@@ -19,6 +19,10 @@ function lfLines(stream, on) {
 // stand-ins act on the request itself, not on words quoted from earlier turns.
 const withoutEarlier = (text) =>
   text.replace(/Earlier in this conversation[\s\S]*?\[End of the earlier conversation\.\]/, '');
+// What a request asks of a stand-in by its words. A sub-session's report (ADR 114) is a
+// request no person wrote: it asks for nothing but an answer, whatever words irori's
+// notes before it or the report itself hold.
+const askedWords = (text) => (/^irori: the report of /m.test(text) ? '' : withoutEarlier(text));
 // A Markdown reply on request, so the renderer can be checked against real
 // assistant formatting instead of plain text only.
 // Its paths are written as Claude Code and Codex write them: in inline code,
@@ -261,7 +265,7 @@ function codex(log) {
       effort: m.params.effort,
       images: m.params.input.filter((item) => item.type === 'localImage'),
     });
-    const text = withoutEarlier(message);
+    const text = askedWords(message);
     if (text.includes('crash')) return process.exit(2);
     send({ id: m.id, result: { turn: { id: `fixture-turn-${++turns}` } } });
     const item = (value) => {
@@ -385,7 +389,7 @@ async function antigravity(log) {
   // and answers with what it printed. Its words are the command's, not a request
   // of this stand-in.
   const command = /^run: (.+)$/m.exec(message.message.content)?.[1];
-  const prompt = command ? '' : withoutEarlier(message.message.content);
+  const prompt = command ? '' : askedWords(message.message.content);
   const send = (value) => process.stdout.write(JSON.stringify(value) + '\n');
   const result = (value) =>
     send({

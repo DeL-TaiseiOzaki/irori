@@ -42,6 +42,24 @@ export const vaultCommandPreamble =
 export const sessionFolderRefused =
   'A session work folder expires. Choose a permanent folder outside session work.';
 
+/** `irori call` outside a routine's step: the work was handed, and each report comes later (ADR 114). */
+export function handedLater(vaults: string[]) {
+  return [
+    ...vaults.map((name) => `Handed to ${name}. It works as a sub-session of this conversation.`),
+    'You do not wait. Each report comes to this conversation as a message from irori when its sub-session ends, and you go on then. Do what is left that needs no report, tell the person what you handed, and end your turn.',
+  ].join('\n');
+}
+
+/** Why `irori call` refuses a vault that is still a sub-session of the calling conversation (ADR 114). */
+export function subSessionWorking(vault: string) {
+  return `The ${vault} agent is already working as a sub-session of this conversation, or its report is on its way. Hand it another task once that report has come.`;
+}
+
+/** Why `irori call` refuses a conversation that went on by itself for `turns` turns (ADR 114). */
+export function ownTurnsReached(turns: number) {
+  return `This conversation has gone on by itself for ${turns} turns. Hand no more work now: tell the person where things stand, and go on when they answer.`;
+}
+
 /** Why `irori call` is refused: a vault agent's, or an irori agent's request that hands no vault. */
 export function callRefused(vaultAgent: boolean) {
   return vaultAgent
@@ -202,16 +220,18 @@ irori skills [--update]
 
 irori call [--model <model>] [--effort <level>] <vault agent or vault name> "<task>" [<vault> "<task>" ...]
   Hands a task to the agent of a vault handed to this request, on any CLI:
-  it runs inside the vault with the vault's own Schema. Waits until it
-  finishes and prints its report. The task may come on standard input
-  instead. --model and --effort choose the model and thinking effort it
-  works with for this task, from those your request lists; without them it
-  works with yours.
+  it runs inside the vault with the vault's own Schema, as a sub-session of
+  your conversation. Answers at once; the report comes to the conversation
+  when the sub-session ends. In a routine's step or a job an external tool
+  started, it waits and prints the report. The task may come on standard
+  input instead. --model and --effort choose the model and thinking effort
+  it works with for this task, from those your request lists; without them
+  it works with yours.
   Several vaults, each followed by its task as one argument in quotes, work
-  at once: the command waits for them all and prints each report under its
-  vault's name. Options before the first vault are for every task; options
-  right after a vault are for its task alone. A non-zero exit status means
-  one of them did not complete.
+  at once; where the command waits, it waits for them all and prints each
+  report under its vault's name. Options before the first vault are for
+  every task; options right after a vault are for its task alone. A
+  non-zero exit status means one of them did not start or did not complete.
 
 irori ls <vault> [<folder>]
 irori read <vault> <file>
@@ -913,7 +933,7 @@ export function sessionShown(session: { header: SessionHeader; lines: SessionLin
     '',
     ...lines.map(
       (line) =>
-        `[${sessionTime(line.at)}] ${line.role === 'user' ? 'person' : line.type === 'text' ? 'agent' : line.type}: ${line.text}`,
+        `[${sessionTime(line.at)}] ${line.role === 'user' ? (line.irori ? 'irori' : 'person') : line.type === 'text' ? 'agent' : line.type}: ${line.text}`,
     ),
   ].join('\n');
 }

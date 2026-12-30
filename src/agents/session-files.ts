@@ -26,12 +26,16 @@ export interface SessionHeader {
   createdAt: string;
   updatedAt: string;
 }
-/** One event as `irori sessions <id>` shows it; the person's messages have the role `user`. */
+/**
+ * One event as `irori sessions <id>` shows it; the person's messages have the role
+ * `user`, and so has a sub-session's report that irori gave the agent (`irori`).
+ */
 export interface SessionLine {
   type: StoredEvent['type'];
   at: string;
   role: StoredEvent['role'];
   text: string;
+  irori?: true;
 }
 
 function header(meta: ConversationMeta): SessionHeader {
@@ -150,7 +154,13 @@ export async function readSession(folder: string, id: string, scope: SessionScop
       continue;
     }
     streamed = event.type === 'text' ? event.id : undefined;
-    lines.push({ type: event.type, at: event.at, role: event.role, text: event.text });
+    lines.push({
+      type: event.type,
+      at: event.at,
+      role: event.role,
+      text: event.text,
+      ...(event.role === 'user' && event.delegate && { irori: true as const }),
+    });
   }
   return { header: header(meta), lines };
 }
