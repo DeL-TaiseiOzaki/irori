@@ -541,7 +541,9 @@ export type HostEvent =
   /** The agents that may read a web page of this window from now on (ADR 101). */
   | { type: 'webReaders'; page: number; readers: import('./web-pages').PageReader[] }
   /** Settings… was chosen in the macOS app menu while this window was in front. */
-  | { type: 'openSettings' };
+  | { type: 'openSettings' }
+  /** A CLI's installation or update started or ended, in whichever window (ADR 115). */
+  | { type: 'providers'; providers: import('./providers').Provider[] };
 export interface StartRun {
   scopeId: string;
   agent: AgentId;
@@ -1173,6 +1175,12 @@ export interface HostAPI {
   resetPanelSizes(): Promise<void>;
   saveDeviceSettings(patch: Partial<DeviceSettings>): Promise<DeviceSettings>;
   agents(): Promise<AgentInfo[]>;
+  /** Each CLI as the settings keep it: found or not, what its button runs, and what is being done to it (ADR 115). */
+  providers(): Promise<import('./providers').Provider[]>;
+  /** Runs the vendor's own installer for a CLI that is not found; answers every CLI as it is afterwards. */
+  installProvider(agent: AgentId): Promise<import('./providers').Provider[]>;
+  /** Runs the found CLI's own update; answers every CLI as it is afterwards. */
+  updateProvider(agent: AgentId): Promise<import('./providers').Provider[]>;
   /** The models the installed CLI offers, read from the CLI and kept per version. Never generates text. */
   agentModels(agent: AgentId): Promise<AgentModels>;
   /**

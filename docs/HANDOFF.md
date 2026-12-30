@@ -70,8 +70,12 @@ requests are on GitHub and are not listed here.
   the log (ADR 112); (4) the three screens (ADR 113); (5) proposals and
   reminders (ADR 113 decision 7); (6) the Drive folder connection and labels on
   vaults. Step 2 is done (routines in 0.3.103, sub-sessions in 0.3.104), with
-  real CLIs not yet tried; step 1 is next. Steps 1 and 6 have no decision
-  record yet; each needs one before it is built.
+  real CLIs not yet tried. Of step 1
+  ([ADR 115](decisions/115-the-clis-are-kept-from-the-settings.md)), installing
+  and updating are out in 0.3.105; signing in and out and several accounts of
+  one CLI are next, and signing in to Claude Code waits for the owner's reading
+  of Anthropic's terms, quoted in that record. Step 6 has no decision record
+  yet and needs one before it is built.
 
 ## Follow-ups to take up when asked
 

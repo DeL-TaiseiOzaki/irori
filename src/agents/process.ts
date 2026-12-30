@@ -384,6 +384,14 @@ async function stat(file: string) {
 export async function knownVersion(command: string): Promise<string | undefined> {
   return versions.get(command)?.value.catch(() => undefined);
 }
+/**
+ * Forgets a CLI's `--version` answer, so the next asking starts the CLI: an update
+ * may leave the file the search path finds as it was, as a launcher that picks the
+ * newest installed version is.
+ */
+export function forgetVersion(command: string) {
+  versions.delete(command);
+}
 /** The CLI's `--version` output; asked once per installed executable rather than per run. */
 export async function version(command: string): Promise<string> {
   const found = await executable(command);

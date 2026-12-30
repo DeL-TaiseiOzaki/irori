@@ -13,13 +13,13 @@ import { ExternalConnectionsSettings } from './ExternalConnections';
 import { RemoteControlSettings, remoteControlSummary, useRemoteControl } from './RemoteControl';
 import { appVersion } from './branding';
 import { ErrorMessage } from './ErrorMessage';
+import { CliSettings, forgetSeenCliResults, useCliFailures } from './CliSettings';
 import { shortcut } from './shortcuts';
 import { hostEvents } from './host-events';
 import { useAction } from './useAction';
 import { useChoice } from './useChoice';
 import { TerminalShellSetting, terminalShellLabel } from './TerminalShellSetting';
 import { vaultNoteLabels } from './VaultNotes';
-import { useResource } from './useResource';
 import { useWindowItems } from './useWindowItems';
 import { useHiddenFiles } from './useHiddenFiles';
 import {
@@ -74,9 +74,6 @@ import {
 } from '../domain/window-items';
 
 const host = window.irori;
-
-// The row already names the CLI. Preserve build suffixes and unfamiliar version formats.
-const cliVersionLabel = (version: string) => version.replace(/^codex-cli | \(Claude Code\)$/, '');
 
 // Labels are functions so that they are read in the language of each render.
 const themeLabels: Record<Theme, () => string> = {
@@ -721,8 +718,6 @@ export function Settings({
       });
   }
   const [part, setPart] = useState<PartId>(lastPart);
-  // Each CLI's version, asked for while the part that lists them is on show.
-  const clis = useResource(() => host.agents(), [], { enabled: open && part === 'agents' });
   const [theme, chooseThemeValue] = useChoice(currentTheme, chooseTheme, onError);
   const [font, chooseFont] = useChoice(currentMarkdownFont, chooseMarkdownFont, onError);
   const [margins, chooseMargins] = useChoice(currentPageMargins, choosePageMargins, onError);
@@ -757,7 +752,13 @@ export function Settings({
     setPart(shownParts.some((item) => item.id === lastPart) ? lastPart : shownParts[0].id);
     setOpen(true);
   };
-  const close = () => setOpen(false);
+  const close = () => {
+    // What the list of CLIs showed of a finished update or a failure is not shown again.
+    forgetSeenCliResults();
+    setOpen(false);
+  };
+  // A CLI's installation that fails with no list on the screen is said by the window.
+  useCliFailures(onError);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -1115,27 +1116,7 @@ export function Settings({
           </Row>
         </Group>
         <Group title={t(...labels.agents.cli)}>
-          {clis.data ? (
-            clis.data.map((cli) => (
-              <Row
-                key={cli.id}
-                label={agentNames[cli.id]}
-                description={
-                  cli.available ? (
-                    <span className="mono">{cliVersionLabel(cli.version)}</span>
-                  ) : undefined
-                }
-              >
-                <Aside>{cli.available ? t('使えます', 'Ready') : t('未検出', 'Not found')}</Aside>
-              </Row>
-            ))
-          ) : (
-            <p className="settings-item settings-empty" role="status">
-              {clis.error
-                ? t('CLI を確認できませんでした。', 'Could not check the CLIs.')
-                : t('CLI を確認中…', 'Checking the CLIs…')}
-            </p>
-          )}
+          <CliSettings />
         </Group>
       </>
     ),

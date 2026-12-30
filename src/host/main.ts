@@ -131,6 +131,7 @@ import { readFolderSkills, readSkills } from './skills';
 import { SchemaSettingsService } from './schema-settings';
 import { RoutineService } from './routines';
 import { iroriStepNotice } from '../domain/routines';
+import { ProviderSetup, testInstallers } from './provider-setup';
 import { PythonRuntime } from './python-runtime';
 import { reversibleStorage, SecretStore } from './keystore';
 import { AgentSetup } from './agent-setup';
@@ -608,6 +609,16 @@ app
     );
     // Python for routines is uv in irori's data, downloaded only when the person adds it.
     const python = new PythonRuntime({ dataDir: files.dataDir });
+    // The CLIs are installed and updated by their vendors' own means when the person asks
+    // (ADR 115). A source run may name stand-in installers for the UI smoke, which installs
+    // nothing real; a packaged app never does.
+    const providers = new ProviderSetup({
+      agents: () => agents.available(),
+      installers: app.isPackaged
+        ? undefined
+        : testInstallers(process.env.IRORI_TEST_CLI_INSTALLERS),
+      changed: (list) => emit({ type: 'providers', providers: list }),
+    });
     // Routines run only when the person presses 実行; their records stay on this device.
     const routines = new RoutineService({
       dataDir: files.dataDir,
@@ -1665,6 +1676,9 @@ app
       removeNoteComment: (id, p, commentId) =>
         changeFiles(() => removeNoteComment(files, id, p, commentId)),
       agents: () => agents.available(),
+      providers: () => providers.list(),
+      installProvider: (agent) => providers.install(agent),
+      updateProvider: (agent) => providers.update(agent),
       agentModels: (agent) => agents.models(agent),
       agentCommands: (scopeId, agent) => agents.commands(scopeId, agent),
       agentConversations: (scopeId, workspaceId) => agents.conversationList(scopeId, workspaceId),
@@ -2301,18 +2315,37 @@ app
         return false;
       }
       for (const window of windows) if (!(await flushDraft(window))) return false;
-      if (agents.anyBusy || terminals.busy || routines.busy) {
+      const running = agents.anyBusy || terminals.busy || routines.busy;
+      // An installer or an update stopped halfway may leave a CLI that does not start.
+      if (running || providers.busy) {
         const answer = await dialog.showMessageBox(front(), {
           noLink: true,
-          message: restart
-            ? t(
-                '実行中のエージェント・ルーティン・ターミナルを停止して再起動しますか？',
-                'Stop the running agents, routines and terminals and restart?',
-              )
-            : t(
-                '実行中のエージェント・ルーティン・ターミナルを停止して閉じますか？',
-                'Stop the running agents, routines and terminals and close?',
-              ),
+          message: !running
+            ? restart
+              ? t(
+                  'CLI のインストール・更新を中止して再起動しますか？',
+                  'Stop installing or updating the CLI and restart?',
+                )
+              : t(
+                  'CLI のインストール・更新を中止して閉じますか？',
+                  'Stop installing or updating the CLI and close?',
+                )
+            : restart
+              ? t(
+                  '実行中のエージェント・ルーティン・ターミナルを停止して再起動しますか？',
+                  'Stop the running agents, routines and terminals and restart?',
+                )
+              : t(
+                  '実行中のエージェント・ルーティン・ターミナルを停止して閉じますか？',
+                  'Stop the running agents, routines and terminals and close?',
+                ),
+          detail:
+            running && providers.busy
+              ? t(
+                  'CLI のインストール・更新も中止されます。',
+                  'Installing or updating the CLI stops too.',
+                )
+              : undefined,
           buttons: [
             t('戻る', 'Back'),
             restart

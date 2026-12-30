@@ -1,0 +1,292 @@
+import { _electron as electron, expect } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, rm, unlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { FileService } from '../src/host/files';
+import { SettingsService } from '../src/host/settings';
+import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+
+// The settings install and update the CLIs (ADR 115). Stand-in installers put stand-in
+// CLIs in a disposable home, so nothing real is fetched, installed or updated, and no
+// CLI runs an instruction.
+if (process.platform === 'win32') {
+  console.log(
+    'Providers UI executable fixtures are POSIX only; native Windows acceptance remains open.',
+  );
+  process.exit(0);
+}
+// A CLI of the person's own is never the one a button here acts on: the folders that hold
+// one leave the search path, and where irori would still find one the smoke does not run.
+const names = ['claude', 'codex', 'agy'];
+const holdsCli = (dir: string) => names.some((name) => existsSync(path.join(dir, name)));
+if (['/opt/homebrew/bin', '/usr/local/bin'].some(holdsCli)) {
+  console.log('Providers UI skipped: a real CLI is installed where irori always looks.');
+  process.exit(0);
+}
+const searchPath = (process.env.PATH ?? '')
+  .split(path.delimiter)
+  .filter((dir) => dir && !holdsCli(dir))
+  .join(path.delimiter);
+
+/** A stand-in CLI. Its update rewrites the file, as a real one is replaced. */
+const cli = (version: string, update: string) => `#!/bin/sh
+case "$1" in
+  --version) echo "${version}" ;;
+  update) sleep 1; ${update} ;;
+  *) exit 64 ;;
+esac
+`;
+const installer = (name: string, body: string) => `#!/bin/sh
+set -e
+sleep 1
+mkdir -p "$HOME/.local/bin"
+cat > "$HOME/.local/bin/${name}" <<'CLI'
+${body}CLI
+chmod +x "$HOME/.local/bin/${name}"
+echo "${name} installed"
+`;
+const scripts: Record<string, string> = {
+  '/claude.sh': installer(
+    'claude',
+    cli('1.0.0 (Claude Code)', `sed -i.bak 's/1\\.0\\.0/2.0.0/' "$0"; echo "Updated"`),
+  ),
+  // Fails the first time, in its own words, and works the second.
+  '/codex.sh': `#!/bin/sh
+if [ ! -e "$HOME/codex-tried" ]; then
+  touch "$HOME/codex-tried"
+  sleep 1
+  echo "Downloading Codex" >&2
+  echo "This system is not supported yet" >&2
+  exit 3
+fi
+${installer('codex', cli('codex-cli 0.1.0', 'echo "Up to date"')).replace('#!/bin/sh\n', '')}`,
+  // Waits to be let go on once the smoke asks it to, so that it is at work for sure.
+  '/agy.sh': `#!/bin/sh
+while [ -e "$HOME/agy-wait" ] && [ ! -e "$HOME/agy-go" ]; do sleep 0.1; done
+${installer('agy', cli('3.1.0', 'echo "Already the latest"')).replace('#!/bin/sh\n', '')}`,
+};
+const server = createServer((request, response) => {
+  const script = scripts[request.url ?? ''];
+  if (script === undefined) response.writeHead(404).end();
+  else response.writeHead(200, { 'content-type': 'text/plain' }).end(script);
+});
+await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+const base = await mkdtemp(path.join(tmpdir(), 'irori providers UI '));
+const files = new FileService(path.join(base, 'device'));
+await files.init();
+const kb = path.join(base, 'KB');
+await mkdir(path.join(kb, 'Knowledge_Base'), { recursive: true });
+await writeFile(path.join(kb, 'Knowledge_Base', 'note.md'), '# Note\n');
+await files.register(kb, '画面のKB', 'personal');
+await new SettingsService(files.dataDir).save({ vaultAgent: true });
+const home = path.join(base, 'home');
+await mkdir(home);
+await chooseJapanese(files.dataDir);
+const env = {
+  ...process.env,
+  HOME: home,
+  PATH: searchPath,
+  IRORI_DATA_DIR: files.dataDir,
+  IRORI_TEST_CLI_INSTALLERS: JSON.stringify({
+    claude: { url: `${address}/claude.sh`, shell: 'sh' },
+    codex: { url: `${address}/codex.sh`, shell: 'sh' },
+    antigravity: { url: `${address}/agy.sh`, shell: 'sh' },
+  }),
+} as Record<string, string>;
+delete env.ELECTRON_RUN_AS_NODE;
+const app = await electron.launch({
+  args: [...(process.getuid?.() === 0 ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), '.'],
+  env,
+});
+const errors: string[] = [];
+try {
+  const page = await app.firstWindow();
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await page.getByRole('checkbox', { name: /画面のKB/ }).check();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
+
+  // With no CLI on this device, the agent's column says the one it would run is missing.
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
+  const missing = page.locator('.agent-panel').getByText(/^CLI が見つかりません/);
+  await expect(missing).toBeVisible();
+
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  const sheet = page.getByRole('dialog', { name: '設定', exact: true });
+  const nav = sheet.getByRole('navigation', { name: '設定の項目' });
+  await nav.getByRole('button', { name: '共通' }).click();
+  await expect(sheet.getByRole('heading', { name: 'この端末の CLI', exact: true })).toBeVisible();
+  const row = (name: string) =>
+    sheet.locator('.settings-item').filter({ has: page.getByText(name, { exact: true }) });
+  const button = (name: string, label: string) =>
+    sheet.getByRole('button', { name: `${name}: ${label}`, exact: true });
+
+  // Each CLI that is not found offers its installer; the hint is the command it runs.
+  for (const [name, script] of [
+    ['Claude Code', 'claude.sh'],
+    ['Codex', 'codex.sh'],
+    ['Antigravity CLI', 'agy.sh'],
+  ] as const) {
+    await expect(row(name)).toContainText('未検出');
+    await expect(button(name, 'インストール')).toHaveAttribute(
+      'title',
+      `curl -fsSL ${address}/${script} | sh`,
+    );
+  }
+  // No sentence explains the list: a row is its name, its state and its button.
+  await expect(
+    sheet
+      .locator('.settings-block')
+      .filter({ has: page.getByText('Antigravity CLI', { exact: true }) })
+      .locator('p'),
+  ).toHaveCount(0);
+  await mkdir('test-results', { recursive: true });
+  await page.screenshot({ path: 'test-results/irori-providers-missing.png' });
+
+  // Installing shows on the button while it runs, then the version the CLI answers.
+  await button('Claude Code', 'インストール').click();
+  await expect(button('Claude Code', 'インストール中…')).toBeDisabled();
+  await expect(button('Claude Code', '更新')).toBeEnabled();
+  await expect(row('Claude Code')).toContainText('1.0.0');
+  await expect(row('Claude Code')).toContainText('使えます');
+  await expect(row('Claude Code')).not.toContainText('Claude Code)');
+  await expect(button('Claude Code', '更新')).toHaveAttribute('title', 'claude update');
+  // The others are as they were.
+  await expect(row('Codex')).toContainText('未検出');
+
+  // A failed installer says so under its row, its own words folded; the row can be tried
+  // again. It failed while another part of the settings was on show, and is still said.
+  await button('Codex', 'インストール').click();
+  await nav.getByRole('button', { name: '言語とテーマ' }).click();
+  await expect(sheet.getByRole('heading', { name: 'この端末の CLI', exact: true })).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  await nav.getByRole('button', { name: '共通' }).click();
+  const failure = row('Codex').getByRole('alert');
+  await expect(failure).toContainText('Codex のインストーラーが失敗しました（終了コード 3）。');
+  await expect(failure.locator('pre')).toHaveText(
+    'Downloading Codex\nThis system is not supported yet',
+  );
+  await expect(row('Codex')).toContainText('未検出');
+  await page.screenshot({ path: 'test-results/irori-providers-failed.png' });
+  await button('Codex', 'インストール').click();
+  await expect(button('Codex', '更新')).toBeEnabled();
+  await expect(failure).toHaveCount(0);
+  await expect(row('Codex')).toContainText('0.1.0');
+  await expect(row('Codex')).not.toContainText('codex-cli');
+
+  // An update that leaves another version says so, and shows it.
+  await button('Claude Code', '更新').click();
+  await expect(button('Claude Code', '更新中…')).toBeDisabled();
+  await expect(row('Claude Code').getByRole('status')).toHaveText('更新しました');
+  await expect(row('Claude Code')).toContainText('2.0.0');
+  // One that leaves the same version says that.
+  await button('Antigravity CLI', 'インストール').click();
+  await expect(row('Antigravity CLI')).toContainText('3.1.0');
+  await button('Antigravity CLI', '更新').click();
+  await expect(row('Antigravity CLI').getByRole('status')).toHaveText('変更なし');
+  await expect(row('Antigravity CLI')).toContainText('3.1.0');
+  await page.screenshot({ path: 'test-results/irori-providers.png' });
+  // Another part and back, with the settings still open: what the updates came to is still said.
+  await nav.getByRole('button', { name: '言語とテーマ' }).click();
+  await nav.getByRole('button', { name: '共通' }).click();
+  await expect(row('Claude Code').getByRole('status')).toHaveText('更新しました');
+  await expect(row('Antigravity CLI').getByRole('status')).toHaveText('変更なし');
+
+  // Closing the settings and opening them reads the list again; what was shown is not shown twice.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  // The column offers the CLI at once, with no restart.
+  await expect(missing).toHaveCount(0);
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  for (const name of ['Claude Code', 'Codex', 'Antigravity CLI'])
+    await expect(row(name).getByRole('status')).toHaveText('使えます');
+
+  // A CLI that is there but does not start is not called missing, and is offered its
+  // update, not its installer, which would not run over it.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await writeFile(
+    path.join(home, '.local', 'bin', 'agy'),
+    '#!/bin/sh\necho "agy: cannot start" >&2\nexit 1\n',
+  );
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await expect(row('Antigravity CLI').getByRole('status')).toHaveText('起動できません');
+  await expect(button('Antigravity CLI', '更新')).toHaveAttribute('title', 'agy update');
+  await expect(button('Antigravity CLI', 'インストール')).toHaveCount(0);
+  await button('Antigravity CLI', '更新').click();
+  await expect(row('Antigravity CLI').getByRole('alert')).toContainText(
+    'Antigravity CLI の更新が失敗しました（終了コード 1）。',
+  );
+  await expect(row('Antigravity CLI').getByRole('alert').locator('pre')).toHaveText(
+    'agy: cannot start',
+  );
+  // Gone from the search path, it is missing again and its installer is offered.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await unlink(path.join(home, '.local', 'bin', 'agy'));
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await expect(row('Antigravity CLI').getByRole('status')).toHaveText('未検出');
+  await expect(button('Antigravity CLI', 'インストール')).toBeEnabled();
+  await expect(row('Antigravity CLI').getByRole('alert')).toHaveCount(0);
+
+  // Closing the window while an installer runs asks first, and going back leaves it running.
+  await app.evaluate(({ dialog }) => {
+    const asked: string[] = [];
+    Object.assign(globalThis, { asked });
+    dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
+      asked.push(options.message);
+      return { response: 0, checkboxChecked: false };
+    }) as never;
+  });
+  await writeFile(path.join(home, 'agy-wait'), '');
+  await button('Antigravity CLI', 'インストール').click();
+  await expect(button('Antigravity CLI', 'インストール中…')).toBeDisabled();
+  // The row stays as it was while its installer works.
+  await expect(row('Antigravity CLI').getByRole('status')).toHaveText('未検出');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close());
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked))
+    .toEqual(['CLI のインストール・更新を中止して閉じますか？']);
+  await expect(button('Antigravity CLI', 'インストール中…')).toBeDisabled();
+  await writeFile(path.join(home, 'agy-go'), '');
+  await expect(row('Antigravity CLI').getByRole('status')).toHaveText('使えます');
+  await expect(row('Antigravity CLI')).toContainText('3.1.0');
+
+  // An update that fails after the settings were closed is said by the window, and the
+  // row says it, with the program's own words, when the settings are opened; once.
+  await writeFile(
+    path.join(home, '.local', 'bin', 'claude'),
+    '#!/bin/sh\nif [ "$1" = update ]; then sleep 1; echo "No connection" >&2; exit 7; fi\necho "2.0.0 (Claude Code)"\n',
+  );
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await button('Claude Code', '更新').click();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  const banner = page.locator('.error[role="alert"]');
+  await expect(banner).toContainText('Claude Code の更新が失敗しました（終了コード 7）。');
+  await expect(banner).not.toContainText('No connection');
+  await banner.getByRole('button', { name: '閉じる' }).click();
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await expect(row('Claude Code').getByRole('alert').locator('pre')).toHaveText('No connection');
+  await expect(row('Claude Code').getByRole('status')).toHaveText('使えます');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await expect(row('Claude Code')).toContainText('2.0.0');
+  await expect(row('Claude Code').getByRole('alert')).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+  console.log(
+    'Providers UI passed: three CLIs not found, installed by stand-in installers, a failed installer shown after another part was on show and tried again, an update that changes the version and one that does not, a CLI that does not start offered its update, closing the window during an installer asking first, a failure after the settings closed said by the window and then by its row, the column offering the CLI at once. Nothing real installed; no model inference.',
+  );
+} finally {
+  await app.close();
+  server.close();
+  await rm(base, { recursive: true, force: true });
+}
