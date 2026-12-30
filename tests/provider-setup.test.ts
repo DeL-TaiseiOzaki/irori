@@ -64,6 +64,9 @@ const installerPowerShell = (name: string) =>
     `Set-Content -LiteralPath (Join-Path $bin '${name}.cmd') -Encoding ASCII -Value @'`,
     standInCmd(name),
     "'@",
+    // As a vendor's checks what it downloaded: a command of Windows PowerShell's own modules.
+    `$hash = (Get-FileHash -LiteralPath (Join-Path $bin '${name}.cmd') -Algorithm SHA256).Hash`,
+    `Set-Content -LiteralPath (Join-Path $env:USERPROFILE '${name}.hash') -Value $hash -Encoding ASCII`,
     `Write-Output '${name} installed'`,
     '',
   ].join('\r\n');
@@ -558,9 +561,16 @@ test(
       shell: 'powershell',
       ...(given && { env: given }),
     });
+    // As when irori was started from PowerShell 7, whose modules Windows PowerShell cannot load.
+    const newer = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PowerShell', '7');
     const setup = new ProviderSetup({
       agents,
-      env,
+      env: () => ({
+        ...env(),
+        PSModulePath: [path.join(newer, 'Modules'), process.env.PSModulePath]
+          .filter(Boolean)
+          .join(';'),
+      }),
       installers: {
         codex: powershell(source.url('/codex.ps1'), { CODEX_NON_INTERACTIVE: '1' }),
         claude: powershell(source.url('/fails.ps1')),
@@ -579,6 +589,7 @@ test(
       command: 'codex update',
     });
     assert.equal((await readFile(path.join(home, 'codex.given'), 'utf8')).trim(), '1');
+    assert.match((await readFile(path.join(home, 'codex.hash'), 'utf8')).trim(), /^[0-9A-F]{64}$/);
     // The CLI's own update, through a launcher that is a `.cmd` in a folder with a space.
     assert.match(home, / /);
     assert.equal(one(await setup.update('codex'), 'codex').version, '2.0.0');

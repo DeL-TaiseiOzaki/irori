@@ -330,10 +330,11 @@ export class ProviderSetup {
         const windows = installer.shell === 'powershell';
         const file = path.join(folder, windows ? 'install.ps1' : 'install.sh');
         await fs.writeFile(file, script, { mode: 0o700 });
+        const given = { ...this.env(), ...installer.env };
         await this.run(
           windows ? powershell() : installer.shell,
           windows ? ['-NoProfile', '-NonInteractive', '-Command', runFetched] : [file],
-          { ...this.env(), ...installer.env, ...(windows && { [fetchedScript]: file }) },
+          windows ? { ...withOwnModules(given), [fetchedScript]: file } : given,
           (code, said) =>
             failed(
               t(
@@ -553,6 +554,13 @@ const fetchedScript = 'IRORI_CLI_INSTALLER';
  * to it any more than to theirs.
  */
 const runFetched = `Invoke-Expression (Get-Content -Raw -Encoding UTF8 -LiteralPath $env:${fetchedScript})`;
+/**
+ * The environment without another PowerShell's module path. Started from PowerShell 7,
+ * irori carries its path, and Windows PowerShell given it loads modules it cannot use:
+ * a script's `Get-FileHash` is then not found. Given none, it sets its own.
+ */
+const withOwnModules = (env: NodeJS.ProcessEnv) =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'));
 /** Windows PowerShell by its full path: a vault's folder never stands in for it. */
 const powershell = () =>
   path.join(
