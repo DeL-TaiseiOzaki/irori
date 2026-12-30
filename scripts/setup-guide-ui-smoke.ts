@@ -262,6 +262,12 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await sources.getByRole('radio', { name: 'GitHub から取得' }).click();
     const list = page.getByRole('radiogroup', { name: 'リポジトリ' });
     await expect(list.getByRole('radio')).toHaveCount(2);
+    // A filter that names none says so in the list, and clearing it brings them back.
+    const filter = page.getByLabel('リポジトリを絞り込む、または URL を入力');
+    await filter.fill('zzzz-nothing');
+    await expect(list.getByText('None', { exact: true })).toBeVisible();
+    await filter.fill('');
+    await expect(list.getByRole('radio')).toHaveCount(2);
     await list.getByRole('radio', { name: /octo\/notes/ }).click();
     // Its branches are offered, the default first and chosen.
     const branch = page.getByRole('combobox', { name: 'ブランチ' });

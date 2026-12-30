@@ -323,6 +323,10 @@
   border-radius: var(--radius-element);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
+/* A list with nothing in it says so where a row's text would stand, inside the frame. */
+.setup-repository-list > .start-note {
+  padding: var(--spacing-2) var(--spacing-3);
+}
 .start .setup-repository-list button {
   display: grid;
   grid-template-columns: auto 1fr auto;

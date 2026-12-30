@@ -361,6 +361,12 @@ left in the columns view, and the letter-by-letter wraps at 375 px. What they fo
 was left is in UI-DESIGN's "Known departures". A fifth reader went through the fixed
 screens again and found one more, a run's line in the records view broken inside a word.
 
+Five places had only their word changed to "None" and had not been on a screen: the skills'
+reach, a reference with no body, a declaration with no type and no relation, a workspace
+edited on a device with no vault, and the setup guide's list of repositories under a filter
+that matches none. Each was brought up in the real app with sample data and stand-ins. The
+last stood against its frame's edge and was given the rows' padding.
+
 ## Progress
 
 | Step | State | Notes |
