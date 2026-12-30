@@ -37,7 +37,7 @@
   -webkit-app-region: no-drag;
 }
 .titlebar > .astryx-button {
-  margin-right: 8px;
+  margin-right: var(--spacing-2);
 }
 /* Astryx draws a tab's menu inside the bar, where it would take the bar's drag region:
    the system would treat a click on any of its items as the start of moving the window,
@@ -64,8 +64,8 @@
   box-shadow: none;
   color: var(--tx-3);
   transition:
-    background-color 140ms ease,
-    color 140ms ease;
+    background-color var(--quick) var(--ease),
+    color var(--quick) var(--ease);
 }
 .titlebar button:not(:where(.astryx-button)).titlebar-menu:hover {
   background: var(--raised-2);
@@ -79,20 +79,20 @@
   flex: 1 1 auto;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 12px 0 4px;
+  gap: var(--spacing-1);
+  padding: 0 var(--spacing-3) 0 var(--spacing-1);
   color: var(--tx-3);
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .titlebar > .workspace-tabs:first-child {
-  padding-left: 10px;
+  padding-left: var(--spacing-2-5);
 }
 .workspace-tab-list {
   position: relative;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--spacing-0-5);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -106,9 +106,9 @@
   border-radius: var(--radius-element);
   -webkit-app-region: no-drag;
   transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    box-shadow 140ms ease;
+    background-color var(--quick) var(--ease),
+    color var(--quick) var(--ease),
+    box-shadow var(--quick) var(--ease);
 }
 .workspace-tab {
   position: relative;
@@ -142,8 +142,8 @@
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 4px 0 12px;
+  gap: var(--spacing-2);
+  padding: 0 var(--spacing-1) 0 var(--spacing-3);
   background: none;
   box-shadow: none;
   color: inherit;
@@ -172,7 +172,7 @@
   display: grid;
   place-items: center;
   padding: 0;
-  margin-right: 4px;
+  margin-right: var(--spacing-1);
   border-radius: var(--radius-inner);
   background: none;
   box-shadow: none;
@@ -189,7 +189,7 @@
 .workspace-tabs button:not(:where(.astryx-button)).workspace-tab-add {
   width: 26px;
   height: 26px;
-  margin: 0 0 0 2px;
+  margin: 0 0 0 var(--spacing-0-5);
   border-radius: var(--radius-element);
 }
 .workspace-tabs button:not(:where(.astryx-button)).workspace-tab-close:hover:not(:disabled),
@@ -220,16 +220,16 @@
   z-index: 200;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   height: 26px;
   max-width: 320px;
-  padding: 0 12px;
+  padding: 0 var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--raised);
   box-shadow: var(--pop);
   color: var(--tx);
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   font-weight: 500;
   white-space: nowrap;
   pointer-events: none;
@@ -251,7 +251,7 @@
 .workspace-tab-drag > small {
   flex: none;
   color: var(--act);
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 /* Where a tab dragged along the strip would go (ADR 065): a mark in the gap. */
 .workspace-tab-slot {
@@ -267,7 +267,7 @@
 /* Where a tab dragged out of another window would join these tabs (ADR 064). */
 .workspace-tab[data-incoming] {
   flex: none;
-  padding: 0 12px;
+  padding: 0 var(--spacing-3);
   max-width: 180px;
   background: var(--act-soft);
   box-shadow: inset 0 0 0 1px var(--act-line);
@@ -328,7 +328,7 @@
   justify-self: center;
   z-index: 30;
   max-width: min(560px, calc(100% - 32px));
-  margin: 0 0 16px;
+  margin: 0 0 var(--spacing-4);
   /* Its colours are a page's, so it brings the page: what it covers does not show through. */
   background: linear-gradient(var(--danger-surface), var(--danger-surface)) var(--stage);
   box-shadow: var(--label-shadow);
@@ -397,7 +397,7 @@
   flex: none;
   display: flex;
   justify-content: flex-end;
-  padding: 6px 8px 0;
+  padding: var(--spacing-1-5) var(--spacing-2) 0;
 }
 .lane-page {
   flex: 1;
@@ -405,7 +405,7 @@
   overflow: auto;
 }
 .lane-hint {
-  padding: 24px;
+  padding: var(--spacing-6);
 }
 .lane-agents-part {
   flex: 0 0 340px;
@@ -427,19 +427,19 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: var(--spacing-4);
   border: 2px solid var(--focus);
   background: color-mix(in srgb, var(--focus) 30%, transparent);
   pointer-events: none;
 }
 .lane-drop-label {
   max-width: 100%;
-  padding: 6px 12px;
+  padding: var(--spacing-1-5) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--solid);
   color: var(--on-solid);
   box-shadow: var(--label-shadow);
-  font-size: 13px;
+  font-size: var(--type-body);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -450,9 +450,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   height: 38px;
-  padding: 0 10px 0 12px;
+  padding: 0 var(--spacing-2-5) 0 var(--spacing-3);
   border-top: 2px solid var(--lane, var(--hair));
   border-bottom: 1px solid var(--hair);
 }
@@ -461,12 +461,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--type-body);
   font-weight: 600;
 }
 .lane-parts {
   display: flex;
-  gap: 4px;
+  gap: var(--spacing-1);
   margin-left: auto;
 }
 /* Keep all four controls and the close button reachable in a narrow split. */
@@ -529,7 +529,7 @@
   background: var(--focus);
   box-shadow: 0 0 0 1px var(--bg);
   opacity: 0;
-  transition: opacity var(--medium) ease;
+  transition: opacity var(--medium) var(--ease);
 }
 :is(.island-handle, .section-handle):is(:hover, [data-separator='active'], :focus-visible)::after {
   opacity: 1;
@@ -549,7 +549,7 @@
   isolation: isolate;
 }
 .brain-tile.lamps {
-  margin-bottom: calc(var(--lamp) + 5px);
+  margin-bottom: calc(var(--lamp) + var(--spacing-1));
 }
 .brain-tile > * {
   position: relative;
@@ -600,8 +600,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 10px 0;
+  gap: var(--spacing-1);
+  padding: var(--spacing-2-5) 0;
   border-right: 1px solid var(--hair);
 }
 /* The vaults scroll between the rail's own buttons when they do not fit, so adding a
@@ -614,10 +614,10 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
   /* Room for a focus ring at either end, taken back outside. */
-  margin: -2px 0;
-  padding: 2px 0;
+  margin: calc(var(--spacing-0-5) * -1) 0;
+  padding: var(--spacing-0-5) 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
@@ -674,13 +674,13 @@
 }
 .rail-home-slot + .rail-slot {
   height: 44px;
-  margin-top: 4px;
+  margin-top: var(--spacing-1);
 }
 .rail-rule {
   width: 20px;
   height: 1px;
   background: var(--hair-2);
-  margin: 5px 0;
+  margin: var(--spacing-1) 0;
 }
 .rail .rail-brain {
   position: relative;
@@ -699,7 +699,7 @@
   top: 10px;
   width: 2.5px;
   height: 20px;
-  border-radius: 0 2px 2px 0;
+  border-radius: 0 var(--radius-mark) var(--radius-mark) 0;
   background: var(--solid);
 }
 .in-lane > .rail-bar {
@@ -808,23 +808,23 @@
   left: calc(anchor(left) + 48px);
   top: calc(anchor(top) + var(--rail-label-top, 6px));
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--spacing-2-5);
   border-radius: var(--radius-element);
   background: var(--solid);
   color: var(--on-solid);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 600;
   white-space: nowrap;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   box-shadow: var(--label-shadow);
   z-index: 60;
   opacity: 0;
   transform: translateX(-4px);
   transition:
-    opacity 120ms ease,
-    transform 160ms var(--ease);
+    opacity var(--quick) var(--ease),
+    transform var(--quick) var(--ease);
   pointer-events: none;
 }
 /* A long vault name gives way to an ellipsis; its state always shows. */
@@ -849,7 +849,7 @@
 .rail-label-state {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
   font-weight: 500;
   opacity: 0.75;
 }
@@ -897,7 +897,7 @@
   display: grid;
   grid-template-columns: repeat(2, 13px);
   grid-auto-rows: 13px;
-  gap: 3px;
+  gap: var(--spacing-1);
   padding: 1px;
   border-radius: var(--radius-element);
   background: var(--raised);
@@ -908,8 +908,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding-bottom: 5px;
+  gap: var(--spacing-1);
+  padding-bottom: var(--spacing-1);
 }
 .rail-group-open::before {
   content: '';
@@ -929,7 +929,7 @@
   --rail-label-top: 2px;
 }
 .rail-add-slot {
-  margin-top: 4px;
+  margin-top: var(--spacing-1);
 }
 .rail .rail-add {
   width: 36px;
@@ -966,18 +966,18 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 10px 0 14px;
-  font-size: 11.5px;
+  gap: var(--spacing-3);
+  padding: 0 var(--spacing-2-5) 0 var(--spacing-3);
+  font-size: var(--type-label);
   color: var(--tx-3);
   white-space: nowrap;
 }
 .status-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   height: 22px;
-  padding: 0 8px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
   color: var(--tx-2);
 }
@@ -991,7 +991,7 @@
   color: var(--tx);
 }
 .status-item:not(.plain):first-child {
-  margin-left: -8px;
+  margin-left: calc(var(--spacing-2) * -1);
 }
 .status-item.plain {
   padding: 0;
@@ -1015,7 +1015,7 @@
   text-overflow: ellipsis;
 }
 .ai-summary {
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .ai-summary > .ui-icon {
   color: var(--tx-3);
@@ -1023,7 +1023,7 @@
 .ai-count {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
 }
 .ai-count > i {
   width: 6px;
@@ -1043,7 +1043,7 @@
 }
 .status-version {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--type-caption);
   letter-spacing: 0;
 }
 
@@ -1096,9 +1096,9 @@ label:focus-within > .file-button {
 
 /* Menus are Astryx's (ADR 076 stage 3). A remark under a menu's choices, in its footer. */
 .menu-note {
-  margin: 2px 10px 6px;
+  margin: var(--spacing-0-5) var(--spacing-2-5) var(--spacing-1-5);
   color: var(--tx-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
   line-height: 1.5;
 }
 /* What can be done here is all in sight: a context menu is as tall as its items, up to the
@@ -1162,8 +1162,8 @@ label:focus-within > .file-button {
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px 12px;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4) var(--spacing-3);
   border-right: 1px solid var(--hair);
   background: var(--bg);
 }
@@ -1171,20 +1171,20 @@ label:focus-within > .file-button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 6px;
+  padding: 0 var(--spacing-1-5);
 }
 .settings-sheet .settings-side-head > h2 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 650;
+  font-size: var(--type-strong);
+  font-weight: 600;
 }
 .settings-filter {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--spacing-2);
   height: 30px;
-  padding: 0 8px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
   background: var(--field);
   color: var(--tx-3);
@@ -1193,7 +1193,7 @@ label:focus-within > .file-button {
   flex: 1;
   min-width: 0;
   color: var(--tx);
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .settings-filter > input::-webkit-search-cancel-button {
   display: none;
@@ -1201,16 +1201,16 @@ label:focus-within > .file-button {
 .settings-side nav {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--spacing-3);
 }
 .settings-nav-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 .settings-nav-label {
-  padding: 0 8px 3px;
-  font-size: 11px;
+  padding: 0 var(--spacing-2) var(--spacing-1);
+  font-size: var(--type-caption);
   font-weight: 600;
   color: var(--tx-3);
 }
@@ -1222,19 +1222,19 @@ label:focus-within > .file-button {
 .settings-side nav button:not(:where(.astryx-button)) {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;
-  column-gap: 9px;
+  column-gap: var(--spacing-2);
   row-gap: 1px;
   align-items: center;
   min-height: 38px;
-  padding: 5px 8px;
+  padding: var(--spacing-1) var(--spacing-2);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
   color: var(--tx-2);
   text-align: left;
   transition:
-    background-color var(--quick) ease,
-    color var(--quick) ease;
+    background-color var(--quick) var(--ease),
+    color var(--quick) var(--ease);
 }
 .settings-side nav button:not(:where(.astryx-button)) > svg {
   grid-row: 1 / 3;
@@ -1246,7 +1246,7 @@ label:focus-within > .file-button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--type-body);
   font-weight: 500;
   color: var(--tx);
 }
@@ -1256,7 +1256,7 @@ label:focus-within > .file-button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--type-caption);
   color: var(--tx-3);
 }
 .settings-nav-value.attention {
@@ -1292,8 +1292,8 @@ label:focus-within > .file-button {
   color: var(--tx-2);
 }
 .settings-nav-empty {
-  margin: 4px 8px;
-  font-size: 12px;
+  margin: var(--spacing-1) var(--spacing-2);
+  font-size: var(--type-label);
   color: var(--tx-3);
 }
 
@@ -1302,28 +1302,28 @@ label:focus-within > .file-button {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0 32px 32px;
+  padding: 0 var(--spacing-8) var(--spacing-8);
 }
 .settings-page {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding-top: 26px;
+  gap: var(--spacing-5);
+  padding-top: var(--spacing-6);
 }
 .settings-page-head {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   /* Clear of the close button. */
-  padding-right: 36px;
+  padding-right: var(--spacing-9);
 }
 .settings-page-head h3 {
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 18px;
-  font-weight: 650;
+  gap: var(--spacing-2-5);
+  font-size: var(--type-title);
+  font-weight: 600;
   color: var(--tx);
 }
 .settings-page-head h3 > svg {
@@ -1332,11 +1332,11 @@ label:focus-within > .file-button {
 .settings-block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .settings-block > h4 {
-  margin: 0 2px;
-  font-size: 12px;
+  margin: 0 var(--spacing-0-5);
+  font-size: var(--type-label);
   font-weight: 600;
   color: var(--tx-2);
 }
@@ -1349,7 +1349,7 @@ label:focus-within > .file-button {
 }
 .settings-item {
   margin: 0;
-  padding: 16px;
+  padding: var(--spacing-4);
 }
 .settings-item + .settings-item {
   border-top: 1px solid var(--hair);
@@ -1359,32 +1359,32 @@ label:focus-within > .file-button {
 .settings-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--spacing-3);
 }
 .settings-row-text {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--spacing-1);
 }
 .settings-row-label,
 .settings-choices legend {
-  font-size: 13px;
-  font-weight: 550;
+  font-size: var(--type-body);
+  font-weight: 500;
   color: var(--tx);
 }
 .settings-description {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.6;
   color: var(--tx-2);
 }
 /* What a choice means, under it; one that lets agents act without asking waits on
    the person. The start screen's own paragraphs have no margin; these keep theirs. */
 .settings-body .settings-note {
-  margin: 12px 0 0;
-  font-size: 12px;
+  margin: var(--spacing-3) 0 0;
+  font-size: var(--type-label);
   line-height: 1.6;
   color: var(--tx-3);
 }
@@ -1396,7 +1396,7 @@ label:focus-within > .file-button {
 }
 .settings-row-aside,
 .settings-empty {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-3);
 }
 .settings-row-aside {
@@ -1408,7 +1408,7 @@ label:focus-within > .file-button {
 .settings-vault {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   min-width: 0;
 }
 .settings-vault > span:last-child {
@@ -1426,31 +1426,31 @@ label:focus-within > .file-button {
   min-width: 0;
 }
 .settings-choices legend {
-  margin: 0 0 4px;
+  margin: 0 0 var(--spacing-1);
   padding: 0;
 }
 .settings-tiles {
   display: grid;
   grid-template-columns: repeat(var(--columns, 4), minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 10px;
+  gap: var(--spacing-2);
+  margin-top: var(--spacing-2-5);
 }
 .settings-tile {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   min-height: 36px;
-  padding: 7px 10px 7px 12px;
+  padding: var(--spacing-2) var(--spacing-2-5) var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
   box-shadow: inset 0 0 0 1px var(--hair-2);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   color: var(--tx-2);
   cursor: pointer;
   transition:
-    background-color var(--quick) ease,
-    box-shadow var(--quick) ease,
-    color var(--quick) ease;
+    background-color var(--quick) var(--ease),
+    box-shadow var(--quick) var(--ease),
+    color var(--quick) var(--ease);
 }
 .settings-tile:hover {
   background: var(--raised-2);
@@ -1484,7 +1484,7 @@ label:focus-within > .file-button {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--spacing-1);
 }
 .settings-tile-label {
   overflow: hidden;
@@ -1495,17 +1495,17 @@ label:focus-within > .file-button {
   font-weight: 600;
 }
 .settings-tile-text small {
-  font-size: 11.5px;
+  font-size: var(--type-label);
   line-height: 1.5;
   color: var(--tx-3);
 }
 .settings-tile:has(small) {
   align-items: flex-start;
-  padding-block: 10px;
+  padding-block: var(--spacing-2-5);
 }
 .settings-tile-hint {
   flex: none;
-  font-size: 11px;
+  font-size: var(--type-caption);
   color: var(--tx-3);
   font-variant-numeric: tabular-nums;
 }
@@ -1528,7 +1528,7 @@ label:focus-within > .file-button {
   width: 16px;
   display: grid;
   place-items: center;
-  font-size: 14px;
+  font-size: var(--type-strong);
   line-height: 1;
   color: var(--tx);
 }
@@ -1558,29 +1558,29 @@ label:focus-within > .file-button {
   flex: none;
   display: grid;
   grid-template-columns: 7px 1fr;
-  border-radius: 4px;
+  border-radius: var(--radius-mark);
   overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--hair-2);
 }
 .theme-thumb-chrome {
-  background: #22242a;
+  background: var(--dark-color-background-body);
 }
 .theme-thumb-stage {
-  background: #f5f3ef;
+  background: var(--light-color-background-surface);
 }
 .theme-thumb[data-theme-thumb='light'] .theme-thumb-chrome,
 .theme-thumb[data-theme-thumb='light'] .theme-thumb-stage {
-  background: #f7f6f3;
+  background: var(--light-color-background-body);
 }
 .theme-thumb[data-theme-thumb='dark'] .theme-thumb-chrome,
 .theme-thumb[data-theme-thumb='dark'] .theme-thumb-stage {
-  background: #1c1e24;
+  background: var(--dark-color-background-body);
 }
 .theme-thumb[data-theme-thumb='system'] .theme-thumb-chrome {
-  background: #f5f3ef;
+  background: var(--light-color-background-body);
 }
 .theme-thumb[data-theme-thumb='system'] .theme-thumb-stage {
-  background: #1c1e24;
+  background: var(--dark-color-background-body);
 }
 
 .spacing-glyph {
@@ -1590,13 +1590,13 @@ label:focus-within > .file-button {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 .spacing-glyph.spacing-compact {
-  gap: 1.5px;
+  gap: var(--spacing-0-5);
 }
 .spacing-glyph.spacing-relaxed {
-  gap: 3.5px;
+  gap: var(--spacing-1);
 }
 .spacing-glyph > span {
   height: 1.5px;
@@ -1614,13 +1614,13 @@ label:focus-within > .file-button {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2.5px;
-  padding-inline: 3.5px;
-  border-radius: 2px;
+  gap: var(--spacing-0-5);
+  padding-inline: var(--spacing-1);
+  border-radius: var(--radius-mark);
   box-shadow: inset 0 0 0 1px var(--hair-2);
 }
 .margin-glyph.margin-small {
-  padding-inline: 2px;
+  padding-inline: var(--spacing-0-5);
 }
 .margin-glyph.margin-minimal {
   padding-inline: 1px;
@@ -1634,24 +1634,24 @@ label:focus-within > .file-button {
 /* Miniature window schematic for Window visibility toggles. */
 .window-diagram {
   margin: 0;
-  padding: 10px;
+  padding: var(--spacing-2-5);
   border-radius: var(--radius-element);
   background: var(--raised);
   box-shadow: inset 0 0 0 1px var(--hair);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--spacing-1);
 }
 .window-diagram-shell {
   display: grid;
   grid-template-columns: 12px minmax(0, 1fr) minmax(0, 1fr) 44px;
-  gap: 5px;
+  gap: var(--spacing-1);
   height: 66px;
 }
 .window-diagram-rail,
 .window-diagram-stage,
 .window-diagram-agent {
-  border-radius: 4px;
+  border-radius: var(--radius-mark);
   background: var(--panel);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
@@ -1661,18 +1661,18 @@ label:focus-within > .file-button {
 .window-diagram-agent {
   display: flex;
   flex-direction: column;
-  padding: 4px;
-  gap: 4px;
+  padding: var(--spacing-1);
+  gap: var(--spacing-1);
 }
 .window-diagram-thread {
   flex: 1;
 }
 .window-diagram-zone {
-  border-radius: 3px;
-  padding: 2px;
+  border-radius: var(--radius-mark);
+  padding: var(--spacing-0-5);
   transition:
-    background-color var(--quick) ease,
-    box-shadow var(--quick) ease;
+    background-color var(--quick) var(--ease),
+    box-shadow var(--quick) var(--ease);
 }
 .window-diagram-zone[data-active='true'] {
   background: var(--act-soft);
@@ -1683,12 +1683,12 @@ label:focus-within > .file-button {
 .window-diagram-card,
 .window-diagram-pill {
   display: block;
-  border-radius: 2px;
+  border-radius: var(--radius-mark);
   background: var(--hair-2);
   opacity: 0.35;
   transition:
-    opacity var(--quick) ease,
-    background-color var(--quick) ease;
+    opacity var(--quick) var(--ease),
+    background-color var(--quick) var(--ease);
 }
 .window-diagram-bar[data-on='true'],
 .window-diagram-chip[data-on='true'],
@@ -1704,7 +1704,7 @@ label:focus-within > .file-button {
 }
 .window-diagram-zone[data-area='composer'] {
   display: flex;
-  gap: 3px;
+  gap: var(--spacing-1);
 }
 .window-diagram-chip {
   height: 4px;
@@ -1713,9 +1713,9 @@ label:focus-within > .file-button {
 .window-diagram-beside {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 4px;
-  border-radius: 4px;
+  gap: var(--spacing-1);
+  padding: var(--spacing-1);
+  border-radius: var(--radius-mark);
   background: var(--panel);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
@@ -1726,9 +1726,9 @@ label:focus-within > .file-button {
 .window-diagram-status {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 6px;
-  border-radius: 4px;
+  gap: var(--spacing-1);
+  padding: var(--spacing-1) var(--spacing-1-5);
+  border-radius: var(--radius-mark);
   background: var(--panel);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
@@ -1747,9 +1747,9 @@ label:focus-within > .file-button {
 .settings-body .settings-progress {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 4px 0 0;
-  font-size: 12px;
+  gap: var(--spacing-2);
+  margin: var(--spacing-1) 0 0;
+  font-size: var(--type-label);
   color: var(--tx-2);
 }
 .settings-progress svg {
@@ -1767,13 +1767,13 @@ label:focus-within > .file-button {
   position: sticky;
   top: 0;
   z-index: 1;
-  margin: -10px 0;
-  padding: 10px 0;
+  margin: calc(var(--spacing-2-5) * -1) 0;
+  padding: var(--spacing-2-5) 0;
   background: var(--panel);
 }
 .settings-preview {
   margin: 0;
-  padding: 18px 0;
+  padding: var(--spacing-4) 0;
   border-radius: var(--radius-container);
   background: var(--stage);
   box-shadow: inset 0 0 0 1px var(--hair);
@@ -1787,13 +1787,13 @@ label:focus-within > .file-button {
   font-family: var(--markdown-font);
   font-size: var(--markdown-size);
   line-height: var(--markdown-line);
-  transition: margin-inline 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: margin-inline var(--medium) cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 :root[data-page-margins='small'] .settings-preview-page {
   margin-inline: 9%;
 }
 :root[data-page-margins='minimal'] .settings-preview-page {
-  margin-inline: 24px;
+  margin-inline: var(--spacing-6);
 }
 .settings-preview-page p {
   margin: 0;
@@ -1809,13 +1809,13 @@ label:focus-within > .file-button {
 .settings-row-actions {
   flex: none;
   display: flex;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 /* The irori agent's folder: its path above its buttons, as the other rows' text. */
 .settings-folder {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--spacing-3);
 }
 .settings-folder .agent-folder {
   align-items: flex-start;
@@ -1824,7 +1824,7 @@ label:focus-within > .file-button {
   justify-content: flex-start;
 }
 .settings-folder .agent-folder-path {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-2);
 }
 .settings-updates .update-notice {
@@ -1834,13 +1834,13 @@ label:focus-within > .file-button {
 .settings-body .error-message {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 10px 12px;
+  gap: var(--spacing-2);
+  margin-bottom: var(--spacing-2-5);
+  padding: var(--spacing-2-5) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--danger-soft);
   box-shadow: inset 0 0 0 1px var(--danger-line);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   line-height: 1.6;
   color: var(--tx);
 }
@@ -1850,7 +1850,7 @@ label:focus-within > .file-button {
 .settings-body .error-message summary {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   list-style: none;
   color: var(--tx-2);
 }
@@ -1864,7 +1864,7 @@ label:focus-within > .file-button {
   border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor;
   transform: rotate(-45deg);
-  transition: transform var(--quick) ease;
+  transition: transform var(--quick) var(--ease);
 }
 .settings-body .error-message details[open] summary::before {
   transform: rotate(45deg);
@@ -1898,7 +1898,7 @@ label:focus-within > .file-button {
     grid-template-columns: 200px minmax(0, 1fr);
   }
   .settings-body {
-    padding-inline: 20px;
+    padding-inline: var(--spacing-5);
   }
   .settings-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));

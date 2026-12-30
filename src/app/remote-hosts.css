@@ -5,9 +5,9 @@
 .remote-state {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-2);
 }
 .remote-state > span {
@@ -40,12 +40,12 @@
 .remote-host {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .remote-host .settings-row-label {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--spacing-2);
 }
 .remote-destination {
   overflow-wrap: anywhere;
@@ -56,7 +56,7 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 .remote-vaults:empty {
   display: none;
@@ -64,8 +64,8 @@
 .remote-vaults li {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: var(--spacing-2-5);
+  padding: var(--spacing-2) var(--spacing-2-5);
   border-radius: var(--radius-element);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
@@ -74,14 +74,14 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 .remote-vault-name strong {
-  font-size: 13px;
-  font-weight: 560;
+  font-size: var(--type-body);
+  font-weight: 500;
 }
 .remote-vault-name small {
-  font-size: 11px;
+  font-size: var(--type-caption);
   color: var(--tx-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -97,15 +97,15 @@
 .remote-host-form {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 12px;
+  gap: var(--spacing-2-5) var(--spacing-3);
 }
 .remote-host-form label {
   flex: 1 1 180px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--spacing-1);
   margin: 0;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .remote-host-form label.remote-port {
   flex: 0 1 110px;
@@ -124,7 +124,7 @@
   flex-basis: 100%;
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 
 /* Choosing a host where vaults are added, below the ways a vault comes. */
@@ -132,19 +132,19 @@
   margin-top: var(--spacing-4);
 }
 .remote-choice ul {
-  margin: 0 0 12px;
+  margin: 0 0 var(--spacing-3);
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 .remote-choice-host {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: var(--spacing-2-5);
+  padding: var(--spacing-2-5) var(--spacing-3);
   border-radius: var(--radius-container);
   background: var(--stage-2);
   color: var(--ink);
@@ -163,23 +163,23 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 .remote-choice-host small {
-  font-size: 11.5px;
+  font-size: var(--type-label);
   color: var(--ink-3);
   overflow-wrap: anywhere;
 }
 /* The hosts of the person's ssh configuration, offered where a host is chosen or added. */
 .remote-config {
-  margin: 0 0 12px;
+  margin: 0 0 var(--spacing-3);
 }
 .remote-config h5 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--spacing-1-5);
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--spacing-2);
+  font-size: var(--type-label);
   font-weight: 600;
   color: var(--ink-2);
 }
@@ -189,9 +189,9 @@
 }
 .remote-config input[type='search'] {
   width: 100%;
-  margin: 0 0 6px;
+  margin: 0 0 var(--spacing-1-5);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 /* A long configuration scrolls inside its own part, so that what follows it stays in reach. */
 .remote-config ul {
@@ -200,17 +200,17 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   max-height: 264px;
   overflow-y: auto;
 }
 .remote-config .hint {
-  margin: 6px 0 0;
+  margin: var(--spacing-1-5) 0 0;
 }
 /* What a click goes on to do, at the row's end: it keeps its width, the names take the rest. */
 .remote-choice-host > span.remote-config-action {
   flex: none;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--ink-3);
 }
 .remote-config .remote-choice-host:hover:not(:disabled) .remote-config-action {
@@ -218,7 +218,7 @@
 }
 .remote-lead,
 .remote-note {
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.6;
   color: var(--ink-2);
 }
@@ -233,7 +233,7 @@
   color: var(--tx);
 }
 .modal .remote-host-form {
-  margin-top: 8px;
+  margin-top: var(--spacing-2);
 }
 
 /* The folder dialog: the path, the folders in it, then the vault's name. */
@@ -241,9 +241,9 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: -8px 0 14px;
-  font-size: 12px;
+  gap: var(--spacing-2);
+  margin: calc(var(--spacing-2) * -1) 0 var(--spacing-3);
+  font-size: var(--type-label);
   color: var(--ink-2);
 }
 .remote-destination-line .remote-state {
@@ -251,7 +251,7 @@
 }
 .remote-path {
   display: flex;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 /* The path and its button share one line: the field keeps none of a dialog field's margin. */
 .modal .remote-path input {
@@ -259,30 +259,30 @@
   margin: 0;
 }
 .remote-folder-list {
-  margin: 10px 0;
+  margin: var(--spacing-2-5) 0;
   max-height: 260px;
   overflow: auto;
   border-radius: var(--radius-container);
   background: var(--stage-2);
-  padding: 4px;
+  padding: var(--spacing-1);
 }
 .remote-folder-list .hint {
-  margin: 10px 12px;
+  margin: var(--spacing-2-5) var(--spacing-3);
 }
 .remote-folder-problem {
-  padding: 10px 12px;
+  padding: var(--spacing-2-5) var(--spacing-3);
 }
 .remote-folder {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
+  gap: var(--spacing-2);
+  padding: var(--spacing-2) var(--spacing-2-5);
   border-radius: var(--radius-element);
   background: transparent;
   color: var(--ink);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 .remote-folder:hover {
   background: var(--stage-3);
@@ -296,17 +296,17 @@
 }
 .remote-vault-mark {
   flex: none;
-  padding: 1px 7px;
+  padding: 1px var(--spacing-2);
   border-radius: var(--radius-full);
   box-shadow: inset 0 0 0 1px var(--rule-2);
-  font-size: 11px;
+  font-size: var(--type-caption);
   color: var(--ink-2);
 }
 .remote-chosen {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--spacing-1);
+  font-size: var(--type-label);
   color: var(--ink-2);
 }
 .remote-chosen strong {
@@ -322,7 +322,7 @@
 .remote-place {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -334,12 +334,12 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
-  margin: 0 10px 8px;
-  padding: 10px 12px;
+  gap: var(--spacing-1-5);
+  margin: 0 var(--spacing-2-5) var(--spacing-2);
+  padding: var(--spacing-2-5) var(--spacing-3);
   border-radius: var(--radius-element);
   box-shadow: inset 0 0 0 1px var(--hair-2);
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-2);
 }
 .remote-vault-state p {
@@ -354,19 +354,19 @@
 .remote-agent-note {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  margin: 10px 12px 0;
-  padding: 7px 11px;
+  gap: var(--spacing-1-5);
+  margin: var(--spacing-2-5) var(--spacing-3) 0;
+  padding: var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-container);
   box-shadow: inset 0 0 0 1px var(--hair);
   background: var(--surface-sunken);
   color: var(--tx-2);
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.5;
 }
 .remote-agent-note svg {
   flex-shrink: 0;
-  margin-top: 2px;
+  margin-top: var(--spacing-0-5);
 }
 
 /* What ssh asks while it signs in: its own words, kept as it wrote them, and the answer. */
@@ -374,29 +374,29 @@
   width: min(560px, calc(100vw - 48px));
 }
 .ssh-question-text {
-  margin: 0 0 12px;
-  padding: 10px 12px;
+  margin: 0 0 var(--spacing-3);
+  padding: var(--spacing-2-5) var(--spacing-3);
   max-height: 220px;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   line-height: 1.5;
   color: var(--ink);
   background: var(--stage-2);
   border-radius: var(--radius-element);
 }
 .ssh-question-again {
-  margin: 0 0 8px;
-  font-size: 12px;
+  margin: 0 0 var(--spacing-2);
+  font-size: var(--type-label);
   color: var(--danger-tx);
 }
 .ssh-question-answer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 0 0 12px;
+  gap: var(--spacing-2);
+  margin: 0 0 var(--spacing-3);
 }
 .modal .ssh-question-answer input:not([type='checkbox']) {
   width: 100%;
@@ -405,16 +405,16 @@
 .modal .ssh-question-answer label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   margin: 0;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--ink-2);
 }
 .modal.ssh-question .hint {
-  margin: 12px 0;
+  margin: var(--spacing-3) 0;
 }
 .ssh-question-waiting {
-  margin: 0 0 12px;
-  font-size: 12px;
+  margin: 0 0 var(--spacing-3);
+  font-size: var(--type-label);
   color: var(--ink-2);
 }

@@ -41,11 +41,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 12px;
+  gap: var(--spacing-1-5);
+  padding: 0 var(--spacing-3);
   background: var(--stage-2);
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 /* Over an empty page, which has nothing to press either. */
 .html-frame-quiet.empty {
@@ -60,7 +60,7 @@
   max-width: none;
   max-height: none;
   margin: 0;
-  padding: 36px 0 0;
+  padding: var(--spacing-9) 0 0;
   border: 0;
   background: var(--stage);
   -webkit-app-region: no-drag;
@@ -87,15 +87,15 @@
   bottom: 8px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 6px 6px 12px;
+  gap: var(--spacing-2);
+  padding: var(--spacing-1-5) var(--spacing-1-5) var(--spacing-1-5) var(--spacing-3);
   border: 1px solid var(--rule);
-  border-radius: 10px;
+  border-radius: var(--radius-element);
   background: var(--stage);
   color: var(--ink);
   color-scheme: var(--stage-scheme);
   box-shadow: var(--shadow-low);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .html-frame-ask > span {
   flex: 1;

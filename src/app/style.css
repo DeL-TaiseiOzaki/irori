@@ -85,13 +85,13 @@ body {
     color: var(--ink);
     border: 0;
     border-radius: var(--radius-element);
-    padding: 6px 12px;
+    padding: var(--spacing-1-5) var(--spacing-3);
     box-shadow: var(--card-shadow);
     font-weight: 500;
     transition:
-      background-color 120ms ease,
-      color 120ms ease,
-      box-shadow 140ms ease;
+      background-color var(--quick) var(--ease),
+      color var(--quick) var(--ease),
+      box-shadow var(--quick) var(--ease);
   }
   /* Astryx's rows hold a bare button and expect its reset, which irori does not load:
      the same reset, for those buttons alone. */
@@ -315,13 +315,13 @@ body {
 }
 .hint {
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.7;
-  padding: 6px 24px;
+  padding: var(--spacing-1-5) var(--spacing-6);
 }
 .actions {
   display: flex;
-  gap: 8px;
+  gap: var(--spacing-2);
   align-items: center;
   justify-content: flex-end;
 }
@@ -352,7 +352,7 @@ body {
   position: fixed;
   left: 16px;
   top: -80px;
-  padding: 12px 18px;
+  padding: var(--spacing-3) var(--spacing-4);
   border-radius: var(--radius-element);
   background: var(--surface);
   color: var(--ink);
@@ -364,15 +364,15 @@ body {
 /* Repository and cloud setup share one restrained form system. */
 .repository-preview,
 .mount-preview {
-  padding: 14px;
+  padding: var(--spacing-3);
   background: var(--surface-sunken);
   border-radius: var(--radius-element);
   overflow-wrap: anywhere;
   line-height: 1.8;
 }
 .repository-preview p {
-  margin: 6px 0;
-  font-size: 12px;
+  margin: var(--spacing-1-5) 0;
+  font-size: var(--type-label);
 }
 /* Nothing to preview yet: no empty panel under the form. */
 .repository-preview:empty {
@@ -384,17 +384,17 @@ body {
   white-space: pre-line;
 }
 .error-message details {
-  margin-top: 6px;
+  margin-top: var(--spacing-1-5);
 }
 .error-message summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .error-message pre {
   max-height: 160px;
   overflow: auto;
-  margin: 6px 0 0;
-  font: 11px/1.6 var(--font-mono);
+  margin: var(--spacing-1-5) 0 0;
+  font: var(--type-caption)/1.6 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -414,7 +414,7 @@ body {
 .modal {
   /* The form inside a dialog: Astryx's surface is under it. */
   color: var(--ink);
-  padding: 24px 26px;
+  padding: var(--spacing-6) var(--spacing-6);
   width: 500px;
   max-width: 100%;
   max-height: 90vh;
@@ -422,20 +422,20 @@ body {
   overscroll-behavior: contain;
 }
 .modal h2 {
-  font-size: 17px;
-  font-weight: 650;
-  margin: 0 0 18px;
+  font-size: var(--type-title);
+  font-weight: 600;
+  margin: 0 0 var(--spacing-4);
 }
 .modal label:not(:where(.astryx-checkbox-label, .astryx-switch-label)) {
   display: block;
-  font-size: 12px;
-  margin: 15px 0;
+  font-size: var(--type-label);
+  margin: var(--spacing-4) 0;
 }
 .modal input,
 .modal select {
   display: block;
   width: 100%;
-  margin-top: 7px;
+  margin-top: var(--spacing-2);
 }
 .modal input[type='checkbox'],
 .modal input[type='radio'] {
@@ -445,10 +445,10 @@ body {
 }
 .modal .hint {
   padding: 0;
-  margin: 20px 0;
+  margin: var(--spacing-5) 0;
 }
 .modal .actions {
-  margin-top: 16px;
+  margin-top: var(--spacing-4);
   flex-wrap: wrap;
 }
 /* A message naming a long path wraps inside the dialog instead of widening it. */
@@ -460,7 +460,7 @@ body {
 .field-problem {
   display: block;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 400;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -478,10 +478,10 @@ body {
   color: var(--danger);
   border: 1px solid currentColor;
   border-radius: var(--radius-element);
-  padding: 4px 7px;
+  padding: var(--spacing-1) var(--spacing-2);
 }
 .csv-preview {
-  padding: 16px 28px;
+  padding: var(--spacing-4) var(--spacing-7);
 }
 .csv-preview .actions {
   flex-wrap: wrap;
@@ -494,14 +494,14 @@ body {
 .ontology-list table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 .csv-preview th,
 .csv-preview td,
 .ontology-list th,
 .ontology-list td {
   border: 1px solid var(--rule-soft);
-  padding: 9px 12px;
+  padding: var(--spacing-2) var(--spacing-3);
   text-align: left;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -515,16 +515,16 @@ body {
 }
 @media (max-width: 760px) {
   .modal {
-    padding: 22px;
+    padding: var(--spacing-5);
   }
 }
 .search-notice {
-  margin: 6px 0;
-  padding: 8px 12px;
+  margin: var(--spacing-1-5) 0;
+  padding: var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--warn-wash);
   color: var(--warn-ink);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .search-error {
   color: var(--danger);
@@ -537,13 +537,13 @@ body {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 14px;
-  padding: 40px clamp(24px, 8vw, 96px);
+  gap: var(--spacing-3);
+  padding: var(--spacing-10) clamp(var(--spacing-6), 8vw, calc(var(--spacing-12) * 2));
   background: var(--paper);
 }
 .app-crash h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--type-heading);
 }
 .app-crash p {
   margin: 0;
@@ -556,8 +556,8 @@ body {
   max-height: 40vh;
   overflow: auto;
   margin: 0;
-  padding: 12px 14px;
-  font-size: 12px;
+  padding: var(--spacing-3) var(--spacing-3);
+  font-size: var(--type-label);
   border: 1px solid var(--rule);
   border-radius: var(--radius-element);
   background: var(--surface-sunken);
@@ -570,7 +570,7 @@ body {
   display: inline-block;
   flex: none;
   font-family: var(--font-emoji);
-  font-size: 13px;
+  font-size: var(--type-body);
   font-style: normal;
   font-weight: 400;
   line-height: 1.15;

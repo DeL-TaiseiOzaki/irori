@@ -16,15 +16,15 @@
 .start-column {
   width: min(760px, 100%);
   min-height: 100%;
-  padding: 40px 32px 24px;
+  padding: var(--spacing-10) var(--spacing-8) var(--spacing-6);
   display: flex;
   flex-direction: column;
-  gap: 40px;
+  gap: var(--spacing-10);
 }
 .start-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   min-width: 0;
 }
 .start-brand .brand-icon {
@@ -36,7 +36,7 @@
 }
 .start-title {
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--type-strong);
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -50,18 +50,18 @@
   margin-left: auto;
   flex: none;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--type-caption);
   color: var(--tx-3);
 }
 .start-footer {
   margin-top: auto;
-  padding-top: 16px;
+  padding-top: var(--spacing-4);
   border-top: 1px solid var(--hair);
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 4px;
-  font-size: 12.5px;
+  gap: var(--spacing-1);
+  font-size: var(--type-body);
   color: var(--tx-2);
 }
 /* The first button's words line up with the column above, as an answer's do; the rule
@@ -94,32 +94,32 @@
 .start-main {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: var(--spacing-7);
 }
 .start-main h2 {
-  font-size: 20px;
-  font-weight: 650;
+  font-size: var(--type-heading);
+  font-weight: 600;
   letter-spacing: -0.01em;
   font-feature-settings: 'palt';
-  margin-bottom: -12px;
+  margin-bottom: calc(var(--spacing-3) * -1);
 }
 .start-main h3 {
-  font-size: 12.5px;
+  font-size: var(--type-body);
   font-weight: 600;
   color: var(--tx-2);
 }
 .start-main section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--spacing-3);
 }
 .start-note {
-  font-size: 12.5px;
+  font-size: var(--type-body);
   line-height: 1.7;
   color: var(--tx-3);
 }
 .start-main [role='alert']:not(.field-problem) {
-  padding: 8px 11px;
+  padding: var(--spacing-2) var(--spacing-3);
   border-left: 2px solid var(--danger-line);
   background: var(--danger-soft);
   color: var(--danger-tx);
@@ -134,7 +134,7 @@
 .start-workspace {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--spacing-0-5);
   border-bottom: 1px solid var(--hair);
 }
 .start .workspace-card {
@@ -142,9 +142,9 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--spacing-3);
   min-height: 60px;
-  padding: 8px 12px 8px 8px;
+  padding: var(--spacing-2) var(--spacing-3) var(--spacing-2) var(--spacing-2);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
@@ -163,11 +163,11 @@
   display: flex;
   flex: none;
   width: 66px;
-  padding-left: 7px;
+  padding-left: var(--spacing-2);
   overflow: hidden;
 }
 .start-stack .brain-tile {
-  margin-left: -7px;
+  margin-left: calc(var(--spacing-2) * -1);
 }
 .start-stack .brain-tile-ring {
   stroke: var(--stack-ring);
@@ -178,20 +178,20 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 .start-workspace-text strong {
-  font-size: 14.5px;
-  font-weight: 650;
+  font-size: var(--type-strong);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .start-workspace-text small {
   display: flex;
-  gap: 8px;
+  gap: var(--spacing-2);
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-3);
 }
 .start-members {
@@ -236,7 +236,7 @@
 .start-library {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .start-chip {
   display: flex;
@@ -247,7 +247,7 @@
   border-radius: var(--radius-element);
   box-shadow: inset 0 0 0 var(--border-width) var(--hair-3);
   color: var(--tx);
-  font-size: 13px;
+  font-size: var(--type-body);
   font-weight: var(--font-weight-medium);
   transition:
     background-color var(--duration-fast) var(--ease-standard),
@@ -259,7 +259,7 @@
   flex: 1 1 auto;
   align-items: center;
   align-self: stretch;
-  gap: 8px;
+  gap: var(--spacing-2);
   min-width: 0;
   padding: 0 var(--spacing-2);
   cursor: pointer;
@@ -287,19 +287,19 @@
 .start-chip small {
   display: block;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--type-caption);
   color: var(--tx-3);
 }
 .start-chip.unavailable {
   box-shadow: none;
   border: 1px dashed var(--hair-3);
-  padding-block: 6px;
+  padding-block: var(--spacing-1-5);
   padding-right: var(--spacing-2);
 }
 /* Why the vault could not be opened, in words rather than an id. */
 .start-chip.unavailable small {
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 /* What can be done for a vault whose folder could not be opened stays in sight. */
 .start .start-chip-action {
@@ -317,7 +317,7 @@
   appearance: none;
   width: 16px;
   height: 16px;
-  margin: 2px;
+  margin: var(--spacing-0-5);
   padding: 0;
   border: 0;
   border-radius: var(--radius-inner);
@@ -345,16 +345,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .start-name {
   flex: 1 1 240px;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   height: var(--size-element-md);
-  padding: 0 12px;
+  padding: 0 var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--field);
 }
@@ -366,14 +366,14 @@
   flex-basis: 100%;
 }
 .start-name > span {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-3);
   white-space: nowrap;
 }
 .start-name input {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--type-strong);
 }
 /* Add a vault: Astryx's secondary buttons in a row. On a first launch they are the
    screen's first step, so the first is primary. */
@@ -385,8 +385,8 @@
 
 @media (max-width: 640px) {
   .start-column {
-    padding: 24px 16px 16px;
-    gap: 28px;
+    padding: var(--spacing-6) var(--spacing-4) var(--spacing-4);
+    gap: var(--spacing-7);
   }
   .start-brand small {
     display: none;
@@ -403,15 +403,15 @@
 }
 .register-space {
   width: 500px;
-  padding: 24px 26px;
+  padding: var(--spacing-6) var(--spacing-6);
   border: 0;
   border-radius: var(--radius-container);
   background: var(--stage);
 }
 .register-space h2 {
-  font-size: 17px;
-  font-weight: 650;
-  margin-bottom: 18px;
+  font-size: var(--type-title);
+  font-weight: 600;
+  margin-bottom: var(--spacing-4);
 }
 .register-space .repository-preview {
   background: var(--stage-2);
@@ -422,11 +422,11 @@
   display: grid;
   grid-template-columns: auto minmax(0, auto) 1fr;
   align-items: center;
-  gap: 4px 10px;
-  margin-bottom: 8px;
+  gap: var(--spacing-1) var(--spacing-2-5);
+  margin-bottom: var(--spacing-2);
 }
 .vault-card:not(:last-child) {
-  padding-bottom: 10px;
+  padding-bottom: var(--spacing-2-5);
   border-bottom: 1px solid var(--hair);
 }
 .vault-card .brain-tile {
@@ -436,31 +436,31 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--type-strong);
 }
 .vault-card .layer-kind {
   justify-self: start;
-  padding: 1px 6px;
+  padding: 1px var(--spacing-1-5);
   border-radius: var(--radius-element);
   background: var(--color-overlay-hover);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 600;
 }
 .vault-card ul {
   grid-column: 2 / -1;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  gap: var(--spacing-1) var(--spacing-3);
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--ink-2);
 }
 .vault-card li {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
 }
 .register-space label .actions {
   flex-wrap: nowrap;
@@ -470,11 +470,11 @@
   margin-top: 0;
 }
 .register-space label > .actions {
-  margin-top: 7px;
+  margin-top: var(--spacing-2);
 }
 .register-space details summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--ink-2);
 }
 /* 詳細, with where the vault goes beside it; a long path keeps its end. */
@@ -485,7 +485,7 @@
 .register-more summary code {
   display: inline-block;
   max-width: calc(100% - 5em);
-  margin-left: 10px;
+  margin-left: var(--spacing-2-5);
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: bottom;
@@ -496,11 +496,11 @@
   visibility: hidden;
 }
 .register-more[open] summary {
-  margin-bottom: 10px;
+  margin-bottom: var(--spacing-2-5);
 }
 .modal .github-publish {
   border: 0;
-  padding: 0 0 0 16px;
+  padding: 0 0 0 var(--spacing-4);
   margin: 0;
   box-shadow: inset 2px 0 0 var(--hair-2);
 }

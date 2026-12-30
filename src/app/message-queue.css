@@ -7,18 +7,18 @@
   --queue-ground: var(--raised);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--spacing-1);
   max-height: 30vh;
-  padding: 8px 6px 8px 11px;
+  padding: var(--spacing-2) var(--spacing-1-5) var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--queue-ground);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .message-queue > strong {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   color: var(--tx);
   font-weight: 600;
 }
@@ -33,7 +33,7 @@
 .message-queue-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--spacing-1);
   min-height: 0;
   /* Room for the focus ring of the buttons at its edge, inside the queue's padding. */
   margin: 0 calc(-1 * var(--spacing-1)) calc(-1 * var(--spacing-1)) 0;
@@ -49,7 +49,7 @@
   position: sticky;
   bottom: 0;
   height: var(--spacing-6);
-  margin-top: calc(-1 * var(--spacing-6) - 4px);
+  margin-top: calc(-1 * var(--spacing-6) - var(--spacing-1));
   background: linear-gradient(transparent, var(--queue-ground));
   pointer-events: none;
   visibility: hidden;
@@ -84,7 +84,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11px;
+  font-size: var(--type-caption);
   white-space: nowrap;
 }
 .message-queue button:not(:where(.astryx-button)) {
@@ -95,7 +95,7 @@
   background: none;
   box-shadow: none;
   color: var(--tx-2);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .message-queue button:not(:where(.astryx-button)):hover:not(:disabled) {
   background: var(--raised-2);
@@ -118,7 +118,7 @@
 .access-words.full {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
   /* On the line of the words beside it, not on its shield's foot. */
   vertical-align: bottom;
   color: var(--attn-tx);

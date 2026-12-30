@@ -322,6 +322,8 @@
   --term-rule: rgba(255, 255, 255, 0.12);
   --term-control: rgba(255, 255, 255, 0.06);
   --term-control-border: rgba(255, 255, 255, 0.14);
+  --term-control-hover: rgba(255, 255, 255, 0.12);
+  --term-handle-active: rgba(255, 255, 255, 0.34);
   --backdrop: var(--scrim);
   --shadow-toggle: var(--card-shadow);
   --shadow-sheet: var(--pop);
@@ -354,6 +356,27 @@
   --medium: var(--duration-medium-min);
   --slow: var(--duration-medium);
 
+  /* type: the sizes of the interface (docs/UI-DESIGN.md). Label, strong and the
+     headings are Astryx's; the caption and the 13px body (ADR 076) are irori's own.
+     A note's typography is the person's setting and scales in em instead. */
+  --type-caption: 0.6875rem;
+  --type-label: var(--font-size-sm);
+  --type-body: 0.8125rem;
+  --type-strong: var(--font-size-base);
+  --type-title: var(--font-size-lg);
+  --type-heading: var(--font-size-xl);
+  --type-display: var(--font-size-2xl);
+
+  /* spacing: Astryx's steps, and the one irori adds between 8 and 12px. */
+  --spacing-2-5: 0.625rem;
+
+  /* shape: a mark too small for Astryx's inner radius (a stop square, a marked
+     word, a piece of a miniature) takes this one. */
+  --radius-mark: 0.125rem;
+
+  /* size: what a pointer can hit is never smaller than this (WCAG 2.2, 2.5.8). */
+  --target-min: 1.5rem;
+
   font-family: var(--font-ui);
   line-height: 1.5;
   color: var(--tx);
@@ -365,7 +388,7 @@
 /* The window's text is 13px, set on the body so the root keeps the browser's 16px:
    Astryx gives its spacing, radii and type in rem against that. */
 body {
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 
 /* Surfaces that sit on the paper stage carry its scheme, so native controls

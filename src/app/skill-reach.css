@@ -4,14 +4,14 @@
 .skill-reach table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
-  margin-bottom: 18px;
+  font-size: var(--type-label);
+  margin-bottom: var(--spacing-4);
 }
 .skill-reach th,
 .skill-reach td {
   text-align: left;
   vertical-align: top;
-  padding: 6px 8px;
+  padding: var(--spacing-1-5) var(--spacing-2);
   border-bottom: 1px solid var(--rule-soft);
 }
 .skill-reach th[scope='row'] {

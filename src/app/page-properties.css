@@ -3,7 +3,7 @@
 .page-properties {
   max-width: var(--page-width);
   margin: 0 auto;
-  padding: 40px calc(48px + var(--page-gutter)) 24px;
+  padding: var(--spacing-10) calc(var(--spacing-12) + var(--page-gutter)) var(--spacing-6);
   color: var(--ink);
   font-family: var(--font-ui);
 }
@@ -13,12 +13,12 @@
   position: relative;
   display: flex;
   align-items: flex-end;
-  gap: 4px;
-  margin: 0 0 4px -4px;
+  gap: var(--spacing-1);
+  margin: 0 0 var(--spacing-1) calc(var(--spacing-1) * -1);
 }
 .page-properties .page-icon-button,
 .page-icon > span[role='img'] {
-  padding: 0 4px;
+  padding: 0 var(--spacing-1);
   border: 0;
   border-radius: var(--radius-element);
   background: transparent;
@@ -42,7 +42,7 @@
   bottom: 2px;
   left: -2px;
   display: flex;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 /* What a page offers but does not have waits for the pointer or the keyboard, in the
    room that was already there. */
@@ -51,15 +51,15 @@
 .page-properties select.properties-add {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 6px;
+  gap: var(--spacing-1);
+  padding: var(--spacing-1) var(--spacing-1-5);
   border: 0;
   border-radius: var(--radius-element);
   background: transparent;
   box-shadow: none;
   color: var(--ink-3);
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   line-height: 1.4;
   white-space: nowrap;
   cursor: pointer;
@@ -91,7 +91,7 @@
   padding-top: 0;
 }
 .page-properties + .document-editor .milkdown .ProseMirror {
-  padding-top: 20px;
+  padding-top: var(--spacing-5);
 }
 /* The first block, past the widgets the editor draws among them. */
 .page-properties
@@ -109,7 +109,7 @@
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-element);
-  padding: 3px 6px;
+  padding: var(--spacing-1) var(--spacing-1-5);
   min-width: 0;
   box-shadow: none;
 }
@@ -132,7 +132,7 @@
   display: block;
   width: calc(100% + 14px);
   max-width: none;
-  margin-left: -7px;
+  margin-left: calc(var(--spacing-2) * -1);
   field-sizing: content;
   resize: none;
   overflow: hidden;
@@ -146,8 +146,8 @@
   font-feature-settings: 'palt';
 }
 .page-properties .properties-description {
-  margin-block: 0 4px;
-  font-size: 15px;
+  margin-block: 0 var(--spacing-1);
+  font-size: var(--type-strong);
   color: var(--ink-2);
 }
 .page-properties .properties-title::placeholder,
@@ -166,15 +166,15 @@
   display: grid;
   grid-template-columns: minmax(60px, 132px) minmax(50%, 1fr) 24px;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   min-height: 30px;
-  font-size: 13.5px;
+  font-size: var(--type-strong);
 }
 .properties-row dt {
   color: var(--ink-2);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   min-width: 0;
   white-space: nowrap;
 }
@@ -195,7 +195,7 @@
 .properties-row dd > input,
 .properties-row dd > select {
   width: 100%;
-  margin-left: -7px;
+  margin-left: calc(var(--spacing-2) * -1);
 }
 /* A value reads as its words; the ground under the pointer says it can be chosen. */
 .page-properties .properties-row dd > select {
@@ -207,16 +207,16 @@
 }
 .properties-required {
   flex: none;
-  font-size: 11px;
+  font-size: var(--type-caption);
   color: var(--warn-ink);
   background: var(--warn-wash);
   border-radius: var(--radius-inner);
-  padding: 0 5px;
+  padding: 0 var(--spacing-1);
 }
 .properties-relations {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--spacing-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -224,7 +224,7 @@
 .properties-relation {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 .properties-relation select {
   flex: none;
@@ -235,11 +235,11 @@
   min-width: 0;
 }
 .properties-add-relation {
-  padding: 2px 0;
+  padding: var(--spacing-0-5) 0;
   background: none;
   box-shadow: none;
   color: var(--ink-3);
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .properties-add-relation:hover:not(:disabled) {
   color: var(--ink);
@@ -258,8 +258,8 @@
   gap: var(--spacing-1);
 }
 .properties-list {
-  margin: 4px 0;
-  padding-left: 16px;
+  margin: var(--spacing-1) 0;
+  padding-left: var(--spacing-4);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
@@ -267,18 +267,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
 }
 .properties-chip {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--spacing-0-5);
   max-width: 100%;
-  padding: 1px 4px 1px 8px;
+  padding: 1px var(--spacing-1) 1px var(--spacing-2);
   border-radius: var(--radius-inner);
   background: var(--stage-3);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 /* A long tag stays inside the row and ends in an ellipsis; the chip's title has it whole. */
 .properties-chip-text {
@@ -297,7 +297,7 @@
   color: var(--ink-3);
   cursor: pointer;
   border-radius: var(--radius-inner);
-  padding: 0 4px;
+  padding: 0 var(--spacing-1);
   line-height: 1.4;
   box-shadow: none;
 }
@@ -320,16 +320,16 @@
 /* It stands in the room under the head, where its hidden ＋ moves nothing. */
 .properties-actions {
   min-height: 24px;
-  margin-bottom: -24px;
+  margin-bottom: calc(var(--spacing-6) * -1);
   display: flex;
   justify-content: space-between;
-  gap: 8px;
-  margin-left: -6px;
-  font-size: 12.5px;
+  gap: var(--spacing-2);
+  margin-left: calc(var(--spacing-1-5) * -1);
+  font-size: var(--type-body);
 }
 .page-properties .properties-toggle {
   margin-left: auto;
-  padding: 3px 6px;
+  padding: var(--spacing-1) var(--spacing-1-5);
   border: 0;
   border-radius: var(--radius-element);
   background: transparent;
@@ -345,22 +345,22 @@
   background: var(--stage-2);
 }
 .page-properties.empty {
-  padding: 24px calc(48px + var(--page-gutter)) 0;
+  padding: var(--spacing-6) calc(var(--spacing-12) + var(--page-gutter)) 0;
 }
 /* The disclosure that folds the properties under the title. */
 .page-properties .properties-fold {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin: 0 0 0 -7px;
-  padding: 2px 7px 2px 4px;
+  gap: var(--spacing-1);
+  margin: 0 0 0 calc(var(--spacing-2) * -1);
+  padding: var(--spacing-0-5) var(--spacing-2) var(--spacing-0-5) var(--spacing-1);
   border: 0;
   border-radius: var(--radius-element);
   background: transparent;
   box-shadow: none;
   color: var(--ink-3);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--type-body);
   cursor: pointer;
 }
 .page-properties .properties-fold:hover {
@@ -368,35 +368,35 @@
   background: var(--stage-2);
 }
 .properties-count {
-  font-size: 11px;
+  font-size: var(--type-caption);
   color: var(--ink-3);
   background: var(--stage-3);
   border-radius: var(--radius-inner);
-  padding: 0 5px;
+  padding: 0 var(--spacing-1);
   font-variant-numeric: tabular-nums;
 }
 .page-properties .properties-raw {
   display: block;
   width: 100%;
   box-sizing: border-box;
-  font: 13px/1.7 var(--font-mono);
+  font: var(--type-body)/1.7 var(--font-mono);
   background: var(--stage-2);
   border: 1px solid var(--rule);
-  padding: 10px 12px;
+  padding: var(--spacing-2-5) var(--spacing-3);
   resize: vertical;
 }
 .properties-hint {
-  margin: 0 0 10px;
-  padding: 6px 10px;
+  margin: 0 0 var(--spacing-2-5);
+  padding: var(--spacing-1-5) var(--spacing-2-5);
   border-radius: var(--radius-element);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   color: var(--warn-ink);
   background: var(--warn-wash);
   overflow-wrap: anywhere;
 }
 @media (max-width: 720px) {
   .page-properties {
-    padding: 24px 20px;
+    padding: var(--spacing-6) var(--spacing-5);
   }
   .properties-row {
     grid-template-columns: 96px minmax(0, 1fr) 24px;

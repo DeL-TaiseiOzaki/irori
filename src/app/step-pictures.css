@@ -4,7 +4,7 @@
   flex-wrap: wrap;
   gap: var(--spacing-1);
   margin: 0 0 var(--spacing-1);
-  padding: 0 0 0 21px;
+  padding: 0 0 0 var(--spacing-5);
   list-style: none;
 }
 .step-pictures li {
