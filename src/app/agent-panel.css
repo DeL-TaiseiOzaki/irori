@@ -1645,18 +1645,15 @@
   font-size: var(--type-label);
   line-height: 1.5;
 }
-/* A diagram is drawn on the stage's surface, so its bar takes that surface's inks. */
+/* A diagram is drawn on the stage's surface, so its bar and the bar's buttons take that
+   surface's inks. They reach them as the block's own properties: a rule with `:has()`
+   ahead of a descendant made Tab leave the visual order of the window's columns, which
+   the markdown smoke watches. */
 .reply-code:has(> .reply-diagram) {
+  --tx: var(--ink);
+  --tx-3: var(--ink-2);
+  --raised-2: var(--stage-3);
   background: var(--stage);
-}
-.reply-code:has(> .reply-diagram) > .reply-code-bar,
-.agent-panel .reply-code:has(> .reply-diagram) .reply-code-bar button,
-.message-markdown .reply-code:has(> .reply-diagram) .reply-diagram-wait {
-  color: var(--ink-2);
-}
-.agent-panel .reply-code:has(> .reply-diagram) .reply-code-bar button:hover {
-  background: var(--stage-3);
-  color: var(--ink);
 }
 .reply-diagram {
   padding: var(--spacing-1) var(--spacing-3) var(--spacing-3);
