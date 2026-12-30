@@ -217,7 +217,7 @@ try {
   );
   await filter.fill('no such host');
   await expect(offered.getByRole('button')).toHaveCount(0);
-  await expect(offered.locator('.hint')).toHaveText('—');
+  await expect(offered.locator('.hint')).toHaveText('None');
   await filter.fill('');
   await offered.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/remote-hosts-config.png' });

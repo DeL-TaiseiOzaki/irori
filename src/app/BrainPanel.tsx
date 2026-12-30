@@ -37,7 +37,7 @@ import { Icon, type IconName } from './Icon';
 import { fileIcon, PageMark } from './PageMark';
 import { middleButton, tabUse } from './tab-use';
 import type { TabUse } from '../domain/stage-columns';
-import { IconButton, Segmented } from './controls';
+import { IconButton, NONE, Segmented } from './controls';
 import { VaultRepositories } from './VaultRepositories';
 import { usePanelLayout } from './usePanelLayout';
 import { useResource } from './useResource';
@@ -519,7 +519,7 @@ export function Tree({
         )}
         {data && !data.error && !entries.length && !quiet && (
           <small className="tree-empty" style={indent}>
-            —
+            {NONE}
           </small>
         )}
         {entries.map((entry) => {
@@ -786,7 +786,7 @@ function sectionsOf(space: Space, schema: boolean) {
 }
 /** What a panel says where a vault shows no layer: it left out those shown here. */
 function NoLayers() {
-  return <small className="tree-empty">—</small>;
+  return <small className="tree-empty">{NONE}</small>;
 }
 // A folded section keeps its heading line.
 const headingHeight = 30;

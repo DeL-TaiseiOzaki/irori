@@ -332,8 +332,8 @@
   position: absolute;
   top: 2px;
   right: 4px;
-  width: 22px;
-  height: 22px;
+  width: var(--target-min);
+  height: var(--target-min);
   display: inline-flex;
   align-items: center;
   justify-content: center;

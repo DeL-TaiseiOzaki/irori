@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react
 import { currentLanguage, t } from '../domain/i18n';
 import { findEmoji, loadEmoji, type Emoji, type EmojiGroup } from './emoji';
 import { Icon } from './Icon';
-import { IconButton } from './controls';
+import { IconButton, NONE } from './controls';
 import './emoji-picker.css';
 
 const columns = 9;
@@ -198,7 +198,7 @@ export function EmojiPicker({
             </div>
           </Fragment>
         ))}
-        {found && !found.length && <p className="emoji-none">—</p>}
+        {found && !found.length && <p className="emoji-none">{NONE}</p>}
       </div>
     </div>
   );

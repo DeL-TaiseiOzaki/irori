@@ -994,7 +994,7 @@ function RepositoryPanel({
                     {group.staged ? t('すべて解除', 'Unstage all') : t('すべて追加', 'Stage all')}
                   </button>
                 </h3>
-                {!group.entries.length && <p className="muted">—</p>}
+                {!group.entries.length && <p className="muted">{NONE}</p>}
                 {group.entries.map((entry) => {
                   const folder = entry.path.includes('/')
                     ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1)

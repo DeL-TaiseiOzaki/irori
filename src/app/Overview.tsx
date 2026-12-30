@@ -44,7 +44,7 @@ import { RemoteVaultPlace } from './RemoteHosts';
 import { usePanelLayout, usePaneRoom } from './usePanelLayout';
 import { ColumnDrag, ColumnGrip, ColumnPane, type ColumnMoves } from './columns';
 import { Icon } from './Icon';
-import { Button, IconButton, Segmented } from './controls';
+import { Button, IconButton, Segmented, NONE } from './controls';
 import { sendOnEnter } from './display';
 import { runStateWords, type RunState } from '../domain/run-state';
 import { boardCards, type OwnerState, type StateMark } from '../domain/session-board';
@@ -606,7 +606,7 @@ function BrainColumn({
             </button>
           ))}
           {!roots.loading && !schema.length && !roots.error && (
-            <small className="column-note">—</small>
+            <small className="column-note">{NONE}</small>
           )}
           {!!skills.data?.skills.length && (
             <div className="column-skills">
@@ -667,7 +667,7 @@ function BrainColumn({
 }
 
 /** What a column shows in the row of a layer its vault left out (ADR 070). */
-const noLayerNote = () => '—';
+const noLayerNote = () => NONE;
 
 function OverviewColumns({
   spaces,
