@@ -1,8 +1,17 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -89,7 +98,8 @@ const answer = (file: string, env: NodeJS.ProcessEnv) =>
 
 /** A disposable home with nothing installed, and a search path that holds only it and the system's shells. */
 async function device(t: TestContext) {
-  const base = await mkdtemp(path.join(tmpdir(), 'irori providers '));
+  // As the disk names it: macOS keeps its temporary folder behind a link.
+  const base = await realpath(await mkdtemp(path.join(tmpdir(), 'irori providers ')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const home = path.join(base, 'home');
   const bin = path.join(base, 'bin');
@@ -863,6 +873,42 @@ test(
     assert.equal(one(await setup.update('antigravity'), 'antigravity').version, '2.0.0');
   },
 );
+
+test('a CLI slow to start right after its update is asked once more', posix, async (t) => {
+  const { home, env } = await device(t);
+  await mkdir(path.join(home, '.local', 'bin'), { recursive: true });
+  await writeFile(
+    path.join(home, '.local', 'bin', 'claude'),
+    `#!/bin/sh\n[ "$1" = update ] && touch "$HOME/updated"\nexit 0\n`,
+    { mode: 0o755 },
+  );
+  // After the update it does not answer the two that ask together, and answers the next.
+  let unanswered = 0;
+  const told: Provider[][] = [];
+  const setup = new ProviderSetup({
+    env,
+    agents: async () => {
+      const slow = existsSync(path.join(home, 'updated')) && unanswered++ < 2;
+      return [
+        slow
+          ? { id: 'claude', version: '', available: false, detail: 'CLI version check timed out' }
+          : { id: 'claude', version: unanswered ? '2.0.0' : '1.0.0', available: true, detail: '' },
+      ];
+    },
+    changed: (list) => told.push(list),
+  });
+  assert.equal(one(await setup.list(), 'claude').version, '1.0.0');
+  assert.deepEqual(one(await setup.update('claude'), 'claude'), {
+    id: 'claude',
+    found: true,
+    available: true,
+    version: '2.0.0',
+    command: 'claude update',
+  });
+  // The windows are told what it answered in the end.
+  await until(() => one(told.at(-1)!, 'claude').available);
+  assert.equal(one(told.at(-1)!, 'claude').version, '2.0.0');
+});
 
 test('stand-in installers are read for a source run, and nothing else is', () => {
   assert.equal(testInstallers(undefined), undefined);

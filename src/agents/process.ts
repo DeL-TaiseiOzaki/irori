@@ -20,7 +20,13 @@ export function agentEnv(source = process.env, platform = process.platform): Nod
   // An empty or relative entry means the working folder, a vault, so none is kept.
   if (platform === 'win32') {
     const key = pathKey(env);
-    if (env[key] !== undefined) env[key] = searchPath(env, platform).join(';');
+    if (env[key] !== undefined) {
+      // Anthropic's installer puts Claude Code in the person's `.local\bin` and leaves adding
+      // it to the Path to them: looked in last, as `~/.local/bin` is on macOS and Linux.
+      const home = env[Object.keys(env).find((name) => name.toLowerCase() === 'userprofile') ?? ''];
+      const own = home && path.win32.isAbsolute(home) ? path.win32.join(home, '.local', 'bin') : '';
+      env[key] = withNewFolders(searchPath(env, platform).join(';'), own);
+    }
     return env;
   }
   // A GUI launch may leave the shell and CLI agents with an ASCII locale.

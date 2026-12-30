@@ -415,14 +415,21 @@ export class ProviderSetup {
       forgetVersion(agentCommand(id));
       void this.tell();
     }
-    return this.list();
+    const list = await this.list();
+    const cli = list.find((item) => item.id === id);
+    if (!cli?.found || cli.available) return list;
+    // A program just written can be slow to start the first time, as while a virus scanner
+    // reads it, and its version is not waited for that long: it is asked once more.
+    const again = await this.list();
+    void this.tell(again);
+    return again;
   }
 
   /** Every window learns of it, so one that did not ask shows the same. */
-  private async tell() {
+  private async tell(list?: Provider[]) {
     if (!this.options.changed) return;
     try {
-      this.options.changed(await this.list());
+      this.options.changed(list ?? (await this.list()));
     } catch {
       // A window reads the list again when its settings open.
     }
