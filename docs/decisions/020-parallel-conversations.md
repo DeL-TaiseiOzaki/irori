@@ -1,6 +1,9 @@
 # 020 — Conversations run side by side
 
 Date: 2026-10-02. Status: owner decision; implemented for 0.1.63.
+D5 is revised by [ADR 114](114-a-hand-off-and-a-routine-do-not-wait.md) in
+0.3.103: a routine's step does not wait for runs, and a vault that is only in
+the irori agent's reach does not hold a pull or the undoing of a run.
 Replaces the "one run per checkout" part of
 [ADR 017 D4](017-conversation-history.md#d4--many-conversations-per-owner-one-run-per-checkout).
 

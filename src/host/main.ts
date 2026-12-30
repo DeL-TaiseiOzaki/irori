@@ -506,7 +506,7 @@ app
         !cloud.busy &&
         fileMutations === 0 &&
         !routines.busy &&
-        !(tree && scopeId !== undefined && agents.busy(scopeId)),
+        !(tree && scopeId !== undefined && agents.working(scopeId)),
       authorship,
       undefined,
       github,
@@ -854,6 +854,7 @@ app
     agents.remote = remote;
     // What the person lets an agent read of the web pages beside it (ADR 101).
     agents.pages = webPages;
+    agents.mayStart = canStartAgent;
     // An MCP server's link opens only after the person agreed in the request.
     agents.openUrl = async (url) => {
       const address = webAddress(url);
@@ -1099,7 +1100,7 @@ app
       toScopeId: string,
       directory: string,
     ) {
-      if (agents.busy(toScopeId)) throw Error(organizing());
+      if (agents.working(toScopeId)) throw Error(organizing());
       return edits.moveToVault(scopeId, from, toScopeId, directory);
     }
     /** A change an agent asks for with the `irori` command, during its own run (ADR 031). */

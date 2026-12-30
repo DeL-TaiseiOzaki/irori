@@ -1349,10 +1349,10 @@ test(
 );
 
 test(
-  'instructions held in a conversation closed on the board hold no routine, and stay unsent (ADR 106)',
+  'instructions queued in a conversation hold no routine, and stay unsent (ADR 114)',
   fixtureOptions,
   async (t) => {
-    const { routine, start, ended, routines, space, agents, events } = await setup(t);
+    const { routine, start, ended, space, agents, events } = await setup(t);
     const conversationId = await agents.createConversation(space.scopeId, 'antigravity');
     await agents.queueMessage({
       scopeId: space.scopeId,
@@ -1364,13 +1364,8 @@ test(
       'routine.yaml':
         'name: After\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: Summarize.\n',
     });
-    const step = async () => (await routines.runs(ref))[0]?.steps[0];
-    const first = await start(ref);
-    // On show, it goes first.
-    await until(async () => (await step())?.state === 'waiting', 'the step to wait');
-    assert.equal((await step())!.detail, '送信待ちの指示の後');
-    await agents.setConversationClosed(conversationId, true);
-    assert.equal((await ended(ref, first)).state, 'succeeded');
+    // The step is a conversation of its own: it does not wait for another's queue.
+    assert.equal((await ended(ref, await start(ref))).state, 'succeeded');
     const kept = await agents.conversation(space.scopeId, 'antigravity', conversationId);
     assert.deepEqual(
       kept.queued.map((item) => item.prompt),
@@ -1382,12 +1377,6 @@ test(
       0,
       'nothing of it ran',
     );
-    // Brought back, it holds the next run again.
-    await agents.setConversationClosed(conversationId, false);
-    const second = await start(ref);
-    await until(async () => (await step())?.state === 'waiting', 'the step to wait again');
-    await routines.stop(ref);
-    assert.equal((await ended(ref, second)).state, 'stopped');
   },
 );
 
@@ -1454,42 +1443,61 @@ test(
   },
 );
 
-test('an agent step waits while its vault is held, and 停止 ends it', fixtureOptions, async (t) => {
-  const { routine, start, ended, routines, space, agents } = await setup(t);
-  // The person's own run holds the vault.
-  agents.start({ scopeId: space.scopeId, agent: 'antigravity', prompt: 'hold' });
-  const ref = await routine('after', {
-    'routine.yaml':
-      'name: After\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: Summarize.\n',
-  });
-  const id = await start(ref);
-  await until(
-    async () => (await routines.runs(ref))[0]?.steps[0].state === 'waiting',
-    'the step to wait',
-  );
-  assert.equal((await routines.runs(ref))[0].steps[0].detail, 'Product の実行待ち');
-  await agents.cancel(space.scopeId);
-  assert.equal((await ended(ref, id)).state, 'succeeded');
+test(
+  "an agent step runs beside the person's run in its vault, waits for Git, and 停止 ends it (ADR 114)",
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, routines, space, agents, host, events } = await setup(t);
+    // The person's own run works in the vault, with an instruction queued behind it.
+    const own = await agents.createConversation(space.scopeId, 'antigravity');
+    const session = { scopeId: space.scopeId, agent: 'antigravity' as const, conversationId: own };
+    agents.start({ ...session, prompt: 'hold' });
+    await until(
+      () => events.some((event) => event.conversationId === own && event.type === 'tool'),
+      "the person's run to work",
+    );
+    await agents.queueMessage({ ...session, prompt: 'next' });
+    const ref = await routine('beside', {
+      'routine.yaml':
+        'name: Beside\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: Summarize.\n',
+    });
+    const beside = await ended(ref, await start(ref));
+    assert.equal(beside.state, 'succeeded', JSON.stringify(beside));
+    assert.equal(agents.running(space.scopeId), true, "the person's run goes on");
+    // What keeps any agent from starting still holds the step.
+    let git = true;
+    host.canStart = () => {
+      if (git) throw Error('A pull is in progress.');
+    };
+    const id = await start(ref);
+    const step = async () => (await routines.runs(ref)).find((run) => run.id === id)?.steps[0];
+    await until(async () => (await step())?.state === 'waiting', 'the step to wait');
+    assert.equal((await step())!.detail, 'Git・保存・接続の完了待ち');
+    git = false;
+    assert.equal((await ended(ref, id)).state, 'succeeded');
+    await agents.cancel(space.scopeId);
+    await until(() => !agents.running(space.scopeId), "the person's run to stop");
 
-  const hold = await routine('hold', {
-    'routine.yaml':
-      'name: Holding\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: hold\n  - run: [git, status]\n',
-  });
-  const second = await start(hold);
-  await until(
-    async () =>
-      (await routines.runs(hold))[0]?.steps[0].state === 'running' && agents.busy(space.scopeId),
-    'the agent to start',
-  );
-  await routines.stop(hold);
-  const stopped = await ended(hold, second);
-  assert.equal(stopped.state, 'stopped');
-  assert.deepEqual(
-    stopped.steps.map((step) => step.state),
-    ['stopped', 'pending'],
-  );
-  assert.equal(agents.busy(space.scopeId), false);
-});
+    const hold = await routine('hold', {
+      'routine.yaml':
+        'name: Holding\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: hold\n  - run: [git, status]\n',
+    });
+    const second = await start(hold);
+    await until(
+      async () =>
+        (await routines.runs(hold))[0]?.steps[0].state === 'running' && agents.busy(space.scopeId),
+      'the agent to start',
+    );
+    await routines.stop(hold);
+    const stopped = await ended(hold, second);
+    assert.equal(stopped.state, 'stopped');
+    assert.deepEqual(
+      stopped.steps.map((step) => step.state),
+      ['stopped', 'pending'],
+    );
+    assert.equal(agents.busy(space.scopeId), false);
+  },
+);
 
 test(
   'a same-length edit with its time put back still needs a review',

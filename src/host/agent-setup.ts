@@ -773,10 +773,7 @@ export class AgentSetup {
       workspaceId: workspace.id,
       agents: context.agent ? { [routine.ref.owner]: context.agent } : {},
     });
-    return routineStarted(
-      routine.name,
-      routine.steps.some((step) => step.kind === 'agent'),
-    );
+    return routineStarted(routine.name);
   }
   /** `irori stop`: ends the routine's run in progress, as 停止 does. */
   private async stopRoutine(

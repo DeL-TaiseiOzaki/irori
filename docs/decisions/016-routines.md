@@ -8,6 +8,9 @@ which a second brain's reader takes for to-do items.
 
 D4 revised by [ADR 106](106-what-waits-failed-and-was-reviewed.md): what the
 person made or saved in irori is reviewed; only a change from outside asks.
+D6 revised by [ADR 114](114-a-hand-off-and-a-routine-do-not-wait.md) in 0.3.103:
+an agent step runs beside other sessions and waits only for Git, a save or a
+connection.
 
 ## Context
 

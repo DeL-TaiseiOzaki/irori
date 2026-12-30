@@ -149,9 +149,14 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     (scopeId, tree) =>
       !cloud.busy &&
       fileMutations === 0 &&
-      !(tree && scopeId !== undefined && agents.busy(scopeId)),
+      !(tree && scopeId !== undefined && agents.working(scopeId)),
     authorship,
   );
+  // A task handed to a vault's agent here starts once Git, a save and a connection
+  // setup have ended (ADR 114).
+  agents.mayStart = () => {
+    if (git.busy || fileMutations || cloud.busy) throw Error(busy());
+  };
   const work = new WorkFolders(files);
   const hostedWork = new HostedWork(dataDir, work);
   agents.startWorkCleanup();
@@ -424,7 +429,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     moveToVault: (scopeId, from, toScopeId, directory) =>
       changeVault(scopeId, organizing(), () =>
         changed(toScopeId, async () => {
-          if (agents.busy(toScopeId)) throw Error(organizing());
+          if (agents.working(toScopeId)) throw Error(organizing());
           return edits.moveToVault(scopeId, from, toScopeId, directory);
         }),
       ),

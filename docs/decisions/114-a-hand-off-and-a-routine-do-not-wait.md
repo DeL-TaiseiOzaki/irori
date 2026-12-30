@@ -1,12 +1,15 @@
 # 114 — A hand-off and a routine do not wait for other sessions
 
-Date: 2026-12-29. Status: the owner's answer in an interview of 2026-12-29;
-**a draft, not implemented.** Nothing ships with this record.
-Would revise [ADR 050](050-vault-agents-and-their-sub-agents.md) decisions 1 and 6
+Date: 2026-12-29. Status: the owner's answer in an interview of 2026-12-29. On
+2026-12-30 the owner asked for the plan to be built and released. **Decision 2
+is implemented in 0.3.103** ("Decision 2 as built" below); decision 1 is not
+implemented.
+Decision 2 revises [ADR 016](016-routines.md) D6 (when a routine's step waits),
+what [ADR 020](020-parallel-conversations.md) D5 holds while a run works, and
+[ADR 106](106-what-waits-failed-and-was-reviewed.md) decision 7. Decision 1
+would revise [ADR 050](050-vault-agents-and-their-sub-agents.md) decisions 1 and 6
 and [ADR 094](094-one-call-hands-tasks-to-several-vaults.md) decision 4 (a
-hand-off waits), [ADR 016](016-routines.md) D6 (when a routine's step waits) and
-what [ADR 020](020-parallel-conversations.md) D5 holds while a run works. It
-is needed for the running tasks of
+hand-off waits). It is needed for the running tasks of
 [ADR 113](113-the-home-irori-mode-and-a-vaults-screen.md).
 
 ## Context
@@ -15,7 +18,7 @@ Asked whether a conversation should go on while handed work runs, the owner
 said: make it usable without waiting; routines too, which stop while another
 session is running; "this is a problem".
 
-What irori does now (0.3.102):
+What irori did through 0.3.102:
 
 - **A hand-off holds the conversation that made it.** `irori call` answers only
   when the handed work has ended: `AgentService.call` awaits it, and the irori
@@ -50,7 +53,8 @@ What irori does now (0.3.102):
 ## Assumed, to confirm
 
 How the two decisions are carried out is proposed here, and the owner has not
-confirmed it. The number is the one the prototype's notes use.
+confirmed it. The number is the one the prototype's notes use. The two points
+about a vault being busy and a routine's step are built as written, in 0.3.103.
 
 - **The result comes back to the session that handed it** when the work ends,
   and what then needs the person is listed among the sessions that need them.
@@ -73,8 +77,9 @@ confirmed it. The number is the one the prototype's notes use.
   waiting form kept for a result needed in the same turn, or the reverse.
 - Whether stopping the handing conversation still stops what it handed, as it
   does now.
-- Whether a routine's step should still wait for instructions queued for its
-  own agent.
+- ~~Whether a routine's step should still wait for instructions queued for its
+  own agent.~~ Settled in building decision 2: it does not ("Decision 2 as
+  built").
 
 ## Consequences
 
@@ -88,3 +93,49 @@ confirmed it. The number is the one the prototype's notes use.
 - The irori agent no longer has a handed vault's report in the turn that handed
   the work, so a request that needs the report before it can go on takes two
   turns.
+
+## Decision 2 as built (0.3.103)
+
+- **A routine's agent step starts beside whatever is running**: other
+  conversations of its vault and its agent, and the irori agent's conversations
+  that have its vault in reach. It waits only while Git, a save or a connection
+  setup is in progress, which keep any agent from starting, and its record then
+  reads **待機中** with that reason.
+- **It does not wait for queued instructions.** A queue belongs to one
+  conversation and the step is a conversation of its own. A queue holds
+  instructions mostly because its conversation is running, so a step that waited
+  for it still stopped for another session. This point was listed as undecided;
+  it was settled by whoever built the decision, from the owner's words, and the
+  owner has not been asked. With it, ADR 106 decision 7 has nothing left to
+  exempt: no held instruction holds a routine, on show or closed.
+- A routine the irori agent starts with `irori run` no longer has its agent
+  steps wait for that request to end (ADR 016 D6), and the command's answer no
+  longer says they do.
+- **A vault is worked in, or only in reach.** `AgentService.working` is true
+  while a run works in the vault: its agent's own, a routine's step, or a task
+  handed to its agent, here or on its SSH host. `AgentService.busy` is true as
+  well while the vault is handed to a run of the irori agent in progress, with
+  or without work handed there.
+  - What rewrites the vault's files now waits only for runs working in it: a
+    pull, a merge, a conflict resolution, a submodule checkout and a switch of
+    branch; undoing a run; and moving a note into the vault from another. The Git
+    panel no longer holds **Pull**, merge and switch because a conversation of
+    the irori agent is running.
+  - What moves, renames or deletes the vault's notes and files, changes its
+    layer folders or its connections, or removes the vault still waits for every
+    session that can reach it. A session was told where these are when it
+    started.
+- **A hand-off starts once Git, a save and a connection setup have ended**, here
+  and on an SSH host (`AgentService.mayStart`, checked in the same step that
+  starts the run). Before, a pull could not start in a vault in the irori
+  agent's reach; now it can, so the hand-off is what waits. While a hand-off
+  waits to start, its vault takes no second one of the same run.
+- Every Git operation still waits while a routine runs, as before.
+
+Consequences of the build:
+
+- A routine's change record compares each vault's Git status before and after
+  (ADR 016). With sessions working beside it, the record lists what they changed
+  in that time as well.
+- A step and another session can change the same file, as two of the person's
+  conversations already can (ADR 020 D1).

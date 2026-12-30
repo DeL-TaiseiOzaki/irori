@@ -5,7 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { z } from 'zod';
 import { t } from '../domain/i18n';
 import { agentAccessModes, agentIds } from '../domain/types';
-import type { AgentId, DeviceSettings, Space, WorkspaceProfile } from '../domain/types';
+import type { DeviceSettings, Space, WorkspaceProfile } from '../domain/types';
 import type { GitStatus, GitTarget } from '../domain/git';
 import { requireAgentAccess } from '../domain/agent-access';
 import { within } from '../domain/scopes';
@@ -351,9 +351,6 @@ export class RoutineService {
     return profile.scopeIds.flatMap((scopeId) =>
       spaces.filter((space) => space.scopeId === scopeId),
     );
-  }
-  private nameOf(scopeId: string) {
-    return this.host.you.rootOf(scopeId) ? 'irori agent' : this.host.files.get(scopeId).name;
   }
   /** Every file of a routine's folder with its hash, and the folder's digest (D4). */
   private async read(dir: string) {
@@ -1121,19 +1118,17 @@ export class RoutineService {
       });
     });
   }
-  /** Why an agent step waits now (D6), or undefined when it can start. */
-  private async blocked(scopeIds: string[], agent: AgentId, workspace: string) {
+  /**
+   * Why an agent step waits now, or undefined when it can start. It runs beside the
+   * other sessions of its vault and its agent, and waits only for what keeps any
+   * agent from starting (ADR 114).
+   */
+  private blocked() {
     try {
       this.host.canStart();
     } catch {
       return t('Git・保存・接続の完了待ち', 'Waiting for Git, saving or a connection');
     }
-    for (const scopeId of scopeIds)
-      if (this.host.agents.busy(scopeId))
-        return t(`${this.nameOf(scopeId)} の実行待ち`, `Waiting for ${this.nameOf(scopeId)}`);
-    // The irori agent's queue is the one of the routine's workspace (ADR 017 D4).
-    if (await this.host.agents.pending(scopeIds[0], workspace))
-      return t('送信待ちの指示の後', 'After the queued instructions');
     return undefined;
   }
   /** Runs an `agent` step as an ordinary run of that agent (D7). */
@@ -1163,7 +1158,6 @@ export class RoutineService {
     requireAgentAccess(agent, step.access);
     const vaults = handed(step.vaults, active.workspace);
     if ('problem' in vaults) throw Error(vaults.problem);
-    const scopeIds = [scopeId, ...vaults.scopeIds];
     const signal = active.abort.signal;
     let started: { runId: string; conversationId: string; done: Promise<StepEnd> } | undefined;
     while (!started) {
@@ -1171,38 +1165,34 @@ export class RoutineService {
         record.state = 'stopped';
         return;
       }
-      let reason = await this.blocked(scopeIds, agent, active.input.workspaceId);
-      if (!reason)
-        try {
-          started = this.host.agents.startStep(
-            {
-              scopeId,
-              agent,
-              access: step.access,
-              model,
-              effort,
-              prompt: step.prompt,
-              brains: vaults.scopeIds.length ? vaults.scopeIds : undefined,
-              // Vaults the irori agent registers join the routine's workspace.
-              workspace: active.owner.kind === 'irori' ? active.input.workspaceId : undefined,
-            },
-            {
-              preamble: stepPreamble(active.run.name, env),
-              directories: Object.values(env),
-              notice: t(
-                `ルーティン: ${active.run.name}（ステップ ${index + 1}）`,
-                `Routine: ${active.run.name} (step ${index + 1})`,
-              ),
-              env,
-              routine: { runId: active.run.id, step: index },
-            },
-          );
-          break;
-        } catch (error) {
-          // Another run took the space between the check and the start.
-          reason = await this.blocked(scopeIds, agent, active.input.workspaceId);
-          if (!reason) throw error;
-        }
+      // Checked in the same step that starts the run, so nothing begins between.
+      const reason = this.blocked();
+      if (!reason) {
+        started = this.host.agents.startStep(
+          {
+            scopeId,
+            agent,
+            access: step.access,
+            model,
+            effort,
+            prompt: step.prompt,
+            brains: vaults.scopeIds.length ? vaults.scopeIds : undefined,
+            // Vaults the irori agent registers join the routine's workspace.
+            workspace: active.owner.kind === 'irori' ? active.input.workspaceId : undefined,
+          },
+          {
+            preamble: stepPreamble(active.run.name, env),
+            directories: Object.values(env),
+            notice: t(
+              `ルーティン: ${active.run.name}（ステップ ${index + 1}）`,
+              `Routine: ${active.run.name} (step ${index + 1})`,
+            ),
+            env,
+            routine: { runId: active.run.id, step: index },
+          },
+        );
+        break;
+      }
       if (record.state !== 'waiting' || record.detail !== reason) {
         record.state = 'waiting';
         record.detail = reason;
