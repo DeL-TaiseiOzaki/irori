@@ -15,7 +15,9 @@ file.
   conversations that run, wait, ended unseen or are open, as cards in the lanes
   要対応, 実行中, 完了 and 開いている; a hand-off and a CLI's own sub-agent show
   under their conversation's card ([ADR 069](decisions/069-session-board.md)).
-  A hand-off's row names the conversation that handed it (`handedBy`).
+  A hand-off's row names the conversation that handed it (`handedBy`). That
+  conversation's card stands under 要対応 or 実行中 while a hand-off of it does,
+  also after its own turn has ended.
 - A failed run stays under 要対応 after a restart, until the conversation runs
   again or its card is closed; a closed card stays closed
   ([ADR 106](decisions/106-what-waits-failed-and-was-reviewed.md)).
@@ -182,6 +184,17 @@ file.
 - The irori agent's hand-off to a vault through `irori call`
   continues in one vault conversation per irori agent conversation
   (`handedBy`), apart from the person's own conversations.
+- In a turn a person follows, that vault agent is a **sub-session** of the
+  irori agent's conversation ([ADR 114](decisions/114-a-hand-off-and-a-routine-do-not-wait.md)):
+  the turn ends without waiting, and the report begins a turn irori starts,
+  stored as a user line with `delegate` (the task and how it ended). That line
+  is not the person's: it is not rewound to, not retold as their words, and a
+  phone receives it as an agent's. It starts after the person's queued
+  instructions, so a held queue holds it. The host keeps the sub-sessions at
+  work in memory (`AgentService.subSessions`); a restart forgets them. A
+  conversation with one at work is at work though it has no run: its row
+  carries `subSessionsAtWork`, 停止 stays on show, and it is not rewound or
+  deleted.
 
 ## Damage
 

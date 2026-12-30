@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { AgentAnswers, AgentEvent, Question, RequestDecision, Space } from '../domain/types';
+import type { SubSession } from '../domain/conversation';
 import { answerSummary, questionsAnswered } from '../domain/questions';
 import { stepView } from '../domain/agent-steps';
 import { cutJson, inputTarget } from '../domain/event-target';
@@ -33,7 +34,7 @@ import {
 import { t } from '../domain/i18n';
 import { outcomeState, runStateWords } from '../domain/run-state';
 import { Icon } from './Icon';
-import { Button } from './controls';
+import { Button, IconButton } from './controls';
 import { sendOnEnter } from './display';
 import { BrainTile } from './BrainTile';
 import { useLanguage } from './useLanguage';
@@ -538,7 +539,18 @@ const Steps = memo(function Steps({
   );
 });
 
-const TaskList = memo(function TaskList({ tasks, brains }: { tasks: RunTask[]; brains: Space[] }) {
+const TaskList = memo(function TaskList({
+  tasks,
+  brains,
+  live,
+  onStop,
+}: {
+  tasks: RunTask[];
+  brains: Space[];
+  /** The sub-sessions at work now: each can be stopped alone (ADR 114). */
+  live: readonly SubSession[];
+  onStop?: (task: string) => void;
+}) {
   useLanguage();
   return (
     <ul className="task-list" aria-label={t('vault への依頼', 'Hand-offs to vaults')}>
@@ -561,6 +573,16 @@ const TaskList = memo(function TaskList({ tasks, brains }: { tasks: RunTask[]; b
               )}
               {taskStateWords(task.state)}
             </span>
+            {onStop &&
+              (task.state === 'working' || task.state === 'waiting') &&
+              live.some((sub) => sub.task === task.id) && (
+                <IconButton
+                  className="task-stop"
+                  label={t('停止', 'Stop')}
+                  icon={<span className="stop-mark" />}
+                  onClick={() => onStop(task.id)}
+                />
+              )}
           </li>
         );
       })}
@@ -624,9 +646,12 @@ export interface LogActions {
   fork?: (event: AgentEvent) => void;
   /** Why neither can be done now (a run or a queue), shown on the buttons. */
   blocked?: string;
+  /** Stop one sub-session of the conversation, by its task (ADR 114). */
+  stopSubSession?: (task: string) => void;
 }
 
 const none: Space[] = [];
+const noSubSessions: readonly SubSession[] = [];
 function brainOf(brains: Space[], event: AgentEvent) {
   return event.delegate
     ? brains.find((space) => space.scopeId === event.delegate!.scopeId)
@@ -648,8 +673,11 @@ export const AgentLog = memo(function AgentLog({
   editing,
   onError,
   opened,
+  subSessions = noSubSessions,
 }: {
   events: AgentEvent[];
+  /** The conversation's sub-sessions at work now, or ended and not yet reported (ADR 114). */
+  subSessions?: readonly SubSession[];
   /** The message in the composer to be edited, marked here. */
   editing?: string;
   /** A replaced exchange, opened. */
@@ -665,8 +693,8 @@ export const AgentLog = memo(function AgentLog({
   // Which group each step was shown in, so a group outlives its first step.
   const groups = useRef(new Map<string, string>());
   const items = useMemo(
-    () => logItems(events, activeRun, groups.current, opened),
-    [events, activeRun, opened],
+    () => logItems(events, activeRun, groups.current, opened, subSessions),
+    [events, activeRun, opened, subSessions],
   );
   const last = events.at(-1);
   // The newest event of the run in progress: a step being taken, or a reply still arriving.
@@ -676,7 +704,7 @@ export const AgentLog = memo(function AgentLog({
     const seen = new Set<string>();
     const ids = new Set<string>();
     for (const event of events)
-      if (event.role === 'user' && !seen.has(event.runId)) {
+      if (event.role === 'user' && !event.delegate && !seen.has(event.runId)) {
         seen.add(event.runId);
         ids.add(event.id!);
       } else seen.add(event.runId);
@@ -756,7 +784,15 @@ export const AgentLog = memo(function AgentLog({
               </div>
             );
           case 'tasks':
-            return <TaskList key={item.key} tasks={item.tasks} brains={brains} />;
+            return (
+              <TaskList
+                key={item.key}
+                tasks={item.tasks}
+                brains={brains}
+                live={subSessions}
+                onStop={actions?.stopSubSession}
+              />
+            );
           case 'report':
             return <Report key={item.key} event={item.event} brain={brainOf(brains, item.event)} />;
           case 'steps':
@@ -826,6 +862,18 @@ export const AgentLog = memo(function AgentLog({
             );
         }
       })}
+      {/* What a sub-session at work asks the person, answered here as in its own conversation. */}
+      {subSessions.flatMap((sub) =>
+        (sub.requests ?? []).map((event) => (
+          <AgentRequest
+            key={`sub-${event.requestId}`}
+            event={event}
+            ended={false}
+            brain={brains.find((space) => space.scopeId === sub.scopeId)}
+            onError={onError}
+          />
+        )),
+      )}
     </>
   );
 });

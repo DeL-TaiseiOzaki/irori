@@ -1,3 +1,4 @@
+import type { SubSession } from '../src/domain/conversation';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -380,18 +381,26 @@ async function delegation(t: TestContext) {
     you,
   );
   t.after(() => service.cancel());
+  // As an external tool's job starts it: the turn waits for its hand-offs and reads their
+  // reports itself. A person's turn hands each as a sub-session and ends (ADR 114), which
+  // `vault-command.test.ts` follows.
   const run = async (prompt: string, access?: 'default' | 'full-access') => {
     events.length = 0;
     done = new Promise<void>((resolve) => {
       finished = resolve;
     });
-    await service.startAccepted({
-      scopeId: id,
-      agent: 'claude',
-      access,
-      prompt,
-      brains: brains.map((b) => b.scopeId),
-    });
+    await service.startAccepted(
+      {
+        scopeId: id,
+        agent: 'claude',
+        access,
+        prompt,
+        brains: brains.map((b) => b.scopeId),
+      },
+      undefined,
+      undefined,
+      true,
+    );
     return done;
   };
   const fixtureLog = async (folder = root) =>
@@ -499,6 +508,68 @@ test(
     // The hand-offs are kept with the conversation.
     const saved = await service.conversation(id, 'claude');
     assert.ok(saved.events.some((event) => event.delegate?.state === 'reported'));
+  },
+);
+
+test(
+  'a sub-session’s question shows in the conversation it belongs to, and its answer goes on to the report (protocol fixture)',
+  fixtureOptions,
+  async (t) => {
+    claudeUser(t, 1000);
+    const { brains, id, service, events, fixtureLog } = await delegation(t);
+    const [product] = brains;
+    const told: SubSession[][] = [];
+    service.subSessionsChanged = (_conversation, subs) => told.push(subs);
+    // A person's turn: the hand-off is a sub-session, and the turn ends without its report.
+    events.length = 0;
+    await service.startAccepted({
+      scopeId: id,
+      agent: 'claude',
+      prompt: 'Write a decision note. Ask first.',
+      brains: brains.map((brain) => brain.scopeId),
+    });
+    const ended = () => events.filter((event) => event.scopeId === id && event.type === 'done');
+    while (ended().length < 2) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(
+      told.map((list) => list.map((sub) => sub.state).join()),
+      ['working', 'waiting', 'working', 'reported', ''],
+    );
+    // What it asked went to the windows with the conversation's sub-sessions, to be
+    // answered there; it is the vault agent's request, not one of the irori agent's run.
+    const [waiting] = told[1];
+    assert.equal(waiting.scopeId, product.scopeId);
+    assert.equal(waiting.label, 'Write a note in Product. Ask first.');
+    assert.equal(waiting.requests?.length, 1);
+    assert.equal(waiting.requests![0].type, 'question');
+    assert.equal(waiting.requests![0].scopeId, product.scopeId);
+    assert.equal(waiting.requests![0].questions?.[0].title, 'Which title?');
+    assert.equal(told[2][0].requests, undefined);
+    assert.ok(!events.some((event) => event.type === 'question' && event.scopeId === id));
+    // The answer reached its run, which wrote the note and reported.
+    assert.deepEqual((await fixtureLog(product.root)).find((entry) => entry.answers)?.answers, {
+      'Which title?': 'From your AI',
+    });
+    assert.equal(
+      await readFile(path.join(product.root, 'Knowledge_Base', 'from-your-ai.md'), 'utf8'),
+      '# From your AI\n',
+    );
+    const report = events.find((event) => event.role === 'user' && event.delegate);
+    assert.equal(report?.delegate?.state, 'reported');
+    assert.equal(report?.text, 'Wrote Knowledge_Base/from-your-ai.md.');
+    assert.deepEqual(
+      events
+        .filter((event) => event.scopeId === id && event.type === 'text')
+        .map((event) => event.text),
+      [
+        'Handed the note to the Product agent: `Knowledge_Base/from-your-ai.md`. My Schema: `AGENTS.md`.',
+        'Read the report of the Product agent.',
+      ],
+    );
+    // The command answered at once, and the irori agent was handed nothing more by the report.
+    const log = await fixtureLog();
+    assert.match(log.find((entry) => entry.called).stdout, /^Handed to Product\./);
+    assert.equal(log.filter((entry) => entry.called).length, 1);
+    assert.equal(log.find((entry) => entry.reported)?.reported, 'Product');
   },
 );
 

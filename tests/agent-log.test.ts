@@ -138,6 +138,54 @@ test("a run's hand-offs are listed once with their state", () => {
   assert.equal(runTasks(stopped, 'run', true)[0].state, 'stopped');
 });
 
+test('a sub-session outlives the turn that handed it, and its report reads as the vault agent’s (ADR 114)', () => {
+  const delegate = { scopeId: 'brain-a', task: 'task-1' };
+  const asked = event({ role: 'user', text: 'Please' });
+  const started = event({ text: 'Summarise', delegate: { ...delegate, state: 'started' } });
+  const done = event({ type: 'done', outcome: 'completed' });
+  const turn = [asked, started, done];
+  const live = (state: 'working' | 'waiting' | 'reported') => [
+    { ...delegate, label: 'Summarise', state },
+  ];
+  // The turn ended: the task is at work as long as the host says its sub-session is.
+  assert.equal(runTasks(turn, 'run', false, undefined, live('working'))[0].state, 'working');
+  assert.equal(runTasks(turn, 'run', false, undefined, live('waiting'))[0].state, 'waiting');
+  // It ended and its report waits for the conversation's agent.
+  assert.equal(runTasks(turn, 'run', false, undefined, live('reported'))[0].state, 'reported');
+  // Nothing of it is at work any more (irori was restarted): it stopped.
+  assert.equal(runTasks(turn, 'run', false)[0].state, 'stopped');
+  // The report begins a later turn, and says how the task of the earlier one ended.
+  const report = event({
+    runId: 'later',
+    role: 'user',
+    text: 'Summary.',
+    preamble: 'irori: the report of A.\n\n',
+    delegate: { ...delegate, state: 'reported' },
+  });
+  const reply = event({ runId: 'later', type: 'text', text: 'Read it.' });
+  const events = [...turn, report, reply];
+  assert.equal(runTasks(events, 'run', false)[0].state, 'reported');
+  const items = logItems(events, 'later');
+  assert.deepEqual(
+    items.map((item) => item.kind),
+    ['user', 'tasks', 'message', 'report', 'label', 'message'],
+  );
+  const shown = items.find((item) => item.kind === 'report');
+  assert.ok(shown && shown.kind === 'report');
+  assert.equal(shown.event, report);
+  const tasks = items.find((item) => item.kind === 'tasks');
+  assert.ok(tasks && tasks.kind === 'tasks');
+  assert.equal(tasks.tasks[0].state, 'reported');
+  // A sub-session stopped with a later turn is stopped in the list of the turn that handed it.
+  const stoppedLater = [
+    ...turn,
+    event({ runId: 'later', role: 'user', text: 'Stop' }),
+    event({ runId: 'later', delegate: { ...delegate, state: 'stopped' } }),
+  ];
+  assert.equal(runTasks(stoppedLater, 'run', false, undefined, [])[0].state, 'stopped');
+  assert.equal(runTasks(stoppedLater, 'later', true).length, 0);
+});
+
 test('the target of a step is read from its details', () => {
   assert.equal(eventTarget(JSON.stringify({ input: { file_path: 'notes/a.md' } })), 'notes/a.md');
   assert.equal(eventTarget(JSON.stringify({ command: 'ls' })), 'ls');

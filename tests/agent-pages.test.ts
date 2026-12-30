@@ -285,7 +285,7 @@ async function local(t: TestContext) {
   };
   const ended = (runId: string) =>
     until(() => events.some((event) => event.runId === runId && event.type === 'done'));
-  return { service, space, root, irori, ended, asked };
+  return { service, space, root, irori, ended, asked, events };
 }
 
 test(
@@ -317,7 +317,7 @@ test(
   "a page is read in the irori agent's hand-off, but not in a routine's step or what it hands on (protocol fixture)",
   posixOnly,
   async (t) => {
-    const { service, space, root, irori, ended } = await local(t);
+    const { service, space, root, irori, ended, events } = await local(t);
     const input = {
       scopeId: irori.id,
       agent: 'antigravity' as const,
@@ -326,8 +326,20 @@ test(
     };
     await ended(await service.startAccepted(input));
     const talk = await heard(irori.root);
-    assert.match(talk.ran.stdout, /^page 7 says hello\n[^]*page 7 says hello/);
-    assert.match((await heard(root)).prompt, /lets you read: 7/);
+    // The call answers at once (ADR 114): the vault agent reads the page as a sub-session
+    // of the conversation, with the person there, and its report brings a turn of its own.
+    assert.match(talk.ran.stdout, /^page 7 says hello\nHanded to Notes\./);
+    await until(
+      () =>
+        events.filter((event) => event.scopeId === irori.id && event.type === 'done').length === 2,
+    );
+    const sub = await heard(root);
+    assert.match(sub.prompt, /lets you read: 7/);
+    assert.equal(sub.ran.stdout, 'page 7 says hello\n');
+    assert.match(
+      (await heard(irori.root)).prompt,
+      /^[^]*irori: the report of Notes, [^]*page 7 says hello$/,
+    );
 
     const step = { preamble: 'A routine.', directories: [], notice: 'A routine', env: {} };
     await ended(service.start(input, undefined, undefined, step));

@@ -363,5 +363,12 @@ export function remoteEventOf(event: AgentEvent, textLimit = Infinity): AgentEve
   if (shown.changes) shown.changes = shown.changes.map(({ diff: _, ...file }) => file);
   if (shown.target && !shown.resolved)
     shown.text = [shown.text, shown.target].filter(Boolean).join('\n');
+  // A sub-session's report (ADR 114) is a message from irori. A client shows a user's
+  // line as the person's own words, so it goes as an agent's, which the report is.
+  if (shown.role === 'user' && shown.delegate) {
+    delete shown.role;
+    delete shown.preamble;
+    shown.type = 'text';
+  }
   return shown;
 }

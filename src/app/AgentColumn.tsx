@@ -42,6 +42,7 @@ import {
   trimConversation,
   withRequests,
   type QueuedMessage,
+  type SubSession,
 } from '../domain/conversation';
 import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../domain/agent-access';
 import { conversationRun } from '../domain/agent-effort';
@@ -359,6 +360,8 @@ export function AgentColumn({
   const of = [scopeId, ready, target?.id, workspaceId].join('\n');
   const [latest, setReading] = useState(unread);
   const reading = readingOf(latest, of);
+  // The conversation's sub-sessions at work, as the host last told them (ADR 114).
+  const [subSessions, setSubSessions] = useState<{ of: string; list: SubSession[] }>();
   const change = (of: string, update: ReadingChange) =>
     setReading((all) => changeReading(all, of, update));
   const { events, queued, omitted, access: savedAccess, run: savedRun } = reading;
@@ -641,6 +644,8 @@ export function AgentColumn({
     let current = true;
     // The snapshot is on its way: events are held until it lands.
     let awaited = true;
+    // What the host told of the sub-sessions while it was read, which is newer than it.
+    let told: SubSession[] | undefined;
     let frame: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
@@ -713,6 +718,7 @@ export function AgentColumn({
               !runningNow.current.has(target.id) &&
               !shared.board.flowing().has(target.id),
         });
+        setSubSessions({ of, list: told ?? value.subSessions ?? [] });
         // One not begun keeps what it starts with now, whatever is chosen elsewhere later.
         if (!value.summary) onUnbegun(target.id);
         // Only the conversation holding the run knows the requests it waits on.
@@ -731,6 +737,11 @@ export function AgentColumn({
     flushPending.current = flush;
     document.addEventListener('visibilitychange', shown);
     const stop = hostEvents.onEvent((event) => {
+      if (event.type === 'subSessions' && event.conversationId === id) {
+        told = event.subSessions;
+        if (!awaited) setSubSessions({ of, list: told });
+        return;
+      }
       if (event.type !== 'agent' || event.event.conversationId !== id) return;
       const incoming = event.event;
       // Fragments join in the batch, which stays within the window however long it waits.
@@ -928,18 +939,27 @@ export function AgentColumn({
   // of the latest render, and change only with what they show.
   const handlers = useRef({ editMessage, forkAt });
   handlers.current = { editMessage, forkAt };
+  // The conversation's sub-sessions the host last told of: at work, or with a report on its way.
+  const handed = subSessions?.of === of ? subSessions.list : [];
+  const subSessionsAtWork = handed.some(
+    (sub) => sub.state === 'working' || sub.state === 'waiting',
+  );
   const blocked = shownRunning
     ? t('実行中は編集できません', 'Not while a run is going')
     : queued.length
       ? t('送信待ちがあるときは編集できません', 'Not while instructions are queued')
-      : undefined;
+      : handed.length
+        ? t('サブセッションの作業中は編集できません', 'Not while a sub-session is working')
+        : undefined;
   const logActions = useMemo(
     () => ({
       edit: (event: AgentEvent) => handlers.current.editMessage(event),
       fork: (event: AgentEvent) => void handlers.current.forkAt(event),
       blocked,
+      // Its session goes on, and its agent is told that it was stopped.
+      stopSubSession: (task: string) => void host.stopSubSession(task).catch(shared.report),
     }),
-    [blocked],
+    [blocked, shared.report],
   );
   /**
    * Sends one queued instruction now, ahead of the others (ADR 056): the run in
@@ -1428,6 +1448,7 @@ export function AgentColumn({
               actions={logActions}
               editing={editing?.eventId}
               onError={report}
+              subSessions={subSessions?.of === of ? subSessions.list : undefined}
             />
           </PathBase.Provider>
         </PathOpenerContext.Provider>
@@ -1690,14 +1711,16 @@ export function AgentColumn({
                 onEffort={onEffort}
                 onAccess={onAccess}
               />
-              {shownRunning && (
+              {/* A session stops with its sub-sessions, also after its own turn has ended (ADR 114). */}
+              {(shownRunning || (subSessionsAtWork && !!target)) && (
                 <IconButton
                   className="stop"
                   variant="secondary"
                   label={t('停止', 'Stop')}
                   icon={<span className="stop-mark" />}
                   onClick={() => {
-                    change(of, { held: true, resumed: false });
+                    // A stopped turn holds what waits behind it; with no turn nothing waits.
+                    if (shownRunning) change(of, { held: true, resumed: false });
                     // This conversation's run alone; the owner's others go on.
                     void host.cancel(scopeId!, target?.id).catch(report);
                   }}

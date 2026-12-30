@@ -40,11 +40,13 @@ requests are on GitHub and are not listed here.
   [114](decisions/114-a-hand-off-and-a-routine-do-not-wait.md) record what the
   owner answered. On 2026-12-30 the owner asked for the plan to be built and
   released, so each step ships as its own preview. Built so far: routines that
-  do not wait for other sessions (ADR 114 decision 2, 0.3.103). Each record
-  lists under "Assumed, to confirm" what the owner has not confirmed; the
-  [prototype](prototypes/session-centric/index.html) marks the same points 仮
-  with the same numbers once its 仮 button is pressed. A step is built on those
-  assumptions until the owner corrects them.
+  do not wait for other sessions (ADR 114 decision 2, 0.3.103), and vault
+  agents that work as sub-sessions of the conversation that called them, whose
+  reports bring a turn of their own (ADR 114 decisions 1, 3 and 4, 0.3.104).
+  Each record lists under "Assumed, to confirm" what the owner has not
+  confirmed; the [prototype](prototypes/session-centric/index.html) marks the
+  same points 仮 with the same numbers once its 仮 button is pressed. A step is
+  built on those assumptions until the owner corrects them.
 
 - **What notes should gain next** (asked 2026-12-26): of what Notion has and
   irori's notes lack, text colour, columns, a page cover, and table or board
@@ -67,8 +69,8 @@ requests are on GitHub and are not listed here.
   (ADR 114), both possible on today's screens; (3) the task, its Sandbox and
   the log (ADR 112); (4) the three screens (ADR 113); (5) proposals and
   reminders (ADR 113 decision 7); (6) the Drive folder connection and labels on
-  vaults. Of step 2 the routines are done (0.3.103) and the hand-off that
-  returns at once (ADR 114 decision 1) is next. Steps 1 and 6 have no decision
+  vaults. Step 2 is done (routines in 0.3.103, sub-sessions in 0.3.104), with
+  real CLIs not yet tried; step 1 is next. Steps 1 and 6 have no decision
   record yet; each needs one before it is built.
 
 ## Follow-ups to take up when asked

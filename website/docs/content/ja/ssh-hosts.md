@@ -133,7 +133,7 @@ SSH ホストの vault でも、vault agent の列はこのコンピューター
 
 ## irori mode から任せる
 
-[irori mode](irori-mode.md) では、irori agent からこの vault に仕事を任せることもできます。irori agent が仕事を任せると、その vault のエージェントは**ホストで**、vault の中で動きます。途中の手順や許可の確認は irori agent の会話に出て、ここで答えます。irori agent を止めると、ホストの実行も止まります。
+[irori mode](irori-mode.md) では、irori agent からこの vault に仕事を任せることもできます。irori agent が仕事を任せると、その vault のエージェントは**ホストで**、vault の中で、irori agent の会話のサブセッションとして動きます。サブセッションからの質問は irori agent の会話に出て、ここで答えます。会話を止めると、ホストの実行も止まります。
 
 irori agent は必要なときに `irori ls`・`irori read`・`irori search` でその vault を読み、`irori send` でファイルを vault の作業フォルダ内にある会話専用の `incoming` に渡します。任せる仕事の本文は30,000文字までで、それより長い資料はこの方法で渡します。
 

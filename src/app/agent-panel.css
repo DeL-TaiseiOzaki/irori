@@ -1783,6 +1783,14 @@
   color: var(--tx);
   font-weight: 600;
 }
+.task-stop {
+  flex: none;
+  color: var(--tx-3);
+}
+.task-stop .stop-mark {
+  width: 8px;
+  height: 8px;
+}
 .task-state.waiting {
   color: var(--attn-tx);
   font-weight: 600;
