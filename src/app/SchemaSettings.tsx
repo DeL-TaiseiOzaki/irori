@@ -42,7 +42,7 @@ import { StageView } from './StageView';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
 import { useSchemaDrafts, type SchemaDrafts, type SchemaWords } from './schema-drafts';
-import { Button } from './controls';
+import { Button, NONE } from './controls';
 import './schema-settings.css';
 
 const host = window.irori;
@@ -290,9 +290,7 @@ export function SchemaList({
               {group.error}
             </small>
           )}
-          {!group.items.length && !group.error && (
-            <small className="tree-empty">{t('まだありません', 'None yet')}</small>
-          )}
+          {!group.items.length && !group.error && <small className="tree-empty">{NONE}</small>}
           {group.items.map((item) => {
             const current = selected?.kind === group.kind && selected.key === item.key;
             const key = `${item.key}-${item.badge ?? ''}`;
@@ -1377,7 +1375,7 @@ function Attachments({
           ))}
         </ul>
       ) : (
-        <p className="hint">{t('添付ファイルはありません。', 'No attached files.')}</p>
+        <p className="hint">{NONE}</p>
       )}
       {open === '' && (
         <form

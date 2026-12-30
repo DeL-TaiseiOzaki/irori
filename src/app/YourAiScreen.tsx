@@ -8,7 +8,7 @@ import { BrainTile } from './BrainTile';
 import { RemoteVaultPlace } from './RemoteHosts';
 import { SchemaEditor, SchemaList, type SchemaTarget } from './SchemaSettings';
 import { Icon } from './Icon';
-import { IconButton } from './controls';
+import { IconButton, NONE } from './controls';
 import { IroriAgentFolderSection } from './IroriAgentFolder';
 import { useResource } from './useResource';
 import './you.css';
@@ -66,7 +66,7 @@ function Folder({
       )}
       {listing.data && !listing.data.length && !listing.error && (
         <small className="you-tree-note" style={indent}>
-          {t('項目がありません', 'No items')}
+          {NONE}
         </small>
       )}
       {listing.data?.map((entry) => {

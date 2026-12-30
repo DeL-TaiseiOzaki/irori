@@ -8,7 +8,7 @@ import { PageMark } from './PageMark';
 import { usePageIndexes } from './page-index';
 import { middleButton, tabUse } from './tab-use';
 import type { TabUse } from '../domain/stage-columns';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 import { useResource } from './useResource';
 import { errorText } from './ErrorMessage';
 
@@ -73,7 +73,7 @@ function BacklinksList({
             <p className="backlinks-empty">
               {result.incomplete
                 ? t('確認できた範囲にリンクなし', 'No links in the checked range')
-                : t('このノートへのリンクはありません。', 'No links to this note.')}
+                : NONE}
             </p>
           )}
           <ul className="backlinks-hits">

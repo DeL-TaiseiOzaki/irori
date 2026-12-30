@@ -15,6 +15,12 @@ interface Shared extends NativeButton {
   size?: 'sm' | 'md' | 'lg';
 }
 
+/**
+ * What an empty list or an empty value says: one word, the same in both languages (ADR
+ * 115). A pane that is empty as a whole shows its icon instead, and says nothing.
+ */
+export const NONE = 'None';
+
 /** Astryx types `title` out of its props but passes it to the button, as irori's hint. */
 function passed(props: NativeButton) {
   return props as Record<string, unknown>;

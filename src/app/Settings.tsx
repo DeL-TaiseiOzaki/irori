@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Dialog } from './Dialog';
-import { Button } from './controls';
+import { Button, NONE } from './controls';
 import { Icon, type IconName } from './Icon';
 import type { VaultSettingsPart } from './BrainSettings';
 import { BrainTile } from './BrainTile';
@@ -1559,11 +1559,7 @@ function SettingsSheet({
           />
         </label>
         <nav aria-label={t('設定の項目', 'Settings sections')}>
-          {filtered.length === 0 && (
-            <p className="settings-empty">
-              {t('一致する設定項目はありません。', 'No matching settings.')}
-            </p>
-          )}
+          {filtered.length === 0 && <p className="settings-empty">{NONE}</p>}
           {groups.map((group) => {
             const items = filtered.filter((part) => part.group === group.id);
             if (items.length === 0) return null;

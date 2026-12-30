@@ -357,7 +357,7 @@ try {
   await rm(path.join(otherRoot, 'later.md'));
   await query.fill('ＯＲＢＩＴＡＸ');
   await submit.click();
-  await expect(results).toContainText('一致する本文はありません。');
+  await expect(results).toContainText('None');
   await scope('検索対象KB').check();
   await query.fill('a.*b');
   await submit.click();

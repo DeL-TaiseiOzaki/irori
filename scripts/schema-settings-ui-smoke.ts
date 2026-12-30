@@ -65,7 +65,7 @@ try {
   const stage = page.getByRole('region', { name: 'Schema の設定' });
   await expect(group('指示')).toContainText('AGENTS.md');
   await expect(group('スキル')).toContainText('distill');
-  await expect(group('ルール')).toContainText('まだありません');
+  await expect(group('ルール')).toContainText('None');
   // Hooks one CLI keeps for itself are named with the CLI that runs them.
   await expect(group('フック')).toContainText('.codex/hooks.json');
   await expect(group('フック')).toContainText('Codex のみ');
@@ -189,7 +189,7 @@ try {
   await expect(stage).toBeVisible();
   await stage.getByRole('button', { name: '削除', exact: true }).click();
   await confirm.getByRole('button', { name: '削除する', exact: true }).click();
-  await expect(group('ルール')).toContainText('まだありません');
+  await expect(group('ルール')).toContainText('None');
   expect(await readdir(path.join(root, '.claude', 'rules'))).toEqual([]);
 
   // A hook goes into .claude/settings.json beside the keys already there.

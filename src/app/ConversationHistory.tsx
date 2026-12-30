@@ -8,7 +8,7 @@ import { baseName } from '../domain/paths';
 import { labelText, tabLabels } from '../domain/tab-labels';
 import { shortWhen as when } from './display';
 import { Icon } from './Icon';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 import { useAction } from './useAction';
 
 const host = window.irori;
@@ -260,13 +260,7 @@ export function ConversationHistory({
           )}
         </div>
       )}
-      {!visible.length && (
-        <p className="hint">
-          {filterByNote
-            ? t('このノートの会話はありません。', 'No conversations for this note.')
-            : t('会話はまだありません。', 'No conversations yet.')}
-        </p>
-      )}
+      {!visible.length && <p className="hint">{NONE}</p>}
       {pinned.length > 0 && (
         <>
           <h3>{t('ピン留め', 'Pinned')}</h3>

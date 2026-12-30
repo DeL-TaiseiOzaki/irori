@@ -218,7 +218,7 @@ try {
   await expect(row(page, '以前の会話')).toContainText('Antigravity CLI');
   const thisNote = history(page).getByRole('button', { name: 'このノート' });
   await thisNote.click();
-  await expect(history(page)).toContainText('このノートの会話はありません。');
+  await expect(history(page)).toContainText('None');
   await thisNote.click();
   await row(page, '以前の会話').locator('.history-open').click();
   await expect(history(page)).toHaveCount(0);
@@ -532,9 +532,7 @@ try {
   await island.getByRole('button', { name: 'irori agent を用意する' }).click();
   await expect(island.getByRole('button', { name: '新しい会話', exact: true })).toBeVisible();
   await island.getByRole('button', { name: '履歴', exact: true }).click();
-  await expect(island.getByRole('region', { name: '履歴' })).toContainText(
-    '会話はまだありません。',
-  );
+  await expect(island.getByRole('region', { name: '履歴' })).toContainText('None');
   await expect(island.locator('.history-row')).toHaveCount(0);
   expect(errors).toEqual([]);
   console.log(

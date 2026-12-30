@@ -69,10 +69,10 @@ try {
     dialog.getByRole('group', { name: `Schema の${name}`, exact: true });
   const stage = dialog.getByRole('region', { name: 'Schema の設定' });
   // The irori agent's settings, rules and hooks included (ADR 048).
-  await expect(group('指示')).toContainText('まだありません');
-  await expect(group('スキル')).toContainText('まだありません');
-  await expect(group('ルール')).toContainText('まだありません');
-  await expect(group('フック')).toContainText('まだありません');
+  await expect(group('指示')).toContainText('None');
+  await expect(group('スキル')).toContainText('None');
+  await expect(group('ルール')).toContainText('None');
+  await expect(group('フック')).toContainText('None');
 
   // Written through the form; irori keeps it as a file in the irori agent's folder.
   await dialog.getByRole('button', { name: '指示を追加', exact: true }).click();

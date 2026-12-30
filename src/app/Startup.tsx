@@ -15,7 +15,7 @@ import type { OpenTab } from '../domain/workspace-tabs';
 import { kindWord, namedLayers, type NamedLayer } from '../domain/layers';
 import { appIcon, appVersion } from './branding';
 import { BrainTile } from './BrainTile';
-import { Button, IconButton, Segmented } from './controls';
+import { Button, IconButton, Segmented, NONE } from './controls';
 import { Icon } from './Icon';
 import { useResource } from './useResource';
 import { useAction } from './useAction';
@@ -898,7 +898,7 @@ export function Startup({
                         <strong title={profile.name}>{profile.name}</strong>
                         <small>
                           <span className="start-members" title={names || undefined}>
-                            {members.length ? names : t('vault なし', 'No vaults')}
+                            {members.length ? names : NONE}
                           </span>
                           {absent.length > 0 && (
                             <span

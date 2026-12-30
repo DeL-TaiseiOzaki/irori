@@ -77,7 +77,7 @@ try {
   await expect(section).toBeVisible();
   await section.click();
   await expect(settings.getByText('接続はまだありません', { exact: true })).toBeVisible();
-  await expect(settings.getByText('外部ツールからの仕事はまだありません。')).toBeVisible();
+  await expect(settings.getByText('None', { exact: true })).toBeVisible();
   await search.fill('');
   await settings.getByRole('button', { name: '接続を作成', exact: true }).click();
   const form = settings.getByRole('form', { name: '外部ツールの接続を作成' });

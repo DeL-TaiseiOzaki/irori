@@ -4,7 +4,7 @@ import type { SourceRef } from '../domain/knowledge';
 import { referencePreview } from '../domain/reference-preview';
 import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 import { Icon } from './Icon';
 import { useResource } from './useResource';
 import { errorText } from './ErrorMessage';
@@ -218,9 +218,7 @@ export function ReferencePicker({
                 </Button>
               );
             })}
-            {search.data && !found.length && (
-              <p>{t('一致するノートはありません。', 'No matching notes.')}</p>
-            )}
+            {search.data && !found.length && <p>{NONE}</p>}
           </div>
           <section
             id={previewId}
