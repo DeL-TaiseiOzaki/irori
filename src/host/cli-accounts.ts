@@ -31,6 +31,12 @@ const record = z.object({
 export type CliAccount = z.infer<typeof record>['accounts'][number];
 /** The list as it is kept: the accounts, and the removed ones whose folders are still to go. */
 type Kept = { accounts: CliAccount[]; removed: string[] };
+/** By place (a vault, or the irori agent in a workspace) and CLI: the further account last used there. */
+const uses = z.object({
+  schemaVersion: z.literal(1),
+  last: z.record(z.string(), z.record(z.string(), accountId)),
+});
+type Uses = z.infer<typeof uses>['last'];
 
 /**
  * The further accounts of the CLIs on this device (ADR 115). Each is a folder in
@@ -42,11 +48,49 @@ type Kept = { accounts: CliAccount[]; removed: string[] };
  */
 export class CliAccounts {
   private queue = new SerialQueue();
+  /** The last accounts have a turn of their own: reading them does not wait for a folder to go. */
+  private usesQueue = new SerialQueue();
   private file: string;
   private root: string;
+  private usesFile: string;
   constructor(dataDir: string) {
     this.file = path.join(dataDir, 'cli-accounts.json');
     this.root = path.join(dataDir, 'cli-accounts');
+    this.usesFile = path.join(dataDir, 'cli-account-uses.json');
+  }
+
+  /**
+   * Which account each place was last used with is a convenience, kept apart from the
+   * list: what cannot be read of it is as none, and never keeps a run from starting.
+   */
+  private async readUses(): Promise<Uses> {
+    const parsed = uses.safeParse(
+      await readLocalJson(this.usesFile, { schemaVersion: 1, last: {} }).catch(() => undefined),
+    );
+    return parsed.success ? parsed.data.last : {};
+  }
+  /**
+   * The further account a CLI was last used with in a place; none when that was its
+   * own. It may be one this device no longer has.
+   */
+  async lastIn(place: string, agent: AgentId) {
+    if (!takesAccounts(agent)) return undefined;
+    return this.usesQueue.run(async () => (await this.readUses())[place]?.[agent]);
+  }
+  /** A person's run began in a place with this account of the CLI, or with its own. */
+  async usedIn(place: string, agent: AgentId, id: string | undefined) {
+    if (!takesAccounts(agent)) return;
+    return this.usesQueue.run(async () => {
+      const last = await this.readUses();
+      if (last[place]?.[agent] === id) return;
+      const { [agent]: _before, ...others } = last[place] ?? {};
+      const there = { ...others, ...(id && { [agent]: id }) };
+      const { [place]: _place, ...rest } = last;
+      await writeLocalJson(this.usesFile, {
+        schemaVersion: 1,
+        last: { ...rest, ...(Object.keys(there).length > 0 && { [place]: there }) },
+      });
+    });
   }
 
   /** The ids last read or written, for what cannot wait for the file. */
@@ -193,7 +237,26 @@ export class CliAccounts {
         removed: [...new Set([...kept.removed, id])],
       });
       await this.discard(this.folder(id));
+      await this.forget(id);
     });
+  }
+  /** No place is said to have been last used with an account that is gone. */
+  private forget(id: string) {
+    return this.usesQueue
+      .run(async () => {
+        const last = await this.readUses();
+        const still = Object.fromEntries(
+          Object.entries(last)
+            .map(([place, there]) => [
+              place,
+              Object.fromEntries(Object.entries(there).filter(([, used]) => used !== id)),
+            ])
+            .filter(([, there]) => Object.keys(there).length > 0),
+        );
+        if (JSON.stringify(still) !== JSON.stringify(last))
+          await writeLocalJson(this.usesFile, { schemaVersion: 1, last: still });
+      })
+      .catch((error) => console.warn('The last accounts could not be written', String(error)));
   }
   /**
    * Removes the folders of the accounts the person removed: one a program holding a

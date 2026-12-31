@@ -1681,6 +1681,20 @@ export class ConversationStore {
     const meta = await this.meta(id).catch(() => undefined);
     return meta?.accounts?.[deviceId];
   }
+  /**
+   * Whether the conversation is made: it has a file, as from the first instruction it
+   * took or queued, a copy, or what an older version kept. One a view reserved, or one
+   * about to be made for an instruction that names none, is not. Asked of the file's
+   * being there and of nothing in it, which older versions wrote differently.
+   */
+  async made(id: string) {
+    return !!(await this.loadMeta(id));
+  }
+  /** Where a conversation a view reserved will be kept: its owner and its workspace. */
+  reservedPlace(id: string) {
+    const reserved = this.reservation(id);
+    return reserved && { owner: reserved.owner, workspace: reserved.workspace };
+  }
   /** This device's native session for the conversation, and whether other devices have one. */
   async native(id: string) {
     const deviceId = await this.device.id();

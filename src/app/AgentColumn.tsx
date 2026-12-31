@@ -45,10 +45,12 @@ import {
   type SubSession,
 } from '../domain/conversation';
 import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../domain/agent-access';
-import { ownAccount } from '../domain/providers';
+import { ownAccount, takesAccounts } from '../domain/providers';
 import {
+  accountStarted,
   chooseAccount,
   settleAccountChoice,
+  startWithAccount,
   useAccountChoice,
   useCliAccounts,
 } from './cli-accounts';
@@ -509,6 +511,8 @@ export function AgentColumn({
   useEffect(() => {
     if (listedAccount === undefined || !target || latest.of !== of || !reading.ready) return;
     change(of, { account: listedAccount || undefined });
+    // Only a conversation that is made is listed.
+    accountStarted(target.id);
     settleAccountChoice(target.id, listedAccount || undefined, queued.length > 0);
   }, [listedAccount]);
   const started = row && !isDamaged(row) ? row : savedRun?.id === target?.id ? savedRun : undefined;
@@ -738,6 +742,7 @@ export function AgentColumn({
           mergeHeldEvents(withRequests(value), arrived),
         );
         const ended = arrived.filter((event) => event.type === 'done').at(-1);
+        if (value.summary) accountStarted(target.id);
         settleAccountChoice(target.id, value.account, value.queued.length > 0);
         change(of, {
           ready: true,
@@ -757,7 +762,12 @@ export function AgentColumn({
         });
         setSubSessions({ of, list: told ?? value.subSessions ?? [] });
         // One not begun keeps what it starts with now, whatever is chosen elsewhere later.
-        if (!value.summary) onUnbegun(target.id);
+        if (!value.summary) {
+          onUnbegun(target.id);
+          // Its account too, where its CLI takes several, until it is made. They are this
+          // device's: a vault on an SSH host sends none.
+          if (!remote && takesAccounts(target.agent)) startWithAccount(target.id, value.account);
+        }
         // Only the conversation holding the run knows the requests it waits on.
         if (value.activeRunId) {
           shared.addRun(value.activeRunId, scopeId, target.id);
@@ -806,6 +816,7 @@ export function AgentColumn({
     const value = await host.agentConversation(scopeId, target.agent, target.id, workspaceId);
     // A queued instruction that named an account has made it the conversation's.
     change(of, { queued: value.queued, account: value.account });
+    if (value.summary) accountStarted(target.id);
     settleAccountChoice(target.id, value.account, value.queued.length > 0);
     return value;
   }
@@ -936,6 +947,7 @@ export function AgentColumn({
             throw error;
           });
         // The run took the account chosen here: it is the conversation's now.
+        accountStarted(accountKey);
         if (accountChoice !== undefined) {
           const taken = accountChoice === ownAccount ? undefined : accountChoice;
           change(of, { account: taken });

@@ -515,6 +515,12 @@ const steerable = new Set(steeringAgents);
 /** Whether a run works on a task the irori agent handed its vault, from this device or another. */
 const handed = (run: Run) => run.holder !== undefined || run.handedFrom !== undefined;
 /**
+ * The place whose last account a new conversation starts with (ADR 115 decision 12):
+ * a vault, or the irori agent in one workspace, as its conversations are listed.
+ */
+const accountPlace = (owner: string, workspace?: string) =>
+  workspace ? `${owner}\n${workspace}` : owner;
+/**
  * A vault agent at work as a sub-session of one of the irori agent's sessions
  * (ADR 114). It belongs to that session, whose turn has ended or goes on beside it,
  * and its report is given to the session's agent in a turn of its own.
@@ -1035,12 +1041,33 @@ export class AgentService {
     );
   }
   /**
-   * The account a run takes: the one its instruction names, or the one its
-   * conversation last ran with on this device. One this device does not have, as
-   * after it was removed, is the CLI's own.
+   * The account a conversation has before any instruction names one: the one it last
+   * ran with on this device. One that is not made yet has run with none, and takes the
+   * one last used where it will be kept (ADR 115 decision 12). Once made it keeps its
+   * own, the CLI's own included; a file that cannot be read is a conversation made.
    */
-  private async accountFor(input: Pick<StartRun, 'agent' | 'account'>, conversationId: string) {
-    const named = input.account ?? (await this.conversations.account(conversationId));
+  private async accountOf(
+    agent: AgentId,
+    conversationId: string,
+    /** Where one that is not made yet will be kept, when no view reserved it. */
+    place?: { owner: string; workspace?: string },
+  ) {
+    const own = await this.conversations.account(conversationId);
+    if (own) return own;
+    if (await this.conversations.made(conversationId).catch(() => true)) return undefined;
+    place ??= this.conversations.reservedPlace(conversationId);
+    return place && this.startingAccount(place.owner, agent, place.workspace);
+  }
+  /**
+   * The account a run takes: the one its instruction names, or its conversation's.
+   * One this device does not have, as after it was removed, is the CLI's own.
+   */
+  private async accountFor(
+    input: Pick<StartRun, 'agent' | 'account'>,
+    conversationId: string,
+    place?: { owner: string; workspace?: string },
+  ) {
+    const named = input.account ?? (await this.accountOf(input.agent, conversationId, place));
     // Asked of the account as it was named: one being removed is not the CLI's own yet.
     this.refuseHeld(input.agent, named);
     if (!named || named === ownAccount) return undefined;
@@ -1050,8 +1077,21 @@ export class AgentService {
   /** Whether the account a request in the conversation would take is held, without starting one to learn it. */
   private async held(input: Pick<StartRun, 'agent' | 'account'>, conversationId: string) {
     if (!this.accountHeld) return false;
-    const named = input.account ?? (await this.conversations.account(conversationId));
+    const named = input.account ?? (await this.accountOf(input.agent, conversationId));
     return this.accountHeld(input.agent, named && named !== ownAccount ? named : undefined);
+  }
+  /**
+   * The account a conversation that is not made yet starts with, and is shown with: the
+   * one last used where it will be kept, while this device has it. With a list of
+   * accounts that cannot be read it is the CLI's own, as before there was a last one.
+   */
+  private async startingAccount(scopeId: string, agent: AgentId, workspace?: string) {
+    try {
+      const last = await this.accounts.lastIn(accountPlace(scopeId, workspace), agent);
+      return last && (await this.accounts.has(agent, last)) ? last : undefined;
+    } catch {
+      return undefined;
+    }
   }
   /** Whether a sub-session's report waits to be given to its session. */
   get reportsWaiting() {
@@ -1175,6 +1215,7 @@ export class AgentService {
     const reserved = id && this.conversations.reservation(id);
     if (!id || reserved) {
       if (reserved && reserved.owner !== scopeId) throw Error(notYours());
+      const account = await this.startingAccount(scopeId, agent, history);
       return {
         id,
         events: [],
@@ -1183,6 +1224,7 @@ export class AgentService {
         earlier: 0,
         damaged: 0,
         session: { state: 'empty' },
+        ...(account && { account }),
       };
     }
     const value = await this.conversations.read(id);
@@ -2744,7 +2786,8 @@ export class AgentService {
       await this.resolveCenter(input, placed.id);
       await this.attachments.claim(input.attachments, placed.id);
       // A routine's step takes the CLI's own account: its routine is not one device's.
-      const account = run.step ? undefined : await this.accountFor(input, placed.id);
+      const kept = { owner: placed.placement.owner.id, workspace: placed.placement.workspace };
+      const account = run.step ? undefined : await this.accountFor(input, placed.id, kept);
       run.account = account?.id;
       run.accountEnv = account?.env;
       this.refuseHeld(input.agent, run.account);
@@ -2759,6 +2802,12 @@ export class AgentService {
         run.reported,
       );
       run.recorded = true;
+      // What a person's own request takes is what the next conversation there starts
+      // with: not a routine's step, work handed over, or a report irori gives.
+      if (!run.step && !handed(run) && !run.reported)
+        await this.accounts
+          .usedIn(accountPlace(kept.owner, kept.workspace), input.agent, run.account)
+          .catch((error) => console.warn('The last account could not be kept', String(error)));
       run.accept();
       // A person wrote here: the turns its agent takes by itself are counted anew.
       if (!run.reported) this.ownTurns.delete(placed.id);
