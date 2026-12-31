@@ -113,8 +113,10 @@ host, with the guards `main.ts` gives a vault here: `changeFiles` in `host.ts`
 waits for Git there, `changeVault` for the vault's runs and connection setup,
 and `addToVault` (with `changeSchema`) for connection setup; Git waits for the
 host's file changes, connection setup and, for a Pull or merge, the vault's
-runs. Git there uses the host's configuration, credentials and SSH keys, and
-commits carry the author set there (`gitIdentity`, `saveHostGitAuthor`).
+runs. No run starts there while Git, a file change or connection setup is at
+work (`canStartAgent`). Git there uses the host's configuration, credentials and
+SSH keys, and commits carry the author set there (`gitIdentity`,
+`saveHostGitAuthor`).
 **Publish to GitHub…** is not offered, and the work folder is shown, not
 chosen. Knowledge moves into another vault only on the same host.
 Connections keep the guards of `addCloud` and `takeCloud` in `host.ts`.

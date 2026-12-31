@@ -152,11 +152,12 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       !(tree && scopeId !== undefined && agents.working(scopeId)),
     authorship,
   );
-  // A task handed to a vault's agent here starts once Git, a save and a connection
-  // setup have ended (ADR 114).
-  agents.mayStart = () => {
+  // As on the desktop, no run starts while Git, a save or a connection setup is at work here:
+  // the person's own is refused, and a task handed to a vault's agent waits (ADR 114).
+  const canStartAgent = () => {
     if (git.busy || fileMutations || cloud.busy) throw Error(busy());
   };
+  agents.mayStart = canStartAgent;
   const work = new WorkFolders(files);
   const hostedWork = new HostedWork(dataDir, work);
   agents.startWorkCleanup();
@@ -247,9 +248,10 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     queueAgentMessage: (input) => agents.queueMessage(input),
     removeQueuedMessage: (conversationId, queuedId) =>
       agents.removeQueued(conversationId, queuedId),
-    startNextQueued: (scopeId, conversationId) => agents.startNextQueued(scopeId, conversationId),
+    startNextQueued: (scopeId, conversationId) =>
+      agents.startNextQueued(scopeId, conversationId, canStartAgent),
     sendQueuedNow: (scopeId, conversationId, queuedId) =>
-      agents.sendNow(scopeId, conversationId, queuedId),
+      agents.sendNow(scopeId, conversationId, queuedId, canStartAgent),
     rewindConversation: (scopeId, conversationId, eventId) =>
       agents.rewind(scopeId, conversationId, eventId),
     forkConversation: (scopeId, conversationId, eventId) =>
@@ -260,7 +262,10 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         if (cloud.busy) throw Error(busy());
         await agents.putRunFiles(...args, (scopeId) => emit({ type: 'files', scopeId }));
       }),
-    start: (input) => agents.startAccepted(input),
+    start: (input) => {
+      canStartAgent();
+      return agents.startAccepted(input);
+    },
     // A vault's runs, or one conversation's; never every run here at once.
     cancel: async (scopeId, conversationId) => {
       if (scopeId) await agents.cancel(scopeId, conversationId);
