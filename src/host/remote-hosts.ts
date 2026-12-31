@@ -785,7 +785,11 @@ export class RemoteHosts implements RemoteVaults {
       if (conversation.id) this.conversations.set(conversation.id, id);
       for (const request of conversation.requests ?? [])
         if (request.requestId) this.asked.set(request.requestId, id);
-    } else if (method === 'createConversation' || method === 'forkConversation')
+    } else if (
+      method === 'createConversation' ||
+      method === 'createTaskConversation' ||
+      method === 'forkConversation'
+    )
       this.conversations.set(value as string, id);
     else if (method === 'deleteConversation') this.conversations.delete(args[0] as string);
   }

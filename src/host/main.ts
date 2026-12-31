@@ -44,7 +44,6 @@ import {
 } from './files';
 import { phoneImage, type Redraw } from './phone-image';
 import { resolveWithin, safeRelativeParts } from './path-guard';
-import type { TaskSummary } from '../domain/task';
 import { vaultReads } from './vault-reads';
 import { HtmlPreviews, type PreviewRead } from './html-preview';
 import { endPage, pageDrawn, watchPages } from './page-limits';
@@ -2112,7 +2111,7 @@ app
             const answer = remote.agent(method, args);
             // The irori agent's sessions of a task on an SSH host are kept on this device.
             return method === 'agentTasks'
-              ? answer.then((tasks) => agents.withOwnSessions(tasks as TaskSummary[]))
+              ? answer.then((tasks) => agents.withOwnSessions(tasks))
               : answer;
           }
           throw Error(RemoteHosts.notYet());

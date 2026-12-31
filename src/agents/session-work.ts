@@ -15,7 +15,15 @@ const record = z.object({
   token: z.uuid(),
   lastUse: z.number(),
   protected: z.boolean().optional(),
+  /**
+   * The sessions that keep the folder past its time, each for a result of its own
+   * (ADR 097 decision 7): `protected` holds while any is left. A record from before
+   * tasks has none named, and its one conversation is the holder.
+   */
+  holders: z.array(z.string().max(200)).max(1000).optional(),
   pending: z.string().optional(),
+  /** A vault host keeps here the copy of a Sandbox whose sessions are on the person's device. */
+  hosted: z.literal(true).optional(),
 });
 type WorkRecord = z.infer<typeof record>;
 
@@ -64,15 +72,29 @@ async function owned(item: WorkRecord) {
 // Host services sharing a data directory must agree on which sessions are running.
 const queue = new SerialQueue();
 const active = new Map<string, number>();
+/** Each record as last written here: the sessions of a task hold one folder and one record. */
+const written = new Map<string, WorkRecord>();
+const holdersOf = (item: WorkRecord) => item.holders ?? (item.protected ? [item.id] : []);
 
 /**
- * Whether a work folder has been used: it holds something besides what irori and a
- * CLI keep there by themselves, whose names start with a dot. A task and its Sandbox
- * begin with the first such file (ADR 112 decision 3).
+ * Whether a work folder has been used: it holds a file. What irori and a CLI keep
+ * there by themselves, at the top under a name that starts with a dot, does not
+ * count, and neither does an empty folder. A task and its Sandbox begin with the
+ * first file (ADR 112 decision 3). A folder with more folders than `visits` is used.
  */
-export async function sandboxUsed(folder: string) {
-  const names = await fs.readdir(folder).catch(() => [] as string[]);
-  return names.some((name) => !name.startsWith('.'));
+export async function sandboxUsed(folder: string, visits = 2000) {
+  const pending = [folder];
+  for (let seen = 0; pending.length; seen++) {
+    if (seen >= visits) return true;
+    const dir = pending.pop()!;
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (dir === folder && entry.name.startsWith('.')) continue;
+      if (!entry.isDirectory()) return true;
+      pending.push(path.join(dir, entry.name));
+    }
+  }
+  return false;
 }
 
 /** A work folder this device keeps: a task's Sandbox once it is used. */
@@ -81,6 +103,8 @@ export interface KeptWork {
   base: string;
   path: string;
   lastUse: number;
+  /** A vault host's copy of a Sandbox whose sessions are on the person's device. */
+  hosted?: true;
 }
 
 /**
@@ -110,8 +134,11 @@ export class SessionWork {
     return item;
   }
 
-  /** The folders this device keeps that `accept` takes, each still the one it made. */
-  private async kept(accept: (item: WorkRecord) => boolean) {
+  /**
+   * The folders this device keeps that `accept` takes. With `present`, only those
+   * that are there and still the ones it made; without, also one whose drive is away.
+   */
+  private async kept(accept: (item: WorkRecord) => boolean, present = true) {
     const out: KeptWork[] = [];
     if (!(await ifPresent(fs.lstat(this.records)))?.isDirectory()) return out;
     for (const name of await fs.readdir(this.records)) {
@@ -120,8 +147,14 @@ export class SessionWork {
       await queue.run(async () => {
         try {
           const item = await this.read(file);
-          if (!accept(item) || !(await owned(item))) return;
-          out.push({ id: item.id, base: item.base, path: directory(item), lastUse: item.lastUse });
+          if (!accept(item) || (present && !(await owned(item)))) return;
+          out.push({
+            id: item.id,
+            base: item.base,
+            path: directory(item),
+            lastUse: item.lastUse,
+            ...(item.hosted && { hosted: true as const }),
+          });
         } catch {
           // A folder that is away, replaced or damaged is not listed; cleanup decides on it.
         }
@@ -134,14 +167,25 @@ export class SessionWork {
     const real = await ifPresent(fs.realpath(base));
     return real ? this.kept((item) => item.base === real) : [];
   }
-  /** The folders kept by one id, whichever work folder holds each. */
+  /** The folders kept by one id that are there, whichever work folder holds each. */
   find(id: string) {
     const wanted = id.toLowerCase();
     return this.kept((item) => item.id === wanted);
   }
-  acquire(base: string, workId: string) {
+  /** Whether a folder is recorded for the id anywhere, there now or on a drive that is away. */
+  async recorded(id: string) {
+    const wanted = id.toLowerCase();
+    return (await this.kept((item) => item.id === wanted, false)).length > 0;
+  }
+  /**
+   * The folder of a task, or of a conversation that is in none. `holder` is the
+   * session that takes it, whose own results `protect` keeps; `hosted` marks a
+   * vault host's copy for the person's device.
+   */
+  acquire(base: string, workId: string, options: { holder?: string; hosted?: boolean } = {}) {
     return queue.run(async () => {
       const id = z.uuid().parse(workId).toLowerCase();
+      const holder = (options.holder ?? id).toLowerCase();
       if (!path.isAbsolute(base) || !(await fs.lstat(base)).isDirectory()) throw unsafe();
       base = await fs.realpath(base);
       const folder = directory({ base, id });
@@ -163,30 +207,45 @@ export class SessionWork {
         if (!(await owned(item))) throw unsafe();
         item.lastUse = this.now();
       }
-      await writeLocalJson(file, item);
+      if (options.hosted) item.hosted = true;
+      const write = async (next: WorkRecord) => {
+        await writeLocalJson(file, next);
+        written.set(file, next);
+      };
+      await write(item);
       active.set(file, (active.get(file) ?? 0) + 1);
       let released = false;
-      // A reported deliverable is not disposable until the destination is verified.
-      const update = (changes: Partial<Pick<WorkRecord, 'protected' | 'pending'>>) =>
+      const { token } = item;
+      const update = (change: (latest: WorkRecord) => WorkRecord) =>
         queue.run(async () => {
           if (released) throw unsafe();
           const latest = await this.read(file);
-          if (latest.token !== item.token || !(await owned(latest))) throw unsafe();
-          await writeLocalJson(file, { ...latest, ...changes });
-          Object.assign(item, changes);
+          if (latest.token !== token || !(await owned(latest))) throw unsafe();
+          await write(change(latest));
         });
+      // A reported deliverable is not disposable until the destination is verified.
+      // Each session keeps the folder for its own: one's good report frees no other's.
+      const hold = (on: boolean) =>
+        update((latest) => {
+          const others = holdersOf(latest).filter((value) => value !== holder);
+          const holders = on ? [...others, holder] : others;
+          const { holders: _before, ...rest } = latest;
+          return { ...rest, protected: holders.length > 0, ...(holders.length && { holders }) };
+        });
+      const now = () => written.get(file) ?? item;
       return {
         id,
         path: folder,
+        /** Whether any session of the task keeps the folder. */
         get protected() {
-          return !!item.protected;
+          return !!now().protected;
         },
         get pending() {
-          return item.pending;
+          return now().pending;
         },
-        setPending: (pending?: string) => update({ pending }),
-        protect: () => update({ protected: true }),
-        unprotect: () => update({ protected: false }),
+        setPending: (pending?: string) => update((latest) => ({ ...latest, pending })),
+        protect: () => hold(true),
+        unprotect: () => hold(false),
         release: () =>
           queue.run(async () => {
             if (released) return;
@@ -197,8 +256,8 @@ export class SessionWork {
               return;
             }
             active.delete(file);
-            const latest = await this.read(file);
-            await writeLocalJson(file, { ...latest, lastUse: this.now() });
+            await write({ ...(await this.read(file)), lastUse: this.now() });
+            written.delete(file);
           }),
       };
     });
@@ -225,6 +284,7 @@ export class SessionWork {
             await fs.rm(folder, { recursive: true });
           }
           await fs.unlink(file);
+          written.delete(file);
           gone.push(item.id);
         } catch (error) {
           // A disconnected drive or damaged record must not stop the other cleanups.
