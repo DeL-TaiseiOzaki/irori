@@ -7,7 +7,10 @@ import { t } from '../domain/i18n';
 export interface RemoveSpaceHost {
   files: FileService;
   workspaces: WorkspaceService;
-  /** Folders that never go to the trash with a vault: the irori agent's and irori's own data. */
+  /**
+   * Folders that never go to the trash with a vault: the irori agent's, each workspace's choice
+   * included, and irori's own data.
+   */
   keep: () => Promise<string[]>;
   /**
    * Lets go of the vault's folder: its terminals, connected folders and watcher.

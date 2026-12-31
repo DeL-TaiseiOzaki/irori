@@ -5,6 +5,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
+import { YourAiService } from '../src/host/you';
 import { removeSpace, type RemoveSpaceHost } from '../src/host/remove-space';
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
@@ -158,6 +159,29 @@ test('a folder holding another vault or irori’s own folders does not go to the
     files.list().map((space) => space.name),
     ['Research', 'Inner'],
   );
+});
+
+test('a vault around the folder a workspace chose for the irori agent does not go to the trash', async (t) => {
+  const { base, files, lab, events, host } = await fixture(t);
+  const agent = path.join(base, 'Outer', 'Agent');
+  await mkdir(agent, { recursive: true });
+  const you = new YourAiService(files.dataDir, path.join(base, 'home'));
+  const { path: chosen } = await you.choose(
+    lab.id,
+    agent,
+    files.list().map((space) => space.root),
+  );
+  const outer = await files.register(path.dirname(agent), 'Outer', 'personal');
+  const keep = () => you.allFolders();
+  await assert.rejects(removeSpace(host({ keep }), outer.scopeId, true), (error: Error) =>
+    error.message.includes(chosen),
+  );
+  assert.deepEqual(events, []);
+  assert.equal(files.get(outer.scopeId).name, 'Outer');
+  // Once the workspace has the default folder again, nothing holds it.
+  await you.choose(lab.id, null, []);
+  await removeSpace(host({ keep }), outer.scopeId, true);
+  assert.deepEqual(events, ['release Outer', 'trash Outer']);
 });
 
 test('a workspace that adding the vault made goes with it, while still only that', async (t) => {
