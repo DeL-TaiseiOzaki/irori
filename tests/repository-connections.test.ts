@@ -175,6 +175,40 @@ test('Update (最新にする) leaves a clone where it is, and says why, with no
   }
 });
 
+test('Update (最新にする) is refused when it would replace a file the clone ignores', async (t) => {
+  const { space, cloud, clones, push, git, base } = await repositoryFixture(t);
+  const { mountId } = await cloud.addRepository({
+    scopeId: space.scopeId,
+    url,
+    folder: clones,
+    existing: false,
+    contentsRoot: 'contents',
+    name: 'project',
+  });
+  const clone = path.join(clones, 'project');
+  const head = async () => (await git(clone, 'rev-parse', 'HEAD')).stdout;
+  await writeFile(path.join(clone, '.git', 'info', 'exclude'), 'local*\n');
+  for (const [name, mine, theirs, named] of [
+    ['the same path', 'local.txt', 'local.txt', /local\.txt$/],
+    ['a file where a folder goes', 'local-a', 'local-a/guide.md', /local-a$/],
+    ['a folder where a file goes', 'local-b/secret.txt', 'local-b', /local-b\/$/],
+  ] as const) {
+    const kept = path.join(clone, mine);
+    await mkdir(path.dirname(kept), { recursive: true });
+    await writeFile(kept, 'Mine\n');
+    await mkdir(path.dirname(path.join(base, 'author', theirs)), { recursive: true });
+    await push(theirs, 'Theirs\n');
+    const before = await head();
+    await assert.rejects(cloud.updateRepository(space.scopeId, mountId), named, name);
+    assert.equal(await readFile(kept, 'utf8'), 'Mine\n', name);
+    assert.equal(await head(), before, name);
+    // With it out of the way the clone moves on.
+    await rm(path.join(clone, mine.split('/')[0]), { recursive: true });
+    await cloud.updateRepository(space.scopeId, mountId);
+    assert.equal(await readFile(path.join(clone, theirs), 'utf8'), 'Theirs\n', name);
+  }
+});
+
 test("A repository's clone switches to another branch, which the vault records for other devices", async (t) => {
   const { space, cloud, clones, git, base } = await repositoryFixture(t);
   const { mountId } = await cloud.addRepository({
