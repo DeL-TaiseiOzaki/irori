@@ -152,9 +152,21 @@ Rules that go with them:
   or on show takes `--act-soft` (stage: `--act-wash`), with the accent line where a tab
   or a rail entry needs one.
 - **Small marks keep a 24 px reach.** A control drawn under 24 px (a tab's ×, a chip's
-  ×, a folded section's line) joins the hit-area list in `style.css`, which extends what
-  takes the click to `--target-min` around its middle. A text control two pixels short
-  is simply made 24 px.
+  ×, a folded section's line, a branch's name in the Git panel) joins the hit-area list
+  in `style.css`, which extends what takes the click to `--target-min` around its middle.
+  A text control two pixels short is simply made 24 px.
+  - What a design-system part lays over itself to take the press is sized, not the
+    drawing: a switch's input is 24 px high over its 20 px track, and a checkbox's input
+    covers its whole drawn box inside a dialog too.
+  - The terminal's height handle takes the press over its own strip and the free top of
+    the bar below it; the bar's controls stay above it and keep theirs.
+  - Closed, the outline's rail is the one target and opens under the pointer; its dashes
+    take a press once they are rows.
+  - Only what does something takes a press or a Tab stop: a relation's line in the
+    ontology graph is neither.
+  - On a line that resizes panes, the pane library decides where a press counts, 10 px
+    across the line whatever is drawn. A pseudo-element there changes the cursor and the
+    hover, not the reach.
 - **A pane's head** is one line at `--bar-height`: its name in `--type-strong`, then its
   controls. It does not wrap; a narrow pane keeps its buttons as icons with their names.
 - **A tree is one Tab stop.** Arrow keys move inside it (Up, Down, Home, End; Right and
@@ -274,12 +286,14 @@ What holds for one place, beyond the parts above.
 
 ## Known departures
 
-- The column grip (56 by 11 px) stays thin so the bar's own controls stay in reach; the
-  bar itself moves the column. Resize handles are hairlines with a 7 to 9 px reach.
-- The outline's dashes are 10 px until the pointer or the focus opens the list, whose
-  rows are 26 px.
-- A branch's name in the Git panel is a button that reads as text in its line.
-- Astryx's switch is 32 by 20 px. The edges of the ontology graph are React Flow's.
+- Three handles at an edge take the pointer over less than 24 px. Each was measured in
+  the real app, and widening it would take the room of a control beside it.
+  - The column grip is 56 by 11 px at the top edge of its column. The lane's head ends
+    5 px above it and the bar's controls start 7 px below; a reach drawn above the
+    column is cut by the pane. The bar itself (42 px) moves the column.
+  - A line that resizes panes takes a press within 10 px across it. A scrollbar stands
+    against it on one side and the editor's block handle on the other.
+  - The line between Schema and Knowledge takes 10 px, with 3 px free on either side.
 - A segmented control is drawn as Astryx draws it: on a dark surface the chosen item is
   the darker one, the surface's own colour, with brighter and heavier text. A vault's
   settings choose the kind of icon with it; they had a white pill of their own.
@@ -296,4 +310,5 @@ What holds for one place, beyond the parts above.
 - At 980 px with the agent column and the session board both open, irori mode's files
   view has about 450 px for its tree and page; names are cut there (each has a `title`).
 - The rows of the explorer's trees are buttons in a list: a screen reader is not told
-  their levels (no `tree` role yet).
+  their levels. No `tree` role is planned; the owner's view on 2026-12-31 was that
+  reading aloud is probably not needed.

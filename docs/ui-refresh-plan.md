@@ -323,10 +323,10 @@ Against the problems of section 1:
 | --- | --- |
 | H1, H2, H4, H5 | Fixed: each ink is read on a surface of its own side, and a status ink on its own wash |
 | H3 | Fixed: secondary text on a chosen fill reads `--tx-on-fill` or `--ink-on-fill`; the fills are one list in `tokens.css` |
-| H6 | Fixed for the tab's, the chip's and the session card's ×, a folded section's line, a code block's language (a 24 px reach from one list in `style.css`) and for the row's ⋯, a message's buttons and the status bar (24 px). Kept small on purpose: the column grip, resize handles, the outline's dashes, a branch's name |
+| H6 | Fixed for the tab's, the chip's and the session card's ×, a folded section's line, a code block's language (a 24 px reach from one list in `style.css`) and for the row's ⋯, a message's buttons and the status bar (24 px). On the owner's word of 2026-12-31 the rest was widened too: a branch's name, the graph's credit, a switch, a dialog's checkbox, the terminal's height handle, and the outline (closed, its rail is the one target). A relation's line in the graph is no target. Still under 24 px, because a neighbour's room would be taken: the column grip (56 by 11 px), the lines that resize panes and the one between Schema and Knowledge (10 px across) |
 | H7 | Fixed: a folded main part of irori mode is hidden as well as `inert` |
 | H8 | Fixed: 48 font sizes became 7 tokens, spacing and radii are tokens, and `npm run check:design` fails on a written-out value. A `small` with no size of its own, which the browser drew at 10.83 px, is the caption step |
-| M1 | Done: one Tab stop for each tree and the arrow keys (`useRowKeys.ts`). The rows stay buttons in a list; a `tree` role was left out |
+| M1 | Done: one Tab stop for each tree and the arrow keys (`useRowKeys.ts`). The rows stay buttons in a list. No `tree` role is planned: the owner's view on 2026-12-31 was that reading aloud is probably not needed |
 | M2 | Astryx's label and body roles take the window's 13 px. A title in a narrow column is still cut, with its `title` |
 | M3 | Six chip families share one rule. `.start-chip` is a row that is chosen, not a chip, and stays |
 | M4 | An empty list or value is `NONE`, the settings' lists of connections and devices and a routine's "no vault" among them. A lane with no page shows the file mark, not a sentence. A run whose outcome is unknown keeps its dash |

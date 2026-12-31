@@ -51,12 +51,18 @@ how to use them, and a check.
      `--ink-on-fill`: 3.5:1 became 4.8:1 in Dark.
    - A control may be drawn smaller than 24 px when its hit area reaches 24 px, the way
      a context chip's × already did (#994).
+   - Controls first kept small on purpose are widened as well (owner, 2026-12-31). The
+     lines that resize panes go only as far as takes no room from a control beside them
+     (owner, the same day), which measured is the 10 px they have. The column grip stays
+     56 by 11 px for the same reason, by whoever built it. UI-DESIGN's "Known
+     departures" has the measures.
 5. **980 px is the smallest window, and there is no phone layout.** A screen is made
    right from 980 px up. Forced narrower, it only has to keep from overlapping, from
    breaking a word letter by letter and from scrolling the window sideways. The website
    is outside this decision.
 6. **The explorer's tree is one Tab stop.** Arrow keys move inside it. Its rows stay
-   buttons, so the pointer and every existing action work as before.
+   buttons, so the pointer and every existing action work as before. No `tree` role is
+   planned: the owner's view on 2026-12-31 was that reading aloud is probably not needed.
 7. **An empty list or value says "None", in both languages.** A pane that is empty as a
    whole shows its icon and says nothing. No sentence explains an empty place.
 8. **The rules live in the product's repository, and one check holds them.**
