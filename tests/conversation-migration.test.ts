@@ -160,14 +160,11 @@ test('Conversations kept before ADR 017 become conversations once, with their ev
   await rm(path.join(dataDir, 'conversations-migrated.json'));
   assert.equal((await migrateConversations(dataDir, options))?.migrated, 0);
   assert.equal((await conversationMetas(dataDir)).length, 3);
-});
-
-test('A first start, with no records of before ADR 017, goes through and is not looked at again', async (t) => {
-  const dataDir = await mkdtemp(path.join(tmpdir(), 'irori migration empty '));
-  t.after(() => rm(dataDir, { recursive: true, force: true }));
-  const options = { deviceId: async () => randomUUID(), spaceName: () => undefined };
-  assert.deepEqual(await migrateConversations(dataDir, options), { migrated: 0, skipped: [] });
-  assert.deepEqual(await readdir(dataDir), ['conversations-migrated.json']);
+  // A first start with nothing to move goes through, and is not looked at again either.
+  const empty = path.join(dataDir, 'another device');
+  await mkdir(empty);
+  assert.deepEqual(await migrateConversations(empty, options), { migrated: 0, skipped: [] });
+  assert.equal(await migrateConversations(empty, options), undefined);
 });
 
 /** Conversations kept as folders, as from 0.1.60 to 0.3.28, each with one event. */
