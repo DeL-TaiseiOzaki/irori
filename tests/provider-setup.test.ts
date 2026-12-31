@@ -958,7 +958,8 @@ test('a CLI slow to start right after its update is asked once more', posix, asy
  * `browser` it leaves a program of another name running, as a browser opened for the
  * person; with `polite` it ends well when it is asked to stop, and with `stubborn` it
  * does not end for the asking. One that takes several accounts keeps each in the folder
- * its vendor's variable names, which must be there, and notes where it signed out.
+ * its vendor's variable names, which must be there, and notes where it signed out; its
+ * sign-out waits while `leaving` is there.
  */
 const withAccount = (id: AgentId) => {
   const name = agentCommand(id);
@@ -988,6 +989,7 @@ case "$*" in
     if [ -e "$HOME/${name}.eof" ]; then echo closed; else echo open; fi > "$HOME/${name}.input"
     [ -e "$HOME/forget" ] || touch "$account" ;;
   "${signOut.join(' ')}") echo "$folder" >> "$HOME/${name}.signedout"
+    while [ -e "$HOME/leaving" ]; do sleep 0.05; done
     [ -e "$HOME/${name}.keeps" ] && exit 5
     rm -f "$account" ;;
   *) exit 64 ;;
@@ -1392,6 +1394,156 @@ test(
       new ProviderSetup({ agents, env }).addAccount('codex', 'Work'),
       /追加できません|cannot be added/,
     );
+  },
+);
+
+test(
+  'a list that took longer to make than one asked for after it is not told over it',
+  posix,
+  async (t) => {
+    const { base, home, env, agents } = await accounts(t);
+    const store = new CliAccounts(path.join(base, 'data'));
+    const told: Provider[][] = [];
+    const setup = new ProviderSetup({
+      agents,
+      env,
+      accounts: store,
+      statusTimeout: 1500,
+      changed: (list) => told.push(list),
+    });
+    const names = (list: Provider[]) =>
+      (one(list, 'codex').accounts ?? []).map((account) => account.name);
+    const first = one(await setup.addAccount('codex', 'First'), 'codex').accounts![0].id;
+    const askedNow = () =>
+      existsSync(path.join(home, 'codex.asked'))
+        ? readFileSync(path.join(home, 'codex.asked'), 'utf8').split('\n').filter(Boolean).length
+        : 0;
+    // The CLI is slow to say whether the next account is signed in: the list made for
+    // adding it waits for that.
+    await writeFile(path.join(home, 'codex.hang'), '');
+    const before = askedNow();
+    const adding = setup.addAccount('codex', 'Second');
+    await until(() => askedNow() > before);
+    await rm(path.join(home, 'codex.hang'));
+    // Meanwhile the first account is removed, and every window is told so.
+    await setup.removeAccount('codex', first);
+    await until(() => told.length > 0 && names(told.at(-1)!).join() === 'Second');
+    // The slower list answers the one that asked, and is not told to the windows after
+    // what is newer: the removed account does not come back in them.
+    assert.deepEqual(names(await adding), ['First', 'Second']);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(names(told.at(-1)!), ['Second']);
+  },
+);
+
+test(
+  'an account is held while it is signed out of or removed, and what changed is told',
+  posix,
+  async (t) => {
+    const { base, home, env, agents } = await accounts(t);
+    // Whether the account was still held once its folder had gone.
+    let heldAsRemoved: boolean | undefined;
+    const store = new (class extends CliAccounts {
+      override async remove(agent: AgentId, id: string) {
+        await super.remove(agent, id);
+        heldAsRemoved = setup.holds(agent, id) && !existsSync(this.folder(id));
+      }
+    })(path.join(base, 'data'));
+    const changed: string[] = [];
+    let running = false;
+    const setup: ProviderSetup = new ProviderSetup({
+      agents,
+      env,
+      accounts: store,
+      running: () => running,
+      accountChanged: (id, account) => changed.push(`${id}:${account ?? ''}`),
+    });
+    const work = one(await setup.addAccount('codex', 'Work'), 'codex').accounts![0].id;
+    const folder = store.folder(work);
+    // Signed in to: what was read of the CLI for the account is read again.
+    await setup.signIn('codex', work);
+    assert.deepEqual(changed, [`codex:${work}`]);
+    const signedOut = () =>
+      existsSync(path.join(home, 'codex.signedout'))
+        ? readFileSync(path.join(home, 'codex.signedout'), 'utf8').split('\n').slice(0, -1)
+        : [];
+
+    // While the CLI signs the account out, no run starts with it; its others are free.
+    await writeFile(path.join(home, 'leaving'), '');
+    const leaving = setup.signOut('codex', work);
+    await until(() => signedOut().length === 1);
+    assert.equal(setup.holds('codex', work), true);
+    assert.equal(setup.holds('codex'), false);
+    assert.equal(setup.holds('claude', work), false);
+    await rm(path.join(home, 'leaving'));
+    assert.equal(one(await leaving, 'codex').accounts![0].signedIn, false);
+    assert.equal(setup.holds('codex', work), false);
+    assert.deepEqual(changed, [`codex:${work}`, `codex:${work}`]);
+
+    // Refused for a run in progress, it is not held: the run goes on.
+    running = true;
+    await assert.rejects(setup.signOut('codex', work), /実行中|is running/);
+    await assert.rejects(setup.removeAccount('codex', work), /実行中|is running/);
+    assert.equal(setup.holds('codex', work), false);
+    assert.equal(existsSync(folder), true);
+    running = false;
+
+    // Removed: held until its folder is gone, so no run is started in a folder being removed.
+    await writeFile(path.join(home, 'leaving'), '');
+    const removing = setup.removeAccount('codex', work);
+    await until(() => signedOut().length === 2);
+    assert.equal(setup.holds('codex', work), true);
+    assert.equal(existsSync(folder), true);
+    await rm(path.join(home, 'leaving'));
+    assert.equal('accounts' in one(await removing, 'codex'), false);
+    assert.equal(heldAsRemoved, true);
+    assert.equal(setup.holds('codex', work), false);
+    assert.equal(existsSync(folder), false);
+    assert.equal(changed.length, 3);
+    // The CLI's own account is held the same way.
+    await setup.signIn('codex');
+    await writeFile(path.join(home, 'leaving'), '');
+    const own = setup.signOut('codex');
+    await until(() => signedOut().length === 3);
+    assert.equal(setup.holds('codex'), true);
+    await rm(path.join(home, 'leaving'));
+    await own;
+    assert.equal(setup.holds('codex'), false);
+    assert.deepEqual(changed.slice(3), ['codex:', 'codex:']);
+  },
+);
+
+test(
+  'a list of accounts that cannot be read leaves the CLIs listed and worked on as before',
+  posix,
+  async (t) => {
+    const { base, env, agents } = await accounts(t);
+    const store = new CliAccounts(path.join(base, 'data'));
+    const setup = new ProviderSetup({ agents, env, accounts: store });
+    const kept = one(await setup.addAccount('claude', 'Kept'), 'claude').accounts![0].id;
+    const file = path.join(base, 'data', 'cli-accounts.json');
+    await writeFile(file, '{"schemaVersion":2}');
+    // Every CLI is still there, without the accounts that cannot be told.
+    const list = await setup.list(true);
+    assert.deepEqual(
+      list.map((cli) => [cli.id, cli.available, 'accounts' in cli]),
+      agentIds.map((id) => [id, true, false]),
+    );
+    // Said as unread, which is not none: a window keeps the accounts it knew.
+    assert.deepEqual(
+      list.map((cli) => cli.accountsUnread),
+      agentIds.map((id) => (takesAccounts(id) ? true : undefined)),
+    );
+    await assert.rejects(setup.accountNames(), /cli-accounts\.json/);
+    // What a CLI's own account is asked still answers, and a task ends as it did.
+    assert.equal(one(await setup.signIn('claude'), 'claude').signedIn, true);
+    assert.equal(one(await setup.signOut('claude'), 'claude').signedIn, false);
+    // What needs the list says why it cannot, and neither the list nor a folder is touched.
+    await assert.rejects(setup.addAccount('claude', 'New'), /cli-accounts\.json/);
+    await assert.rejects(setup.signIn('claude', kept), /cli-accounts\.json/);
+    await assert.rejects(setup.removeAccount('claude', kept), /cli-accounts\.json/);
+    assert.equal(await readFile(file, 'utf8'), '{"schemaVersion":2}');
+    assert.equal(existsSync(store.folder(kept)), true);
   },
 );
 

@@ -176,6 +176,12 @@ export const conversationMeta = z.looseObject({
        */
       compacted: z.literal(true).optional(),
       /**
+       * The session has not been shown to have heard the conversation before it: it
+       * began with a CLI's own command, which goes alone, or the request that told it
+       * never reached it. The next request tells it (ADR 017 D6, D7).
+       */
+      untold: z.literal(true).optional(),
+      /**
        * The next turn goes on from this point of the session as a new branch of it,
        * after a rewind or into a copy (ADR 017 D6): Claude Code's entry, Codex's turn.
        */
@@ -200,6 +206,8 @@ export interface ConversationSummary {
   model: string | null;
   /** The thinking level its last run used; absent for the CLI's default. */
   effort?: string;
+  /** The further account its last run took on this device; absent for the CLI's own (ADR 115). */
+  account?: string;
   title: string;
   /** What its last run was asked, cut short. */
   request?: string;

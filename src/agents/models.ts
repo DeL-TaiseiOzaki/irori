@@ -225,6 +225,17 @@ export class ModelCatalog {
   known(agent: AgentId, account?: string) {
     return this.last.get(`${agent}\n${account ?? ''}`);
   }
+  /**
+   * The list of an account is read again when next asked for, and is not known
+   * meanwhile: signing in to it or out of it may change what its vendor offers it.
+   */
+  forget(agent: AgentId, account?: string) {
+    for (const key of this.lists.keys()) {
+      const [cli, , of] = key.split('\n');
+      if (cli === agent && of === (account ?? '')) this.lists.delete(key);
+    }
+    this.last.delete(`${agent}\n${account ?? ''}`);
+  }
   async models(agent: AgentId, account?: ModelAccount): Promise<AgentModels> {
     let installed: string;
     try {
@@ -238,14 +249,18 @@ export class ModelCatalog {
       pending = this.read(agent, account && { ...agentEnv(), ...account.env });
       this.lists.set(key, pending);
       // A failed read is tried again next time.
-      pending.catch(() => this.lists.delete(key));
+      const asked = pending;
+      pending.catch(() => {
+        if (this.lists.get(key) === asked) this.lists.delete(key);
+      });
     }
     try {
       const read = await pending;
       const models = Array.isArray(read)
         ? { models: read, custom: !read.length, ...levelsOf(agent) }
         : read;
-      this.last.set(`${agent}\n${account?.id ?? ''}`, models);
+      // A list forgotten while it was read is not the one to know.
+      if (this.lists.get(key) === pending) this.last.set(`${agent}\n${account?.id ?? ''}`, models);
       return models;
     } catch (error) {
       return {

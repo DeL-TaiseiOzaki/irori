@@ -620,7 +620,13 @@ app
       changed: (list) => emit({ type: 'providers', providers: list }),
       running: (agent, account) => agents.runningWith(agent, account),
       accounts: agents.accounts,
+      accountChanged: (agent, account) => agents.accountChanged(agent, account),
     });
+    agents.accountHeld = (agent, account) => providers.holds(agent, account);
+    // A folder left by an account removed while a program still held a file in it.
+    void agents.accounts
+      .sweep()
+      .catch((error) => console.warn('Account folders could not be checked', String(error)));
     // Routines run only when the person presses 実行; their records stay on this device.
     const routines = new RoutineService({
       dataDir: files.dataDir,
@@ -1691,7 +1697,7 @@ app
         providers.renameAccount(agent, account, name),
       removeProviderAccount: (agent, account) => providers.removeAccount(agent, account),
       agentModels: (agent, account) => agents.models(agent, account),
-      agentCommands: (scopeId, agent) => agents.commands(scopeId, agent),
+      agentCommands: (scopeId, agent, account) => agents.commands(scopeId, agent, account),
       agentConversations: (scopeId, workspaceId) => agents.conversationList(scopeId, workspaceId),
       agentConversation: (...args) => agents.conversation(...args),
       createConversation: (...args) => agents.createConversation(...args),

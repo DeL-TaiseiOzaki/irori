@@ -419,7 +419,7 @@ export const hostArguments = {
   renameProviderAccount: z.tuple([z.enum(agentIds), accountId, accountName]),
   removeProviderAccount: z.tuple([z.enum(agentIds), accountId]),
   agentModels: z.tuple([z.enum(agentIds), accountId.optional()]),
-  agentCommands: z.tuple([id, z.enum(agentIds)]),
+  agentCommands: z.tuple([id, z.enum(agentIds), accountId.optional()]),
   agentConversations: z.tuple([id, id.optional()]),
   agentConversation: z.tuple([id, z.enum(agentIds), id.optional(), id.optional()]),
   createConversation: z.tuple([id, z.enum(agentIds), id.optional()]),

@@ -144,7 +144,15 @@ export interface ProviderSetupOptions {
   running?: (id: AgentId, account?: string) => boolean;
   /** The further accounts of the CLIs on this device; without them each CLI has its own alone. */
   accounts?: CliAccounts;
+  /**
+   * An account was signed in to, signed out of or removed: what was read of the CLI
+   * for it, as the models it offers, is read again.
+   */
+  accountChanged?: (id: AgentId, account?: string) => void;
 }
+
+/** An account of a CLI as a key: the CLI's own under its name, a further one under both. */
+const accountKey = (id: AgentId, account?: string) => (account ? `${id}\n${account}` : id);
 
 /** How a found CLI is updated: the program to run and its arguments. */
 export interface UpdatePlan {
@@ -297,6 +305,8 @@ export class ProviderSetup {
   private tasks = new Map<AgentId, ProviderTask>();
   /** The further account a CLI's task is about. */
   private taskAccounts = new Map<AgentId, string>();
+  /** The accounts being signed out of or removed: no run starts with one meanwhile. */
+  private held = new Set<string>();
   /**
    * Whether each CLI said an account is signed in, by the file that was asked: its
    * own account under the CLI's name, a further one under the CLI's and its own.
@@ -338,7 +348,7 @@ export class ProviderSetup {
       infos.map(async (info) => {
         const file = onSearchPath(agentCommand(info.id), env, this.platform);
         const available = info.available && !!file;
-        const further = (await this.options.accounts?.of(info.id)) ?? [];
+        const { further, unread } = await this.further(info.id);
         // A CLI that is being installed, updated or signed in to is not asked meanwhile.
         const asked = available && !this.tasks.has(info.id);
         const [signedIn, ...others] = await Promise.all(
@@ -353,12 +363,12 @@ export class ProviderSetup {
               : undefined,
           ),
         );
-        return { info, file, available, signedIn, further, others };
+        return { info, file, available, signedIn, further, unread, others };
       }),
     );
     // What goes on is read once every CLI has answered: a list says a task only while
     // it goes on, and is never older in that than one made before it.
-    return rows.map(({ info, file, available, signedIn, further, others }) => {
+    return rows.map(({ info, file, available, signedIn, further, unread, others }) => {
       const task = this.tasks.get(info.id);
       const taskAccount = task && this.taskAccounts.get(info.id);
       const command = this.command(info.id, file);
@@ -379,10 +389,44 @@ export class ProviderSetup {
             ...(others[index] !== undefined && !task && { signedIn: others[index] }),
           })),
         }),
+        ...(unread && { accountsUnread: true as const }),
       };
     });
   }
 
+  /**
+   * The further accounts of a CLI. A list that cannot be read shows none and says so
+   * (`unread`), and the CLIs are kept as before; adding or changing an account says why
+   * it cannot.
+   */
+  private async further(id: AgentId) {
+    try {
+      return { further: (await this.options.accounts?.of(id)) ?? [] };
+    } catch {
+      return { further: [], unread: true as const };
+    }
+  }
+  /**
+   * Whether an account is being signed out of or removed: a run that would start with
+   * it waits, so none finds its sign-in or its folder gone under it.
+   */
+  holds(id: AgentId, account?: string) {
+    return this.held.has(accountKey(id, account));
+  }
+  /**
+   * Holds an account for a sign-out or a removal, unless a run uses it. Asked and held
+   * in one step: a run that starts after it finds the account held.
+   */
+  private hold(id: AgentId, account: string | undefined, refusal: string) {
+    if (this.options.running?.(id, account)) throw Error(refusal);
+    const key = accountKey(id, account);
+    this.held.add(key);
+    return () => {
+      this.held.delete(key);
+      this.forget(id);
+      this.options.accountChanged?.(id, account);
+    };
+  }
   /** The environment a CLI uses a further account in: irori's, with the account's folder named. */
   private async under(id: AgentId, account: string | undefined, env = this.env()) {
     if (!account) return env;
@@ -402,7 +446,7 @@ export class ProviderSetup {
    * such answer, as a version without the command does.
    */
   private signedIn(id: AgentId, file: string, env: NodeJS.ProcessEnv, account?: string) {
-    const key = account ? `${id}\n${account}` : id;
+    const key = accountKey(id, account);
     const kept = this.answers.get(key);
     if (kept && kept.file === file && Date.now() - kept.at < statusKept) return kept.value;
     let slow = false;
@@ -577,6 +621,7 @@ export class ProviderSetup {
       } finally {
         this.signIns.delete(id);
         this.forget(id);
+        this.options.accountChanged?.(id, account);
       }
       // A CLI may end well when it is stopped.
       if (state.stopped) return;
@@ -620,13 +665,14 @@ export class ProviderSetup {
     return this.work(id, 'signOut', account, async () => {
       const env = await this.under(id, account);
       const file = this.found(id, env);
-      if (this.options.running?.(id, account))
-        throw Error(
-          t(
-            `${agentNames[id]} は実行中です。終わってからログアウトしてください。`,
-            `${agentNames[id]} is running. Sign out when it has finished.`,
-          ),
-        );
+      const release = this.hold(
+        id,
+        account,
+        t(
+          `${agentNames[id]} は実行中です。終わってからログアウトしてください。`,
+          `${agentNames[id]} is running. Sign out when it has finished.`,
+        ),
+      );
       try {
         await this.run(
           file,
@@ -643,7 +689,7 @@ export class ProviderSetup {
           { unread: true, timeout: signOutTimeout },
         );
       } finally {
-        this.forget(id);
+        release();
       }
     });
   }
@@ -668,25 +714,29 @@ export class ProviderSetup {
     return this.work(id, 'signOut', account, async () => {
       const store = this.store();
       const env = await this.under(id, account);
-      if (this.options.running?.(id, account))
-        throw Error(
-          t(
-            `${agentNames[id]} はこのアカウントで実行中です。終わってから削除してください。`,
-            `${agentNames[id]} is running with this account. Remove it when it has finished.`,
-          ),
-        );
-      const file = onSearchPath(agentCommand(id), env, this.platform);
+      const release = this.hold(
+        id,
+        account,
+        t(
+          `${agentNames[id]} はこのアカウントで実行中です。終わってから削除してください。`,
+          `${agentNames[id]} is running with this account. Remove it when it has finished.`,
+        ),
+      );
       try {
-        if (file)
-          await this.run(file, accountCommands[id].signOut, env, () => Error(), {
-            unread: true,
-            timeout: signOutTimeout,
-          });
-      } catch {
-        // Nobody was signed in, or the CLI could not say: the folder is removed all the same.
+        const file = onSearchPath(agentCommand(id), env, this.platform);
+        try {
+          if (file)
+            await this.run(file, accountCommands[id].signOut, env, () => Error(), {
+              unread: true,
+              timeout: signOutTimeout,
+            });
+        } catch {
+          // Nobody was signed in, or the CLI could not say: the folder is removed all the same.
+        }
+        await store.remove(id, account);
+      } finally {
+        release();
       }
-      this.forget(id);
-      await store.remove(id, account);
     });
   }
 
@@ -694,6 +744,7 @@ export class ProviderSetup {
   async accountNames(): Promise<AccountNames> {
     const names: AccountNames = {};
     for (const id of agentIds) {
+      // A list that cannot be read has no names to give: the window keeps what it knew.
       const accounts = (await this.options.accounts?.of(id)) ?? [];
       if (accounts.length) names[id] = accounts.map(({ id, name }) => ({ id, name }));
     }
@@ -710,8 +761,9 @@ export class ProviderSetup {
   }
   /** The list after the accounts changed, told to every window. */
   private async changed() {
+    const turn = ++this.asked;
     const list = await this.list();
-    void this.tell(list);
+    this.say(turn, list);
     return list;
   }
 
@@ -756,26 +808,31 @@ export class ProviderSetup {
     if (!cli?.found || cli.available) return list;
     // A program just written can be slow to start the first time, as while a virus scanner
     // reads it, and its version is not waited for that long: it is asked once more.
+    const turn = ++this.asked;
     const again = await this.list();
-    void this.tell(again);
+    this.say(turn, again);
     return again;
   }
 
-  /**
-   * Every window learns of it, so one that did not ask shows the same. A list that
-   * took longer to make than a later one is not told after it.
-   */
-  private async tell(list?: Provider[]) {
+  /** Every window learns of it, so one that did not ask shows the same. */
+  private async tell() {
     if (!this.options.changed) return;
     const turn = ++this.asked;
     try {
-      list ??= await this.list();
-      if (turn < this.told) return;
-      this.told = turn;
-      this.options.changed(list);
+      this.say(turn, await this.list());
     } catch {
       // A window reads the list again when its settings open.
     }
+  }
+  /**
+   * Tells a list its turn was taken for before it was made. One that took longer to
+   * make than a list asked for after it is not told: it may be from before a change
+   * the later one has.
+   */
+  private say(turn: number, list: Provider[]) {
+    if (turn < this.told) return;
+    this.told = turn;
+    this.options.changed?.(list);
   }
 
   /**

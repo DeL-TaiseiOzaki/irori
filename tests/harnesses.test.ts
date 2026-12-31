@@ -764,6 +764,19 @@ test('Model lists are read from each installed CLI once per version', fixtureOpt
   assert.deepEqual(asked, [undefined, '/accounts/work']);
   assert.equal(perAccount.known('antigravity')?.models[0].id, 'own-model');
   assert.equal(perAccount.known('antigravity', work.id)?.models[0].id, 'work-model');
+  // Signed in to or out of, an account's list is asked for again; the others' are kept.
+  // Its last list is not known meanwhile: it may be another person's by now.
+  perAccount.forget('antigravity', work.id);
+  assert.equal(perAccount.known('antigravity', work.id), undefined);
+  assert.equal(perAccount.known('antigravity')?.models[0].id, 'own-model');
+  await perAccount.models('antigravity', work);
+  assert.equal(perAccount.known('antigravity', work.id)?.models[0].id, 'work-model');
+  await perAccount.models('antigravity');
+  assert.deepEqual(asked, [undefined, '/accounts/work', '/accounts/work']);
+  perAccount.forget('antigravity');
+  await perAccount.models('antigravity');
+  await perAccount.models('antigravity', work);
+  assert.deepEqual(asked, [undefined, '/accounts/work', '/accounts/work', undefined]);
   assert.equal(hostArguments.agentModels.safeParse(['codex', work.id]).success, true);
   assert.equal(hostArguments.agentModels.safeParse(['codex', 'work']).success, false);
   // A stand-in answers `claude --version`, so the check does not depend on Claude Code being installed.

@@ -128,6 +128,7 @@ export function RunSettings({
   accessNote,
   accounts = [],
   account = '',
+  accountDisabled,
   onModel,
   onEffort,
   onAccess,
@@ -152,6 +153,8 @@ export function RunSettings({
   accounts?: Pick<ProviderAccount, 'id' | 'name'>[];
   /** The further account the conversation runs with; '' for the CLI's own. */
   account?: string;
+  /** The account cannot change now, as while the conversation it is of is still coming. */
+  accountDisabled?: boolean;
   onModel: (model: string, effort: string) => void;
   /** A model accompanies an explicit choice. Dropping an obsolete level
    * from an older conversation must not overwrite the most recent choice. */
@@ -299,14 +302,18 @@ export function RunSettings({
               hasCloseOnSelect={false}
               onChange={onAccount}
             >
-              <DropdownMenuRadioItem value="" label={t('既定', 'Default')} isDisabled={disabled} />
+              <DropdownMenuRadioItem
+                value=""
+                label={t('既定', 'Default')}
+                isDisabled={disabled || accountDisabled}
+              />
               {accounts.map((entry) => (
                 <DropdownMenuRadioItem
                   key={entry.id}
                   value={entry.id}
                   aria-label={entry.name}
                   label={entry.name}
-                  isDisabled={disabled}
+                  isDisabled={disabled || accountDisabled}
                 />
               ))}
             </DropdownMenuRadioGroup>

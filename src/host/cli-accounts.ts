@@ -24,9 +24,13 @@ const record = z.object({
       name: accountName,
     }),
   ),
+  /** The accounts the person removed whose folders have not been seen gone yet. */
+  removed: z.array(accountId).optional(),
 });
 /** A further account as this device keeps it: its CLI, irori's name for its folder, the person's name for it. */
 export type CliAccount = z.infer<typeof record>['accounts'][number];
+/** The list as it is kept: the accounts, and the removed ones whose folders are still to go. */
+type Kept = { accounts: CliAccount[]; removed: string[] };
 
 /**
  * The further accounts of the CLIs on this device (ADR 115). Each is a folder in
@@ -45,9 +49,22 @@ export class CliAccounts {
     this.root = path.join(dataDir, 'cli-accounts');
   }
 
+  /** The ids last read or written, for what cannot wait for the file. */
+  private ids?: Set<string>;
+  /** How many times the list was written: a reading begun before a write is older than it. */
+  private written = 0;
+  /** Whether this device has the account, by the list as last read; undefined before any reading. */
+  known(id: string) {
+    return this.ids?.has(id);
+  }
   private async read(): Promise<CliAccount[]> {
+    return (await this.load()).accounts;
+  }
+  private async load(): Promise<Kept> {
+    const written = this.written;
     const parsed = record.safeParse(
-      await readLocalJson(this.file, { schemaVersion: 1, accounts: [] }),
+      // What is no JSON at all is as unreadable as what is not a list.
+      await readLocalJson(this.file, { schemaVersion: 1, accounts: [] }).catch(() => undefined),
     );
     // A list that cannot be read is not replaced by an empty one: its folders hold sign-ins.
     if (!parsed.success)
@@ -57,10 +74,18 @@ export class CliAccounts {
           `The list of CLI accounts (${this.file}) cannot be read.`,
         ),
       );
-    return parsed.data.accounts;
+    if (written === this.written)
+      this.ids = new Set(parsed.data.accounts.map((account) => account.id));
+    return { accounts: parsed.data.accounts, removed: parsed.data.removed ?? [] };
   }
-  private write(accounts: CliAccount[]) {
-    return writeLocalJson(this.file, { schemaVersion: 1, accounts });
+  private async write({ accounts, removed }: Kept) {
+    await writeLocalJson(this.file, {
+      schemaVersion: 1,
+      accounts,
+      ...(removed.length && { removed }),
+    });
+    this.written++;
+    this.ids = new Set(accounts.map((account) => account.id));
   }
 
   /** The further accounts of one CLI, in the order they were added. */
@@ -79,11 +104,15 @@ export class CliAccounts {
    */
   async env(agent: AgentId, id: string | undefined): Promise<Record<string, string>> {
     if (!id || !takesAccounts(agent)) return {};
-    if (!(await this.of(agent)).some((account) => account.id === id)) return {};
-    const folder = this.folder(id);
-    // Codex takes only a folder that is there.
-    await fs.mkdir(folder, { recursive: true, mode: 0o700 });
-    return { [accountFolderVariables[agent]]: folder };
+    // In its turn among the changes: a folder is never made again for an account just removed.
+    return this.queue.run(async () => {
+      if (!(await this.read()).some((account) => account.agent === agent && account.id === id))
+        return {};
+      const folder = this.folder(id);
+      // Codex takes only a folder that is there.
+      await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+      return { [accountFolderVariables[agent]]: folder };
+    });
   }
   /** Whether this device has the account. */
   async has(agent: AgentId, id: string | undefined) {
@@ -119,7 +148,8 @@ export class CliAccounts {
   add(agent: AgentId, name: string) {
     return this.queue.run(async () => {
       const cli = this.taking(agent);
-      const accounts = await this.read();
+      const kept = await this.load();
+      const { accounts } = kept;
       if (accounts.filter((one) => one.agent === cli).length >= accountLimit)
         throw Error(
           t(
@@ -133,33 +163,65 @@ export class CliAccounts {
         name: this.named(accounts, cli, name),
       };
       await fs.mkdir(this.folder(account.id), { recursive: true, mode: 0o700 });
-      await this.write([...accounts, account]);
+      await this.write({ ...kept, accounts: [...accounts, account] });
       return account;
     });
   }
   rename(agent: AgentId, id: string, name: string) {
     return this.queue.run(async () => {
       const cli = this.taking(agent);
-      const accounts = await this.read();
-      const account = accounts.find((one) => one.agent === cli && one.id === id);
+      const kept = await this.load();
+      const account = kept.accounts.find((one) => one.agent === cli && one.id === id);
       if (!account) throw this.missing();
-      account.name = this.named(accounts, cli, name, id);
-      await this.write(accounts);
+      account.name = this.named(kept.accounts, cli, name, id);
+      await this.write(kept);
     });
   }
   /**
    * Removes an account with its folder: the CLI's sign-in for it, and the sessions it
-   * kept there. The list is written first, so a folder that could not be removed is
-   * no account any more.
+   * kept there. The list is written first, with the account off it and written down as
+   * removed, so a folder that could not go now is no account any more and `sweep`
+   * removes it when irori next starts.
    */
   remove(agent: AgentId, id: string) {
     return this.queue.run(async () => {
       const cli = this.taking(agent);
-      const accounts = await this.read();
-      if (!accounts.some((one) => one.agent === cli && one.id === id)) throw this.missing();
-      await this.write(accounts.filter((one) => one.id !== id));
-      await fs.rm(this.folder(id), { recursive: true, force: true });
+      const kept = await this.load();
+      if (!kept.accounts.some((one) => one.agent === cli && one.id === id)) throw this.missing();
+      await this.write({
+        accounts: kept.accounts.filter((one) => one.id !== id),
+        removed: [...new Set([...kept.removed, id])],
+      });
+      await this.discard(this.folder(id));
     });
+  }
+  /**
+   * Removes the folders of the accounts the person removed: one a program holding a
+   * file open kept from going, or one a CLI wrote again as its account went. Only what
+   * the list names as removed is deleted. A folder the list does not know, as after
+   * the list was taken away and begun again, may hold a sign-in and stays; so does
+   * every folder with a list that cannot be read.
+   */
+  sweep() {
+    return this.queue.run(async () => {
+      const kept = await this.load();
+      if (!kept.removed.length) return;
+      const left: string[] = [];
+      for (const id of kept.removed) {
+        // An id the list names both ways is an account: its folder is not touched.
+        if (kept.accounts.some((account) => account.id === id)) continue;
+        const folder = this.folder(id);
+        await this.discard(folder);
+        if (await fs.stat(folder).catch(() => undefined)) left.push(id);
+      }
+      await this.write({ accounts: kept.accounts, removed: left });
+    });
+  }
+  /** A folder that cannot go now, as with a file held open on Windows, is left for `sweep`. */
+  private discard(folder: string) {
+    return fs
+      .rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      .catch((error) => console.warn('An account folder could not be removed', String(error)));
   }
   private missing() {
     return Error(t('このアカウントはもうありません。', 'This account is no longer there.'));

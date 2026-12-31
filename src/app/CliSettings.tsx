@@ -66,6 +66,8 @@ const store = {
    */
   pressed: new Map<AgentId, { task: ProviderTask; account?: string }>(),
   results: new Map<AgentId, Result>(),
+  /** How many times the host told of a change: an answer asked for before one is older. */
+  told: 0,
   /** How many lists are on the screen, and where a failure goes when none is. */
   mounted: 0,
   report: undefined as ((error: unknown) => void) | undefined,
@@ -84,12 +86,21 @@ function take(list: Provider[]) {
   store.list = list;
   for (const cli of list) if (!cli.task && !store.pressed.has(cli.id)) store.rest.set(cli.id, cli);
 }
+/**
+ * Takes the host's answer to something asked when it had told of `asked` changes.
+ * The host tells every window of a change before it answers the one that made it, so
+ * an answer that comes after a telling has nothing newer, and may be older.
+ */
+function answered(asked: number, list: Provider[]) {
+  if (store.told === asked) take(list);
+}
 // An installation or an update another window started, or one that ended.
 hostEvents.onEvent((event) => {
   if (event.type !== 'providers') return;
   // What this window said of a CLI is over once another window works on it.
   for (const cli of event.providers)
     if (cli.task && !store.pressed.has(cli.id)) store.results.delete(cli.id);
+  store.told++;
   take(event.providers);
   changed();
 });
@@ -98,6 +109,7 @@ function work(cli: Provider, task: ProviderTask, account?: string) {
   store.pressed.set(cli.id, { task, ...(account && { account }) });
   store.results.delete(cli.id);
   changed();
+  const asked = store.told;
   void tasks[task](cli.id, account)
     .then(
       (list) => {
@@ -105,7 +117,10 @@ function work(cli: Provider, task: ProviderTask, account?: string) {
         const outcome = task === 'update' ? updateOutcome(cli, after) : undefined;
         if (outcome) store.results.set(cli.id, { outcome });
         store.pressed.delete(cli.id);
-        take(list);
+        // What was told while the task ran was taken with the task still pressed here:
+        // the CLI's row at rest is the latest list's.
+        if (store.told === asked) take(list);
+        else if (store.list) take(store.list);
       },
       (error: unknown) => {
         const text = errorText(error);
@@ -129,11 +144,13 @@ function change(id: AgentId, action: () => Promise<Provider[]>, removed?: string
   if (removed) store.pressed.set(id, { task: 'signOut', account: removed });
   store.results.delete(id);
   changed();
+  const asked = store.told;
   return action()
     .then(
       (list) => {
         if (removed) store.pressed.delete(id);
-        take(list);
+        if (store.told === asked) take(list);
+        else if (store.list) take(store.list);
         return true;
       },
       (error: unknown) => {
@@ -173,9 +190,10 @@ export function useCliFailures(report: (error: unknown) => void) {
 
 /** A sign-in waits for the person in their browser: they may give it up here. */
 function stop(id: AgentId) {
+  const asked = store.told;
   void host.stopProviderSignIn(id).then(
     (list) => {
-      take(list);
+      answered(asked, list);
       changed();
     },
     () => {
@@ -249,6 +267,8 @@ interface Naming {
   cli: AgentId;
   account?: string;
   name: string;
+  /** Why the name was not taken, said under its field. */
+  error?: string;
 }
 
 /** The field an account is named in, in the place of the row it names. */
@@ -313,15 +333,19 @@ export function CliSettings() {
   useSyncExternalStore(subscribe, () => store.revision);
   const [unread, setUnread] = useState(false);
   const [naming, setNaming] = useState<Naming>();
-  const [saving, setSaving] = useState(false);
+  // The name being saved: a field opened elsewhere meanwhile is the person's to type in.
+  const [saving, setSaving] = useState<Naming>();
+  const shown = useRef(naming);
+  shown.current = naming;
   useEffect(() => {
     store.mounted++;
     let live = true;
+    const asked = store.told;
     void host.providers().then(
       (list) => {
         if (!live) return;
         setUnread(false);
-        take(list);
+        answered(asked, list);
         changed();
       },
       () => live && setUnread(true),
@@ -351,23 +375,43 @@ export function CliSettings() {
     );
   const named = () => {
     if (!naming) return;
-    const { cli, account, name } = naming;
-    setSaving(true);
-    void change(cli, () =>
-      account ? host.renameProviderAccount(cli, account, name) : host.addProviderAccount(cli, name),
+    const asked = naming;
+    const { cli, account, name } = asked;
+    setSaving(asked);
+    const told = store.told;
+    void (
+      account ? host.renameProviderAccount(cli, account, name) : host.addProviderAccount(cli, name)
     )
-      // A name that was not taken stays in the field, under what was wrong with it.
-      .then((done) => done && setNaming(undefined))
-      .finally(() => setSaving(false));
+      .then(
+        (list) => {
+          answered(told, list);
+          // A field opened elsewhere meanwhile stays open.
+          if (shown.current === asked) setNaming(undefined);
+        },
+        (error: unknown) => {
+          const text = errorText(error);
+          // A name that was not taken stays in the field, over what was wrong with it,
+          // which is said whatever else the CLI is doing. With its field gone, its row says it.
+          if (shown.current === asked) setNaming({ ...asked, error: text });
+          else store.results.set(cli, { error: text });
+        },
+      )
+      .finally(() => {
+        setSaving((now) => (now === asked ? undefined : now));
+        changed();
+      });
   };
   const form = naming && (
-    <NameForm
-      naming={naming}
-      busy={saving}
-      onName={(name) => setNaming({ ...naming, name })}
-      onSubmit={named}
-      onCancel={() => setNaming(undefined)}
-    />
+    <>
+      <NameForm
+        naming={naming}
+        busy={saving === naming}
+        onName={(name) => setNaming({ cli: naming.cli, account: naming.account, name })}
+        onSubmit={named}
+        onCancel={() => setNaming(undefined)}
+      />
+      {naming.error && <ErrorMessage text={naming.error} />}
+    </>
   );
   // Every row ends where ⋯ is, so the buttons of a CLI that has none stand under the others'.
   const several = list.some((cli) => takesAccounts(cli.id));

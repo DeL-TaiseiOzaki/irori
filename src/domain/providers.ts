@@ -30,6 +30,11 @@ export interface Provider {
   taskAccount?: string;
   /** The further accounts the person added, for a CLI that takes several. */
   accounts?: ProviderAccount[];
+  /**
+   * This device's list of further accounts could not be read: that none is listed
+   * here does not say the CLI has none.
+   */
+  accountsUnread?: true;
 }
 
 /**

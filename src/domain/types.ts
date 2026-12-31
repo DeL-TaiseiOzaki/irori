@@ -1217,7 +1217,7 @@ export interface HostAPI {
    * typed as `/name` (ADR 039). Read from the CLI, never generating text; empty
    * for a CLI that lists none.
    */
-  agentCommands(scopeId: string, agent: AgentId): Promise<AgentCommand[]>;
+  agentCommands(scopeId: string, agent: AgentId, account?: string): Promise<AgentCommand[]>;
   /**
    * The owner's conversations (a vault's or the irori agent's), pinned first, then
    * by last update. `workspaceId` picks the irori agent's history of that workspace;

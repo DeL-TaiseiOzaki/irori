@@ -68,6 +68,8 @@ const nativePoint = z.object({
   access: z.enum(agentAccessModes),
   /** The further account whose folder holds the session (ADR 115). */
   account: accountId.optional(),
+  /** At this point the session had not been shown to have heard the conversation. */
+  untold: z.literal(true).optional(),
   handle: z.string().min(1).max(4096),
   at: z.string().min(1).max(400),
 });
@@ -238,6 +240,7 @@ const branchFrom = (point: NativePoint): NativeSession => ({
   access: point.access,
   root: point.root,
   ...(point.account && { account: point.account }),
+  ...(point.untold && { untold: true as const }),
   branch: { at: point.at },
 });
 /** A copy's title: the original's, marked. */
@@ -977,14 +980,16 @@ export class ConversationStore {
     }
   }
 
-  summary(meta: ConversationMeta): ConversationSummary {
+  summary(meta: ConversationMeta, deviceId?: string): ConversationSummary {
     const state = this.states.get(meta.id);
+    const account = deviceId && meta.accounts?.[deviceId];
     return {
       id: meta.id,
       ...(meta.centerId && { centerId: meta.centerId }),
       agent: meta.agent,
       model: meta.model,
       ...(meta.effort && { effort: meta.effort }),
+      ...(account && { account }),
       title: meta.title,
       ...(meta.request && { request: meta.request }),
       createdAt: meta.createdAt,
@@ -1019,6 +1024,7 @@ export class ConversationStore {
     await this.init();
     await this.scan();
     const rows: ConversationSummary[] = [];
+    const deviceId = await this.device.id();
     // One after another: a long history is not opened all at once.
     for (const meta of [...this.metas.values()].filter(
       (meta) => meta.owner.id === owner && this.inWorkspace(meta.id, workspace),
@@ -1027,7 +1033,7 @@ export class ConversationStore {
         this.states.get(meta.id)?.active || this.settled.has(meta.id)
           ? undefined
           : await this.failure(meta.id).catch(() => undefined);
-      rows.push({ ...this.summary(meta), ...(failed && { failed }) });
+      rows.push({ ...this.summary(meta, deviceId), ...(failed && { failed }) });
     }
     rows.sort(
       (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt),

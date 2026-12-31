@@ -11,7 +11,13 @@ import { hostArguments } from '../src/domain/host-requests';
 import { messageInput } from '../src/domain/conversation';
 import { accountLimit, accountNamesOf, ownAccount } from '../src/domain/providers';
 import type { AgentEvent, StartRun } from '../src/domain/types';
-import { conversationMetas, deviceId } from './fixtures/conversations';
+import {
+  conversationFile,
+  conversationLines,
+  conversationMetas,
+  deviceId,
+  sessionsOf,
+} from './fixtures/conversations';
 
 const posix = { skip: process.platform === 'win32' && 'POSIX protocol fixture executable' };
 
@@ -85,23 +91,91 @@ test('removing an account removes its folder, and a list that cannot be read is 
   const kept = await accounts.add('codex', 'Kept');
   await writeFile(path.join(accounts.folder(work.id), 'auth.json'), '{}');
   await assert.rejects(accounts.remove('claude', work.id), /もうありません|no longer/);
-  await accounts.remove('codex', work.id);
+  assert.equal(accounts.known(work.id), true);
+  // Asked for as it is removed, it names no folder, and none is made for it again.
+  const [, asked] = await Promise.all([
+    accounts.remove('codex', work.id),
+    accounts.env('codex', work.id),
+  ]);
+  assert.deepEqual(asked, {});
   assert.equal(existsSync(accounts.folder(work.id)), false);
   assert.equal(existsSync(accounts.folder(kept.id)), true);
+  assert.equal(accounts.known(work.id), false);
   assert.deepEqual(
     (await accounts.of('codex')).map((account) => account.id),
     [kept.id],
+  );
+  // The list names it as removed until its folder is seen gone, whatever else is written meanwhile.
+  const file = path.join(base, 'cli-accounts.json');
+  const listed = async () => JSON.parse(await readFile(file, 'utf8'));
+  await accounts.rename('codex', kept.id, 'Kept on');
+  assert.deepEqual((await listed()).removed, [work.id]);
+  // A folder that could not go then, as one a program held a file open in, or one the
+  // CLI wrote again as its account went, goes when irori next starts.
+  await mkdir(accounts.folder(work.id));
+  await writeFile(path.join(accounts.folder(work.id), 'auth.json'), '{}');
+  // A folder the list does not know is not irori's to remove: it may be an account's
+  // whose list was lost. Nor is what is no account's folder by its name.
+  const unknown = path.join(base, 'cli-accounts', '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11');
+  const other = path.join(base, 'cli-accounts', 'notes');
+  await mkdir(unknown);
+  await writeFile(path.join(unknown, 'auth.json'), '{}');
+  await mkdir(other);
+  await accounts.sweep();
+  assert.equal(existsSync(accounts.folder(work.id)), false);
+  assert.equal(existsSync(unknown), true);
+  assert.equal(existsSync(other), true);
+  assert.equal(existsSync(accounts.folder(kept.id)), true);
+  assert.equal('removed' in (await listed()), false);
+  assert.deepEqual(
+    (await accounts.of('codex')).map((account) => [account.id, account.name]),
+    [[kept.id, 'Kept on']],
   );
   // What is not an account's id names no folder: nothing outside irori's own is reached.
   assert.throws(() => accounts.folder('../elsewhere'));
   await assert.rejects(accounts.remove('codex', '../elsewhere'));
   // A list that cannot be read is not taken for an empty one: its folders hold sign-ins.
-  const file = path.join(base, 'cli-accounts.json');
   await writeFile(file, '{"schemaVersion":2}');
   await assert.rejects(accounts.of('codex'), /cli-accounts\.json/);
   await assert.rejects(accounts.add('codex', 'New'), /cli-accounts\.json/);
   assert.equal(await readFile(file, 'utf8'), '{"schemaVersion":2}');
   assert.equal(existsSync(accounts.folder(kept.id)), true);
+  // Nor is anything swept by it.
+  await assert.rejects(accounts.sweep(), /cli-accounts\.json/);
+  assert.equal(existsSync(unknown), true);
+  assert.equal(existsSync(accounts.folder(kept.id)), true);
+  // What is no JSON at all is said the same way, with the file's name.
+  await writeFile(file, '{"schemaVersion":1,"accou');
+  await assert.rejects(accounts.of('codex'), /cli-accounts\.json/);
+  await assert.rejects(accounts.rename('codex', kept.id, 'Other'), /cli-accounts\.json/);
+  // A list that is gone, as one taken away to be mended, and begun again by adding an
+  // account: the folders it does not know stay, with their sign-ins.
+  await rm(file);
+  await accounts.sweep();
+  const begun = await accounts.add('codex', 'New');
+  await accounts.sweep();
+  assert.equal(existsSync(unknown), true);
+  assert.equal(existsSync(accounts.folder(kept.id)), true);
+  assert.equal(existsSync(accounts.folder(begun.id)), true);
+  // An id a mended list names both as an account and as removed is an account.
+  await writeFile(
+    file,
+    JSON.stringify({
+      schemaVersion: 1,
+      accounts: [{ id: begun.id, agent: 'codex', name: 'New' }],
+      removed: [begun.id],
+    }),
+  );
+  await accounts.sweep();
+  assert.equal(existsSync(accounts.folder(begun.id)), true);
+  assert.deepEqual(
+    (await accounts.of('codex')).map((account) => account.id),
+    [begun.id],
+  );
+  // A device that has had no account has nothing to sweep, and is given no list.
+  const none = path.join(base, 'fresh');
+  await new CliAccounts(none).sweep();
+  assert.equal(existsSync(path.join(none, 'cli-accounts.json')), false);
 });
 
 test('a window names an account by irori’s id for it, or the CLI’s own', () => {
@@ -149,15 +223,30 @@ test('a window names an account by irori’s id for it, or the CLI’s own', () 
 // notes the configuration folder it was started with beside each request.
 const codexFixture = `#!/usr/bin/env node
 const fs = require('node:fs');
+if (process.argv.includes('--version')) { console.log('codex-cli 0.0.0'); process.exit(0); }
+const home = process.env.CODEX_HOME || '';
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const m = JSON.parse(line);
   if (!m.method || m.id === undefined) return;
-  fs.appendFileSync('protocol.jsonl', JSON.stringify({...m, home: process.env.CODEX_HOME || ''}) + '\\n');
   const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+  const turn = m.method === 'turn/start' || m.method === 'review/start';
+  // What a conversation asks is noted in its folder; a list is asked from elsewhere.
+  if (turn || m.method.startsWith('thread/'))
+    fs.appendFileSync('protocol.jsonl', JSON.stringify({...m, home}) + '\\n');
+  // A request that is these words alone is not taken; told again later, they are material.
+  if (m.method === 'turn/start' && m.params.input.at(-1).text.endsWith('Lost on the way')) {
+    send({id:m.id,error:{code:-32000,message:'not taken'}});
+    return;
+  }
+  // One that ends with these is taken, and nothing comes of it until it is stopped.
+  const waits = m.method === 'turn/start' && m.params.input.at(-1).text.endsWith('Wait for me');
   const result = m.method.startsWith('thread/') ? {thread:{id:m.params.threadId || 'fixture-native-' + Date.now()}}
-    : m.method === 'turn/start' ? {turn:{id:'fixture-turn'}} : {};
+    : turn ? {turn:{id:'fixture-turn-' + Date.now()}}
+    : m.method === 'model/list' ? {data:[{id: home ? 'gpt-of-the-account' : 'gpt-own'}]}
+    : m.method === 'skills/list' ? {data:[{skills:[{name: home ? 'account-skill' : 'own-skill', description:'', path:'/skills/SKILL.md'}]}]}
+    : {};
   send({id:m.id,result});
-  if (m.method === 'turn/start') {
+  if (turn && !waits) {
     send({method:'item/agentMessage/delta',params:{delta:'Done.'}});
     send({method:'turn/completed',params:{turn:{status:'completed'}}});
   }
@@ -167,9 +256,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 async function codex(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori account runs '));
   const oldPath = process.env.PATH;
+  // The CLI's own account is the one with no folder named, whatever this shell names.
+  const named = {
+    CODEX_HOME: process.env.CODEX_HOME,
+    CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+  };
+  delete process.env.CODEX_HOME;
+  delete process.env.CLAUDE_CONFIG_DIR;
   t.after(async () => {
     if (oldPath === undefined) delete process.env.PATH;
     else process.env.PATH = oldPath;
+    for (const [name, value] of Object.entries(named))
+      if (value !== undefined) process.env[name] = value;
     await rm(base, { recursive: true, force: true });
   });
   const bin = path.join(base, 'bin');
@@ -205,11 +303,23 @@ async function codex(t: TestContext) {
     (await readFile(path.join(root, 'protocol.jsonl'), 'utf8'))
       .trim()
       .split('\n')
-      .map((line) => JSON.parse(line) as { method: string; home: string; params: any })
-      .filter((m) => m.method.startsWith('thread/') || m.method === 'turn/start');
+      .map((line) => JSON.parse(line) as { method: string; home: string; params: any });
   const said = (list: AgentEvent[]) =>
     list.filter((e) => e.type === 'status' && e.role !== 'user').map((e) => e.text);
-  return { base, files, space, vault, service, events, run, asked, said };
+  /** A service that reads the device's files afresh, as irori does when it starts again. */
+  function restarted() {
+    let ended: (() => void) | undefined;
+    const again = new AgentService(files, (event) => event.type === 'done' && ended?.());
+    const run = async (input: Partial<StartRun> = {}) => {
+      const completed = new Promise<void>((resolve) => {
+        ended = resolve;
+      });
+      again.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'Fixture', ...input });
+      await completed;
+    };
+    return { service: again, run };
+  }
+  return { base, files, space, vault, service, events, run, asked, said, restarted };
 }
 
 test(
@@ -228,6 +338,8 @@ test(
         ['turn/start', ''],
       ],
     );
+    const device = await deviceId(files.dataDir);
+    const own = (await conversationMetas(files.dataDir))[0].native[device];
     const view = () => service.conversation(space.scopeId, 'codex');
     assert.equal('account' in (await view()), false);
     assert.equal(service.runningWith('codex'), false);
@@ -249,10 +361,16 @@ test(
     );
     assert.match(JSON.stringify(second[1].params), /First question/);
     assert.equal((await view()).account, work.id);
-    const device = await deviceId(files.dataDir);
+    // The list of conversations says it too, for a window that has not read this one again.
+    const listed = async () =>
+      (await service.conversationList(space.scopeId)).map((row) => 'account' in row && row.account);
+    assert.deepEqual(await listed(), [work.id]);
     const [meta] = await conversationMetas(files.dataDir);
     assert.deepEqual(meta.accounts, { [device]: work.id });
     assert.equal(meta.native[device].account, work.id);
+    // The account is part of where a session is.
+    assert.notEqual(meta.native[device].root, own.root);
+    assert.equal('untold' in meta.native[device], false);
 
     // An instruction that names none keeps the conversation's, and goes on in its session.
     assert.deepEqual(said(await run({ prompt: 'Third question' })), []);
@@ -275,7 +393,10 @@ test(
       ],
     );
     assert.equal('account' in (await view()), false);
-    assert.equal('accounts' in (await conversationMetas(files.dataDir))[0], false);
+    const backed = (await conversationMetas(files.dataDir))[0];
+    assert.equal('accounts' in backed, false);
+    assert.deepEqual(await listed(), [false]);
+    assert.equal(backed.native[device].root, own.root);
 
     // An account since removed is the CLI's own: the conversation goes on there.
     await run({ prompt: 'Fifth question', account: work.id });
@@ -292,46 +413,355 @@ test(
   },
 );
 
+test('another device’s account is not this one’s', { ...posix, timeout: 30000 }, async (t) => {
+  const { files, space, service, run, asked } = await codex(t);
+  const work = await service.accounts.add('codex', 'Work');
+  await run({ account: work.id });
+  const here = await deviceId(files.dataDir);
+  // The same conversation read by another device, which has no such account.
+  const there = '0b0f6a4e-3f0f-4c56-9d0c-3c1c8f0a7b21';
+  await writeFile(
+    path.join(files.dataDir, 'device.json'),
+    JSON.stringify({ schemaVersion: 1, id: there }),
+  );
+  const elsewhere = new AgentService(files, () => {});
+  assert.equal('account' in (await elsewhere.conversation(space.scopeId, 'codex')), false);
+  let ended!: () => void;
+  const completed = new Promise<void>((resolve) => {
+    ended = resolve;
+  });
+  const other = new AgentService(files, (event) => event.type === 'done' && ended());
+  other.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'From the other device' });
+  await completed;
+  assert.equal((await asked()).at(-1)?.home, '');
+  // The first device's choice stays its own.
+  const [meta] = await conversationMetas(files.dataDir);
+  assert.deepEqual(meta.accounts, { [here]: work.id });
+  await writeFile(
+    path.join(files.dataDir, 'device.json'),
+    JSON.stringify({ schemaVersion: 1, id: here }),
+  );
+  assert.equal((await service.conversation(space.scopeId, 'codex')).account, work.id);
+});
+
 test(
-  'another device’s account is not this one’s, and a copy keeps its conversation’s',
+  'a copy and a rewind go on with the conversation’s account, in its folder',
   { ...posix, timeout: 30000 },
   async (t) => {
-    const { files, space, service, run, asked } = await codex(t);
+    const { space, service, events, run, asked } = await codex(t);
     const work = await service.accounts.add('codex', 'Work');
-    await run({ account: work.id });
-    const here = await deviceId(files.dataDir);
-    // The same conversation read by another device, which has no such account.
-    const there = '0b0f6a4e-3f0f-4c56-9d0c-3c1c8f0a7b21';
-    await writeFile(
-      path.join(files.dataDir, 'device.json'),
-      JSON.stringify({ schemaVersion: 1, id: there }),
+    const folder = service.accounts.folder(work.id);
+    await run({ prompt: 'First question', account: work.id });
+    await run({ prompt: 'Second question' });
+    const id = events.find((event) => event.conversationId)!.conversationId!;
+    const firstEnd = events.find((event) => event.type === 'done')!;
+    const copy = await service.fork(space.scopeId, id, firstEnd.id!);
+    assert.equal((await service.conversation(space.scopeId, 'codex', copy)).account, work.id);
+    await run({ prompt: 'In the copy', conversationId: copy });
+    // From the point of the session it was copied at, which is in the account's folder.
+    assert.deepEqual(
+      (await asked()).slice(-2).map((m) => [m.method, m.home]),
+      [
+        ['thread/fork', folder],
+        ['turn/start', folder],
+      ],
     );
-    const elsewhere = new AgentService(files, () => {});
-    assert.equal('account' in (await elsewhere.conversation(space.scopeId, 'codex')), false);
-    let ended!: () => void;
-    const completed = new Promise<void>((resolve) => {
-      ended = resolve;
-    });
-    const other = new AgentService(files, (event) => event.type === 'done' && ended());
-    other.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'From the other device' });
-    await completed;
-    assert.equal((await asked()).at(-1)?.home, '');
-    // The first device's choice stays its own.
-    const [meta] = await conversationMetas(files.dataDir);
-    assert.deepEqual(meta.accounts, { [here]: work.id });
-    await writeFile(
-      path.join(files.dataDir, 'device.json'),
-      JSON.stringify({ schemaVersion: 1, id: here }),
+    const second = (await service.conversation(space.scopeId, 'codex', id)).events.find(
+      (event) => event.role === 'user' && event.text === 'Second question',
+    )!;
+    await service.rewind(space.scopeId, id, second.id!);
+    await run({ prompt: 'Second question, again', conversationId: id });
+    assert.deepEqual(
+      (await asked()).slice(-2).map((m) => [m.method, m.home]),
+      [
+        ['thread/fork', folder],
+        ['turn/start', folder],
+      ],
     );
-    assert.equal((await service.conversation(space.scopeId, 'codex')).account, work.id);
+    assert.equal((await service.conversation(space.scopeId, 'codex', id)).account, work.id);
   },
 );
 
 test(
-  'a task handed to a vault’s agent takes the account of the run that hands it',
+  'a session that began with a CLI’s own command, or never got its first request, is told the conversation with the next',
   { ...posix, timeout: 30000 },
   async (t) => {
-    const { vault, service, asked, events } = await codex(t);
+    const { files, space, service, events, run, asked, said } = await codex(t);
+    const work = await service.accounts.add('codex', 'Work');
+    const folder = service.accounts.folder(work.id);
+    await run({ prompt: 'First question' });
+    const id = events.find((event) => event.conversationId)!.conversationId!;
+    const device = await deviceId(files.dataDir);
+    const native = async () => (await conversationMetas(files.dataDir))[0].native[device];
+    // The account changes with a command, which goes alone: the new session has heard nothing.
+    const command = await run({ prompt: '/review the notes', account: work.id });
+    assert.deepEqual(said(command), ['アカウントが変わったため、新しいセッションで続けます。']);
+    assert.deepEqual(
+      (await asked()).slice(-2).map((m) => [m.method, m.home]),
+      [
+        ['thread/start', folder],
+        ['review/start', folder],
+      ],
+    );
+    assert.equal((await native()).untold, true);
+    // The next request tells it, in the session the command began.
+    const next = await run({ prompt: 'Second question' });
+    assert.deepEqual(said(next), ['これまでの会話を新しいセッションに渡しました。']);
+    const told = (await asked()).slice(-2);
+    assert.deepEqual(
+      told.map((m) => [m.method, m.home]),
+      [
+        ['thread/resume', folder],
+        ['turn/start', folder],
+      ],
+    );
+    assert.match(JSON.stringify(told[1].params), /First question/);
+    assert.equal('untold' in (await native()), false);
+    // Once.
+    assert.deepEqual(said(await run({ prompt: 'Third question' })), []);
+    assert.doesNotMatch(JSON.stringify((await asked()).at(-1)!.params), /First question/);
+    // Gone back to the point the command left, by editing what followed it, the session
+    // there has still heard nothing, and is told again. So is a copy made at that point.
+    const shown = async () => (await service.conversation(space.scopeId, 'codex', id)).events;
+    const reviewed = (await shown()).filter((event) => event.type === 'done')[1];
+    const copy = await service.fork(space.scopeId, id, reviewed.id!);
+    const second = (await shown()).find((event) => event.text === 'Second question')!;
+    await service.rewind(space.scopeId, id, second.id!);
+    assert.equal((await native()).untold, true);
+    const edited = await run({ prompt: 'Second question, edited', conversationId: id });
+    assert.deepEqual(said(edited), ['これまでの会話を新しいセッションに渡しました。']);
+    const branched = (await asked()).slice(-2);
+    assert.deepEqual(
+      branched.map((m) => [m.method, m.home]),
+      [
+        ['thread/fork', folder],
+        ['turn/start', folder],
+      ],
+    );
+    assert.match(JSON.stringify(branched[1].params), /First question/);
+    assert.equal('untold' in (await native()), false);
+    const copied = await run({ prompt: 'In the copy', conversationId: copy });
+    assert.deepEqual(said(copied), ['これまでの会話を新しいセッションに渡しました。']);
+    assert.match(JSON.stringify((await asked()).at(-1)!.params), /First question/);
+    // The original is the latest again for what follows.
+    await run({ prompt: 'Third question, again', conversationId: id });
+
+    // A request that told a new session the conversation and never reached it: the
+    // session is kept, and is told again.
+    const lost = await run({ prompt: 'Lost on the way', account: ownAccount, conversationId: id });
+    assert.equal(lost.at(-1)?.outcome, 'failed');
+    assert.equal((await native()).untold, true);
+    const again = await run({ prompt: 'Fourth question', conversationId: id });
+    assert.deepEqual(said(again), ['これまでの会話を新しいセッションに渡しました。']);
+    const retold = (await asked()).slice(-2);
+    assert.deepEqual(
+      retold.map((m) => [m.method, m.home]),
+      [
+        ['thread/resume', ''],
+        ['turn/start', ''],
+      ],
+    );
+    assert.match(JSON.stringify(retold[1].params), /First question/);
+    assert.equal('untold' in (await native()), false);
+    // Codex has no command that empties its session: words that are Claude Code's for it
+    // begin a session that is told as after any other.
+    await run({ prompt: 'Fifth question', account: work.id, conversationId: id });
+    await run({ prompt: '/new', account: ownAccount, conversationId: id });
+    assert.equal((await native()).untold, true);
+  },
+);
+
+test(
+  'a conversation’s first request that never reached the CLI is told with the next',
+  { ...posix, timeout: 30000 },
+  async (t) => {
+    const { files, run, asked, said } = await codex(t);
+    const lost = await run({ prompt: 'Lost on the way' });
+    assert.equal(lost.at(-1)?.outcome, 'failed');
+    const device = await deviceId(files.dataDir);
+    const native = async () => (await conversationMetas(files.dataDir))[0].native[device];
+    assert.equal((await native()).untold, true);
+    const next = await run({ prompt: 'Second question' });
+    assert.deepEqual(said(next), ['これまでの会話を新しいセッションに渡しました。']);
+    const told = (await asked()).slice(-2);
+    assert.deepEqual(
+      told.map((m) => m.method),
+      ['thread/resume', 'turn/start'],
+    );
+    assert.match(JSON.stringify(told[1].params), /Lost on the way/);
+    assert.equal('untold' in (await native()), false);
+    // A first request that arrived is not told again, nor is a first command's turn.
+    assert.deepEqual(said(await run({ prompt: 'Third question' })), []);
+    assert.doesNotMatch(JSON.stringify((await asked()).at(-1)!.params), /Lost on the way/);
+  },
+);
+
+test(
+  'a turn stopped before the CLI showed anything has not told its session the conversation',
+  { ...posix, timeout: 30000 },
+  async (t) => {
+    const { files, space, service, run, asked, said } = await codex(t);
+    const work = await service.accounts.add('codex', 'Work');
+    await run({ prompt: 'First question' });
+    const device = await deviceId(files.dataDir);
+    const native = async () => (await conversationMetas(files.dataDir))[0].native[device];
+    // The other account's session is told the conversation with a request the person
+    // stops before anything came of it.
+    const stopped = run({ prompt: 'Wait for me', account: work.id });
+    for (let tries = 0; ; tries++) {
+      if ((await asked()).some((m) => m.method === 'turn/start' && m.home)) break;
+      assert.ok(tries < 400, 'the turn did not start');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    await service.cancel(space.scopeId);
+    assert.equal((await stopped).at(-1)?.outcome, 'cancelled');
+    assert.equal((await native()).untold, true);
+    // The next request goes on in that session and tells it, once.
+    const next = await run({ prompt: 'Second question' });
+    assert.deepEqual(said(next), ['これまでの会話を新しいセッションに渡しました。']);
+    const told = (await asked()).slice(-2);
+    assert.deepEqual(
+      told.map((m) => [m.method, m.home]),
+      [
+        ['thread/resume', service.accounts.folder(work.id)],
+        ['turn/start', service.accounts.folder(work.id)],
+      ],
+    );
+    assert.match(JSON.stringify(told[1].params), /First question/);
+    assert.equal('untold' in (await native()), false);
+    assert.deepEqual(said(await run({ prompt: 'Third question' })), []);
+  },
+);
+
+test(
+  'a conversation begun with a CLI’s own command is not told that command again',
+  { ...posix, timeout: 30000 },
+  async (t) => {
+    const { files, run, asked, said } = await codex(t);
+    await run({ prompt: '/review the notes' });
+    const device = await deviceId(files.dataDir);
+    assert.equal('untold' in (await conversationMetas(files.dataDir))[0].native[device], false);
+    assert.deepEqual(said(await run({ prompt: 'Second question' })), []);
+    assert.doesNotMatch(JSON.stringify((await asked()).at(-1)!.params), /review the notes/);
+  },
+);
+
+test(
+  'a session of a further account is not taken for the CLI’s own after a version that knows no accounts kept the conversation',
+  { ...posix, timeout: 30000 },
+  async (t) => {
+    const { files, service, run, asked, restarted } = await codex(t);
+    const work = await service.accounts.add('codex', 'Work');
+    await run({ prompt: 'First question', account: work.id });
+    const device = await deviceId(files.dataDir);
+    const [meta] = await conversationMetas(files.dataDir);
+    // Such a version writes a session back without what it does not know of it.
+    const file = conversationFile(sessionsOf(files.dataDir), meta.id);
+    const [head, ...rest] = await conversationLines(file);
+    const header = JSON.parse(head);
+    assert.equal(header.native[device].account, work.id);
+    delete header.native[device].account;
+    await writeFile(file, [JSON.stringify(header), ...rest].join('\n') + '\n');
+    // Chosen back to the CLI's own, the conversation begins a session there: the kept
+    // one is in the account's folder, which where it is still says.
+    await restarted().run({ prompt: 'Second question', account: ownAccount });
+    assert.deepEqual(
+      (await asked()).slice(-2).map((m) => [m.method, m.home]),
+      [
+        ['thread/start', ''],
+        ['turn/start', ''],
+      ],
+    );
+  },
+);
+
+test(
+  'no run starts with an account that is being signed out of or removed',
+  { ...posix, timeout: 30000 },
+  async (t) => {
+    const { space, service, run, asked } = await codex(t);
+    const work = await service.accounts.add('codex', 'Work');
+    await run({ prompt: 'First question' });
+    service.accountHeld = (agent, account) => agent === 'codex' && account === work.id;
+    await assert.rejects(
+      service.startAccepted({
+        scopeId: space.scopeId,
+        agent: 'codex',
+        prompt: 'Second question',
+        account: work.id,
+      }),
+      /ログアウトまたはアカウントの削除|signed out of, or its account removed/,
+    );
+    // Nothing was asked of the CLI, and the conversation keeps the account it had.
+    assert.equal((await asked()).length, 2);
+    assert.equal('account' in (await service.conversation(space.scopeId, 'codex')), false);
+    // Its other accounts run meanwhile.
+    await run({ prompt: 'Second question' });
+    assert.equal((await asked()).at(-1)?.home, '');
+    service.accountHeld = undefined;
+    await run({ prompt: 'Third question', account: work.id });
+    assert.equal((await asked()).at(-1)?.home, service.accounts.folder(work.id));
+    // Named while its removal goes on, when its folder is already gone, it is still
+    // refused: the instruction is not moved to the CLI's own account.
+    const before = (await asked()).length;
+    service.accountHeld = (agent, account) => agent === 'codex' && account === work.id;
+    await service.accounts.remove('codex', work.id);
+    await assert.rejects(
+      service.startAccepted({
+        scopeId: space.scopeId,
+        agent: 'codex',
+        prompt: 'Fourth question',
+        account: work.id,
+      }),
+      /ログアウトまたはアカウントの削除|signed out of, or its account removed/,
+    );
+    // So is one that names none, in a conversation that has that account.
+    await assert.rejects(
+      service.startAccepted({ scopeId: space.scopeId, agent: 'codex', prompt: 'Fourth question' }),
+      /ログアウトまたはアカウントの削除|signed out of, or its account removed/,
+    );
+    assert.equal((await asked()).length, before);
+    // Once it is gone, the conversation goes on with the CLI's own.
+    service.accountHeld = undefined;
+    await run({ prompt: 'Fourth question' });
+    assert.equal((await asked()).at(-1)?.home, '');
+  },
+);
+
+test(
+  'a further account has its own models and its own skills, asked for with its folder',
+  { ...posix, timeout: 30000 },
+  async (t) => {
+    const { space, service } = await codex(t);
+    const work = await service.accounts.add('codex', 'Work');
+    const ids = async (account?: string) =>
+      (await service.models('codex', account)).models.map((model) => model.id);
+    assert.deepEqual(await ids(), ['gpt-own']);
+    assert.deepEqual(await ids(work.id), ['gpt-of-the-account']);
+    // One this device does not have is the CLI's own.
+    assert.deepEqual(await ids('6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11'), ['gpt-own']);
+    const skills = async (account?: string) =>
+      (await service.commands(space.scopeId, 'codex', account))
+        .filter((command) => command.skill)
+        .map((command) => command.name);
+    assert.deepEqual(await skills(), ['own-skill']);
+    assert.deepEqual(await skills(work.id), ['account-skill']);
+    assert.deepEqual(await skills(ownAccount), ['own-skill']);
+    const id = work.id;
+    assert.equal(hostArguments.agentCommands.safeParse([space.scopeId, 'codex']).success, true);
+    assert.equal(hostArguments.agentCommands.safeParse([space.scopeId, 'codex', id]).success, true);
+    assert.equal(
+      hostArguments.agentCommands.safeParse([space.scopeId, 'codex', '../x']).success,
+      false,
+    );
+  },
+);
+
+test(
+  'a task handed to a vault’s agent names its account, and one that names none takes the CLI’s own',
+  { ...posix, timeout: 30000 },
+  async (t) => {
+    const { vault, service, asked } = await codex(t);
     const work = await service.accounts.add('codex', 'Work');
     const other = await vault('Other');
     const handed = await service.startHanded(
@@ -344,11 +774,6 @@ test(
       },
       {},
     );
-    // While it runs, the account is in use: signing it out or removing it waits.
-    assert.equal(
-      service.runningWith('codex', work.id) || events.some((e) => e.type === 'done'),
-      true,
-    );
     await handed.result;
     assert.deepEqual(
       (await asked(other.root)).map((m) => [m.method, m.home]),
@@ -358,7 +783,7 @@ test(
       ],
     );
     assert.equal(service.runningWith('codex', work.id), false);
-    // One handed by a run on the CLI's own account takes the CLI's own, whatever its vault's last took.
+    // One handed by a run on the CLI's own account takes the CLI's own.
     const again = await service.startHanded(
       {
         scopeId: other.scopeId,

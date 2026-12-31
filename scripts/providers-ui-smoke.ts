@@ -1,6 +1,6 @@
 import { _electron as electron, expect } from '@playwright/test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -46,7 +46,8 @@ esac
 /**
  * Codex's commands for its account: signed in while a file is there, in the folder
  * `CODEX_HOME` names when it names one. Its sign-in prints what a vendor's would,
- * waits while `codex-wait` is there and fails while `codex-refuse` is.
+ * waits while `codex-wait` is there and fails while `codex-refuse` is. Started as the
+ * server a conversation talks to, it notes where and with which folder, and ends.
  */
 const codexAccount = `  "login status") [ -e "\${CODEX_HOME:-$HOME}/codex-account" ] ;;
   login) echo "Paste this code: secret-code-123"
@@ -54,6 +55,7 @@ const codexAccount = `  "login status") [ -e "\${CODEX_HOME:-$HOME}/codex-accoun
     while [ -e "$HOME/codex-wait" ]; do sleep 0.1; done
     touch "\${CODEX_HOME:-$HOME}/codex-account" ;;
   logout) rm -f "\${CODEX_HOME:-$HOME}/codex-account" ;;
+  app-server*) echo "$PWD|\${CODEX_HOME:-}" >> "$HOME/codex-started"; exit 64 ;;
 `;
 const installer = (name: string, body: string) => `#!/bin/sh
 set -e
@@ -329,6 +331,22 @@ try {
   await expect(choice.getByRole('menuitemradio', { name: '仕事用' })).toBeChecked();
   await page.screenshot({ path: 'test-results/irori-providers-conversation-account.png' });
   await page.keyboard.press('Escape');
+  await expect(settings).toHaveAccessibleName(/アカウント: 仕事用/);
+  await expect(settings.locator('.composer-settings-account')).toHaveText('仕事用');
+  // An instruction starts the CLI in the vault with the account's folder named. The
+  // stand-in is no server: it notes how it was started and ends, which the column says.
+  await panel.getByRole('textbox', { name: 'エージェントへの指示' }).fill('アカウントで実行');
+  await panel.getByRole('button', { name: '送信', exact: true }).click();
+  const started = async () =>
+    (await readFile(path.join(home, 'codex-started'), 'utf8').catch(() => ''))
+      .split('\n')
+      .filter((line) => line && !line.startsWith(`${home}|`))
+      .map((line) => line.split('|')[1]);
+  await expect
+    .poll(started)
+    .toEqual([expect.stringMatching(/[\\/]cli-accounts[\\/][0-9a-f-]{36}$/)]);
+  // The run ends there, and the conversation keeps the account it took.
+  await expect(panel.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   await expect(settings).toHaveAccessibleName(/アカウント: 仕事用/);
   await expect(settings.locator('.composer-settings-account')).toHaveText('仕事用');
 
