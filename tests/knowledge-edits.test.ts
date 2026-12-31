@@ -162,6 +162,41 @@ test('A move whose note cannot take one of its records along says which one, and
   }
 });
 
+test('A folder moved while one of its records cannot be written says which one, and the folder is moved', async (t) => {
+  const { files, root, scopeId, knowledge, edits } = await fixture(t);
+  const text = 'Mine.\n';
+  for (const [name, damaged, notice] of [
+    [
+      'materials',
+      path.join(knowledge.directory, `index-${scopeId}.json`),
+      /^資料 ID を新しい場所に再接続できませんでした。$/,
+    ],
+    [
+      'places',
+      path.join(root, '.irori/notes.json'),
+      /^\.irori\/notes\.json のノートの場所を更新できませんでした。$/,
+    ],
+  ] as const) {
+    await mkdir(path.join(root, name));
+    await writeFile(path.join(root, name, 'note.md'), text);
+    await knowledge.capture({ scopeId, path: `${name}/note.md` });
+    await mkdir(path.dirname(damaged), { recursive: true });
+    const was = await readFile(damaged, 'utf8').catch(() => undefined);
+    // Cut off, as a full disk or a merge leaves one.
+    await writeFile(damaged, '{ "newNoteDirectory": ');
+    const moved = await edits.moveKnowledgeEntry(scopeId, name, `wiki/${name}`);
+    assert.match(moved.notice ?? '', notice, name);
+    assert.equal(await readFile(path.join(root, 'wiki', name, 'note.md'), 'utf8'), text, name);
+    // What could not be read is left as it was, for the person to put right.
+    assert.equal(await readFile(damaged, 'utf8'), '{ "newNoteDirectory": ', name);
+    await (was === undefined ? rm(damaged) : writeFile(damaged, was));
+  }
+  assert.deepEqual((await files.entries(scopeId, 'wiki')).map(({ name }) => name).sort(), [
+    'materials',
+    'places',
+  ]);
+});
+
 test('A deleted note is restored with its comments and the marks of the person’s lines, or says that others took their place', async (t) => {
   const { files, root, scopeId, authorship, edits, comment, comments } = await fixture(t);
   const text = 'Mine.\n\nAn agent wrote this.\n';
