@@ -10,7 +10,7 @@ import {
   queuedMessage,
 } from '../domain/conversation';
 import { t } from '../domain/i18n';
-import { writeLocalFile, writeLocalJson } from '../host/local-json';
+import { ifPresent, writeLocalFile, writeLocalJson } from '../host/local-json';
 import {
   dataSessionsFolder,
   deviceState,
@@ -226,9 +226,9 @@ async function migrate(
 }
 
 const uuidName = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** A regular file's bytes, or undefined when there is none. */
+/** A regular file's bytes, or undefined when there is none; one the disk does not give throws. */
 const ordinaryFile = async (file: string) =>
-  (await fs.lstat(file).catch(() => undefined))?.isFile() ? fs.readFile(file) : undefined;
+  (await ifPresent(fs.lstat(file)))?.isFile() ? fs.readFile(file) : undefined;
 
 /**
  * ADR 081: the conversations irori kept as folders in `<data>/conversations`
@@ -252,10 +252,7 @@ export async function moveConversationFolders(dataDir: string, folder: string) {
     const from = path.join(old, entry.name);
     const to = path.join(folder, `${entry.name}.jsonl`);
     try {
-      const moved = await fs.lstat(to).then(
-        () => true,
-        () => false,
-      );
+      const moved = await ifPresent(fs.lstat(to));
       // Anything but a conversation's folder was never one irori could read; a link goes as a link.
       if (entry.isDirectory() && uuidName.test(entry.name) && !moved) {
         const meta = await ordinaryFile(path.join(from, 'meta.json'));
