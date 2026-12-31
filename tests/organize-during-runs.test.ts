@@ -1,11 +1,15 @@
 // What moves or deletes a vault's files waits for the vault's agent, here for a vault on an
-// SSH host (tests/fixtures/remote-hosts.ts stands this machine in for the host).
+// SSH host (tests/fixtures/remote-hosts.ts stands this machine in for the host), and for a
+// folder being connected.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Entry } from '../src/domain/types';
+import type { CloudConnection, Document, Entry, Space } from '../src/domain/types';
+import type { TrashedNote } from '../src/domain/note-operations';
+import { createVaultHost } from '../src/remote/host';
 import { farHost, hub, posixOnly, until } from './fixtures/remote-hosts';
 
 test(
@@ -111,5 +115,96 @@ test(
       await readFile(path.join(far.code, 'Knowledge_Base/guest.txt'), 'utf8'),
       'guest\n',
     );
+  },
+);
+
+test(
+  'nothing of a vault is moved, renamed, deleted or restored while a folder is being connected there',
+  posixOnly,
+  async (t) => {
+    const base = await mkdtemp(path.join(tmpdir(), 'irori organize connecting '));
+    // The host by itself, in this process and with no login: these guards are its own.
+    const host = await createVaultHost({
+      dataDir: path.join(base, 'host'),
+      emit: () => {},
+      ask: async () => false,
+    });
+    t.after(async () => {
+      await host.close();
+      await rm(base, { recursive: true, force: true, maxRetries: 5 });
+    });
+    const call = <T>(method: string, ...args: unknown[]) => host.call(method, args) as Promise<T>;
+    const vault = async (name: string, files: string[]) => {
+      for (const file of files) {
+        await mkdir(path.dirname(path.join(base, name, file)), { recursive: true });
+        await writeFile(path.join(base, name, file), '# Page\n');
+      }
+      return (await call<Space>('registerVault', path.join(base, name), name, null, null)).scopeId;
+    };
+    const kept = 'Knowledge_Base/kept.md';
+    const id = await vault('KB', [kept, 'Knowledge_Base/gone.md', '.agents/skills/draft/SKILL.md']);
+    const other = await vault('Other', ['Knowledge_Base/guest.md']);
+    const papers = path.join(base, 'papers');
+    await mkdir(papers);
+    await call('trashNote', await call<Document>('read', id, 'Knowledge_Base/gone.md'));
+    const [deleted] = await call<TrashedNote[]>('trashedNotes', id);
+    const note = await call<Document>('read', id, kept);
+    const names = async () =>
+      (
+        await Promise.all(
+          ['KB', 'Other'].map((name) => readdir(path.join(base, name), { recursive: true })),
+        )
+      )
+        .flat()
+        .filter((name) => name.endsWith('.md'))
+        .sort();
+    const before = await names();
+
+    const cases: [says: string, method: string, ...args: unknown[]][] = [
+      ['a rename in Knowledge', 'moveEntry', id, kept, 'Knowledge_Base/renamed.md'],
+      ['a rename in the Schema', 'moveEntry', id, '.agents/skills/draft', '.agents/skills/final'],
+      ["a layer's folder", 'saveVaultSettings', id, { folders: { contents: 'materials' } }],
+      ["a note's move from its title", 'moveNote', note, 'Knowledge_Base/moved.md', true],
+      ['a move into another vault', 'moveToVault', id, kept, other, 'Knowledge_Base'],
+      [
+        'a move from another vault',
+        'moveToVault',
+        other,
+        'Knowledge_Base/guest.md',
+        id,
+        'Knowledge_Base',
+      ],
+      ['a deletion in Knowledge', 'trashEntry', id, kept],
+      ['a deletion in the Schema', 'trashEntry', id, '.agents/skills/draft'],
+      ["a note's deletion", 'trashNote', note],
+      ['a restored note', 'restoreNote', id, deleted.id],
+    ];
+    // Asked in the turn that starts the connection, so it is being set up for all of them.
+    const connecting = call<CloudConnection>('addLocalFolder', {
+      scopeId: id,
+      path: papers,
+      contentsRoot: 'contents',
+      name: 'papers',
+    });
+    const asked = await Promise.allSettled(
+      cases.map(([, method, ...args]) => call(method, ...args)),
+    );
+    await connecting;
+    for (const [at, [says]] of cases.entries()) {
+      const result = asked[at];
+      assert.match(
+        result.status === 'rejected' ? String(result.reason) : 'done',
+        /接続の準備が終わってから/,
+        says,
+      );
+    }
+    assert.deepEqual(await names(), before);
+    // Connected, the folder holds them no more, and the note is still there to be restored.
+    await call('restoreNote', id, deleted.id);
+    await call('moveEntry', id, kept, 'Knowledge_Base/renamed.md');
+    assert.deepEqual((await readdir(path.join(base, 'KB', 'Knowledge_Base'))).sort(), [
+      'gone.md',
+      'renamed.md',
+    ]);
   },
 );

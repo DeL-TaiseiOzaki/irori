@@ -447,6 +447,24 @@ try {
   await expect(crumbs).toContainText('作業');
   await expect(renamed).toBeFocused();
   await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
+  // A note cut here and pasted into the other vault breaks its links there. When not all of
+  // the vault's notes could be looked through for them, none found is no reason not to ask.
+  await requests.answer({ vaultMoveLinks: { ok: true, value: { links: 0, incomplete: true } } });
+  await renamed.focus();
+  await page.keyboard.press('ControlOrMeta+X');
+  await expect(renamed).toHaveClass(/\bcut\b/);
+  await brainButton(page, spaces[1]).click();
+  await expect(page.locator('.brain-names strong')).toHaveText(spaces[1].name);
+  await renamed.focus();
+  await page.keyboard.press('ControlOrMeta+V');
+  const leaving = page.getByRole('dialog', { name: `${spaces[1].name} へ移動`, exact: true });
+  await expect(leaving).toContainText('リンクが切れる可能性があります');
+  await leaving.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await expect(leaving).toHaveCount(0);
+  expect(await requests.asked('moveToVault')).toBe(0);
+  expect(await exists(path.join(root, '作業.md'))).toBe(true);
+  await brainButton(page, spaces[0]).click();
+  await expect(page.locator('.brain-names strong')).toHaveText(spaces[0].name);
   // While the vault's agent runs, nothing it may be working on moves, goes or comes from
   // another vault; adding goes on (ADR 020, 071). The stand-in CLI runs on POSIX only.
   const starts = process.platform === 'win32' ? 0 : 1;
@@ -502,7 +520,7 @@ try {
   expect(errors).toEqual([]);
   await close(starts);
   console.log(
-    "Daily workflow UI smoke passed: a message that cannot be stored and its retry, one typed just before closing, the notes settings, a new note's folder and focus, a move with its picture, trash/restore, missing-image warning, preserved Markdown, today's note from the declared template, typing while a note is renamed twice, and moves and deletions that wait for the vault's agent.",
+    "Daily workflow UI smoke passed: a message that cannot be stored and its retry, one typed just before closing, the notes settings, a new note's folder and focus, a move with its picture, trash/restore, missing-image warning, preserved Markdown, today's note from the declared template, typing while a note is renamed twice, a move to another vault that asks when its links are not all known, and moves and deletions that wait for the vault's agent.",
   );
 } finally {
   if (app) await quit(app);

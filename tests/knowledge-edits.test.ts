@@ -208,3 +208,31 @@ test('A folder moved to another vault says how many files’ comments stayed beh
   const left = path.join(root, '.irori/comments/wiki/b.md.json');
   assert.match(await readFile(left, 'utf8'), /On b\.md\./);
 });
+
+test('The links a move to another vault would break are counted in the first 5,000 notes, and past them it says so', async (t) => {
+  const { files, scopeId, edits } = await fixture(t);
+  let count = 0;
+  // The vault's lists and texts stand in for thousands of files; the last note links to the moved one.
+  t.mock.method(files, 'entries', async () =>
+    Array.from({ length: count }, (_, at) => ({
+      name: `n${at}.md`,
+      path: `n${at}.md`,
+      directory: false,
+      layer: 'Knowledge_Base',
+      note: true,
+    })),
+  );
+  t.mock.method(files, 'read', async (_id: string, rel: string) => ({
+    scopeId,
+    path: rel,
+    text: rel === 'n4999.md' || rel === 'n5000.md' ? '[moved](n0.md)\n' : '',
+    hash: '',
+  }));
+  for (const [notes, expected] of [
+    [5000, { links: 1, incomplete: false }],
+    [5001, { links: 1, incomplete: true }],
+  ] as const) {
+    count = notes;
+    assert.deepEqual(await edits.vaultMoveLinks(scopeId, 'n0.md'), expected, `${notes} notes`);
+  }
+});
