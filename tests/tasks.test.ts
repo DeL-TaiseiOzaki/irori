@@ -511,6 +511,7 @@ async function desk(t: TestContext) {
     work,
     home,
     you,
+    yours,
     service,
     serve,
     events,
@@ -949,7 +950,7 @@ test(
   'sessions of a task centred on an SSH host take its copy in turn',
   fixtureOptions,
   async (t) => {
-    const { data, home, space, you, service, serve, events, run, sandbox } = await desk(t);
+    const { data, home, space, you, yours, service, serve, events, run, sandbox } = await desk(t);
     const workspace = randomUUID();
     const far = randomUUID();
     // The host as the irori agent meets it: it keeps the one copy of each Sandbox.
@@ -1120,8 +1121,19 @@ test(
     await asBefore(data, first);
     const before = await service.createTaskConversation(you.id, 'codex', first, workspace);
     assert.equal(outcome(await run(before, 'Join in', { scopeId: you.id, workspace })), 'failed');
-    // Asked of its own conversation alone, as when nothing listed it first.
+    // Asked of its own conversation alone, as when nothing listed it first. While where the
+    // workspaces are cannot be read, nobody knows what the folder is, and it is not written
+    // down as work done here.
     await asBefore(data, first);
+    const where = yours.workspaceWorkPath;
+    yours.workspaceWorkPath = async () => {
+      throw Error('The record cannot be read');
+    };
+    await assert.rejects(
+      service.createTaskConversation(you.id, 'codex', first, workspace),
+      /conversation it began with is gone|始めた会話が残っていない/,
+    );
+    yours.workspaceWorkPath = where;
     assert.equal(outcome(await run(first, 'Read on\nrun: cat late.md', centred)), 'completed');
     assert.equal(outcome(await run(before, 'Join in\nrun: cat more.md', centred)), 'completed');
     // Emptied on both sides, the folder is still the host's copy: a session with no centre
@@ -1609,8 +1621,12 @@ test(
       (await logs.read(asking)).lines.filter(
         (line) => line.type === 'run' && line.session.id === session,
       ).length;
-    // A folder that names none yet is logged as the conversation it began with says, for
-    // a session the person adds to the handed task too.
+    // A folder that names none yet is logged as the conversation it began with says: for
+    // an instruction the person gives that conversation, and for a session they add.
+    await left(({ log: _log, ...record }) => record);
+    assert.equal(outcome(await run(theirs, 'Say more')), 'completed');
+    assert.equal(await runs(theirs), 2);
+    assert.equal((await kept()).log, asking);
     await left(({ log: _log, ...record }) => record);
     const added = await service.createTaskConversation(space.scopeId, 'codex', theirs);
     assert.equal(outcome(await run(added, `Add\n${make('j.md')}`)), 'completed');
@@ -1628,6 +1644,11 @@ test(
     await left(({ log: _log, ...record }) => old(record));
     serve().startWorkCleanup();
     await until(async () => (await gone()).length > 0);
+    const [once] = await gone();
+    assert.ok(once.type === 'deleted');
+    assert.deepEqual([once.files, once.session], [['h.md', 'j.md', 'locked/x.md'], theirs]);
+    // As root nothing is locked, and the folder goes at the first try.
+    if (process.getuid?.() === 0) return;
     // Used again, it is said to go again at its later time. The vault's own conversation
     // of it is deleted meanwhile: the folder still says where.
     assert.equal(outcome(await run(added, `Go on\n${make('k.md')}`)), 'completed');
@@ -1650,7 +1671,6 @@ test(
       said.map((line) => line?.session),
       [theirs, theirs],
     );
-    assert.deepEqual(said[0]?.files, ['h.md', 'j.md', 'locked/x.md']);
     for (const name of ['k.md', 'locked/x.md']) assert.ok(said[1]?.files.includes(name));
     assert.deepEqual(await readdir(folder), [asking + '.jsonl']);
   },

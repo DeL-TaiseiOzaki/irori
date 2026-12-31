@@ -241,8 +241,10 @@ What follows was settled by whoever built it, where the decisions left it open.
   runs are in, which for the folder of a handed task is that of the session
   that handed it; the folder's record says which, so it holds once the vault
   agent's conversation is deleted, and the line then says whose folder it was.
-  The record is written from the conversation the folder began with, and a
-  session that joins the task is logged where the record says. A folder whose
+  The record is written from the conversation the folder began with, and
+  every run in the folder is logged where the record says: a session that
+  joins the task, and an instruction the person gives the vault agent's
+  conversation. A folder whose
   line cannot be written stays. One that cannot be removed whole, or whose
   removal was cut short as irori was quit, gets irori's marker back while it
   is still the directory irori made, is removed by a later cleanup, and is

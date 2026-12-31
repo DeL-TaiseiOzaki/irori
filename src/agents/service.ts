@@ -1268,11 +1268,13 @@ export class AgentService {
         return 'local';
     }
     // Only a workspace's work place ever held the copy of a vault on a host: a folder
-    // anywhere else, as in a work folder a vault had before, is work done here.
+    // anywhere else, as in a work folder a vault had before, is work done here. With no
+    // workspace's work place made there is no copy; while that cannot be read, nobody knows.
     const workspaces = await this.you
       .workspaceWorkPath()
       .then((work) => fs.realpath(path.dirname(path.dirname(work))))
-      .catch(() => undefined);
+      .catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? '' : undefined));
+    if (workspaces === undefined) return undefined;
     if (!workspaces || !item.base.startsWith(workspaces + path.sep)) return 'local';
     if (!meta) return undefined;
     return meta.centerId ? `remote:${meta.centerId}` : 'local';
@@ -3341,7 +3343,7 @@ export class AgentService {
           // the one the conversation it began with names.
           log: await this.logOf(
             run.sandbox,
-            task ? await this.conversations.meta(task).catch(() => undefined) : placed.placement,
+            (await this.conversations.meta(run.sandbox).catch(() => undefined)) ?? placed.placement,
           ),
         });
         if (!remoteCenter) await this.readWork(run, input);
