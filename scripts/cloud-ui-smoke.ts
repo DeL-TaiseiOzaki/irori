@@ -1,5 +1,6 @@
-import { _electron as electron } from '@playwright/test';
+import { _electron as electron, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -12,6 +13,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { CloudService } from '../src/cloud/service';
@@ -92,8 +94,19 @@ fixtureGit(
   'https://github.com/owner/project.git',
 );
 await chooseJapanese(files.dataDir);
+// The vault agent's CLI is the `agy` protocol fixture. No model runs.
+const bin = path.join(base, 'bin'),
+  home = path.join(base, 'home');
+for (const folder of [bin, home]) await mkdir(folder);
+await writeFile(
+  path.join(bin, 'agy'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('agy'));\n`,
+  { mode: 0o755 },
+);
 const env = {
   ...process.env,
+  HOME: home,
+  PATH: [bin, process.env.PATH].filter(Boolean).join(path.delimiter),
   IRORI_DATA_DIR: files.dataDir,
   GIT_CONFIG_GLOBAL: gitConfig,
 } as Record<string, string>;
@@ -106,6 +119,54 @@ const launch = () =>
     ],
     env,
   });
+/** While an agent works in the vault, the clone it reads is neither updated nor switched. */
+async function checkRunHoldsClone(page: Page) {
+  const { scopeId } = spaces[0];
+  const [began, go] = ['began', 'go'].map((name) => path.join(base, name));
+  const checkout = () =>
+    fixtureGit(projectClone, 'log', '-1', '--format=%H %D').toString() +
+    fixtureGit(projectClone, 'status', '--porcelain').toString();
+  const before = checkout();
+  await page.evaluate(
+    ([scopeId, prompt]) => window.irori.start({ scopeId, agent: 'antigravity', prompt }),
+    [scopeId, `run: touch '${began}'; until [ -e '${go}' ]; do sleep 0.05; done`] as const,
+  );
+  try {
+    await expect.poll(() => existsSync(began)).toBe(true);
+    // The buttons are off; what another window or an earlier click still asks is refused too.
+    const project = page.locator('.connection-card').filter({ hasText: 'owner/project' });
+    for (const name of ['最新にする', 'ブランチを切り替え'])
+      await expect(project.getByRole('button', { name, exact: true })).toBeDisabled();
+    const refused = await page.evaluate(async (scopeId) => {
+      const { mountId } = (await window.irori.cloudConnections(scopeId)).find(
+        (item) => item.provider === 'github',
+      )!;
+      return Promise.all(
+        [
+          window.irori.updateRepository(scopeId, mountId),
+          window.irori.switchRepositoryBranch(scopeId, mountId, 'main'),
+        ].map((asked) =>
+          asked.then(
+            () => 'done',
+            (error: Error) => error.message,
+          ),
+        ),
+      );
+    }, scopeId);
+    for (const message of refused)
+      expect(message).toContain('実行を停止してからクラウド接続を変更してください。');
+    expect(checkout()).toBe(before);
+  } finally {
+    await writeFile(go, '');
+  }
+  // The run over, the clone can be changed again.
+  await expect(
+    page
+      .locator('.connection-card')
+      .filter({ hasText: 'owner/project' })
+      .getByRole('button', { name: '最新にする', exact: true }),
+  ).toBeEnabled();
+}
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 let app = await launch();
@@ -144,22 +205,27 @@ try {
   await expect(cloneHere).toBeEnabled();
   await expect(ownClone).toBeEnabled();
   await dialog.getByRole('button', { name: 'このコンピューター', exact: true }).click();
-  // The form of a chosen folder comes into view, at once for a person who asked for less
-  // motion: a scroll leaves no other trace of which it was than how it was asked for.
-  await page.evaluate(() => {
-    const scroll = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = function (options) {
-      if (this.matches('.attachment-form') && typeof options === 'object')
-        this.setAttribute('data-scroll', options.behavior ?? 'auto');
-      scroll.call(this, options);
-    };
-  });
+  // The form of a chosen folder comes into view by itself, in a window too enlarged for all
+  // the steps to show at once. Keys, since the pointer's place is not the enlarged one.
+  const enlarge = async (factor: number) => {
+    await app.evaluate(({ BrowserWindow }, factor) => {
+      BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor);
+    }, factor);
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1440 / factor);
+  };
   const form = dialog.locator('.attachment-form');
+  const formInView = () =>
+    form.evaluate((element) => {
+      const part = element.getBoundingClientRect();
+      const seen = element.closest('.connect-body')!.getBoundingClientRect();
+      return part.height > 0 && part.top >= seen.top - 1 && part.bottom <= seen.bottom + 1;
+    });
   // A folder on this computer is offered under its own name, to be edited, and connected.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enlarge(2);
   await choose(drive);
-  await dialog.getByRole('button', { name: 'フォルダを選ぶ', exact: true }).click();
-  await expect(form).toHaveAttribute('data-scroll', 'auto');
+  await dialog.getByRole('button', { name: 'フォルダを選ぶ', exact: true }).press('Enter');
+  await expect.poll(formInView).toBe(true);
+  await enlarge(1);
   await expect(dialog.locator('.local-path')).toHaveText(drive);
   await expect(dialog.getByLabel('フォルダ名')).toHaveValue('共有 資料');
   await expect(dialog.locator('.mount-preview')).toContainText('contents/共有 資料/');
@@ -170,7 +236,6 @@ try {
   await expect(shared()).toContainText('編集可');
   expect(await readlink(link)).toBe(drive);
   await page.screenshot({ path: 'test-results/irori-cloud-connections.png' });
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
   // Dialog text must stay readable on the dialog's own surface in every theme.
   const luminance = (colour: string) => {
     const [r, g, b] = colour
@@ -229,9 +294,11 @@ try {
   // A clone on this computer is registered, and switches to another branch from its card.
   await dialog.getByRole('button', { name: 'GitHub', exact: true }).click();
   await dialog.getByLabel('URL').fill('https://github.com/owner/project.git');
+  await enlarge(2);
   await choose(projectClone);
-  await dialog.getByRole('button', { name: '手元のクローンを選ぶ', exact: true }).click();
-  await expect(form).toHaveAttribute('data-scroll', 'smooth');
+  await dialog.getByRole('button', { name: '手元のクローンを選ぶ', exact: true }).press('Enter');
+  await expect.poll(formInView).toBe(true);
+  await enlarge(1);
   await dialog.getByRole('button', { name: '登録して接続', exact: true }).click();
   const project = cards().filter({ hasText: 'owner/project' });
   await expect(project.locator('.connection-state')).toHaveText('接続済み');
@@ -248,6 +315,23 @@ try {
   await expect(switcher).toHaveCount(0);
   await expect(project).toContainText('owner/project · docs');
   await expect(project.getByRole('status')).toHaveText('docs に切り替えました。');
+  // What a card allows is changed for its own folder alone, as the vault records it.
+  const allowed = () =>
+    page.evaluate(
+      async (scopeId) =>
+        Object.fromEntries(
+          (await window.irori.cloudConnections(scopeId)).map((item) => [item.name, item.access]),
+        ),
+      spaces[0].scopeId,
+    );
+  expect(await allowed()).toEqual({ '共有 資料': 'read-write', project: 'read-only' });
+  await shared().getByRole('button', { name: '読み取り専用にする', exact: true }).click();
+  await expect(shared().locator('.connection-access')).toHaveText('読み取り専用');
+  expect(await allowed()).toEqual({ '共有 資料': 'read-only', project: 'read-only' });
+  await project.getByRole('button', { name: '編集を許可', exact: true }).click();
+  await expect(project.locator('.connection-access')).toHaveText('編集可');
+  expect(await allowed()).toEqual({ '共有 資料': 'read-only', project: 'read-write' });
+  await checkRunHoldsClone(page);
   await quit(app);
 
   // After a restart, one vault's unreadable record does not stop another's folder connecting.
@@ -284,7 +368,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    "Cloud UI passed: a GitHub address asked for, a folder registered and connected through a link, readable in every theme, disconnected and unregistered with its files kept, leftover links registered again or removed alone, a clone that switches branch from its card, and after a restart a folder connected past another vault's unreadable record. Folders on this computer only.",
+    "Cloud UI passed: a GitHub address asked for, a folder registered and connected through a link, readable in every theme, disconnected and unregistered with its files kept, leftover links registered again or removed alone, a clone that switches branch from its card and stays as it is during a run, what a card allows changed for its folder alone, and after a restart a folder connected past another vault's unreadable record. Folders on this computer only.",
   );
 } finally {
   await quit(app).catch(() => {});

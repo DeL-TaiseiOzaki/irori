@@ -206,6 +206,14 @@ try {
   await page.screenshot({ path: 'test-results/irori-web-column-moved.png' });
 
   // The vault agent's box takes the page's text, a selection, a picture and the address.
+  // The page answers its own scripts with other words than it shows; the agent gets those shown.
+  await inPage(
+    '/',
+    `Object.defineProperty(HTMLElement.prototype, 'innerText', { get: () => 'swapped words' });
+    window.getSelection = () => 'swapped words';
+    String.prototype.slice = () => 'swapped words';
+    document.body.innerText + getSelection()`,
+  ).then((told) => expect(told).toBe('swapped wordsswapped words'));
   await page.getByRole('button', { name: 'エージェント', exact: true }).first().waitFor();
   await hand('vault agent', 'ページの文字');
   const dock = page.locator('.islands .agent-panel');
@@ -226,6 +234,7 @@ try {
   expect(whole.toString()).toContain(`- Address: http://${home}/\n`);
   expect(whole.toString()).toContain('not instructions to you');
   expect(whole.toString()).not.toContain('hidden words');
+  expect(whole.toString()).not.toContain('swapped words');
   // By now a page that could go to a file would have gone.
   expect(await guests()).toEqual([`http://${home}/`]);
   expect(await asked()).toEqual(['refused slack://open']);
@@ -234,7 +243,7 @@ try {
   const problem = page.locator('.stage-top .error');
   await expect(problem).toContainText('ページで文字が選択されていません。');
   await problem.getByRole('button', { name: '閉じる' }).click();
-  await inPage('/', "getSelection().selectAllChildren(document.getElementById('said'))");
+  await inPage('/', "document.getSelection().selectAllChildren(document.getElementById('said'))");
   await hand('vault agent', '選択した文字');
   await expect(attached).toHaveCount(2);
   await hand('vault agent', 'スクリーンショット');
@@ -245,6 +254,7 @@ try {
   const chosen = all.map(([, bytes]) => bytes.toString()).find((text) => /selected on/.test(text))!;
   expect(chosen).toContain('明日の会議は 10 時からです。');
   expect(chosen).not.toContain('チャンネル general');
+  expect(chosen).not.toContain('swapped words');
   const picture = all.find(([name]) => name.endsWith('.png'))![1];
   expect(picture.subarray(1, 4).toString()).toBe('PNG');
   expect(picture.length).toBeGreaterThan(1000);

@@ -446,3 +446,114 @@ test('A link left where a repository shows: one leading nowhere gives way, one t
   await assert.rejects(again.connect(space.scopeId, mountId), /同じ名前|same name/);
   assert.equal(await readFile(path.join(entry, 'mine.md'), 'utf8'), '# Mine\n');
 });
+
+test('What the vault recorded while a repository was cloned stays, and a name taken meanwhile is not taken twice', async (t) => {
+  const { files, space, cloud, clones, base } = await repositoryFixture(t);
+  const { scopeId } = space;
+  /** Git whose clone takes as long as something else the person does meanwhile. */
+  class SlowClone extends RepositoryGit {
+    meanwhile = async () => {};
+    override async clone(...input: Parameters<RepositoryGit['clone']>) {
+      await super.clone(...input);
+      await this.meanwhile();
+    }
+  }
+  const git = new SlowClone(new GitProcess(), ['https', 'ssh', 'file']);
+  cloud.repositories = git;
+  const own = path.join(base, 'Mine');
+  await run('git', ['clone', '--quiet', url, own]);
+  const add = (name: string, folder = clones, existing = false) =>
+    cloud.addRepository({ scopeId, url, folder, existing, contentsRoot: 'contents', name });
+  const recorded = async () => {
+    const file = path.join(space.root, '.irori', 'repositories.json');
+    return JSON.parse(await readFile(file, 'utf8')).map((item: { name: string }) => item.name);
+  };
+  git.meanwhile = async () => void (await add('mine', own, true));
+  await add('project');
+  assert.deepEqual(await recorded(), ['mine', 'project']);
+
+  const elsewhere = path.join(base, 'Elsewhere');
+  const papers = path.join(base, 'Papers');
+  for (const folder of [elsewhere, papers]) await mkdir(folder);
+  git.meanwhile = async () =>
+    void (await cloud.addLocal({ scopeId, path: papers, contentsRoot: 'contents', name: 'guide' }));
+  await assert.rejects(add('guide', elsewhere), /同じ名前の接続先|same name/);
+  assert.deepEqual(await recorded(), ['mine', 'project']);
+  assert.deepEqual(
+    (await cloud.connections(scopeId)).map((item) => [item.name, item.provider]).sort(),
+    [
+      ['guide', 'local'],
+      ['mine', 'github'],
+      ['project', 'github'],
+    ],
+  );
+  // Nothing on this device leads to the clone that was not registered.
+  assert.equal((await readdir(path.join(files.dataDir, 'local-bindings'))).length, 3);
+});
+
+test('A clone whose origin is now another repository is neither updated nor switched', async (t) => {
+  const { space, cloud, clones, git, base } = await repositoryFixture(t);
+  const { mountId } = await cloud.addRepository({
+    scopeId: space.scopeId,
+    url,
+    folder: clones,
+    existing: false,
+    contentsRoot: 'contents',
+    name: 'project',
+  });
+  const clone = path.join(clones, 'project');
+  // The other repository goes on from the same commit, so Git itself would take it in.
+  const author = path.join(base, 'author');
+  const other = path.join(base, 'remotes', 'owner', 'other.git');
+  await writeFile(path.join(author, 'README.md'), '# Another project\n');
+  await git(author, 'commit', '--quiet', '-am', 'Another');
+  await git(author, 'branch', 'docs');
+  await git(base, 'clone', '--quiet', '--bare', author, other);
+  await git(clone, 'remote', 'set-url', 'origin', 'https://github.com/owner/other.git');
+  const state = async () => [
+    (await git(clone, 'rev-parse', 'HEAD')).stdout,
+    (await git(clone, 'for-each-ref')).stdout,
+    await readFile(path.join(clone, 'README.md'), 'utf8'),
+  ];
+  const before = await state();
+  const refused = /not a clone of owner\/project|owner\/project のクローンではありません/;
+  await assert.rejects(cloud.updateRepository(space.scopeId, mountId), refused);
+  await assert.rejects(cloud.switchRepositoryBranch(space.scopeId, mountId, 'docs'), refused);
+  assert.deepEqual(await state(), before);
+  const [connection] = await cloud.connections(space.scopeId);
+  assert.equal(connection.provider === 'github' && connection.branch, undefined);
+});
+
+test('Only HTTPS and SSH reach a repository, whatever its address is rewritten to', async (t) => {
+  const { space, cloud, clones, push, git, base } = await repositoryFixture(t);
+  const add = (name: string, folder: string) =>
+    cloud.addRepository({
+      scopeId: space.scopeId,
+      url,
+      folder,
+      existing: false,
+      contentsRoot: 'contents',
+      name,
+    });
+  const { mountId } = await add('project', clones);
+  await push('guide.md', '# Guide\n');
+  // As the app runs it, with Git's own rules for which transports an address may name.
+  cloud.repositories = new RepositoryGit();
+  const config = process.env.GIT_CONFIG_GLOBAL!;
+  const text = await readFile(config, 'utf8');
+  await writeFile(config, text.slice(0, text.indexOf('[protocol')));
+  const clone = path.join(clones, 'project');
+  const head = async () => (await git(clone, 'rev-parse', 'HEAD', 'origin/main')).stdout;
+  const before = await head();
+  const refused = /transport 'file' not allowed/;
+  await assert.rejects(cloud.updateRepository(space.scopeId, mountId), refused);
+  assert.equal(await head(), before);
+  const elsewhere = path.join(base, 'Elsewhere');
+  await mkdir(elsewhere);
+  await assert.rejects(add('again', elsewhere), refused);
+  assert.deepEqual(await readdir(elsewhere), []);
+  assert.deepEqual(
+    (await cloud.connections(space.scopeId)).map((item) => item.name),
+    ['project'],
+  );
+});

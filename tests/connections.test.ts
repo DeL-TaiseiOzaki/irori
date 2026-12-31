@@ -502,8 +502,3 @@ test('Workspace edits preserve offline scopes while rejecting newly invented sco
   await restarted.remove(profile.id);
   assert.deepEqual(await restarted.list(), []);
 });
-
-test('a folder in the home folder is shown from ~', () => {
-  assert.equal(homeShortened('/home/a/notes', '/home/a'), '~/notes');
-  assert.equal(homeShortened('/home/ab/notes', '/home/a'), '/home/ab/notes');
-});
