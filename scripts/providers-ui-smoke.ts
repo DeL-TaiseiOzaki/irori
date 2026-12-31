@@ -31,13 +31,29 @@ const searchPath = (process.env.PATH ?? '')
   .filter((dir) => dir && !holdsCli(dir))
   .join(path.delimiter);
 
-/** A stand-in CLI. Its update rewrites the file, as a real one is replaced. */
-const cli = (version: string, update: string) => `#!/bin/sh
-case "$1" in
+/**
+ * A stand-in CLI. Its update rewrites the file, as a real one is replaced. One given
+ * `account` answers for an account too; the others say nothing of one, as a version
+ * without those commands does.
+ */
+const cli = (version: string, update: string, account = '') => `#!/bin/sh
+case "$*" in
   --version) echo "${version}" ;;
   update) sleep 1; ${update} ;;
-  *) exit 64 ;;
+${account}  *) exit 64 ;;
 esac
+`;
+/**
+ * Codex's commands for its account: signed in while a file is there. Its sign-in
+ * prints what a vendor's would, waits while `codex-wait` is there and fails while
+ * `codex-refuse` is.
+ */
+const codexAccount = `  "login status") [ -e "$HOME/codex-account" ] ;;
+  login) echo "Paste this code: secret-code-123"
+    [ -e "$HOME/codex-refuse" ] && exit 7
+    while [ -e "$HOME/codex-wait" ]; do sleep 0.1; done
+    touch "$HOME/codex-account" ;;
+  logout) rm -f "$HOME/codex-account" ;;
 `;
 const installer = (name: string, body: string) => `#!/bin/sh
 set -e
@@ -62,7 +78,7 @@ if [ ! -e "$HOME/codex-tried" ]; then
   echo "This system is not supported yet" >&2
   exit 3
 fi
-${installer('codex', cli('codex-cli 0.1.0', 'echo "Up to date"')).replace('#!/bin/sh\n', '')}`,
+${installer('codex', cli('codex-cli 0.1.0', 'echo "Up to date"', codexAccount)).replace('#!/bin/sh\n', '')}`,
   // Waits to be let go on once the smoke asks it to, so that it is at work for sure.
   '/agy.sh': `#!/bin/sh
 while [ -e "$HOME/agy-wait" ] && [ ! -e "$HOME/agy-go" ]; do sleep 0.1; done
@@ -178,6 +194,54 @@ try {
   await expect(row('Codex')).toContainText('0.1.0');
   await expect(row('Codex')).not.toContainText('codex-cli');
 
+  // Codex says nobody is signed in: its row says so and offers its own sign-in, whose
+  // hint is the command. A CLI that says nothing of an account is offered none.
+  await expect(row('Codex').getByRole('status')).toHaveText('未ログイン');
+  await expect(button('Codex', 'ログイン')).toHaveAttribute('title', 'codex login');
+  await expect(row('Claude Code').getByRole('button')).toHaveCount(1);
+  // The account's button changes what it does in place, and takes no press just after.
+  const account = async (label: string) => {
+    await expect(button('Codex', label)).toBeEnabled();
+    await page.waitForTimeout(800);
+    await button('Codex', label).click();
+  };
+  // An update of a CLI nobody is signed in to still says what it came to.
+  await button('Codex', '更新').click();
+  await expect(row('Codex').getByRole('status')).toHaveText('変更なし');
+  await expect(button('Codex', 'ログイン')).toBeEnabled();
+  // The sign-in waits for the person in their browser: the row says so, and it can be given
+  // up. The second press of a double click is not taken as giving it up.
+  await writeFile(path.join(home, 'codex-wait'), '');
+  await button('Codex', 'ログイン').dblclick();
+  await expect(row('Codex').getByRole('status')).toHaveText('ログイン中…');
+  await expect(button('Codex', '更新')).toBeDisabled();
+  await expect(button('Claude Code', '更新')).toBeEnabled();
+  await page.screenshot({ path: 'test-results/irori-providers-signing-in.png' });
+  await page.waitForTimeout(800);
+  await expect(row('Codex').getByRole('status')).toHaveText('ログイン中…');
+  await button('Codex', '中止').click();
+  await expect(row('Codex').getByRole('status')).toHaveText('未ログイン');
+  await expect(row('Codex').getByRole('alert')).toHaveCount(0);
+  await expect(button('Codex', '更新')).toBeEnabled();
+  // One that ends with an account signed in: the row offers the sign-out.
+  await unlink(path.join(home, 'codex-wait'));
+  await account('ログイン');
+  await expect(button('Codex', 'ログアウト')).toHaveAttribute('title', 'codex logout');
+  await expect(row('Codex').getByRole('status')).toHaveText('使えます');
+  await account('ログアウト');
+  await expect(row('Codex').getByRole('status')).toHaveText('未ログイン');
+  // One that fails says so with the command to see why: nothing the CLI printed is shown.
+  await writeFile(path.join(home, 'codex-refuse'), '');
+  await account('ログイン');
+  const refused = row('Codex').getByRole('alert');
+  await expect(refused).toContainText('Codex にログインできませんでした（終了コード 7）。');
+  await expect(refused.locator('pre')).toHaveText('codex login');
+  await expect(row('Codex')).not.toContainText('secret-code');
+  await unlink(path.join(home, 'codex-refuse'));
+  await account('ログイン');
+  await expect(button('Codex', 'ログアウト')).toBeEnabled();
+  await expect(refused).toHaveCount(0);
+
   // An update that leaves another version says so, and shows it.
   await button('Claude Code', '更新').click();
   await expect(button('Claude Code', '更新中…')).toBeDisabled();
@@ -204,6 +268,17 @@ try {
   await page.getByRole('button', { name: /^設定（/ }).click();
   for (const name of ['Claude Code', 'Codex', 'Antigravity CLI'])
     await expect(row(name).getByRole('status')).toHaveText('使えます');
+  // A sign-out made in a terminal shows when the settings are opened again.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await unlink(path.join(home, 'codex-account'));
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await expect(row('Codex').getByRole('status')).toHaveText('未ログイン');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await writeFile(path.join(home, 'codex-account'), '');
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await expect(row('Codex').getByRole('status')).toHaveText('使えます');
 
   // A CLI that is there but does not start is not called missing, and is offered its
   // update, not its installer, which would not run over it.
@@ -283,7 +358,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Providers UI passed: three CLIs not found, installed by stand-in installers, a failed installer shown after another part was on show and tried again, an update that changes the version and one that does not, a CLI that does not start offered its update, closing the window during an installer asking first, a failure after the settings closed said by the window and then by its row, the column offering the CLI at once. Nothing real installed; no model inference.',
+    'Providers UI passed: three CLIs not found, installed by stand-in installers, a failed installer shown after another part was on show and tried again, a sign-in given up, one that signs in, a sign-out and a sign-in that fails with none of the CLI output, a sign-out made elsewhere shown on opening, an update that changes the version and one that does not, a CLI that does not start offered its update, closing the window during an installer asking first, a failure after the settings closed said by the window and then by its row, the column offering the CLI at once. Nothing real installed; no model inference.',
   );
 } finally {
   await app.close();

@@ -377,7 +377,7 @@ last stood against its frame's edge and was given the rows' padding.
 | Phase 3.2: shared parts | done | section 7 |
 | Phase 3.3: vault lane | done | explorer keys, chips, heads, chosen fills |
 | Phase 3.4: remaining screens | done | dialogs, stage views, irori mode, routines, start, terminal, status bar |
-| Phase 4: verification | done | 48 screens in three themes before and after; results in `docs/releases/0.3.106-preview.1.md` |
+| Phase 4: verification | done | 48 screens in three themes before and after; results in `docs/releases/0.3.107-preview.1.md` |
 | Phase 5: rules and check | done | UI-DESIGN, UI-DESIGN-HISTORY, ADR 116, the contract's three lines, `npm run check:design`; the skill `frontend-design-rules` is on dev-irori's branch `feat/frontend-design-rules` |
 | Push, pull request, publication | the owner's | nothing was pushed |
 

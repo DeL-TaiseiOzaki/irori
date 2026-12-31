@@ -367,11 +367,15 @@ async function handOffs(t: TestContext) {
     const done = new Promise<void>((resolve) => waiting.set(runId, resolve));
     return { runId, done };
   };
-  const log = async (folder: string) =>
-    (await readFile(path.join(folder, 'fixture-requests.jsonl'), 'utf8'))
-      .trim()
+  const log = async (folder: string) => {
+    const text = await readFile(path.join(folder, 'fixture-requests.jsonl'), 'utf8');
+    // A line the fixture is still writing is read the next time.
+    return text
+      .slice(0, text.lastIndexOf('\n') + 1)
       .split('\n')
+      .filter(Boolean)
       .map((line) => JSON.parse(line));
+  };
   return { base, files, brains, id, root, service, events, run, log };
 }
 

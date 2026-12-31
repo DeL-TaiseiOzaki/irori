@@ -1181,6 +1181,15 @@ export interface HostAPI {
   installProvider(agent: AgentId): Promise<import('./providers').Provider[]>;
   /** Runs the found CLI's own update; answers every CLI as it is afterwards. */
   updateProvider(agent: AgentId): Promise<import('./providers').Provider[]>;
+  /**
+   * Starts the CLI's own sign-in, which opens its vendor's page in the browser, and
+   * answers when it has ended or was stopped. irori reads nothing of it (ADR 115).
+   */
+  signInProvider(agent: AgentId): Promise<import('./providers').Provider[]>;
+  /** Stops a sign-in that waits for the person. */
+  stopProviderSignIn(agent: AgentId): Promise<import('./providers').Provider[]>;
+  /** Runs the CLI's own sign-out. */
+  signOutProvider(agent: AgentId): Promise<import('./providers').Provider[]>;
   /** The models the installed CLI offers, read from the CLI and kept per version. Never generates text. */
   agentModels(agent: AgentId): Promise<AgentModels>;
   /**
