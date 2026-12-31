@@ -1,7 +1,7 @@
 import type { AgentCommand, AgentId } from '../domain/types';
 import { t } from '../domain/i18n';
-import { askClaude, askCodex } from './models';
-import { agentCommand, version } from './process';
+import { askClaude, askCodex, type ModelAccount } from './models';
+import { agentCommand, agentEnv, version } from './process';
 import type { Rpc } from './rpc';
 
 /**
@@ -13,6 +13,8 @@ import type { Rpc } from './rpc';
 
 /** Words of the form `/name`, alone or with arguments, not a path: the name and the rest. */
 export const commandWords = /^\/([\w:-]+)(?:\s+([\s\S]*))?$/;
+/** Claude Code's commands that empty its session: what was said before them is not told again. */
+export const clearingCommand = /^\/(?:clear|reset|new)(?:\s|$)/;
 
 /** The commands irori runs through Codex's app server, which takes no `/name` in a turn's text. */
 export const codexCommands = (): AgentCommand[] => [
@@ -73,11 +75,21 @@ export async function codexSkills(rpc: Rpc, cwd: string) {
   return parseCodexSkills(await rpc.request('skills/list', { cwds: [cwd] }));
 }
 
-async function read(agent: AgentId, cwd: string, own = true): Promise<AgentCommand[]> {
+async function read(
+  agent: AgentId,
+  cwd: string,
+  own = true,
+  env?: NodeJS.ProcessEnv,
+): Promise<AgentCommand[]> {
   if (agent === 'claude') {
     // The folder's own settings join only once the person allowed them (config-approval.ts).
     const sources = own ? (['user', 'project', 'local'] as const) : (['user'] as const);
-    const commands = await askClaude(cwd, [...sources], (session) => session.supportedCommands());
+    const commands = await askClaude(
+      cwd,
+      [...sources],
+      (session) => session.supportedCommands(),
+      env,
+    );
     return commands
       .filter((command) => /^[\w:-]+$/.test(command.name))
       .map((command) => ({
@@ -87,7 +99,7 @@ async function read(agent: AgentId, cwd: string, own = true): Promise<AgentComma
       }));
   }
   if (agent === 'codex') {
-    const skills = await askCodex(cwd, (rpc) => codexSkills(rpc, cwd));
+    const skills = await askCodex(cwd, (rpc) => codexSkills(rpc, cwd), env);
     return [
       ...codexCommands(),
       ...skills.map(({ name, description }) => ({ name, description, skill: true })),
@@ -99,19 +111,28 @@ async function read(agent: AgentId, cwd: string, own = true): Promise<AgentComma
 /** How long a folder's list is kept: skills may be added while irori runs. */
 const keep = 60_000;
 
-/** The commands each installed CLI offers in a folder, kept a minute per CLI version. */
+/**
+ * The commands each installed CLI offers in a folder, kept a minute per CLI version
+ * and account: a further account has the skills of its own folder, not those of the
+ * person's own CLI setup (ADR 115).
+ */
 export class CommandCatalog {
   private lists = new Map<string, { at: number; list: Promise<AgentCommand[]> }>();
   constructor(
     private ask = read,
     private now = () => Date.now(),
   ) {}
-  async commands(agent: AgentId, cwd: string, own = true): Promise<AgentCommand[]> {
+  async commands(
+    agent: AgentId,
+    cwd: string,
+    own = true,
+    account?: ModelAccount,
+  ): Promise<AgentCommand[]> {
     if (agent !== 'claude' && agent !== 'codex') return [];
-    const key = `${agent}\n${cwd}\n${own}\n${await version(agentCommand(agent))}`;
+    const key = `${agent}\n${cwd}\n${own}\n${await version(agentCommand(agent))}\n${account?.id ?? ''}`;
     const kept = this.lists.get(key);
     if (kept && this.now() - kept.at < keep) return kept.list;
-    const list = this.ask(agent, cwd, own);
+    const list = this.ask(agent, cwd, own, account && { ...agentEnv(), ...account.env });
     this.lists.set(key, { at: this.now(), list });
     // A failed read is tried again next time.
     list.catch(() => this.lists.delete(key));

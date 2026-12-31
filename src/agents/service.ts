@@ -37,7 +37,7 @@ import { defaultAgentAccess, requireAgentAccess } from '../domain/agent-access';
 import { antigravityWorkspace, runAntigravity } from './antigravity';
 import { codexServer, initializeCodex, refuseCodex } from './codex';
 import { ModelCatalog } from './models';
-import { CommandCatalog, codexSkills, commandWords } from './commands';
+import { CommandCatalog, clearingCommand, codexSkills, commandWords } from './commands';
 import { ConfigApprovals, type ConfigPlace, type FoundConfig } from './config-approval';
 import { handOffTaskLimit, iroriBridge } from './irori-bridge';
 import { ReportedError } from './command-bridge';
@@ -80,6 +80,8 @@ import {
   messageAbout,
 } from '../domain/conversation';
 import { DeviceIdentity } from '../host/device';
+import { CliAccounts } from '../host/cli-accounts';
+import { accountFolderVariables, ownAccount } from '../domain/providers';
 import {
   brainsCommandPreamble,
   iroriCommandPreamble,
@@ -229,6 +231,8 @@ type Heard = { shared?: string; intro?: string; schema?: string };
  * Schema's hooks. The session it would have gone on with is not at fault and stays.
  */
 class NotSent extends Error {}
+/** A run was to start with an account that is being signed out of or removed (ADR 115). */
+class AccountHeld extends Error {}
 /** Codex fingerprinted irori's hooks otherwise: the turn starts again with the trust it reported. */
 class CodexHooksAgain extends Error {
   constructor() {
@@ -245,11 +249,12 @@ export const claudeManagedSettings = (platform = process.platform) =>
 /**
  * Whether a settings file Claude Code reads for a run in `root` turns all hooks
  * off (`disableAllHooks`): the user's, the folder's, its local one and the
- * managed one.
+ * managed one. The user's is in the folder of the account the run takes (`config`),
+ * Claude Code's own when it takes none (ADR 115).
  */
-async function claudeHooksDisabled(root: string) {
+async function claudeHooksDisabled(root: string, config = path.join(os.homedir(), '.claude')) {
   for (const file of [
-    path.join(os.homedir(), '.claude', 'settings.json'),
+    path.join(config, 'settings.json'),
     path.join(root, '.claude', 'settings.json'),
     path.join(root, '.claude', 'settings.local.json'),
     claudeManagedSettings(),
@@ -379,6 +384,18 @@ type Run = {
   watch?: RunWatch;
   scratch?: Awaited<ReturnType<SessionWork['acquire']>>;
   access: AgentAccess;
+  /**
+   * The further account of the CLI the run takes, known once the run is recorded:
+   * the CLI's own when absent (ADR 115). `accountEnv` names its folder to the CLI.
+   */
+  account?: string;
+  accountEnv?: Record<string, string>;
+  /**
+   * The run's session has not been shown to have heard the conversation: told with
+   * this `request`, which counts once the CLI got it, or left for a `later` one when
+   * this is a CLI's own command.
+   */
+  untold?: 'request' | 'later';
   /** What the run was started with, against which an instruction sent now is checked. */
   input: StartRun;
   /** How the run takes words sent while it works, if it can (ADR 056). */
@@ -498,6 +515,12 @@ const steerable = new Set(steeringAgents);
 /** Whether a run works on a task the irori agent handed its vault, from this device or another. */
 const handed = (run: Run) => run.holder !== undefined || run.handedFrom !== undefined;
 /**
+ * The place whose last account a new conversation starts with (ADR 115 decision 12):
+ * a vault, or the irori agent in one workspace, as its conversations are listed.
+ */
+const accountPlace = (owner: string, workspace?: string) =>
+  workspace ? `${owner}\n${workspace}` : owner;
+/**
  * A vault agent at work as a sub-session of one of the irori agent's sessions
  * (ADR 114). It belongs to that session, whose turn has ended or goes on beside it,
  * and its report is given to the session's agent in a turn of its own.
@@ -554,6 +577,7 @@ const configNames = (found: FoundConfig[]) =>
 const runEnv = (run: Run, base = run.env): NodeJS.ProcessEnv => ({
   ...(base ?? agentEnv()),
   ...run.step?.env,
+  ...run.accountEnv,
   ...(run.scratch && {
     IRORI_SESSION_WORK: run.scratch.path,
     IRORI_SCHEMA_ROOT: run.binding.root,
@@ -765,6 +789,8 @@ export class AgentService {
   /** Conversations whose last run here completed: only their queue goes on by itself. */
   private completed = new Set<string>();
   private device: DeviceIdentity;
+  /** The further accounts of the CLIs on this device, which the settings keep (ADR 115). */
+  readonly accounts: CliAccounts;
   private conversations: ConversationStore;
   /** Files the person attaches to instructions. */
   readonly attachments: AttachmentStore;
@@ -865,6 +891,7 @@ export class AgentService {
   ) {
     this.scratch = new SessionWork(files.dataDir);
     this.device = new DeviceIdentity(files.dataDir);
+    this.accounts = new CliAccounts(files.dataDir);
     this.attachments = new AttachmentStore(files.dataDir);
     this.copies = new RunCopies(files);
     void this.attachments.prune().catch(() => {});
@@ -984,9 +1011,87 @@ export class AgentService {
   get anyBusy() {
     return this.runs.size > 0 || [...this.subSessions.values()].some((sub) => !sub.ended);
   }
-  /** Whether a run of this CLI is in progress here: signing it out waits for it (ADR 115). */
-  runningWith(agent: AgentId) {
-    return [...this.runs.values()].some((run) => run.binding.agent === agent);
+  /**
+   * Whether a run of this CLI is in progress here with that account, the CLI's own
+   * when none is named: signing it out waits for it (ADR 115). A run that has not
+   * said which account it takes yet counts for each.
+   */
+  runningWith(agent: AgentId, account?: string) {
+    return [...this.runs.values()].some(
+      (run) => run.binding.agent === agent && (!run.recorded || run.account === account),
+    );
+  }
+  /**
+   * Whether an account of a CLI is being signed out of or removed, as the settings
+   * say: a run does not start with it meanwhile (ADR 115).
+   */
+  accountHeld?: (agent: AgentId, account?: string) => boolean;
+  /** An account was signed in to, signed out of or removed: its models are asked for again. */
+  accountChanged(agent: AgentId, account?: string) {
+    this.catalog.forget(agent, account);
+  }
+  /** Refuses a run that would start with an account being signed out of or removed. */
+  private refuseHeld(agent: AgentId, account?: string) {
+    if (!this.accountHeld?.(agent, account && account !== ownAccount ? account : undefined)) return;
+    throw new AccountHeld(
+      t(
+        `${agentNames[agent]} はログアウトまたはアカウントの削除の途中です。終わってから実行してください。`,
+        `${agentNames[agent]} is being signed out of, or its account removed. Run this when that has finished.`,
+      ),
+    );
+  }
+  /**
+   * The account a conversation has before any instruction names one: the one it last
+   * ran with on this device. One that is not made yet has run with none, and takes the
+   * one last used where it will be kept (ADR 115 decision 12). Once made it keeps its
+   * own, the CLI's own included; a file that cannot be read is a conversation made.
+   */
+  private async accountOf(
+    agent: AgentId,
+    conversationId: string,
+    /** Where one that is not made yet will be kept, when no view reserved it. */
+    place?: { owner: string; workspace?: string },
+  ) {
+    const own = await this.conversations.account(conversationId);
+    if (own) return own;
+    if (await this.conversations.made(conversationId).catch(() => true)) return undefined;
+    place ??= this.conversations.reservedPlace(conversationId);
+    return place && this.startingAccount(place.owner, agent, place.workspace);
+  }
+  /**
+   * The account a run takes: the one its instruction names, or its conversation's.
+   * One this device does not have, as after it was removed, is the CLI's own.
+   */
+  private async accountFor(
+    input: Pick<StartRun, 'agent' | 'account'>,
+    conversationId: string,
+    place?: { owner: string; workspace?: string },
+  ) {
+    const named = input.account ?? (await this.accountOf(input.agent, conversationId, place));
+    // Asked of the account as it was named: one being removed is not the CLI's own yet.
+    this.refuseHeld(input.agent, named);
+    if (!named || named === ownAccount) return undefined;
+    const env = await this.accounts.env(input.agent, named);
+    return Object.keys(env).length ? { id: named, env } : undefined;
+  }
+  /** Whether the account a request in the conversation would take is held, without starting one to learn it. */
+  private async held(input: Pick<StartRun, 'agent' | 'account'>, conversationId: string) {
+    if (!this.accountHeld) return false;
+    const named = input.account ?? (await this.accountOf(input.agent, conversationId));
+    return this.accountHeld(input.agent, named && named !== ownAccount ? named : undefined);
+  }
+  /**
+   * The account a conversation that is not made yet starts with, and is shown with: the
+   * one last used where it will be kept, while this device has it. With a list of
+   * accounts that cannot be read it is the CLI's own, as before there was a last one.
+   */
+  private async startingAccount(scopeId: string, agent: AgentId, workspace?: string) {
+    try {
+      const last = await this.accounts.lastIn(accountPlace(scopeId, workspace), agent);
+      return last && (await this.accounts.has(agent, last)) ? last : undefined;
+    } catch {
+      return undefined;
+    }
   }
   /** Whether a sub-session's report waits to be given to its session. */
   get reportsWaiting() {
@@ -1110,6 +1215,7 @@ export class AgentService {
     const reserved = id && this.conversations.reservation(id);
     if (!id || reserved) {
       if (reserved && reserved.owner !== scopeId) throw Error(notYours());
+      const account = await this.startingAccount(scopeId, agent, history);
       return {
         id,
         events: [],
@@ -1118,11 +1224,13 @@ export class AgentService {
         earlier: 0,
         damaged: 0,
         session: { state: 'empty' },
+        ...(account && { account }),
       };
     }
     const value = await this.conversations.read(id);
     if (value.meta.owner.id !== scopeId) throw Error(notYours());
     const native = await this.conversations.native(id).catch(() => undefined);
+    const account = await this.conversations.account(id).catch(() => undefined);
     const active = value.activeRunId ? this.runs.get(value.activeRunId) : undefined;
     const requests = [
       ...[...this.requests.values()]
@@ -1143,6 +1251,7 @@ export class AgentService {
       requests,
       session: native?.entry ? { state: 'saved', access: native.entry.access } : { state: 'empty' },
       access: value.meta.access ?? native?.entry?.access,
+      ...(account && { account }),
       ...(this.isYou(scopeId) && { subSessions: this.subSessionsOf(id) }),
     };
   }
@@ -1257,7 +1366,8 @@ export class AgentService {
       if (run && (run.step || handed(run))) throw Error(notTheirs());
       if (run && this.joins(run, item)) {
         const steer = await run.steering.ready();
-        if (steer && this.runs.has(run.id)) {
+        // Asked again: a run that had only begun had not said which account it takes.
+        if (steer && this.runs.has(run.id) && this.joins(run, item)) {
           const words = await this.steerWords(run, item);
           // Taken from the queue first, so nothing else starts it while the CLI is asked.
           const queued = await this.conversations.removeQueued(conversationId, item.id);
@@ -1281,6 +1391,12 @@ export class AgentService {
         }
       }
       canStart();
+      // One that could not start is not worth stopping the run for: its account is asked
+      // for as its run will ask, which refuses one that is held or a list that cannot be read.
+      await this.accountFor(
+        { agent: (await this.conversations.meta(conversationId)).agent, account: item.account },
+        conversationId,
+      );
       await this.conversations.promoteQueued(conversationId, item.id);
       const current = this.conversationRun(conversationId);
       if (current) await this.stop(current);
@@ -1311,6 +1427,12 @@ export class AgentService {
     }
     return (
       access === run.access &&
+      // One that names no account keeps the conversation's, which is the run's; one
+      // that names an account this device no longer has takes the CLI's own, as a run would.
+      (item.account === undefined ||
+        (item.account === ownAccount || this.accounts.known(item.account) === false
+          ? undefined
+          : item.account) === run.account) &&
       same(item.model, asked.model) &&
       same(item.effort, asked.effort) &&
       same(item.workspace, asked.workspace) &&
@@ -1370,16 +1492,30 @@ export class AgentService {
     for (const run of this.runs.values()) this.flushText(run);
     return this.conversations.flush();
   }
-  /** The models the installed CLI offers, read once per CLI version. */
-  models(agent: AgentId) {
-    return this.catalog.models(agent);
+  /**
+   * The models the installed CLI offers, read once per CLI version: with a further
+   * account, what the CLI offers that account (ADR 115).
+   */
+  async models(agent: AgentId, account?: string) {
+    return this.catalog.models(agent, await this.modelAccount(agent, account));
+  }
+  /** A further account as the model lists know it; none for the CLI's own or one not here. */
+  private async modelAccount(agent: AgentId, account?: string) {
+    if (!account) return undefined;
+    const env = await this.accounts.env(agent, account);
+    return Object.keys(env).length ? { id: account, env } : undefined;
   }
   /** What the installed CLI runs as `/name` in this owner's folder (ADR 040). */
-  async commands(scopeId: string, agent: AgentId) {
+  async commands(scopeId: string, agent: AgentId, account?: string) {
     const root = this.root(scopeId);
     // Listing starts the CLI; a folder's own settings join only once they are allowed.
     const own = await this.configApprovals().isAllowed(agent, [{ root }]);
-    return this.commandCatalog.commands(agent, root, own);
+    return this.commandCatalog.commands(
+      agent,
+      root,
+      own,
+      await this.modelAccount(agent, account === ownAccount ? undefined : account),
+    );
   }
   async available(): Promise<AgentInfo[]> {
     return Promise.all(
@@ -1894,6 +2030,8 @@ export class AgentService {
       handle,
       access: run.access,
       root: run.root,
+      ...(run.account && { account: run.account }),
+      ...(run.untold && { untold: true as const }),
       ...(same && heardDigests(run.heard)),
       ...(same && run.source === 'compact' && { compacted: true as const }),
     });
@@ -1902,24 +2040,35 @@ export class AgentService {
    * Records what the session heard of this run's request (ADR 058). The digests
    * of what it was given count as heard only once the run shows the CLI got the
    * request: it answered, used a tool or asked. A compaction during the run
-   * forgets them all, so the next request gives everything whole again.
+   * forgets them all, so the next request gives everything whole again. A turn that
+   * `completed` took its request though it showed nothing: the conversation it was told
+   * is heard.
    */
-  private async rememberHeard(run: Run) {
+  private async rememberHeard(run: Run, completed = false) {
     if (run.step || !run.conversationId || !run.recorded) return;
-    if (!run.compacted && !run.progressed) return;
+    const shown = run.compacted || run.progressed;
+    if (!shown && !(completed && run.untold === 'request')) return;
     const { entry } = await this.conversations.native(run.conversationId);
     if (!entry) return;
+    if (!shown) {
+      const { untold, ...kept } = entry;
+      if (untold) await this.conversations.saveNative(run.conversationId, kept);
+      return;
+    }
     const {
       shared: _shared,
       intro: _intro,
       schema: _schema,
       compacted: _compacted,
+      untold: _untold,
       ...rest
     } = entry;
     // A CLI command that moved to another session (`/clear`, `/new`) gave it nothing of irori's.
     const elsewhere = run.command && entry.handle !== run.resumed;
     await this.conversations.saveNative(run.conversationId, {
       ...rest,
+      // A command told the session nothing of the conversation: a later request does.
+      ...(run.untold === 'later' && { untold: true as const }),
       ...(run.compacted ? { compacted: true as const } : elsewhere ? {} : heardDigests(run.sent)),
     });
   }
@@ -2076,6 +2225,8 @@ export class AgentService {
   private async reachFor(
     agent: AgentId,
     root: string,
+    /** The folder Claude Code keeps its user settings in for this run, when not its own. */
+    config?: string,
   ): Promise<SchemaReach & { claudeMd?: boolean }> {
     const row = schemaReach[agent];
     const isFile = (file: string) =>
@@ -2098,7 +2249,7 @@ export class AgentService {
     if (found && !atLeast(found.slice(1).map(Number), [2, 1, 277]))
       return { ...row, instructions: { reads: false } };
     // With hooks off Claude Code reads no AGENTS.md, and irori cannot check it did.
-    if (await claudeHooksDisabled(root)) return { ...row, instructions: { reads: false } };
+    if (await claudeHooksDisabled(root, config)) return { ...row, instructions: { reads: false } };
     // Claude Code reads AGENTS.md only where no CLAUDE.md is in the folder or above it.
     let claudeMd = false;
     for (let dir = root; !claudeMd; dir = path.dirname(dir)) {
@@ -2634,17 +2785,29 @@ export class AgentService {
       run.conversationId = placed.id;
       await this.resolveCenter(input, placed.id);
       await this.attachments.claim(input.attachments, placed.id);
+      // A routine's step takes the CLI's own account: its routine is not one device's.
+      const kept = { owner: placed.placement.owner.id, workspace: placed.placement.workspace };
+      const account = run.step ? undefined : await this.accountFor(input, placed.id, kept);
+      run.account = account?.id;
+      run.accountEnv = account?.env;
+      this.refuseHeld(input.agent, run.account);
       // The conversation's own queue goes first; `begin` refuses an instruction sent past it.
       const eventId = randomUUID();
       await this.conversations.begin(
         placed.id,
         placed.placement,
-        { runId: run.id, eventId },
+        { runId: run.id, eventId, ...(run.account && { account: run.account }) },
         input,
         run.queuedId,
         run.reported,
       );
       run.recorded = true;
+      // What a person's own request takes is what the next conversation there starts
+      // with: not a routine's step, work handed over, or a report irori gives.
+      if (!run.step && !handed(run) && !run.reported)
+        await this.accounts
+          .usedIn(accountPlace(kept.owner, kept.workspace), input.agent, run.account)
+          .catch((error) => console.warn('The last account could not be kept', String(error)));
       run.accept();
       // A person wrote here: the turns its agent takes by itself are counted anew.
       if (!run.reported) this.ownTurns.delete(placed.id);
@@ -2820,8 +2983,12 @@ export class AgentService {
         // The CLI's models, for the irori agent to choose a hand-off's (ADR 093), as last
         // read: a list not read yet is read meanwhile, for a call that names a model and
         // the next request, and this request does not wait for it.
-        const models = this.catalog.known(input.agent);
-        if (!models) void this.catalog.models(input.agent);
+        const models = this.catalog.known(input.agent, run.account);
+        if (!models)
+          void this.catalog.models(
+            input.agent,
+            run.account && run.accountEnv ? { id: run.account, env: run.accountEnv } : undefined,
+          );
         promptParts.push(
           brainsCommandPreamble(
             brains,
@@ -2973,29 +3140,36 @@ export class AgentService {
           you ? undefined : run.work?.[0],
         );
       // A native session continues only on the device, checkout and access mode it
-      // was made with (ADR 017 D7). Native sessions can retain approvals, so a
-      // policy change starts a fresh one in the same conversation (ADR 009). A
-      // routine's step always starts afresh and is never kept.
+      // was made with (ADR 017 D7), and with the account whose folder holds it
+      // (ADR 115). Native sessions can retain approvals, so a policy change starts
+      // a fresh one in the same conversation (ADR 009). A routine's step always
+      // starts afresh and is never kept.
       // Claude's native sessions are keyed by the launch directory. Codex forks
       // threads under the same Schema and takes a fresh cwd on every turn.
       const sessionRoot =
         run.antigravity?.key ?? (input.agent === 'claude' && run.delegation?.scratch);
-      run.root = rootDigest(
+      const place =
         you && sessionRoot
           ? [space.root, sessionRoot].join('\0')
-          : (run.antigravity?.key ?? space.root),
-      );
+          : (run.antigravity?.key ?? space.root);
+      // A further account's sessions are in its folder, so the account is part of where
+      // a session is: a version of irori that knows no accounts takes such a session for
+      // another place's and starts anew, as this one does for an account it was not made with.
+      run.root = rootDigest(run.account ? [place, 'account', run.account].join('\0') : place);
       let saved: string | undefined;
       let branch: string | undefined;
+      let untold = false;
       if (!run.step) {
         const { entry, elsewhere } = await this.conversations.native(run.conversationId!);
         if (
           entry &&
           entry.root === run.root &&
           entry.access === run.access &&
+          entry.account === run.account &&
           (!entry.branch || branching.has(input.agent))
         ) {
           saved = entry.handle;
+          untold = !!entry.untold;
           // After a rewind or in a copy, the session goes on from a point of its own.
           branch = entry.branch?.at;
           run.resumed = saved;
@@ -3013,6 +3187,11 @@ export class AgentService {
             reason = t(
               'この端末では新しいセッションで続けます。',
               'This device continues in a new session.',
+            );
+          else if (entry.account !== run.account)
+            reason = t(
+              'アカウントが変わったため、新しいセッションで続けます。',
+              'The account changed, so this continues in a new session.',
             );
           else if (entry.root === run.root)
             reason = t(
@@ -3048,11 +3227,24 @@ export class AgentService {
       run.command = command;
       if (intro && !command) promptParts[introAt] = this.said(run, 'intro', intro)[0];
       // A new session in a conversation that already has messages hears them first,
-      // as material (ADR 017 D6, D7).
-      const earlier =
-        !saved && !run.step && !command
+      // as material (ADR 017 D6, D7). So does one not shown to have heard them: it began
+      // with a CLI's own command, or the request that told it never reached it.
+      const before =
+        (!saved || untold) && !run.step
           ? earlierConversation(await this.conversations.said(run.conversationId!, run.id))
           : undefined;
+      const earlier = command ? undefined : before;
+      // Kept with the session until the run shows the CLI got what it was told. A request
+      // that begins a session tells it all there is, were it only itself: one that never
+      // arrives is told again. A command tells nothing, and Claude Code's that empty the
+      // session leave nothing to tell: the person began anew.
+      if (run.step) run.untold = undefined;
+      else if (!command) run.untold = before || !saved ? 'request' : undefined;
+      else
+        run.untold =
+          before && !(input.agent === 'claude' && clearingCommand.test(input.prompt))
+            ? 'later'
+            : undefined;
       if (earlier) {
         promptParts.splice(introAt + 1, 0, earlier);
         this.event(
@@ -3068,7 +3260,11 @@ export class AgentService {
       if (selectedSkill) prompt = promptWithSkill(selectedSkill, prompt);
       await this.prepareSubAgents(run, input.agent, you, space.root);
       // What this CLI loads itself of its folder's Schema, and what irori gives it (ADR 058).
-      const reach = await this.reachFor(input.agent, space.root);
+      const reach = await this.reachFor(
+        input.agent,
+        space.root,
+        run.accountEnv?.[accountFolderVariables.claude],
+      );
       run.agentsBesideClaude = !you && reach.claudeMd;
       let folderUnread = false;
       const folder = await this.folderSchemaParts(input, you, reach).catch((error) => {
@@ -3244,8 +3440,9 @@ export class AgentService {
       // Do not let a late removal take the next run's hooks with it.
       if (run.antigravity?.hookFolder)
         await rm(run.antigravity.hookFolder, { recursive: true, force: true }).catch(() => {});
-      // What the session heard, once the CLI is done with it.
-      await this.rememberHeard(run).catch(() => {});
+      // What the session heard, once the CLI is done with it. A run that was stopped
+      // ended no turn: what it did not show, it is not taken to have heard.
+      await this.rememberHeard(run, outcome === 'completed' && !run.cancelled).catch(() => {});
       if (run.claudeSkills) await unlinkClaudeSkills(this.files.dataDir, run.id).catch(() => {});
       if (run.givenSkills)
         await removeGivenSkills(this.files.dataDir, run.conversationId!).catch(() => {});
@@ -3312,6 +3509,12 @@ export class AgentService {
                   device,
                   root: run.root!,
                   access: run.access,
+                  ...(run.account && { account: run.account }),
+                  // A turn begun from this point later still has the conversation to hear.
+                  ...((run.untold === 'later' ||
+                    (run.untold && !run.progressed && outcome !== 'completed')) && {
+                    untold: true as const,
+                  }),
                   handle: run.nativeHandle!,
                   at: run.nativeAt!,
                 }
@@ -3393,7 +3596,7 @@ export class AgentService {
     // Every hand-off of the call is checked before any starts.
     const ready = await Promise.all(
       calls.map(({ chosen }, index) =>
-        this.handOffTo(input, brains[index], chosen).catch((error) => {
+        this.handOffTo(holder, input, brains[index], chosen).catch((error) => {
           throw several ? Error(`For ${brains[index].name}: ${why(error)}`) : error;
         }),
       ),
@@ -3430,11 +3633,17 @@ export class AgentService {
     return report;
   }
   /** A hand-off's vault and what it runs on, the call's choice checked first (ADR 093). */
-  private async handOffTo(input: StartRun, brain: HandedVault, chosen: ModelChoice) {
+  private async handOffTo(holder: Run, input: StartRun, brain: HandedVault, chosen: ModelChoice) {
     const runOn = handOffRun(
       chosen.model === undefined && chosen.effort === undefined
         ? { models: [], custom: true }
-        : await this.catalog.models(input.agent),
+        : // The hand-off takes the account of the run that hands it, and so its models.
+          await this.catalog.models(
+            input.agent,
+            holder.account && holder.accountEnv
+              ? { id: holder.account, env: holder.accountEnv }
+              : undefined,
+          ),
       agentNames[input.agent],
       { model: input.model, effort: input.effort },
       chosen,
@@ -3588,7 +3797,12 @@ export class AgentService {
         throw Error(`The ${brain.name} agent did not start: ${why(error)}`);
       }
     } else {
-      started = await this.startHanded(given, { conversationId: parent }, follow, signal);
+      started = await this.startHanded(
+        { ...given, account: holder.account ?? ownAccount },
+        { conversationId: parent },
+        follow,
+        signal,
+      );
       say('started', sub.label);
     }
     // The session was stopped while this started: it stops too, as its others did.
@@ -3675,6 +3889,9 @@ export class AgentService {
       // The person's own instructions go first.
       if ((await this.conversations.queuedItems(sub.parent)).length) return;
       if (sub.silent || this.conversationRun(sub.parent) || !this.startable()) return;
+      // Its account is being signed out of or removed: the report waits for that, with
+      // no turn started and refused meanwhile.
+      if (await this.held(sub.input, sub.parent)) return;
       const { state, report } = sub.ended!;
       // A vault that left the workspace since is handed no more; the turn goes on with the rest.
       const brains = sub.refused
@@ -3705,6 +3922,8 @@ export class AgentService {
       this.ownTurns.set(sub.parent, (this.ownTurns.get(sub.parent) ?? 0) + 1);
       forget();
     } catch (error) {
+      // Held since it was asked: the report waits for that, and is given after.
+      if (error instanceof AccountHeld) return;
       // A conversation that is gone, or that cannot take the turn after a few tries, keeps
       // the report only where the sub-session's own conversation has it.
       sub.refused = (sub.refused ?? 0) + 1;
@@ -3807,7 +4026,12 @@ export class AgentService {
       }
       (holder.held ??= new Map()).set(brain.scopeId, started);
     } else {
-      started = await this.startHanded(given, { holder: holder.id }, follow, signal);
+      started = await this.startHanded(
+        { ...given, account: holder.account ?? ownAccount },
+        { holder: holder.id },
+        follow,
+        signal,
+      );
       this.event(holder, 'status', label, delegate('started'));
     }
     // Only the hand-off stops: the person's own runs in that vault go on.
@@ -3873,6 +4097,7 @@ export class AgentService {
         ...(model && { model }),
         effort: task.effort,
         access: task.access,
+        ...(task.account && { account: task.account }),
         prompt: handedTask(task.task, own),
       },
       undefined,

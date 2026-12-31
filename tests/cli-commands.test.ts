@@ -58,7 +58,7 @@ test('The list offers names that start with what was typed first, then the rest'
   assert.equal(matchCommands(commands, '').length, 4);
 });
 
-test('A folder’s commands are read once a minute per CLI, and only from Claude Code and Codex', async (t) => {
+test('A folder’s commands are read once a minute per CLI and account, and only from Claude Code and Codex', async (t) => {
   const bin = await mkdtemp(path.join(tmpdir(), 'irori commands bin '));
   const oldPath = process.env.PATH;
   t.after(async () => {
@@ -71,8 +71,8 @@ test('A folder’s commands are read once a minute per CLI, and only from Claude
   const asked: string[] = [];
   let fail = false;
   const catalog = new CommandCatalog(
-    async (agent, cwd) => {
-      asked.push(`${agent} ${cwd}`);
+    async (agent, cwd, _own, env) => {
+      asked.push(`${agent} ${cwd}${env?.CODEX_HOME ? ` ${env.CODEX_HOME}` : ''}`);
       if (fail) throw Error('unreadable');
       return [{ name: 'compact', description: '' }];
     },
@@ -90,6 +90,15 @@ test('A folder’s commands are read once a minute per CLI, and only from Claude
   assert.equal(asked.length, 4, 'a failed read is tried again');
   assert.deepEqual(await catalog.commands('antigravity', '/kb'), []);
   assert.equal(asked.length, 4);
+  // A further account's list is its own, asked for with its folder named (ADR 115).
+  const work = {
+    id: '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11',
+    env: { CODEX_HOME: '/accounts/work' },
+  };
+  await catalog.commands('codex', '/kb', true, work);
+  await catalog.commands('codex', '/kb', true, work);
+  await catalog.commands('codex', '/kb');
+  assert.deepEqual(asked.slice(4), ['codex /kb /accounts/work']);
   assert.equal(
     hostArguments.agentCommands.safeParse([crypto.randomUUID(), 'claude']).success,
     true,

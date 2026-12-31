@@ -553,6 +553,11 @@ export interface StartRun {
   model?: string;
   /** How much the CLI thinks for this instruction; its own default when absent. */
   effort?: string;
+  /**
+   * The CLI's account for this instruction: a further one of this device by its id, or
+   * `own` for the CLI's own. The one the conversation last ran with here when absent.
+   */
+  account?: string;
   prompt: string;
   notePath?: string;
   /** The conversation to continue: one of the owner's, or an id `createConversation` gave. */
@@ -1184,20 +1189,35 @@ export interface HostAPI {
   /**
    * Starts the CLI's own sign-in, which opens its vendor's page in the browser, and
    * answers when it has ended or was stopped. irori reads nothing of it (ADR 115).
+   * With a further account, the CLI signs in to it in that account's folder.
    */
-  signInProvider(agent: AgentId): Promise<import('./providers').Provider[]>;
+  signInProvider(agent: AgentId, account?: string): Promise<import('./providers').Provider[]>;
   /** Stops a sign-in that waits for the person. */
   stopProviderSignIn(agent: AgentId): Promise<import('./providers').Provider[]>;
-  /** Runs the CLI's own sign-out. */
-  signOutProvider(agent: AgentId): Promise<import('./providers').Provider[]>;
+  /** Runs the CLI's own sign-out, of its own account or of a further one. */
+  signOutProvider(agent: AgentId, account?: string): Promise<import('./providers').Provider[]>;
+  /**
+   * The further accounts of each CLI on this device by the names the person gave them,
+   * without asking any CLI: what a conversation's account is chosen from.
+   */
+  providerAccounts(): Promise<import('./providers').AccountNames>;
+  /** Adds a further account of a CLI under the name the person gives: an empty folder to sign in to. */
+  addProviderAccount(agent: AgentId, name: string): Promise<import('./providers').Provider[]>;
+  renameProviderAccount(
+    agent: AgentId,
+    account: string,
+    name: string,
+  ): Promise<import('./providers').Provider[]>;
+  /** Signs a further account out where the CLI can, and removes it with its folder. */
+  removeProviderAccount(agent: AgentId, account: string): Promise<import('./providers').Provider[]>;
   /** The models the installed CLI offers, read from the CLI and kept per version. Never generates text. */
-  agentModels(agent: AgentId): Promise<AgentModels>;
+  agentModels(agent: AgentId, account?: string): Promise<AgentModels>;
   /**
    * The commands and skills the installed CLI offers in this owner's folder,
    * typed as `/name` (ADR 039). Read from the CLI, never generating text; empty
    * for a CLI that lists none.
    */
-  agentCommands(scopeId: string, agent: AgentId): Promise<AgentCommand[]>;
+  agentCommands(scopeId: string, agent: AgentId, account?: string): Promise<AgentCommand[]>;
   /**
    * The owner's conversations (a vault's or the irori agent's), pinned first, then
    * by last update. `workspaceId` picks the irori agent's history of that workspace;

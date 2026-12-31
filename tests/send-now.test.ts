@@ -6,7 +6,9 @@ import path from 'node:path';
 import { AgentService } from '../src/agents/service';
 import { MessageChannel, Steering } from '../src/agents/steering';
 import { FileService } from '../src/host/files';
-import type { AgentEvent, AgentId } from '../src/domain/types';
+import { ownAccount } from '../src/domain/providers';
+import type { AgentEvent, AgentId, StartRun } from '../src/domain/types';
+import { conversationMetas, deviceId } from './fixtures/conversations';
 
 // Protocol stand-ins only: no model, no provider account. A turn whose words hold
 // "quick" ends at once; any other works until words reach it or it is stopped.
@@ -63,7 +65,7 @@ lines.on('line', line => {
   }
   if (m.type !== 'user') return;
   const text = m.message.content.map(part => part.text ?? '').join('');
-  log({text, priority: m.priority});
+  log({text, priority: m.priority, ...(process.env.CLAUDE_CONFIG_DIR && {config: process.env.CLAUDE_CONFIG_DIR})});
   if (++users === 1) {
     send({type:'system',subtype:'init',session_id:'fixture-session'});
     assistant('working');
@@ -78,8 +80,17 @@ lines.on('close', () => { log({closed: true}); process.exit(0); });
 async function setup(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori send now '));
   const previous = process.env.PATH;
+  // The CLI's own account is the one with no folder named, whatever this shell names.
+  const named = {
+    CODEX_HOME: process.env.CODEX_HOME,
+    CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+  };
+  delete process.env.CODEX_HOME;
+  delete process.env.CLAUDE_CONFIG_DIR;
   t.after(async () => {
     process.env.PATH = previous;
+    for (const [name, value] of Object.entries(named))
+      if (value !== undefined) process.env[name] = value;
     await rm(base, { recursive: true, force: true });
   });
   const bin = path.join(base, 'bin');
@@ -135,7 +146,7 @@ async function setup(t: TestContext) {
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-  return { root, files, space, service, events, end, working, queue, lines };
+  return { root, files, space, service, events, end, underWay, working, queue, lines };
 }
 
 test(
@@ -357,3 +368,159 @@ test('Words for a CLI reach it in order, whether it waits for them or not, and n
   assert.equal((await read.next()).value, 3);
   assert.equal((await read.next()).done, true);
 });
+
+test(
+  'An instruction sent now joins a run of its own account; another account’s goes in a request of its own',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const { space, service, end, working, queue, lines } = await setup(t);
+    const work = await service.accounts.add('claude', 'Work');
+    const gone = await service.accounts.add('claude', 'Gone');
+    await service.accounts.remove('claude', gone.id);
+    // A run on the CLI's own account: its account is in use, and no other.
+    const first = await working('claude');
+    assert.equal(service.runningWith('claude'), true);
+    assert.equal(service.runningWith('claude', work.id), false);
+    assert.equal(service.runningWith('codex'), false);
+    // An account this device no longer has is the CLI's own, as a run would take it: it joins.
+    const stale = await queue('claude', first.conversationId, 'Use shorter headings', {
+      account: gone.id,
+    });
+    assert.equal(
+      (await service.sendNow(space.scopeId, first.conversationId, stale[0].id)).steered,
+      true,
+    );
+    assert.equal((await end(first.runId)).outcome, 'completed');
+
+    // Named by its own name, the CLI's own joins too.
+    const second = await working('claude', 'Second request', first.conversationId);
+    const named = await queue('claude', first.conversationId, 'And shorter lists', {
+      account: ownAccount,
+    });
+    assert.equal(
+      (await service.sendNow(space.scopeId, first.conversationId, named[0].id)).steered,
+      true,
+    );
+    assert.equal((await end(second.runId)).outcome, 'completed');
+
+    // Another account's is another session's: the run is stopped, and it starts in the account's folder.
+    const third = await working('claude', 'Third request', first.conversationId);
+    const other = await queue('claude', first.conversationId, 'quick, with the other account', {
+      account: work.id,
+    });
+    const sent = await service.sendNow(space.scopeId, first.conversationId, other[0].id);
+    assert.equal(sent.steered, false);
+    assert.equal((await end(third.runId)).outcome, 'cancelled');
+    assert.equal((await end(sent.runId!)).outcome, 'completed');
+    const seen = await lines('claude-fixture.jsonl');
+    const taken = seen.filter((line) => /quick, with the other account$/.test(line.text ?? ''));
+    assert.deepEqual(
+      taken.map((line) => line.config),
+      [service.accounts.folder(work.id)],
+    );
+    // Every request before it went with no folder named.
+    assert.equal(
+      seen.filter((line) => line.config).length,
+      1,
+      'only the account’s run names its folder',
+    );
+    assert.equal(
+      (await service.conversation(space.scopeId, 'claude', first.conversationId)).account,
+      work.id,
+    );
+    assert.equal(service.runningWith('claude', work.id), false);
+  },
+);
+
+test(
+  'A run is not stopped for an instruction sent now whose account it could not start with, and that stays queued',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const { files, space, service, end, working, queue } = await setup(t);
+    const work = await service.accounts.add('claude', 'Work');
+    const { runId, conversationId } = await working('claude');
+    const [other] = await queue('claude', conversationId, 'quick, with the other account', {
+      account: work.id,
+    });
+    const refused = async (why: RegExp) => {
+      await assert.rejects(service.sendNow(space.scopeId, conversationId, other.id), why);
+      assert.equal(service.runningWith('claude'), true, String(why));
+      const { queued } = await service.conversation(space.scopeId, 'claude', conversationId);
+      assert.equal(queued.length, 1, String(why));
+    };
+    // The account is being signed out of.
+    service.accountHeld = (agent, account) => agent === 'claude' && account === work.id;
+    await refused(/ログアウトまたはアカウントの削除|signed out of, or its account removed/);
+    service.accountHeld = undefined;
+    // Or it cannot be learned, the list being unreadable.
+    const list = path.join(files.dataDir, 'cli-accounts.json');
+    const written = await readFile(list, 'utf8');
+    await writeFile(list, '{');
+    await refused(/cli-accounts\.json/);
+    // With neither in the way, the run is stopped for it.
+    await writeFile(list, written);
+    const sent = await service.sendNow(space.scopeId, conversationId, other.id);
+    assert.equal((await end(runId)).outcome, 'cancelled');
+    assert.equal((await end(sent.runId!)).outcome, 'completed');
+  },
+);
+
+test(
+  'A run in progress with a further account holds that account alone',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const { space, service, end, underWay } = await setup(t);
+    const work = await service.accounts.add('codex', 'Work');
+    const other = await service.accounts.add('codex', 'Other');
+    const runId = service.start({
+      scopeId: space.scopeId,
+      agent: 'codex',
+      prompt: 'First request',
+      account: work.id,
+    });
+    // Until the run has said which account it takes, it counts for each of its CLI's:
+    // none is signed out of or removed under a run that is about to take it.
+    assert.equal(service.runningWith('codex', other.id), true);
+    assert.equal(service.runningWith('codex'), true);
+    assert.equal(service.runningWith('claude', work.id), false);
+    await underWay(runId);
+    assert.equal(service.runningWith('codex', work.id), true);
+    assert.equal(service.runningWith('codex', other.id), false);
+    assert.equal(service.runningWith('codex'), false);
+    assert.equal(service.runningWith('claude', work.id), false);
+    await service.cancel(space.scopeId);
+    assert.equal((await end(runId)).outcome, 'cancelled');
+    assert.equal(service.runningWith('codex', work.id), false);
+  },
+);
+
+test(
+  'Claude Code: a command that empties its session leaves nothing to tell, and another command leaves the conversation',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const { files, space, service, end, lines } = await setup(t);
+    const work = await service.accounts.add('claude', 'Work');
+    const run = async (prompt: string, extra: Partial<StartRun> = {}) =>
+      end(
+        await service.startAccepted({ scopeId: space.scopeId, agent: 'claude', prompt, ...extra }),
+      );
+    assert.equal((await run('quick first question')).outcome, 'completed');
+    const conversationId = (await service.conversation(space.scopeId, 'claude')).id!;
+    const device = await deviceId(files.dataDir);
+    const native = async () => (await conversationMetas(files.dataDir))[0].native[device];
+    assert.equal('untold' in (await native()), false);
+    // A command of the CLI's goes alone: the other account's session it begins has heard nothing.
+    await run('/review quick', { conversationId, account: work.id });
+    assert.equal((await native()).untold, true);
+    // The person empties that session: what was said before is not told to it.
+    await run('/clear quick', { conversationId });
+    assert.equal('untold' in (await native()), false);
+    await run('quick second question', { conversationId });
+    const heard = (await lines('claude-fixture.jsonl')).filter((line) => line.text);
+    assert.match(heard.at(-1).text, /quick second question$/);
+    assert.doesNotMatch(heard.at(-1).text, /first question/);
+    // Begun with such a command, another account's session has nothing to hear either.
+    await run('/new quick', { conversationId, account: ownAccount });
+    assert.equal('untold' in (await native()), false);
+  },
+);
