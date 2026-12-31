@@ -379,6 +379,60 @@ test('a call is taken only from its own device, sealed and in time, and acts onc
   for (const item of [client, other, skewed, stranger]) item.close();
 });
 
+test('a call sent again after irori restarted acts no further, answered before or cut short', async (t) => {
+  for (const [says, answers] of [
+    ['answered', true],
+    ['cut short', false],
+  ] as const) {
+    const lab = await fixture(t);
+    const { start } = lab.host;
+    lab.host.start = async (input) => {
+      const runId = await start(input);
+      return answers ? runId : new Promise<string>(() => {});
+    };
+    await lab.enable();
+    const client = await lab.paired();
+    const call = client.sealCall('send', {
+      scopeId: lab.vault,
+      agent: 'codex',
+      prompt: 'Start from the phone',
+    });
+    const first = client.send<'send'>(call).catch(() => undefined);
+    if (answers) await first;
+    await until(() => lab.calls.start.length > 0, `the run, ${says}`);
+    await lab.service.close();
+    const saved = path.join(lab.data, 'remote-control', 'state.json');
+    assert.doesNotMatch(await readFile(saved, 'utf8'), /Start from the phone/, says);
+    const restarted = await lab.start();
+    await until(() => restarted.status().state === 'online', 'the restart');
+    const again = new RemoteClient(client.base, client.credential, lab.client);
+    // The same sealed bytes, a second later.
+    lab.clock.set(lab.clock.get() + 1000);
+    if (answers) assert.deepEqual(await again.send<'send'>(call), await first);
+    else await assert.rejects(again.send<'send'>(call), code('CONFLICT'));
+    assert.equal(lab.calls.start.length, 1, says);
+    // Another call is taken as ever.
+    await again.call('cancel', { scopeId: lab.vault, conversationId: lab.conversationId });
+    assert.deepEqual(lab.calls.cancel, [lab.conversationId], says);
+    client.close();
+    again.close();
+  }
+});
+
+test('a damaged record of the calls a device made leaves it paired', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  (await lab.paired()).close();
+  await lab.service.close();
+  const file = path.join(lab.data, 'remote-control', 'state.json');
+  const saved = JSON.parse(await readFile(file, 'utf8')) as { devices: object[] };
+  saved.devices = saved.devices.map((device) => ({ ...device, answered: [{ id: 1 }] }));
+  await writeFile(file, JSON.stringify(saved));
+  const { devices, notice } = (await lab.start()).status();
+  assert.equal(devices.length, 1);
+  assert.equal(notice, undefined);
+});
+
 test("a new conversation in a vault starts in the standard access with the vault's model", async (t) => {
   const lab = await fixture(t);
   await lab.enable();

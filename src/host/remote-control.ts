@@ -209,7 +209,20 @@ function problem(code: string, message: string): never {
   throw new RemoteError(code, message);
 }
 
+/** How far the phone's clock may be from the desktop's. */
+const clockWindow = 5 * 60_000;
+/** How long a reply is kept so the same call, sent again, gets it rather than acting twice. */
+const replyRetention = 2 * clockWindow;
+const replyCacheLimit = 500;
+/** The operations that do something: these are kept in the settings too, over a restart. */
+const acting = ['send', 'respond', 'cancel'];
+/** How many of these are kept for each device, and how long a reply, for a file of 2 MiB at most. */
+const answeredLimit = 100;
+const answeredReplyLimit = 1024;
+
 const date = z.iso.datetime();
+/** A call that was taken, when, and its sealed reply once there was one; never what it asked. */
+const answeredCall = z.object({ id: z.uuid(), at: z.number(), reply: z.string().optional() });
 const deviceRecord = z
   .object({
     id: z.uuid(),
@@ -217,6 +230,8 @@ const deviceRecord = z
     key: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     pairedAt: date,
     lastSeenAt: date.optional(),
+    // Damaged, it is left out: the device stays paired.
+    answered: z.array(answeredCall).optional().catch(undefined),
   })
   // Fields a later version adds are kept, not taken for damage (as device settings are).
   .loose();
@@ -253,11 +268,6 @@ function readState(value: unknown): RecordRead<StoredState> {
   return { value: { ...rest.data, devices: devices.value }, dropped: devices.dropped };
 }
 
-/** How far the phone's clock may be from the desktop's. */
-const clockWindow = 5 * 60_000;
-/** How long a reply is kept so the same call, sent again, gets it rather than acting twice. */
-const replyRetention = 2 * clockWindow;
-const replyCacheLimit = 500;
 const streamsPerDevice = 3;
 const pingInterval = 20_000;
 const pairingFailures = 5;
@@ -720,6 +730,22 @@ export class RemoteControlService {
     void this.queue.run(() => writeLocalJson(this.file, this.state)).catch(() => {});
   }
 
+  /** Keeps that a device's call was taken, then its reply, for an irori started again meanwhile. */
+  private async keepAnswered(device: DeviceRecord, call: z.infer<typeof answeredCall>) {
+    device.answered = [
+      ...(device.answered ?? []).filter(
+        (item) => item.id !== call.id && call.at - item.at <= replyRetention,
+      ),
+      call,
+    ].slice(-answeredLimit);
+    // A disk that takes nothing does not keep a run from being stopped.
+    await this.queue
+      .run(() => writeLocalJson(this.file, this.state))
+      .catch((error: unknown) =>
+        console.warn('An answered remote control call could not be kept', String(error)),
+      );
+  }
+
   /** Answers a call once: the same call again gets the same sealed reply and acts no further. */
   private callOnce(
     device: DeviceRecord,
@@ -732,9 +758,21 @@ export class RemoteControlService {
     for (const [id, item] of kept) if (now - item.at > replyRetention) kept.delete(id);
     const earlier = kept.get(call.id);
     if (earlier) return earlier.body;
+    // Taken by an irori that has stopped since.
+    const taken = device.answered?.find((item) => item.id === call.id);
+    if (taken?.reply) return Promise.resolve(taken.reply);
     const body = (async () => {
       let reply: RemoteReply;
+      let keeps = false;
       try {
+        if (taken)
+          problem(
+            'CONFLICT',
+            t(
+              'irori は止まる前にこの操作を受け取っています。行われたかどうかを会話で確かめてください。',
+              'irori received this before it stopped. Check the conversation to see whether it was done.',
+            ),
+          );
         if (Math.abs(now - call.at) > clockWindow)
           problem(
             'CLOCK',
@@ -743,6 +781,9 @@ export class RemoteControlService {
               "This device's clock and irori's differ by more than five minutes.",
             ),
           );
+        // Kept before it acts: stopped in the middle, irori does not do it again.
+        keeps = acting.includes(call.op);
+        if (keeps) await this.keepAnswered(device, { id: call.id, at: now });
         reply = { ok: true, result: await this.operate(device, call.op, call.input) };
       } catch (error) {
         reply = {
@@ -756,7 +797,10 @@ export class RemoteControlService {
                 },
         };
       }
-      return seal(key, JSON.stringify(reply), remoteLabels.reply(device.id, call.id));
+      const sealed = seal(key, JSON.stringify(reply), remoteLabels.reply(device.id, call.id));
+      if (keeps && sealed.length <= answeredReplyLimit)
+        await this.keepAnswered(device, { id: call.id, at: now, reply: sealed });
+      return sealed;
     })();
     // These act on nothing, so asked again they are read again rather than held here.
     if (['image', 'files', 'file'].includes(call.op)) return body;
