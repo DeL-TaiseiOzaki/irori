@@ -48,6 +48,8 @@ const runLine = z.object({
       id: z.string().max(200),
       name: z.string().max(200),
     }),
+    /** For the irori agent: the workspace the conversation was begun in, when in one. */
+    workspace: z.uuid().optional(),
   }),
   /** What began the run when it was not the person: a routine, a hand-off or a report. */
   origin: z.enum(['routine', 'hand-off', 'report']).optional(),
@@ -71,24 +73,35 @@ const deletedLine = z.object({
   /** The files that went with the Sandbox, by their paths inside it. */
   files: z.array(file).max(loggedFileLimit),
   more: z.number().int().min(1).optional(),
+  /**
+   * The conversation whose own folder it was, when that is not the task's Sandbox:
+   * a task handed to a vault's agent is logged with the session that handed it.
+   */
+  session: z.uuid().optional(),
 });
 export const workLogLine = z.discriminatedUnion('type', [runLine, deletedLine]);
 export type WorkLogLine = z.infer<typeof workLogLine>;
 export type RunLogLine = z.infer<typeof runLine>;
 
-/** A name or a title as a log line keeps it: one line, cut to what a line holds. */
-export const loggedName = (name: string) =>
-  [...name.replace(/\s+/g, ' ').trim()].slice(0, 200).join('');
+/**
+ * As much of a text as a line holds, counted as the line's own limits count it and
+ * cut between characters: never between the two halves of one outside the basic plane.
+ */
+function cut(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  const last = text.charCodeAt(limit - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit);
+}
 
-/** A request as a log line keeps it. */
+/** A name or a title as a log line keeps it: one line, cut to what a line holds. */
+export const loggedName = (name: string) => cut(name.replace(/\s+/g, ' ').trim(), 200);
+
+/** A request as a log line keeps it: its beginning, and its whole length when that is more. */
 export function loggedRequest(request: string) {
-  const characters = [...request.trim()];
-  return characters.length > loggedRequestLimit
-    ? {
-        request: characters.slice(0, loggedRequestLimit).join(''),
-        requestLength: characters.length,
-      }
-    : { request: characters.join('') };
+  const text = request.trim();
+  return text.length > loggedRequestLimit
+    ? { request: cut(text, loggedRequestLimit), requestLength: text.length }
+    : { request: text };
 }
 
 /**

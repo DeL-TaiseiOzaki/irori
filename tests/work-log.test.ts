@@ -18,6 +18,7 @@ import {
   WorkLog,
   listedFiles,
   loggedFileLimit,
+  loggedName,
   loggedRequest,
   loggedRequestLimit,
   logsFolder,
@@ -110,6 +111,34 @@ test('a long request is kept to its beginning, with its length', () => {
   const kept = loggedRequest(long);
   assert.equal([...kept.request].length, loggedRequestLimit);
   assert.equal(kept.requestLength, loggedRequestLimit + 5);
+});
+
+test('a line takes a request and a name with characters outside the basic plane', async (t) => {
+  const root = await folder(t);
+  const log = new WorkLog(path.join(root, 'logs'));
+  const task = randomUUID();
+  // One such character where the cut falls, and one before it: a line counts each as two.
+  for (const request of [
+    'a'.repeat(loggedRequestLimit - 1) + '𠮷' + 'more',
+    '😀' + 'a'.repeat(loggedRequestLimit),
+    '😀'.repeat(loggedRequestLimit),
+  ]) {
+    const kept = loggedRequest(request);
+    assert.ok(kept.request.length <= loggedRequestLimit);
+    assert.equal(kept.requestLength, request.length);
+    // Whole characters only, and the request's own beginning.
+    assert.ok(request.startsWith(kept.request));
+    assert.ok(!/[\ud800-\udbff]$/.test(kept.request));
+    const line = run();
+    await log.append(task, {
+      ...line,
+      ...kept,
+      session: { ...line.session, title: loggedName('😀'.repeat(150)) },
+    });
+  }
+  const { lines, damaged } = await log.read(task);
+  assert.deepEqual([lines.length, damaged], [3, 0]);
+  assert.equal(loggedName('😀'.repeat(150)), '😀'.repeat(100));
 });
 
 test('a Sandbox’s files are named by their paths inside it, up to a limit', async (t) => {

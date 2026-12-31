@@ -200,6 +200,27 @@ export class SessionWork {
     return this.kept((item) => item.id === wanted);
   }
   /**
+   * Does `write` while a folder of the id is kept, and nothing once none is: in one
+   * turn with the cleanup, which says that an id is gone inside its own.
+   */
+  whileKept<T>(id: string, write: () => Promise<T>) {
+    return queue.run(async () => ((await this.left(id.toLowerCase())) ? write() : undefined));
+  }
+  /**
+   * Writes down the kind of a folder from before kinds were kept, once somebody knows
+   * it: what says so, a conversation, may be gone the next time it is asked.
+   */
+  learn(known: KeptWork, place: string) {
+    return queue.run(async () => {
+      const file = this.file(known.path);
+      const item = await this.read(file);
+      if (item.place || item.id !== known.id || !(await owned(item))) return;
+      const next = { ...item, place };
+      await writeLocalJson(file, next);
+      written.set(file, next);
+    });
+  }
+  /**
    * The folder of a task, or of a conversation that is in none. `holder` is the
    * session that takes it, whose own results `protect` keeps. `place` is the kind
    * of work the session does there: a folder of another kind is refused, whatever
@@ -308,6 +329,7 @@ export class SessionWork {
 
   /** Whether a record of the id is left, read with no turn of the queue taken. */
   private async left(id: string) {
+    if (!(await ifPresent(fs.lstat(this.records)))?.isDirectory()) return false;
     for (const name of await fs.readdir(this.records)) {
       if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
       const item = await this.read(path.join(this.records, name)).catch(() => undefined);
@@ -344,6 +366,11 @@ export class SessionWork {
           if (await ifPresent(fs.lstat(folder))) {
             if (!(await owned(item))) return;
             await hears.before?.(keptOf(item));
+            // The marker goes last: a folder that cannot be removed whole is still known
+            // as this device's own, and the next cleanup removes the rest.
+            for (const name of await fs.readdir(folder))
+              if (name !== '.gitignore')
+                await fs.rm(path.join(folder, name), { recursive: true, force: true });
             await fs.rm(folder, { recursive: true });
           }
           await fs.unlink(file);

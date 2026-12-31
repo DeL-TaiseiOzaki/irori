@@ -213,8 +213,8 @@ What follows was settled by whoever built it, where the decisions left it open.
   first ends, however it ends. What a session could not send stays on the
   device as unsent, and the task's next session sends it.
 - **Every run leaves a line in the work log** (decision 9), written by irori as
-  the run ends and asked of no CLI: the session, its CLI and whose it is, the
-  request as far as 2,000 characters, how the run ended, the files it is seen
+  the run ends and asked of no CLI: the session, its CLI, whose it is and for
+  the irori agent its workspace, the request as far as 2,000 characters, how the run ended, the files it is seen
   to have changed outside the Sandbox, with their vaults, and the files the
   Sandbox holds then, each list as far as 200. A run that only answered leaves
   a line too, since what a run changed is not always seen. The log of a task is

@@ -9,7 +9,7 @@ import {
   workUnplaced,
   type KeptWork,
 } from './session-work';
-import { TaskStore } from './tasks';
+import { TaskStore, taskTitle, type TaskRecord } from './tasks';
 import {
   WorkLog,
   listedFiles,
@@ -253,6 +253,8 @@ type Heard = { shared?: string; intro?: string; schema?: string };
 class NotSent extends Error {}
 /** A run was to start with an account that is being signed out of or removed (ADR 115). */
 class AccountHeld extends Error {}
+/** Another session of the task has the SSH host's copy of their Sandbox out (ADR 112). */
+class WorkLent extends Error {}
 /** Codex fingerprinted irori's hooks otherwise: the turn starts again with the trust it reported. */
 class CodexHooksAgain extends Error {
   constructor() {
@@ -897,13 +899,28 @@ export class AgentService {
           before: async (item) => {
             const files = this.filesIn(item, await this.placeOf(item));
             const { files: named, more } = await listedFiles(files);
-            if (named.length)
-              await this.workLog.append(item.id, {
-                type: 'deleted',
-                at: new Date().toISOString(),
-                files: named,
-                ...(more && { more }),
-              });
+            if (!named.length) return;
+            // In the log its runs are in: a handed task's is that of the session that handed it.
+            const meta = await this.conversations.meta(item.id).catch(() => undefined);
+            const task = await this.logOf(item.id, meta);
+            const line = {
+              files: named,
+              ...(more && { more }),
+              ...(task !== item.id && { session: item.id }),
+            };
+            // What could not be removed the last time is not said to have gone twice.
+            const last = (await this.workLog.read(task)).lines.at(-1);
+            if (
+              last?.type === 'deleted' &&
+              last.session === line.session &&
+              named.every((file) => last.files.includes(file))
+            )
+              return;
+            await this.workLog.append(task, {
+              type: 'deleted',
+              at: new Date().toISOString(),
+              ...line,
+            });
           },
           // A task goes with its Sandbox, once no work folder keeps one of it.
           gone: (id) => this.tasks.remove(id),
@@ -1233,8 +1250,8 @@ export class AgentService {
   /**
    * What kind of work a kept folder is (ADR 112 decision 5): what its record says.
    * A folder from before kinds were kept is read from what is known of it. On a
-   * vault's host, one that no conversation there began and that is laid out as a copy
-   * is the copy kept for a device. On the person's device, one in a vault's work
+   * vault's host, one that no conversation there began and that holds nothing but
+   * what a copy is laid out as is the copy kept for a device. On the person's device, one in a vault's work
    * folder is work done here; one in a workspace's work is the copy of the vault its
    * conversation was centred on, or work done here when it had no centre. With that
    * conversation gone, nobody knows.
@@ -1244,10 +1261,11 @@ export class AgentService {
     const meta = await this.conversations.meta(item.id).catch(() => undefined);
     if (!this.you) {
       if (meta) return 'local';
-      for (const name of ['center', 'incoming'])
-        if ((await fs.lstat(path.join(item.path, name)).catch(() => undefined))?.isDirectory())
-          return 'hosted';
-      return 'local';
+      const entries = await fs.readdir(item.path, { withFileTypes: true }).catch(() => []);
+      const parts = entries.filter((entry) => entry.name !== '.gitignore');
+      const copy = (entry: (typeof parts)[number]) =>
+        entry.isDirectory() && (entry.name === 'center' || entry.name === 'incoming');
+      return parts.length && parts.every(copy) ? 'hosted' : 'local';
     }
     for (const space of this.files.list()) {
       const folder = await this.workPlace?.(space.scopeId).catch(() => undefined);
@@ -1266,6 +1284,11 @@ export class AgentService {
     const used: { item: KeptWork; place: string | undefined; files: string }[] = [];
     for (const item of kept) {
       const place = await this.placeOf(item);
+      // Known from a conversation that may be gone when a session next asks: kept from here.
+      if (place && !item.place)
+        await this.scratch
+          .learn(item, place)
+          .catch((error) => console.warn('The kind of a work folder was not kept', String(error)));
       const files = this.filesIn(item, place);
       if (await sandboxUsed(files)) used.push({ item, place, files });
     }
@@ -1351,14 +1374,40 @@ export class AgentService {
       sessions.find((meta) => meta.id === item.id) ??
       (await this.conversations.meta(item.id).catch(() => undefined)) ??
       sessions.at(-1);
-    return (await this.tasks.begin(item.id, first?.title ?? '')).record;
+    return this.named(item.id, first?.title ?? '');
+  }
+  /**
+   * A task's name, written when it has none while a folder of it is kept: one whose
+   * last folder went meanwhile is named for this answer alone, and keeps no record
+   * that the next task under its id would be called by.
+   */
+  private async named(id: string, title: string): Promise<TaskRecord> {
+    const kept = await this.scratch.whileKept(id, () => this.tasks.begin(id, title));
+    return (
+      kept?.record ?? {
+        schemaVersion: 1,
+        id,
+        title: taskTitle(title) || t('無題のタスク', 'Untitled task'),
+        titleSource: 'request',
+        createdAt: new Date().toISOString(),
+      }
+    );
+  }
+  /**
+   * Whether a run's folder held a file before the run, and what a run that found it
+   * empty was asked, which names the task it begins.
+   */
+  private async readWork(run: Run, input: StartRun) {
+    run.workUsed = await sandboxUsed(run.scratch!.path);
+    if (!run.workUsed && !run.reported)
+      run.taskAsked = handedParts(input.prompt)?.task ?? run.step?.notice ?? input.prompt;
   }
   /** Begins the task of a run that found its folder empty, named from what the run was asked. */
   private async beginTask(run: Run) {
     const title = run.taskAsked
       ? conversationTitle(run.taskAsked)
       : (await this.conversations.meta(run.conversationId!).catch(() => undefined))?.title;
-    return (await this.tasks.begin(run.scratch!.id, title ?? '')).record;
+    return this.named(run.scratch!.id, title ?? '');
   }
   private sessionOf(meta: ConversationMeta): TaskSession {
     return {
@@ -1429,7 +1478,10 @@ export class AgentService {
     const kept = base ? await this.scratch.under(base) : [];
     const item = kept.find((item) => item.id === task.toLowerCase());
     if (!item) throw Error(noTask());
-    await this.tasks.rename(task, conversationName.parse(title));
+    const name = conversationName.parse(title);
+    // Not for a task whose Sandbox went meanwhile.
+    if (!(await this.scratch.whileKept(task, () => this.tasks.rename(task, name))))
+      throw Error(noTask());
     this.tasksChanged?.(scopeId);
     // A copy of a vault on an SSH host is listed with that vault too.
     const center = /^remote:(.+)$/.exec((await this.placeOf(item)) ?? '')?.[1];
@@ -1470,6 +1522,15 @@ export class AgentService {
     this.tasksChanged?.(place);
   }
   /**
+   * The log the facts of a conversation's work folder are in: its task's, or for a
+   * task handed to a vault's agent that of the session that handed it.
+   */
+  private async logOf(sandbox: string, meta?: ConversationMeta) {
+    const parent = meta?.handedBy?.conversationId;
+    if (!parent) return sandbox;
+    return (await this.conversations.taskOf(parent).catch(() => undefined)) ?? parent;
+  }
+  /**
    * A run's line in the work log (ADR 112 decision 9): who was asked what, how it
    * ended, what it is seen to have changed outside its work folder, and what that
    * folder holds. A task handed to a vault's agent is logged with the session that
@@ -1486,10 +1547,7 @@ export class AgentService {
     );
     const held = run.scratch ? await listedFiles(run.scratch.path) : { files: [] };
     const meta = await this.conversations.meta(run.conversationId!);
-    const parent = meta.handedBy?.conversationId;
-    const task = parent
-      ? ((await this.conversations.taskOf(parent).catch(() => undefined)) ?? parent)
-      : (run.sandbox ?? meta.id);
+    const task = await this.logOf(run.sandbox ?? meta.id, meta);
     const report = run.reported ? reportParts(input.prompt) : undefined;
     const asked =
       report?.report ?? (report ? undefined : handedParts(input.prompt)?.task) ?? input.prompt;
@@ -1519,6 +1577,7 @@ export class AgentService {
           id: meta.owner.id,
           name: loggedName(meta.owner.name),
         },
+        ...(meta.workspace && { workspace: meta.workspace }),
       },
       ...(origin && { origin }),
       ...loggedRequest(asked),
@@ -3193,7 +3252,14 @@ export class AgentService {
       // A session of a task works in the task's Sandbox, and its work is whose the task's
       // is: another's would be a second folder, or a copy written over the first (ADR 112).
       const task = await this.workOf(input, placed.id);
-      run.sandbox = task ?? placed.id;
+      run.sandbox = (task ?? placed.id).toLowerCase();
+      // A vault's SSH host keeps one copy of a Sandbox. A second session of its task is
+      // refused while the first has the copy out, before anything of its turn is taken:
+      // an instruction that waited stays in the queue, and a report is given afterwards.
+      if (this.isYou(input.scopeId) && input.centerId && this.remoteVault(input.centerId)) {
+        if (this.lent.has(run.sandbox)) throw new WorkLent(taskLent());
+        this.lent.set(run.sandbox, run.id);
+      }
       await this.attachments.claim(input.attachments, placed.id);
       // A routine's step takes the CLI's own account: its routine is not one device's.
       const kept = { owner: placed.placement.owner.id, workspace: placed.placement.workspace };
@@ -3268,9 +3334,7 @@ export class AgentService {
           place: remoteCenter ? `remote:${remoteCenter.scopeId}` : 'local',
           legacy: (item) => this.placeOf(item),
         });
-        run.workUsed = await sandboxUsed(run.scratch.path);
-        if (!run.workUsed && !run.reported)
-          run.taskAsked = handedParts(input.prompt)?.task ?? run.step?.notice ?? input.prompt;
+        if (!remoteCenter) await this.readWork(run, input);
         const sessions = await this.conversations.sessionsOf(new Set([run.scratch.id]));
         run.sharedWork = !!sessions.get(run.scratch.id)?.some((meta) => meta.id !== placed.id);
       }
@@ -3279,7 +3343,9 @@ export class AgentService {
           throw Error(t('作業フォルダを開けません。', 'The work folder is unavailable.'));
         if (remoteCenter) {
           const lent = run.scratch.id;
-          if (this.lent.has(lent)) throw Error(taskLent());
+          // Taken as the turn began, unless the vault is reached over SSH only since then.
+          const holder = this.lent.get(lent);
+          if (holder && holder !== run.id) throw new WorkLent(taskLent());
           this.lent.set(lent, run.id);
           const free = () => this.freeWork(run);
           const giveBack = await checkoutWork(
@@ -3292,6 +3358,8 @@ export class AgentService {
             throw error;
           });
           syncWork = () => giveBack().finally(free);
+          // What the host kept is in the folder now: a task that began there is not new here.
+          await this.readWork(run, input);
         }
         run.work = [run.scratch.path];
         run.delegation = {
@@ -4344,6 +4412,11 @@ export class AgentService {
       // Its account is being signed out of or removed: the report waits for that, with
       // no turn started and refused meanwhile.
       if (await this.held(sub.input, sub.parent)) return;
+      // Another session of its task has the SSH host's copy of their Sandbox out: the
+      // report waits for the copy to come back, in the same way.
+      const sandbox =
+        (await this.conversations.taskOf(sub.parent).catch(() => undefined)) ?? sub.parent;
+      if (this.lent.has(sandbox.toLowerCase())) return;
       const { state, report } = sub.ended!;
       // A vault that left the workspace since is handed no more; the turn goes on with the rest.
       const brains = sub.refused
@@ -4375,7 +4448,7 @@ export class AgentService {
       forget();
     } catch (error) {
       // Held since it was asked: the report waits for that, and is given after.
-      if (error instanceof AccountHeld) return;
+      if (error instanceof AccountHeld || error instanceof WorkLent) return;
       // A conversation that is gone, or that cannot take the turn after a few tries, keeps
       // the report only where the sub-session's own conversation has it.
       sub.refused = (sub.refused ?? 0) + 1;
