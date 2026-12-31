@@ -1844,6 +1844,44 @@ label:focus-within > .file-button {
 .settings-folder .agent-folder {
   align-items: flex-start;
 }
+/* A CLI's further accounts under its row, each by the name the person gave it, and
+   the field one is named in. A row without ⋯ keeps its place, so the buttons line up. */
+.cli-account,
+.cli-account-form,
+.cli-account-confirm {
+  padding-left: var(--spacing-3);
+}
+/* What is asked once before an account goes, in the place of its row. */
+.cli-account-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+  font-size: var(--type-label);
+  color: var(--tx-2);
+}
+.cli-account-confirm span {
+  flex: 1 1 100%;
+  overflow-wrap: anywhere;
+}
+.cli-account-name {
+  font-size: var(--type-body);
+  color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.cli-more-space {
+  flex: none;
+  width: 28px;
+}
+.cli-account-form {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+.cli-account-form input {
+  flex: 1;
+  min-width: 0;
+}
 .settings-folder .agent-folder-actions {
   justify-content: flex-start;
 }

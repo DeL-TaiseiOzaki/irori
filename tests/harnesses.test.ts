@@ -740,6 +740,42 @@ test('Model lists are read from each installed CLI once per version', fixtureOpt
 });
 
 test(
+  'Each account of a CLI has a model list of its own, read again once that account changed',
+  fixtureOptions,
+  async (t) => {
+    await setup(t);
+    const asked: (string | undefined)[] = [];
+    const catalog = new ModelCatalog(async (_agent, env) => {
+      asked.push(env?.CODEX_HOME);
+      return [{ id: env?.CODEX_HOME ? 'work-model' : 'own-model', label: 'M' }];
+    });
+    const work = {
+      id: '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11',
+      env: { CODEX_HOME: '/accounts/work' },
+    };
+    assert.equal((await catalog.models('antigravity')).models[0].id, 'own-model');
+    assert.equal((await catalog.models('antigravity', work)).models[0].id, 'work-model');
+    await catalog.models('antigravity', work);
+    assert.deepEqual(asked, [undefined, '/accounts/work']);
+    assert.equal(catalog.known('antigravity')?.models[0].id, 'own-model');
+    assert.equal(catalog.known('antigravity', work.id)?.models[0].id, 'work-model');
+    // Signed in to or out of, an account's list is asked for again; the others' are kept.
+    // Its last list is not known meanwhile: it may be another person's by now.
+    catalog.forget('antigravity', work.id);
+    assert.equal(catalog.known('antigravity', work.id), undefined);
+    assert.equal(catalog.known('antigravity')?.models[0].id, 'own-model');
+    await catalog.models('antigravity', work);
+    assert.equal(catalog.known('antigravity', work.id)?.models[0].id, 'work-model');
+    await catalog.models('antigravity');
+    assert.deepEqual(asked, [undefined, '/accounts/work', '/accounts/work']);
+    catalog.forget('antigravity');
+    await catalog.models('antigravity');
+    await catalog.models('antigravity', work);
+    assert.deepEqual(asked, [undefined, '/accounts/work', '/accounts/work', undefined]);
+  },
+);
+
+test(
   'a run leaves its conversation in ~/irori/sessions, and nowhere else (protocol fixture)',
   fixtureOptions,
   async (t) => {

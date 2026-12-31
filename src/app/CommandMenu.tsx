@@ -9,10 +9,12 @@ const host = window.irori;
 // The host keeps each folder's list a minute; this keeps the window from asking on every key.
 const lists = new Map<string, { at: number; list: Promise<AgentCommand[]> }>();
 const keep = 60_000;
-function readCommands(scopeId: string, agent: AgentId, key: string) {
+function readCommands(scopeId: string, agent: AgentId, account: string, key: string) {
   const kept = lists.get(key);
   if (kept && Date.now() - kept.at < keep) return kept.list;
-  const list = host.agentCommands(scopeId, agent);
+  const list = account
+    ? host.agentCommands(scopeId, agent, account)
+    : host.agentCommands(scopeId, agent);
   lists.set(key, { at: Date.now(), list });
   list.catch(() => lists.delete(key));
   return list;
@@ -30,6 +32,7 @@ export function useCommandMenu({
   scopeId,
   agentFolder,
   agent,
+  account = '',
   prompt,
   setPrompt,
   field,
@@ -38,6 +41,8 @@ export function useCommandMenu({
   /** The irori agent keeps its id while its workspace folder can change. */
   agentFolder?: string;
   agent: AgentId;
+  /** A further account of the CLI the conversation runs with, which has skills of its own (ADR 115). */
+  account?: string;
   prompt: string;
   setPrompt: (text: string) => void;
   field: RefObject<HTMLTextAreaElement | null>;
@@ -51,14 +56,14 @@ export function useCommandMenu({
   }>();
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<string>();
-  const key = `${scopeId}\n${agent}\n${agentFolder ?? ''}`;
+  const key = `${scopeId}\n${agent}\n${agentFolder ?? ''}\n${account}`;
   const wanted = query !== undefined && dismissed !== prompt;
   // Each time the list opens it is read again; the host answers from its minute's copy.
   useEffect(() => {
     if (!wanted || !scopeId) return;
     let current = true;
     setState((previous) => (previous?.key === key && previous.commands ? previous : { key }));
-    readCommands(scopeId, agent, key).then(
+    readCommands(scopeId, agent, account, key).then(
       (commands) => current && setState({ key, commands }),
       (error) => current && setState({ key, error: errorText(error) }),
     );
