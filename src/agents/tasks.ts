@@ -13,13 +13,6 @@ const record = z.object({
   /** Named from the request it began with until the person names it. */
   titleSource: z.enum(['request', 'person']),
   createdAt: z.iso.datetime(),
-  /**
-   * Whose work its Sandbox is, settled as the task begins: a vault's (`vault:<id>`),
-   * a workspace's for the irori agent with no centre (`workspace:<id>`), or the copy of
-   * a vault on an SSH host for a workspace (`remote:<vault>@<workspace>`). A session
-   * whose work is another's does not join the task.
-   */
-  place: z.string().min(1).max(200).optional(),
 });
 export type TaskRecord = z.infer<typeof record>;
 
@@ -60,7 +53,7 @@ export class TaskStore {
    * The task's record, made with this name when it has none: a task is named once,
    * from the request it began with. `made` says this call began it.
    */
-  begin(id: string, title: string, place?: string) {
+  begin(id: string, title: string) {
     return this.queue.run(async () => {
       const existing = await this.read(id);
       if (existing) return { record: existing, made: false };
@@ -70,7 +63,6 @@ export class TaskStore {
         title: taskTitle(title) || t('無題のタスク', 'Untitled task'),
         titleSource: 'request',
         createdAt: this.now(),
-        ...(place && { place }),
       };
       await writeLocalJson(this.file(id), made);
       return { record: made, made: true };
@@ -86,23 +78,9 @@ export class TaskStore {
         schemaVersion: 1,
         id: id.toLowerCase(),
         createdAt: existing?.createdAt ?? this.now(),
-        ...(existing?.place && { place: existing.place }),
         title: named,
         titleSource: 'person',
       };
-      await writeLocalJson(this.file(id), next);
-      return next;
-    });
-  }
-  /**
-   * Whose work a task's Sandbox is, on a record that is there: one that named none,
-   * or a task that goes on in another place once its Sandbox here holds nothing.
-   */
-  setPlace(id: string, place: string) {
-    return this.queue.run(async () => {
-      const existing = await this.read(id);
-      if (!existing || existing.place === place) return existing;
-      const next: TaskRecord = { ...existing, place };
       await writeLocalJson(this.file(id), next);
       return next;
     });

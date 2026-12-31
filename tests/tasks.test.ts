@@ -145,7 +145,7 @@ test('a folder is used once it holds a file, wherever in it', async (t) => {
   assert.equal(await sandboxUsed(root), false);
 });
 
-test('each session keeps the folder for its own result, and a host’s copy is marked', async (t) => {
+test('each session keeps the folder for its own result, and an empty one for nobody', async (t) => {
   const root = await folder(t, 'irori task holds ');
   const data = path.join(root, 'data');
   const base = path.join(root, 'work');
@@ -203,17 +203,120 @@ test('each session keeps the folder for its own result, and a host’s copy is m
   await legacy.unprotect();
   assert.equal(legacy.protected, false);
   await legacy.release();
-  // A host's copy for the person's device says so, from then on.
-  assert.equal((await work.under(base))[0].hosted, undefined);
-  await (await work.acquire(base, task, { hosted: true })).release();
-  await (await work.acquire(base, task)).release();
-  assert.equal((await work.under(base))[0].hosted, true);
-  // A folder on a drive that is away is still recorded, and is not listed.
-  assert.equal(await work.recorded(task), true);
-  assert.equal(await work.recorded(randomUUID()), false);
-  await rm(path.join(base, '.irori-sessions'), { recursive: true });
-  assert.deepEqual(await work.find(task), []);
-  assert.equal(await work.recorded(task), true);
+});
+
+test('a work folder is one kind of work for as long as it is there', async (t) => {
+  const root = await folder(t, 'irori task kinds ');
+  const data = path.join(root, 'data');
+  const base = path.join(root, 'work');
+  const second = path.join(root, 'other work');
+  for (const made of [data, base, second]) await mkdir(made);
+  let now = Date.now();
+  const work = new SessionWork(data, () => now);
+  const elsewhere = /Sandbox is not where this conversation works|作業場所にありません/;
+  const unplaced = /conversation it began with is gone|始めた会話が残っていない/;
+  const far = randomUUID();
+  // Work done here is not taken as the copy of a host's, which the host's files replace:
+  // not while it holds a file, and not once it holds none.
+  const task = randomUUID();
+  const own = await work.acquire(base, task, { place: 'local' });
+  await writeFile(path.join(own.path, '.env'), 'kept');
+  await own.release();
+  assert.equal((await work.under(base))[0].place, 'local');
+  await assert.rejects(work.acquire(base, task, { place: `remote:${far}` }), elsewhere);
+  await rm(path.join(own.path, '.env'));
+  await assert.rejects(work.acquire(base, task, { place: `remote:${far}` }), elsewhere);
+  await (await work.acquire(base, task, { place: 'local' })).release();
+  // Nor the other way round, nor as the copy of another vault.
+  const copy = randomUUID();
+  await (await work.acquire(base, copy, { place: `remote:${far}` })).release();
+  await assert.rejects(work.acquire(base, copy, { place: 'local' }), elsewhere);
+  await assert.rejects(work.acquire(base, copy, { place: `remote:${randomUUID()}` }), elsewhere);
+  // A folder from before kinds were kept: its record says none.
+  const records = path.join(data, 'session-work');
+  const before = async (id: string, change: (record: Record<string, unknown>) => object) => {
+    for (const name of await readdir(records)) {
+      const file = path.join(records, name);
+      const { place: _place, ...record } = JSON.parse(await readFile(file, 'utf8'));
+      if (record.id === id) await writeFile(file, JSON.stringify(change(record)));
+    }
+  };
+  const legacy = async (id: string, file?: string) => {
+    const made = await work.acquire(base, id);
+    if (file) await writeFile(path.join(made.path, file), 'kept');
+    await made.release();
+    await before(id, (record) => record);
+    return made.path;
+  };
+  // Holding nothing, it is of the kind asked for.
+  const bare = randomUUID();
+  await legacy(bare);
+  await (await work.acquire(base, bare, { place: `remote:${far}` })).release();
+  assert.equal((await work.under(base)).find((item) => item.id === bare)?.place, `remote:${far}`);
+  // With what it did not send to a host, it is that vault's copy, whoever asks.
+  const unsent = randomUUID();
+  await legacy(unsent, 'draft.md');
+  await before(unsent, (record) => ({ ...record, pending: `${far}/revision` }));
+  assert.equal((await work.find(unsent))[0].place, `remote:${far}`);
+  await assert.rejects(
+    work.acquire(base, unsent, { place: 'local', legacy: async () => 'local' }),
+    elsewhere,
+  );
+  await (await work.acquire(base, unsent, { place: `remote:${far}` })).release();
+  // Otherwise it is of the kind somebody knows, and nobody's to take when nobody does.
+  const known = randomUUID();
+  const held = await legacy(known, '.notes');
+  assert.equal((await work.find(known))[0].place, undefined);
+  await assert.rejects(work.acquire(base, known, { place: 'local' }), unplaced);
+  await assert.rejects(
+    work.acquire(base, known, { place: 'local', legacy: async () => undefined }),
+    unplaced,
+  );
+  await assert.rejects(
+    work.acquire(base, known, { place: `remote:${far}`, legacy: async () => 'local' }),
+    elsewhere,
+  );
+  assert.equal(await readFile(path.join(held, '.notes'), 'utf8'), 'kept');
+  const seen: string[] = [];
+  const taken = await work.acquire(base, known, {
+    place: 'local',
+    legacy: async (item) => {
+      seen.push(item.id);
+      return 'local';
+    },
+  });
+  await taken.release();
+  assert.deepEqual(seen, [known]);
+  // A session that asks for no kind, as before, is refused nothing.
+  await (await work.acquire(base, known)).release();
+  // The id is gone once no folder of it is recorded: with the last of two, not the first.
+  const twice = randomUUID();
+  for (const at of [base, second]) await (await work.acquire(at, twice)).release();
+  now += 2 * week;
+  await (await work.acquire(second, twice)).release();
+  const gone: string[] = [];
+  const hears = { gone: async (id: string) => void gone.push(id) };
+  await work.cleanup(hears);
+  assert.ok(!gone.includes(twice));
+  assert.ok(gone.includes(task));
+  assert.deepEqual((await work.find(twice)).length, 1);
+  now += 2 * week;
+  await work.cleanup(hears);
+  assert.deepEqual(
+    gone.filter((id) => id === twice),
+    [twice],
+  );
+  // A folder the caller cannot speak for stays.
+  const stays = randomUUID();
+  const kept = await work.acquire(base, stays);
+  await kept.release();
+  now += 2 * week;
+  await work.cleanup({
+    before: async () => {
+      throw Error('The log cannot be written');
+    },
+  });
+  assert.ok((await stat(kept.path)).isDirectory());
 });
 
 test('the window asks for tasks by ids, and a vault host answers for its vaults', () => {
@@ -617,6 +720,15 @@ test(
     assert.equal((await service.withOwnSessions([listed(mine, copy)]))[0].title, 'Fourth quarter');
     assert.equal(await service.renameKept(far, theirs, 'Not here'), false);
     assert.deepEqual(await readdir(path.join(data, 'tasks')), [mine + '.json']);
+    // One whose folder is here and whose name is not kept yet, as after an update, too.
+    const unnamed = service.createConversation(space.scopeId, 'codex');
+    await run(unnamed, `Draft another\n${make('other.md')}`);
+    await rm(path.join(data, 'tasks', unnamed + '.json'));
+    assert.equal(await service.renameKept(far, unnamed, 'Named from the list'), true);
+    assert.equal(
+      (await service.taskList(space.scopeId)).find((task) => task.id === unnamed)?.title,
+      'Named from the list',
+    );
   },
 );
 
@@ -831,6 +943,7 @@ test(
     const [task] = await service.taskList(you.id, workspace);
     assert.equal(task.centerId, far);
     assert.equal(task.sessions.length, 2);
+    const reserved = await service.createTaskConversation(you.id, 'codex', first, workspace);
     // A sync that fails leaves the copy free and the unsent files where they are: the
     // task's next session starts, works on them and sends them.
     broken = true;
@@ -841,6 +954,24 @@ test(
     assert.deepEqual(stored.map((file) => file.path).sort(), ['draft.md', 'more.md']);
     assert.equal(outcome(await run(joined, 'Read it\nrun: cat late.md', centred)), 'completed');
     assert.deepEqual(stored.map((file) => file.path).sort(), ['draft.md', 'late.md', 'more.md']);
+    // Emptied on both sides, the folder is still the host's copy: a session with no centre
+    // writes nothing there for the next checkout to take away.
+    assert.equal(outcome(await run(first, 'Clear it\nrun: rm -f *.md', centred)), 'completed');
+    assert.deepEqual(stored.length, 0);
+    const stray = await run(reserved, 'Plan here\nrun: echo plan > plan.md', {
+      scopeId: you.id,
+      workspace,
+    });
+    assert.equal(outcome(stray), 'failed');
+    assert.deepEqual(await readdir(folder), ['.gitignore']);
+    assert.equal(
+      outcome(await run(first, 'Go on\nrun: echo next > next.md', centred)),
+      'completed',
+    );
+    assert.deepEqual(
+      stored.map((file) => file.path),
+      ['next.md'],
+    );
     // A vault of this device that is reached over SSH from now on: the conversation that
     // began a task in it goes on in the workspace's copy, and the task is of that place.
     const near = { scopeId: you.id, workspace, centerId: space.scopeId, brains: [space.scopeId] };
@@ -866,63 +997,66 @@ test(
 );
 
 test(
-  'a task whose Sandbox holds nothing here any more goes on where its next session works',
+  'a Sandbox that is emptied is still the work it was, and takes no session of another',
   fixtureOptions,
   async (t) => {
-    const { home, space, you, service, events, run, sandbox } = await desk(t);
+    const { home, space, you, service, run } = await desk(t);
     const workspace = randomUUID();
+    const far = randomUUID();
+    let opened = 0;
+    service.remote = {
+      list: () => [
+        {
+          scopeId: far,
+          name: 'Far',
+          root: '/far/vault',
+          kind: 'personal',
+          knowledge: ['Knowledge_Base'],
+          contents: ['contents'],
+          host: { id: randomUUID(), name: 'far' },
+        },
+      ],
+      brief: async () => ({}),
+      openWork: async () => ({ token: `lease-${++opened}`, path: '/far/work', files: [] }),
+      closeWork: async () => {},
+    } as unknown as RemoteVaults;
     const irori = { scopeId: you.id, workspace };
-    const centred = { ...irori, centerId: space.scopeId, brains: [space.scopeId] };
     const plain = service.createConversation(you.id, 'codex', workspace);
     await run(plain, 'Plan the week\nrun: echo plan > plan.md', irori);
+    const folder = path.join(
+      home,
+      'irori',
+      'workspaces',
+      workspace,
+      'work',
+      '.irori-sessions',
+      plain,
+    );
     const late = await service.createTaskConversation(you.id, 'codex', plain, workspace);
-    const other = await service.createTaskConversation(you.id, 'codex', plain, workspace);
-    // Emptied before the reserved session says a word, the Sandbox is no task's place.
-    await rm(
-      path.join(
-        home,
-        'irori',
-        'workspaces',
-        workspace,
-        'work',
-        '.irori-sessions',
-        plain,
-        'plan.md',
-      ),
-    );
+    // The plan is gone before the reserved session says a word. What an agent keeps for
+    // itself is still there, and is nothing a copy of a host may be written over.
+    await rm(path.join(folder, 'plan.md'));
+    await mkdir(path.join(folder, '.notes'));
+    await writeFile(path.join(folder, '.notes', 'next.md'), 'kept');
     assert.deepEqual(await service.taskList(you.id, workspace), []);
-    // Even so, two at work at once are of one place: the second, of another, is refused.
-    const from = events.length;
-    const ended = (runId: string) =>
-      events.slice(from).find((event) => event.runId === runId && event.type === 'done');
-    const slow = service.start({
-      ...irori,
-      agent: 'codex',
-      conversationId: other,
-      prompt: 'Look again\nrun: sleep 2',
-    });
-    await until(() => events.slice(from).some((event) => event.runId === slow && !!event.call));
-    const refused = service.start({
-      ...centred,
-      agent: 'codex',
-      conversationId: late,
-      prompt: 'Start over in the vault',
-    });
-    await until(() => !!ended(refused) && !!ended(slow));
-    assert.deepEqual([ended(slow)!.outcome, ended(refused)!.outcome], ['completed', 'failed']);
+    const elsewhere =
+      /Sandbox is not where this conversation works|Sandbox は、この会話の作業場所にありません/;
+    // Centred on a vault on an SSH host, its work would be that vault's copy, in this folder.
+    const onHost = { ...irori, centerId: far, brains: [far] };
+    const refused = await run(late, 'Start over on the host', onHost);
+    assert.equal(outcome(refused), 'failed');
+    assert.match(words(refused), elsewhere);
+    assert.equal(opened, 0);
+    assert.equal(await readFile(path.join(folder, '.notes', 'next.md'), 'utf8'), 'kept');
+    // Centred on a vault of this device, its work would be in that vault's work folder.
+    const inVault = { ...irori, centerId: space.scopeId, brains: [space.scopeId] };
+    assert.match(words(await run(late, 'Start over in the vault', inVault)), elsewhere);
     await assert.rejects(stat(path.join(space.root, 'contents', 'work')), { code: 'ENOENT' });
-    // The first left nothing, and the one refused was not made: it is sent again.
-    assert.equal(
-      outcome(await run(late, 'Start over in the vault\nrun: echo again > again.md', centred)),
-      'completed',
-    );
-    // The task, with its name, is the vault's work from then on.
-    const [moved] = await service.taskList(space.scopeId);
-    assert.equal(moved.id, plain);
-    assert.equal(moved.title, 'Plan the week');
-    assert.equal(await readFile(path.join(await sandbox(plain), 'again.md'), 'utf8'), 'again\n');
-    const back = await service.createTaskConversation(you.id, 'codex', plain, workspace);
-    assert.equal(outcome(await run(back, 'Join in', irori)), 'failed');
+    // Refused each time before it was made, it is sent as the workspace's own work, and joins.
+    assert.equal(outcome(await run(late, 'Go on\nrun: echo again > again.md', irori)), 'completed');
+    assert.deepEqual((await readdir(folder)).sort(), ['.gitignore', '.notes', 'again.md']);
+    const [task] = await service.taskList(you.id, workspace);
+    assert.deepEqual([task.id, task.title, task.sessions.length], [plain, 'Plan the week', 2]);
   },
 );
 
@@ -932,6 +1066,7 @@ test(
   async (t) => {
     const { data, home, space, you, work, service, run } = await desk(t);
     const workspace = randomUUID();
+    // An earlier version kept no kind of work with a folder.
     const kept = new SessionWork(data);
     const left = async (base: string) => {
       const session = await kept.acquire(base, randomUUID());
@@ -961,22 +1096,21 @@ test(
       unplaced,
     );
     assert.equal(await readFile(path.join(orphan.path, 'left.md'), 'utf8'), 'kept');
-    // In a vault's work folder such a folder is that vault's work, named first or not.
-    const record = async (id: string) =>
-      JSON.parse(await readFile(path.join(data, 'tasks', id + '.json'), 'utf8'));
+    // In a vault's work folder such a folder is work done here, named first or not.
     const inVault = await left(await work.prepare(space.scopeId));
     await service.renameTask(space.scopeId, inVault.id, 'Vault leftovers');
-    assert.equal((await record(inVault.id)).place, `vault:${space.scopeId}`);
-    const named = await left(await work.prepare(space.scopeId));
-    await new TaskStore(data).rename(named.id, 'Named before its place was known');
-    assert.equal((await record(named.id)).place, undefined);
-    const joined = await service.createTaskConversation(space.scopeId, 'codex', named.id);
-    assert.equal((await record(named.id)).place, `vault:${space.scopeId}`);
+    const joined = await service.createTaskConversation(space.scopeId, 'codex', inVault.id);
     assert.equal(
       outcome(await run(joined, 'Read it\nrun: cat "$IRORI_SESSION_WORK/left.md"')),
       'completed',
     );
-    assert.equal((await record(named.id)).title, 'Named before its place was known');
+    const [listed] = await service.taskList(space.scopeId);
+    assert.deepEqual(
+      [listed.id, listed.title, listed.sessions.length],
+      [inVault.id, 'Vault leftovers', 1],
+    );
+    // From then on its record says so.
+    assert.equal((await kept.find(inVault.id))[0].place, 'local');
   },
 );
 
@@ -1049,6 +1183,37 @@ test(
 );
 
 test(
+  'a Sandbox a run leaves empty is kept for nobody, and one with a file for who holds it',
+  fixtureOptions,
+  async (t) => {
+    const { data, space, work, service, run, sandbox } = await desk(t);
+    const id = service.createConversation(space.scopeId, 'codex');
+    await run(id, `Draft the report\n${make('report.md')}`);
+    // A session that is gone left its result unsaved: nobody can speak for it any more.
+    const kept = new SessionWork(data);
+    const held = async () => {
+      const gone = await kept.acquire(await work.prepare(space.scopeId), id, {
+        holder: randomUUID(),
+      });
+      await gone.protect();
+      await gone.release();
+    };
+    const isHeld = async () => {
+      const taken = await kept.acquire(await work.prepare(space.scopeId), id);
+      await taken.release();
+      return taken.protected;
+    };
+    await held();
+    await run(id, 'What is there?');
+    assert.equal(await isHeld(), true);
+    // Once a run leaves the folder with nothing in it, there is nothing to keep it for.
+    await run(id, 'Clear it\nrun: rm "$IRORI_SESSION_WORK/report.md"');
+    assert.deepEqual(await readdir(await sandbox(id)), ['.gitignore']);
+    assert.equal(await isHeld(), false);
+  },
+);
+
+test(
   'a task listed while the run that leaves its first file is at work is named from that run',
   fixtureOptions,
   async (t) => {
@@ -1108,7 +1273,7 @@ test(
   'a vault host’s copy for the person’s device is a task its own agent does not join',
   fixtureOptions,
   async (t) => {
-    const { data, space, work, service } = await desk(t);
+    const { data, files, space, work, service } = await desk(t);
     // What `HostedWork` leaves for an irori agent's session centred on the vault.
     const kept = new SessionWork(data);
     const base = await work.prepare(space.scopeId);
@@ -1116,7 +1281,7 @@ test(
     const used = randomUUID();
     const sent = randomUUID();
     for (const id of [empty, used, sent]) {
-      const session = await kept.acquire(base, id, { hosted: true });
+      const session = await kept.acquire(base, id, { place: 'hosted' });
       await mkdir(path.join(session.path, 'center'));
       if (id === used) await writeFile(path.join(session.path, 'center', 'draft.md'), 'x');
       // What a session centred elsewhere sent to this vault waits beside the copy.
@@ -1140,6 +1305,28 @@ test(
     await assert.rejects(
       service.createTaskConversation(space.scopeId, 'codex', empty),
       /This task no longer exists|このタスクはありません/,
+    );
+    // A copy an earlier version made says no kind. On the vault's host, where no
+    // conversation began it and it is laid out as a copy, it is the device's all the same.
+    const earlier = randomUUID();
+    const made = await kept.acquire(base, earlier);
+    await mkdir(path.join(made.path, 'center'));
+    await writeFile(path.join(made.path, 'center', 'draft.md'), 'x');
+    await made.release();
+    const host = new AgentService(files, () => {});
+    host.workFolder = (scopeId) => work.prepare(scopeId);
+    host.workPlace = async (scopeId) => (await work.folder(scopeId)).path;
+    t.after(() => host.cancel());
+    assert.deepEqual(
+      (await host.taskList(space.scopeId)).map((task) => [task.id, task.hosted]).sort(),
+      [
+        [earlier, true],
+        [used, true],
+      ].sort(),
+    );
+    await assert.rejects(
+      host.createTaskConversation(space.scopeId, 'codex', earlier),
+      /of the irori agent’s sessions|of the irori agent's sessions|irori agent のセッションのもの/,
     );
     // What a host answers is read as a list of tasks and as nothing else.
     await assert.rejects(service.withOwnSessions({ tasks: [] }));

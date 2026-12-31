@@ -145,57 +145,69 @@ What follows was settled by whoever built it, where the decisions left it open.
   once, also when it is listed while that run is still at work. A folder that
   held files before tasks is named as its conversation is,
   whichever comes first to it, a list or a run. The person renames it
-  (`renameTask`). The name, and whose work the task is, are all irori keeps of a
-  task besides its Sandbox and its sessions, in `tasks/<id>.json` of the device's
-  data: the Sandbox is the work folder's own record (ADR 097), and the sessions
-  are the conversations that name the task.
+  (`renameTask`). The name is all irori keeps of a task besides its Sandbox and
+  its sessions, in `tasks/<id>.json` of the device's data: the Sandbox is the
+  work folder's own record (ADR 097), and the sessions are the conversations
+  that name the task.
 - **A vault's tasks are the used folders in its work folder now** (`agentTasks`),
   latest first, each with its sessions and its path inside the vault. For the
   irori agent they are those of the workspace's work place, which no vault
   shows: the tasks of its sessions with no centre, and of those centred on a
   vault on an SSH host, each of which names that vault.
-- **A task is one's work, and a session whose work is another's does not join
-  it.** The work is a vault's, for its own agent and for the irori agent centred
-  on it; a workspace's, for the irori agent with `Workspace` as its centre; or a
-  workspace's copy of a vault on an SSH host. A session of the irori agent with
-  another centre than its task's would have its files replaced by a copy, or
-  replace them. It is refused with a sentence that says so, started or left to
-  wait, before its conversation is made, so it can be sent again with the
-  task's centre. Two sessions at work in one folder at once are of one place,
-  whatever is recorded. When a vault's work folder is changed, its tasks go on
-  in new folders there, as conversations did.
+- **A work folder is one kind of work for as long as it is there.** The kind is
+  written in the folder's own record as the folder is made: work done on this
+  computer; on the person's device, the copy of a Sandbox that a vault on an SSH
+  host keeps; or, on that host, the copy it keeps for the device. A copy is
+  written over by its other side, and work done here is not, so a session that
+  would use a folder as another kind is refused, whatever the folder holds then:
+  emptied, or holding only what a CLI keeps there, it is still the copy or the
+  work it was. The kind ends with the folder, at its time.
+- **A session joins a task where the task's Sandbox is.** The first instruction
+  of a conversation that joins is checked before the conversation is made,
+  started or left to wait: the work folder it would use holds the task's
+  Sandbox, and as the kind of work it would do there. Sent with another centre
+  it is refused with a sentence that says so, is not left a session of the task,
+  and can be sent again with the task's centre. When a vault's work folder is
+  changed, or the vault is reached another way, its tasks go on in new folders
+  there, as conversations did; what an earlier folder holds stays where it is.
+- **A folder from before kinds were kept is read from what is known of it.** One
+  with an unsent state is the copy of the vault that state names. One that
+  holds nothing takes the kind of the session that uses it next. Otherwise, on
+  the device, one in a vault's work folder is work done there, and one in a
+  workspace's work place is what its conversation was: the copy of the vault it
+  was centred on, or the workspace's own work. On a host, one that no
+  conversation there began and that is laid out as a copy is a copy for a device.
 - **A used folder nobody is known to have worked in takes no new session.** One
-  left in a workspace's work place by a conversation deleted before tasks is the
-  workspace's own work or the copy of a vault on an SSH host, and nothing says
-  which. It is listed, named and kept. In a vault's own work folder such a
-  folder is that vault's work, and is joined.
-- **A task whose Sandbox holds nothing on the device any more has no place to
-  keep.** Emptied, past its time, or away with a vault that is reached another
-  way now, it goes on where its next session works, under its name; so does the
-  task of a conversation that began it in a vault since moved to an SSH host or
-  back. What an earlier folder still holds stays where it is.
+  left in a workspace's work place by a conversation deleted before kinds were
+  kept is the workspace's own work or the copy of a vault on an SSH host, and
+  nothing says which. It is listed, named and kept until its time.
 - **A copy of a conversation is not a session of its task**: it gets a folder
   of its own, as it did before (ADR 097).
 - **Deleting a conversation leaves its task**: the Sandbox, its name and its
-  other sessions stay until the folder's time is over. Then the task's record
-  goes with the folder.
+  other sessions stay until the folder's time is over. Then the task's name
+  goes with the last folder kept under its id, before any session can take a
+  folder of that id again.
 - **An agent is told when other sessions of its task work in its folder**, to
   look at what is there first and to leave what another session made.
 - **Sessions at work in the Sandbox at once each list there only what their
-  own steps name** (ADR 105): what a command of one made is not the other's
-  to take back, as in a vault two runs work in.
+  own steps name** (ADR 105), as in a vault two runs work in. Of those, a run
+  takes back as made by itself only a file one of its steps is seen to have
+  made: one a command of another session made meanwhile is that session's,
+  whatever this run did to it afterwards.
 - **Each session keeps the folder for its own result.** The protection of ADR
   097 decision 7 is one session's: a reply of another session that names a saved
-  result does not free the folder while the first session's is unsaved. An
-  empty folder is kept for nobody, a deleted session included; one that still
-  holds a deleted session's unsaved result is kept until decision 7 is built.
+  result does not free the folder while the first session's is unsaved. A
+  folder that a run leaves empty is kept for nobody, whoever held it, a deleted
+  session included; one that still holds a deleted session's unsaved result is
+  kept until decision 7 is built.
 - **A vault on an SSH host keeps its tasks on its host**, as it keeps its
   conversations; the three operations are answered there. For the irori agent's
   sessions centred on such a vault, whose conversations are on the person's
   device, the host keeps the copy of the Sandbox's files, marks it as the
   device's, and lists it once the copy holds a file, which what was only sent
   to the vault is not; the device adds the sessions and the name, which is kept
-  on the device wherever it is given. The vault's own agent does not join such
+  on the device wherever it is given, also when the device has only the folder
+  and no name yet. The vault's own agent does not join such
   a task: its files are the copy's. The host keeps one copy, so two sessions of
   one task do not work there at the same time: the second is refused until the
   first ends, however it ends. What a session could not send stays on the

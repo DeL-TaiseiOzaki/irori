@@ -522,8 +522,14 @@ export class RunWatch {
           covered.add(file);
           const added = !this.scratch.files.has(file);
           const after = added ? textOf(await content(this.scratch.dir, file)) : undefined;
-          // One moved here from elsewhere was there before the run.
-          if (added && madeSince(await fs.lstat(file).catch(() => undefined), this.scratch.at))
+          // One moved here from elsewhere was there before the run, and one a command of
+          // another session made meanwhile is that session's, whatever this run did to it.
+          const made = !this.shared || this.named.get(file)?.kind === 'added';
+          if (
+            added &&
+            made &&
+            madeSince(await fs.lstat(file).catch(() => undefined), this.scratch.at)
+          )
             was.set(file, undefined);
           add(file, added ? 'added' : 'modified', after === undefined ? undefined : '', after);
         }

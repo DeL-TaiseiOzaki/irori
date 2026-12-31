@@ -22,8 +22,14 @@ const record = z.object({
    */
   holders: z.array(z.string().max(200)).max(1000).optional(),
   pending: z.string().optional(),
-  /** A vault host keeps here the copy of a Sandbox whose sessions are on the person's device. */
-  hosted: z.literal(true).optional(),
+  /**
+   * What kind of work the folder is, from when it is made until it is gone (ADR 112
+   * decision 5): work done here (`local`), this device's copy of a Sandbox kept by a
+   * vault on an SSH host (`remote:<vault>`), or on that host the copy it keeps for
+   * the person's device (`hosted`). A copy is written over by its other side, and
+   * work done here is not: no session takes a folder as another kind.
+   */
+  place: z.string().min(1).max(200).optional(),
 });
 type WorkRecord = z.infer<typeof record>;
 
@@ -37,6 +43,24 @@ const unsafe = () =>
       'The session work folder cannot be used safely.',
     ),
   );
+/** What a session is told when its work is not the kind its task's Sandbox is. */
+export const workElsewhere = () =>
+  t(
+    'このタスクの Sandbox は、この会話の作業場所にありません。新しい会話で始めてください。',
+    "This task's Sandbox is not where this conversation works. Start a new conversation.",
+  );
+/** What is said of a used folder that nobody is known to have worked in. */
+export const workUnplaced = () =>
+  t(
+    'このタスクを始めた会話が残っていないため、新しいセッションを加えられません。',
+    'No session can be added to this task: the conversation it began with is gone.',
+  );
+/** The vault a copy's unsent state names, for a record from before kinds were kept. */
+const pendingPlace = (pending?: string) =>
+  pending?.includes('/') ? `remote:${pending.slice(0, pending.indexOf('/'))}` : undefined;
+/** Whether a work folder holds nothing but irori's own marker. */
+export const sandboxEmpty = async (folder: string) =>
+  (await fs.readdir(folder)).every((name) => name === '.gitignore');
 
 /** Make just one level. Never accept a link where a directory should be. */
 async function ensureDirectory(folder: string) {
@@ -103,9 +127,18 @@ export interface KeptWork {
   base: string;
   path: string;
   lastUse: number;
-  /** A vault host's copy of a Sandbox whose sessions are on the person's device. */
-  hosted?: true;
+  /** What kind of work it is; unknown yet for a folder from before kinds were kept. */
+  place?: string;
 }
+const keptOf = (item: WorkRecord): KeptWork => ({
+  id: item.id,
+  base: item.base,
+  path: directory(item),
+  lastUse: item.lastUse,
+  ...((item.place ?? pendingPlace(item.pending)) && {
+    place: item.place ?? pendingPlace(item.pending),
+  }),
+});
 
 /**
  * One temporary folder per task, including in user-chosen work folders: its id is
@@ -148,13 +181,7 @@ export class SessionWork {
         try {
           const item = await this.read(file);
           if (!accept(item) || (present && !(await owned(item)))) return;
-          out.push({
-            id: item.id,
-            base: item.base,
-            path: directory(item),
-            lastUse: item.lastUse,
-            ...(item.hosted && { hosted: true as const }),
-          });
+          out.push(keptOf(item));
         } catch {
           // A folder that is away, replaced or damaged is not listed; cleanup decides on it.
         }
@@ -172,17 +199,23 @@ export class SessionWork {
     const wanted = id.toLowerCase();
     return this.kept((item) => item.id === wanted);
   }
-  /** Whether a folder is recorded for the id anywhere, there now or on a drive that is away. */
-  async recorded(id: string) {
-    const wanted = id.toLowerCase();
-    return (await this.kept((item) => item.id === wanted, false)).length > 0;
-  }
   /**
    * The folder of a task, or of a conversation that is in none. `holder` is the
-   * session that takes it, whose own results `protect` keeps; `hosted` marks a
-   * vault host's copy for the person's device.
+   * session that takes it, whose own results `protect` keeps. `place` is the kind
+   * of work the session does there: a folder of another kind is refused, whatever
+   * it holds, and a new one is of this kind for good. A folder from before kinds
+   * were kept is of the kind its unsent state names; holding nothing, of the kind
+   * asked for; otherwise of the kind `legacy` knows, and refused when nobody does.
    */
-  acquire(base: string, workId: string, options: { holder?: string; hosted?: boolean } = {}) {
+  acquire(
+    base: string,
+    workId: string,
+    options: {
+      holder?: string;
+      place?: string;
+      legacy?: (item: KeptWork) => Promise<string | undefined>;
+    } = {},
+  ) {
     return queue.run(async () => {
       const id = z.uuid().parse(workId).toLowerCase();
       const holder = (options.holder ?? id).toLowerCase();
@@ -205,9 +238,17 @@ export class SessionWork {
       } else {
         item = await this.read(file);
         if (!(await owned(item))) throw unsafe();
+        if (options.place) {
+          const known =
+            item.place ??
+            pendingPlace(item.pending) ??
+            ((await sandboxEmpty(folder)) ? options.place : await options.legacy?.(keptOf(item)));
+          if (!known) throw Error(workUnplaced());
+          if (known !== options.place) throw Error(workElsewhere());
+        }
         item.lastUse = this.now();
       }
-      if (options.hosted) item.hosted = true;
+      if (options.place) item.place = options.place;
       const write = async (next: WorkRecord) => {
         await writeLocalJson(file, next);
         written.set(file, next);
@@ -265,11 +306,27 @@ export class SessionWork {
     });
   }
 
+  /** Whether a record of the id is left, read with no turn of the queue taken. */
+  private async left(id: string) {
+    for (const name of await fs.readdir(this.records)) {
+      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+      const item = await this.read(path.join(this.records, name)).catch(() => undefined);
+      if (item?.id === id) return true;
+    }
+    return false;
+  }
   /**
    * Removes the folders past their time, and gives the ids of those that went.
-   * `before` hears of each folder that is there before it goes; one it refuses stays.
+   * `before` hears of each folder that is there before it goes; one it refuses
+   * stays. `gone` hears of an id once no folder of it is recorded any more, before
+   * any session can take a folder of that id again.
    */
-  async cleanup(before?: (item: KeptWork) => Promise<void>) {
+  async cleanup(
+    hears: {
+      before?: (item: KeptWork) => Promise<void>;
+      gone?: (id: string) => Promise<void>;
+    } = {},
+  ) {
     const gone: string[] = [];
     if (!(await ifPresent(fs.lstat(this.records)))?.isDirectory()) return gone;
     for (const name of await fs.readdir(this.records)) {
@@ -286,18 +343,13 @@ export class SessionWork {
           if (!(await fs.lstat(path.dirname(folder))).isDirectory()) return;
           if (await ifPresent(fs.lstat(folder))) {
             if (!(await owned(item))) return;
-            await before?.({
-              id: item.id,
-              base: item.base,
-              path: folder,
-              lastUse: item.lastUse,
-              ...(item.hosted && { hosted: true as const }),
-            });
+            await hears.before?.(keptOf(item));
             await fs.rm(folder, { recursive: true });
           }
           await fs.unlink(file);
           written.delete(file);
           gone.push(item.id);
+          if (hears.gone && !(await this.left(item.id))) await hears.gone(item.id);
         } catch (error) {
           // A disconnected drive or damaged record must not stop the other cleanups.
           if (!isMissing(error)) console.warn('Could not clean up session work', String(error));

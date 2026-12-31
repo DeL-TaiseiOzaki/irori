@@ -1113,6 +1113,10 @@ export class ConversationStore {
   async taskOf(id: string) {
     return (await this.loadMeta(id))?.task ?? this.reserved.get(id)?.task;
   }
+  /** The task a conversation is about to join with its first instruction: none once it is made. */
+  async joining(id: string) {
+    return (await this.loadMeta(id)) ? undefined : this.reserved.get(id)?.task;
+  }
   /**
    * The conversations that work in each of these tasks' Sandboxes, newest first: the
    * one that began the task, while it is kept, and those that joined it.

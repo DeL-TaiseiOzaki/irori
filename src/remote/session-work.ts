@@ -28,8 +28,11 @@ async function child(folder: string, name: string) {
   return dir;
 }
 
-/** The folder is the copy of a Sandbox whose sessions are on the person's device (ADR 112). */
-const hosted = { hosted: true };
+/**
+ * The folder is the copy of a Sandbox whose sessions are on the person's device (ADR
+ * 112): no agent of the host works in it. One an earlier version made is such a copy too.
+ */
+const hosted = { place: 'hosted', legacy: async () => 'hosted' };
 
 /** The host keeps both scratch and incoming hand-off files under the same retention rules. */
 export class HostedWork {
