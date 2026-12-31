@@ -221,7 +221,18 @@ export function cannotStartIn(file: string, cwd: string, platform = process.plat
   );
 }
 
-export function launch(command: string, args: string[], cwd: string, env = agentEnv()) {
+/**
+ * Starts a program found on the search path. `unread` leaves what it prints unread and
+ * unkept, with its input open and nothing written to it: a CLI's sign-in is the
+ * person's with its vendor, and none of it is irori's to see (ADR 115).
+ */
+export function launch(
+  command: string,
+  args: string[],
+  cwd: string,
+  env = agentEnv(),
+  output: 'read' | 'unread' = 'read',
+) {
   // Resolved here from the search path alone: `cwd` is often a vault. A command not
   // on it is given a place that cannot exist, so Windows reports it missing (as an
   // `error` event, like any spawn) instead of finding one in `cwd`.
@@ -235,7 +246,7 @@ export function launch(command: string, args: string[], cwd: string, env = agent
   const child = spawn(resolved, args, {
     cwd,
     env,
-    stdio: 'pipe',
+    stdio: output === 'unread' ? ['pipe', 'ignore', 'ignore'] : 'pipe',
     windowsHide: true,
     detached: process.platform !== 'win32',
   });

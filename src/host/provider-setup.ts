@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import { promises as fs, accessSync, constants, existsSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -13,7 +14,12 @@ import {
 } from '../agents/process';
 import { Tail } from '../agents/tail';
 import { t } from '../domain/i18n';
-import type { Provider, ProviderTask } from '../domain/providers';
+import {
+  accountCommandLine,
+  accountCommands,
+  type Provider,
+  type ProviderTask,
+} from '../domain/providers';
 import { agentIds, agentNames, type AgentId, type AgentInfo } from '../domain/types';
 
 /** A vendor's installer script: where it is fetched, and what it is run with. */
@@ -97,6 +103,13 @@ const fetchTimeout = 60_000;
 const workTimeout = 15 * 60_000;
 /** How long a program's last words are waited for once it has ended. */
 const drainTime = 500;
+/** A sign-in waits for the person in their browser; after this it is stopped. */
+const signInTimeout = 5 * 60_000;
+const signOutTimeout = 60_000;
+/** How long a CLI is waited for when asked whether an account is signed in. */
+const statusTimeout = 15_000;
+/** How long that answer is kept: a sign-in made in a terminal shows when the settings open. */
+const statusKept = 60_000;
 
 export interface ProviderSetupOptions {
   /** Each CLI as irori finds it now. */
@@ -111,6 +124,10 @@ export interface ProviderSetupOptions {
   platform?: NodeJS.Platform;
   /** How long one installer or update may take. */
   timeout?: number;
+  /** How long a sign-in waits for the person. */
+  signInTimeout?: number;
+  /** Whether a conversation or a routine is using the CLI now. */
+  running?: (id: AgentId) => boolean;
 }
 
 /** How a found CLI is updated: the program to run and its arguments. */
@@ -262,9 +279,19 @@ export function lastWords(text: string, home = homedir()) {
  */
 export class ProviderSetup {
   private tasks = new Map<AgentId, ProviderTask>();
-  /** An installer or an update is running: quitting irori would stop it halfway. */
+  /** Whether each CLI said an account is signed in, by the file that was asked. */
+  private accounts = new Map<
+    AgentId,
+    { file: string; at: number; value: Promise<boolean | undefined> }
+  >();
+  /** The sign-in in progress for a CLI, and whether the person stopped it. */
+  private signIns = new Map<AgentId, { child?: ChildProcess; stopped: boolean }>();
+  /**
+   * An installer or an update is running: quitting irori would stop it halfway. A
+   * sign-in that is stopped leaves nothing behind.
+   */
   get busy() {
-    return this.tasks.size > 0;
+    return [...this.tasks.values()].some((task) => task === 'install' || task === 'update');
   }
   private platform: NodeJS.Platform;
   private env: () => NodeJS.ProcessEnv;
@@ -273,25 +300,71 @@ export class ProviderSetup {
     this.env = options.env ?? (() => agentEnv());
   }
 
-  /** Each CLI with what its button would run, and what is being done to it now. */
-  async list(): Promise<Provider[]> {
+  /**
+   * Each CLI with what its button would run, whether an account is signed in, and what
+   * is being done to it now. `fresh` asks each CLI about its account again, as when the
+   * settings open: the person may have signed in or out in a terminal.
+   */
+  async list(fresh = false): Promise<Provider[]> {
     const env = this.env();
     const infos = await this.options.agents();
+    if (fresh) this.accounts.clear();
     // Looked for after the CLIs answered: one that answered is there to be found.
-    return infos.map((info) => {
-      const task = this.tasks.get(info.id);
-      const file = onSearchPath(agentCommand(info.id), env, this.platform);
-      const command = this.command(info.id, file);
-      return {
-        id: info.id,
-        // A program that is there but does not answer is found, and not available.
-        found: !!file,
-        available: info.available && !!file,
-        version: file ? info.version : '',
-        ...(command && { command }),
-        ...(task && { task }),
+    return Promise.all(
+      infos.map(async (info) => {
+        const task = this.tasks.get(info.id);
+        const file = onSearchPath(agentCommand(info.id), env, this.platform);
+        const command = this.command(info.id, file);
+        const available = info.available && !!file;
+        // A CLI that is being installed, updated or signed in to is not asked meanwhile.
+        const signedIn = available && !task ? await this.signedIn(info.id, file, env) : undefined;
+        return {
+          id: info.id,
+          // A program that is there but does not answer is found, and not available.
+          found: !!file,
+          available,
+          version: file ? info.version : '',
+          ...(command && { command }),
+          ...(signedIn !== undefined && { signedIn }),
+          ...(task && { task }),
+        };
+      }),
+    );
+  }
+
+  /**
+   * Whether the CLI says an account is signed in, by how its status command ends.
+   * What it prints, which names the account, is not read. Undefined when it gave no
+   * such answer, as a version without the command does.
+   */
+  private signedIn(id: AgentId, file: string, env: NodeJS.ProcessEnv) {
+    const kept = this.accounts.get(id);
+    if (kept && kept.file === file && Date.now() - kept.at < statusKept) return kept.value;
+    const value = new Promise<boolean | undefined>((resolve) => {
+      let child: ChildProcess;
+      try {
+        child = launch(file, accountCommands[id].status, homedir(), env, 'unread');
+      } catch {
+        return resolve(undefined);
+      }
+      const answer = (signedIn: boolean | undefined) => {
+        clearTimeout(timer);
+        resolve(signedIn);
       };
+      const timer = setTimeout(() => {
+        resolve(undefined);
+        void killTree(child);
+      }, statusTimeout);
+      child.on('error', () => answer(undefined));
+      child.on('exit', (code) => answer(code === 0 ? true : code === 1 ? false : undefined));
+      child.stdin?.end();
     });
+    this.accounts.set(id, { file, at: Date.now(), value });
+    // An answer that did not come is asked for again next time.
+    void value.then((answer) => {
+      if (answer === undefined && this.accounts.get(id)?.value === value) this.accounts.delete(id);
+    });
+    return value;
   }
 
   private installer(id: AgentId): Installer {
@@ -396,6 +469,107 @@ export class ProviderSetup {
     });
   }
 
+  /**
+   * Starts the CLI's own sign-in, which opens its vendor's page in the person's
+   * browser, and waits for it to end (ADR 115). irori gives it nothing and reads
+   * nothing of it: the account, and what the vendor hands the CLI, stay between them.
+   */
+  signIn(id: AgentId) {
+    return this.work(id, 'signIn', async () => {
+      const env = this.env();
+      const file = this.found(id, env);
+      const state: { child?: ChildProcess; stopped: boolean } = { stopped: false };
+      this.signIns.set(id, state);
+      try {
+        await this.run(
+          file,
+          accountCommands[id].signIn,
+          env,
+          (code) =>
+            failed(
+              t(
+                `${agentNames[id]} にログインできませんでした${ended(code)}。`,
+                `Signing in to ${agentNames[id]} failed${ended(code)}.`,
+              ),
+              // What the CLI said was not read: the person sees it by running this.
+              accountCommandLine(id, 'signIn'),
+            ),
+          {
+            unread: true,
+            timeout: this.options.signInTimeout ?? signInTimeout,
+            started: (child) => (state.child = child),
+          },
+        );
+      } catch (error) {
+        // Stopped by the person: nothing failed.
+        if (state.stopped) return;
+        throw error;
+      } finally {
+        this.signIns.delete(id);
+        this.accounts.delete(id);
+      }
+      if (!(await this.signedIn(id, file, env)))
+        throw failed(
+          t(
+            `${agentNames[id]} のログインが完了しませんでした。`,
+            `Signing in to ${agentNames[id]} was not completed.`,
+          ),
+          accountCommandLine(id, 'signIn'),
+        );
+    });
+  }
+
+  /** Stops a sign-in that waits for the person. Anything else is left to end. */
+  async stop(id: AgentId) {
+    const state = this.signIns.get(id);
+    if (state && !state.stopped) {
+      state.stopped = true;
+      if (state.child) await killTree(state.child);
+    }
+    return this.list();
+  }
+
+  /** Runs the CLI's own sign-out. */
+  signOut(id: AgentId) {
+    return this.work(id, 'signOut', async () => {
+      const env = this.env();
+      const file = this.found(id, env);
+      if (this.options.running?.(id))
+        throw Error(
+          t(
+            `${agentNames[id]} は実行中です。終わってからログアウトしてください。`,
+            `${agentNames[id]} is running. Sign out when it has finished.`,
+          ),
+        );
+      try {
+        await this.run(
+          file,
+          accountCommands[id].signOut,
+          env,
+          (code) =>
+            failed(
+              t(
+                `${agentNames[id]} からログアウトできませんでした${ended(code)}。`,
+                `Signing out of ${agentNames[id]} failed${ended(code)}.`,
+              ),
+              accountCommandLine(id, 'signOut'),
+            ),
+          { unread: true, timeout: signOutTimeout },
+        );
+      } finally {
+        this.accounts.delete(id);
+      }
+    });
+  }
+
+  /** The CLI's file on the search path; its absence is said in irori's words. */
+  private found(id: AgentId, env: NodeJS.ProcessEnv) {
+    const file = onSearchPath(agentCommand(id), env, this.platform);
+    if (!file)
+      throw Error(t(`${agentNames[id]} が見つかりません。`, `${agentNames[id]} is not found.`));
+    return file;
+  }
+
   /** One thing at a time for a CLI; answers with every CLI as it is afterwards. */
   private async work(id: AgentId, task: ProviderTask, action: () => Promise<void>) {
     if (this.tasks.has(id))
@@ -411,8 +585,10 @@ export class ProviderSetup {
       await action();
     } finally {
       this.tasks.delete(id);
-      // The CLI is asked its version again, whatever file the search path still finds.
+      // The CLI is asked its version again, whatever file the search path still finds,
+      // and about its account when its files may have changed.
       forgetVersion(agentCommand(id));
+      if (task === 'install' || task === 'update') this.accounts.delete(id);
       void this.tell();
     }
     const list = await this.list();
@@ -503,15 +679,20 @@ export class ProviderSetup {
     throw refused();
   }
 
-  /** Runs a program to its end in the person's home folder, with nothing to read. */
+  /**
+   * Runs a program to its end in the person's home folder, with nothing to read.
+   * `unread` leaves what it prints unread and its input open, as a sign-in needs.
+   */
   private run(
     command: string,
     args: string[],
     env: NodeJS.ProcessEnv,
     failure: (code: number | null, said: string) => Error,
+    how: { unread?: boolean; timeout?: number; started?: (child: ChildProcess) => void } = {},
   ) {
     return new Promise<void>((resolve, reject) => {
-      const child = launch(command, args, homedir(), env);
+      const child = launch(command, args, homedir(), env, how.unread ? 'unread' : 'read');
+      how.started?.(child);
       const said = new Tail(4000);
       let over = false;
       let drain: ReturnType<typeof setTimeout> | undefined;
@@ -522,26 +703,30 @@ export class ProviderSetup {
         clearTimeout(drain);
         settle();
       };
-      const timer = setTimeout(() => {
-        if (over) return;
-        over = true;
-        clearTimeout(drain);
-        // Not over until the program is: a second press must not run beside the first.
-        void killTree(child).finally(() =>
-          reject(Error(t('時間内に終わりませんでした。', 'It did not finish in time.'))),
-        );
-      }, this.options.timeout ?? workTimeout);
+      const timer = setTimeout(
+        () => {
+          if (over) return;
+          over = true;
+          clearTimeout(drain);
+          // Not over until the program is: a second press must not run beside the first.
+          void killTree(child).finally(() =>
+            reject(Error(t('時間内に終わりませんでした。', 'It did not finish in time.'))),
+          );
+        },
+        how.timeout ?? this.options.timeout ?? workTimeout,
+      );
       const finished = (code: number | null) =>
         end(() => (code === 0 ? resolve() : reject(failure(code, said.toString()))));
-      child.stdout!.on('data', (chunk) => said.add(String(chunk)));
-      child.stderr!.on('data', (chunk) => said.add(String(chunk)));
+      child.stdout?.on('data', (chunk) => said.add(String(chunk)));
+      child.stderr?.on('data', (chunk) => said.add(String(chunk)));
       child.on('error', (error) => end(() => reject(error)));
       child.on('close', finished);
       // A program that left something running with its output open has ended all the same.
       child.on('exit', (code) => {
         if (!over) drain = setTimeout(() => finished(code), drainTime);
       });
-      child.stdin!.end();
+      // A sign-in's input stays open and unwritten: closed, the CLI may take it as an answer.
+      if (!how.unread) child.stdin!.end();
     });
   }
 }

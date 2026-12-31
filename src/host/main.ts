@@ -618,6 +618,7 @@ app
         ? undefined
         : testInstallers(process.env.IRORI_TEST_CLI_INSTALLERS),
       changed: (list) => emit({ type: 'providers', providers: list }),
+      running: (agent) => agents.runningWith(agent),
     });
     // Routines run only when the person presses 実行; their records stay on this device.
     const routines = new RoutineService({
@@ -1676,9 +1677,13 @@ app
       removeNoteComment: (id, p, commentId) =>
         changeFiles(() => removeNoteComment(files, id, p, commentId)),
       agents: () => agents.available(),
-      providers: () => providers.list(),
+      // The settings opened: each CLI is asked about its account again.
+      providers: () => providers.list(true),
       installProvider: (agent) => providers.install(agent),
       updateProvider: (agent) => providers.update(agent),
+      signInProvider: (agent) => providers.signIn(agent),
+      stopProviderSignIn: (agent) => providers.stop(agent),
+      signOutProvider: (agent) => providers.signOut(agent),
       agentModels: (agent) => agents.models(agent),
       agentCommands: (scopeId, agent) => agents.commands(scopeId, agent),
       agentConversations: (scopeId, workspaceId) => agents.conversationList(scopeId, workspaceId),
