@@ -19,13 +19,17 @@ import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { SettingsService } from '../src/host/settings';
 import { EnvironmentService, type EnvironmentHost } from '../src/host/environment';
+import { RoutineService, type RoutineHost } from '../src/host/routines';
+import { YourAiService } from '../src/host/you';
 import { openKeys } from '../src/host/environment-keys';
 import { reversibleStorage, SecretStore } from '../src/host/keystore';
 import { GitService } from '../src/git/service';
 import { GitHubCli } from '../src/git/github';
 import { GitProcess } from '../src/git/process';
 import { setLanguage } from '../src/domain/i18n';
+import type { DeviceSettings } from '../src/domain/types';
 import { fakeGh, git, remote } from './fixtures/github';
+import { hostArguments } from '../src/domain/host-requests';
 import { iroriAgentSkills, yourAiStarter } from '../prompts';
 
 // Messages are matched in English.
@@ -152,6 +156,15 @@ async function fixture(t: TestContext, reach?: (base: string) => Promise<GitHub>
 const agentA = (f: Awaited<ReturnType<typeof fixture>>) =>
   git(f.a.dir, 'clone', '--quiet', github.you, f.a.agentRoot);
 
+/** Settings that say how one device starts programs and looks: they never leave it. */
+const ownSettings = (scopeId: string): Partial<DeviceSettings> => ({
+  layouts: { device: 'only' },
+  terminalShell: '/opt/only-here/shell',
+  automaticUpdateChecks: false,
+  agentAccess: 'full-access',
+  vaultModels: { [`${scopeId}:codex`]: { fixed: { model: 'only-here-model' } } },
+});
+
 /** Device A: a GitHub vault, a plain folder, a workspace and group, a dark theme, an agent repository. */
 async function deviceA(f: Awaited<ReturnType<typeof fixture>>) {
   const checkout = path.join(f.a.dir, 'irori', 'kb');
@@ -173,7 +186,7 @@ async function deviceA(f: Awaited<ReturnType<typeof fixture>>) {
   await f.a.settings.save({
     theme: 'dark',
     language: 'en',
-    layouts: { device: 'only' },
+    ...ownSettings(research.scopeId),
     windowItems: { branch: true },
     hiddenFiles: false,
   });
@@ -238,7 +251,9 @@ test('a device saves its GitHub vaults, workspaces and preferences to a private 
   assert.deepEqual(saved.preferences.windowItems, { branch: true });
   assert.equal(saved.preferences.hiddenFiles, false);
   assert.equal(saved.preferences.language, 'en');
-  assert.equal('layouts' in saved.preferences, false);
+  for (const own of Object.keys(ownSettings(research.scopeId)))
+    assert.equal(own in saved.preferences, false, own);
+  assert.doesNotMatch(JSON.stringify(saved), /only-here/);
   assert.deepEqual(saved.agent, { repository: 'octo/you' });
   // No folder of this device goes to GitHub.
   assert.ok(!JSON.stringify(saved).includes(f.base));
@@ -262,7 +277,13 @@ test('a device saves its GitHub vaults, workspaces and preferences to a private 
 
 test('another device restores the vaults, workspaces, preferences and irori agent', async (t) => {
   const f = await fixture(t);
-  await f.b.settings.save({ windowItems: { version: true }, propertiesFolded: true });
+  // Device B's own shell and access are not A's to change.
+  const kept: Partial<DeviceSettings> = { terminalShell: '/bin/b-shell', agentAccess: 'default' };
+  await f.b.settings.save({
+    windowItems: { version: true },
+    propertiesFolded: true,
+    ...kept,
+  });
   const { research, lab } = await deviceA(f);
   await f.a.environment.save();
 
@@ -307,6 +328,10 @@ test('another device restores the vaults, workspaces, preferences and irori agen
   assert.equal(settings.propertiesFolded, false);
   assert.equal(settings.language, 'en');
   assert.deepEqual(settings.layouts, {});
+  assert.deepEqual(settings.vaultModels, {});
+  assert.equal(settings.automaticUpdateChecks, true);
+  assert.equal(settings.terminalShell, kept.terminalShell);
+  assert.equal(settings.agentAccess, kept.agentAccess);
 
   // Everything is here now: a second restore changes nothing.
   const again = await f.b.environment.restore({ scopeIds: [research.scopeId], agent: true });
@@ -389,6 +414,35 @@ test('a checkout of the saved repository already in the folder is registered as 
   assert.equal(await readFile(path.join(checkout, 'knowledge', 'new.md'), 'utf8'), '# Not added\n');
 });
 
+test('a restored workspace and its groups name a vault here by its own id, when its repository is here under another', async (t) => {
+  const f = await fixture(t);
+  const { research, lab } = await deviceA(f);
+  await f.a.environment.save();
+  // Device B has the same repository, declared as another vault.
+  const checkout = path.join(f.b.dir, 'Checkout');
+  git(f.b.dir, 'clone', '--quiet', github.kb, checkout);
+  const mine = '3b9d6f0e-5a41-4c7d-9e2b-8f1a0c6d7e55';
+  await writeFile(
+    path.join(checkout, '.irori', 'scope.json'),
+    JSON.stringify({ ...kbScope, scopeId: mine }),
+  );
+  const own = await f.b.files.register(checkout, 'ignored');
+  assert.equal(own.scopeId, mine);
+
+  const result = await f.b.environment.restore({ scopeIds: [research.scopeId], agent: false });
+  assert.deepEqual([result.restored, result.failed, result.workspaces], [[], [], 1]);
+  assert.deepEqual(
+    f.b.files.list().map((space) => space.scopeId),
+    [mine],
+  );
+  const [profile] = await f.b.workspaces.list();
+  assert.deepEqual([profile.id, profile.scopeIds], [lab.id, [mine]]);
+  assert.deepEqual(
+    profile.groups?.map((group) => [group.name, group.scopeIds]),
+    [['Both', [mine]]],
+  );
+});
+
 /** Routines in device A's irori agent folder: a script, a binary file, and one holding a link. */
 async function routinesA(f: Awaited<ReturnType<typeof fixture>>) {
   const dir = path.join(f.a.agentRoot, 'routines');
@@ -462,6 +516,60 @@ test("the irori agent's routines and runtimes travel, one already here stays, an
   await rm(path.join(f.a.agentRoot, 'routines'), { recursive: true });
   await f.a.environment.save();
   assert.deepEqual(f.account.stored('routines.json').routines, []);
+});
+
+test('a restored routine is unreviewed, and runs only once it was looked at on this device, though it was where it came from', async (t) => {
+  const f = await fixture(t);
+  agentA(f);
+  const routines = async (on: Awaited<ReturnType<typeof device>>) => {
+    const you = new YourAiService(on.files.dataDir, on.dir);
+    const { id, root } = await you.load();
+    assert.equal(root, on.agentRoot);
+    const workspace = await on.workspaces.save(`Runs on ${path.basename(on.dir)}`, []);
+    const service = new RoutineService({
+      dataDir: on.files.dataDir,
+      files: on.files,
+      you,
+      workspaces: () => on.workspaces.list(),
+      settings: () => on.settings.read(),
+      secrets: on.secrets,
+      canStart: () => {},
+      emit: () => {},
+    } as unknown as RoutineHost);
+    t.after(() => service.stopAll());
+    return {
+      service,
+      id,
+      review: async () => (await service.list(workspace.id)).map((routine) => routine.review),
+      run: async (digest?: string) => {
+        const ref = { owner: id, folder: 'Tidy' };
+        await service.run(ref, { workspaceId: workspace.id, agents: {}, digest });
+        for (const end = Date.now() + 20_000; service.busy;) {
+          assert.ok(Date.now() < end, 'the routine to end');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return (await service.runs(ref)).map((run) => run.state);
+      },
+    };
+  };
+  const a = await routines(f.a);
+  // What the person wrote in irori's form is reviewed, and runs without a question.
+  await a.service.create(a.id, 'Tidy', 'name: Tidy\nsteps:\n  - run: [git, --version]\n');
+  assert.deepEqual(await a.review(), ['reviewed']);
+  assert.deepEqual(await a.run(), ['succeeded']);
+  await f.a.environment.save();
+
+  const result = await f.b.environment.restore({ scopeIds: [], agent: true, routines: ['Tidy'] });
+  assert.deepEqual([result.routines, result.failed], [['Tidy'], []]);
+  const b = await routines(f.b);
+  assert.deepEqual(await b.review(), ['unreviewed']);
+  await assert.rejects(b.run(), /Review the routine before running it\./);
+  const { digest, files } = await b.service.review({ owner: b.id, folder: 'Tidy' });
+  assert.deepEqual(
+    files.map((file) => file.status),
+    ['added'],
+  );
+  assert.deepEqual(await b.run(digest), ['succeeded']);
 });
 
 test('routines are not added where the irori agent is not set up', async (t) => {
@@ -662,6 +770,10 @@ test('routine secrets travel sealed with a passphrase, never as their values', a
     GMAIL_TOKEN: 'device-b-own-value',
   });
 
+  // A save without a passphrase leaves the saved set as it is, though this device keeps others.
+  await f.b.environment.save();
+  assert.equal(f.account.files.get('routine-keys.json'), text);
+
   // A file asking for an unbounded key derivation is refused as damaged.
   const costly = { ...sealed, kdf: { ...sealed.kdf, N: 2 ** 24 } };
   f.account.files.set('routine-keys.json', JSON.stringify(costly));
@@ -673,6 +785,24 @@ test('routine secrets travel sealed with a passphrase, never as their values', a
   const replaced = f.account.stored('routine-keys.json');
   assert.deepEqual(replaced.names, ['GMAIL_TOKEN', 'SLACK_TOKEN']);
   assert.notEqual(replaced.data, sealed.data);
+});
+
+test('a passphrase for the saved secrets has at least 12 characters, as it seals them and as it opens them', () => {
+  const restore = { scopeIds: [], agent: false, secrets: ['SLACK_TOKEN'] };
+  for (const [passphrase, taken] of [
+    ['x'.repeat(11), false],
+    ['', false],
+    ['x'.repeat(12), true],
+    [undefined, true],
+  ] as const) {
+    const given = passphrase === undefined ? 'none' : `${passphrase.length} characters`;
+    assert.equal(hostArguments.saveEnvironment.safeParse([passphrase]).success, taken, given);
+    assert.equal(
+      hostArguments.restoreEnvironment.safeParse([{ ...restore, passphrase }]).success,
+      taken,
+      given,
+    );
+  }
 });
 
 test('nothing is replaced in a settings repository that is public, by a save another device crossed, or where a file is damaged or of a newer irori', async (t) => {
