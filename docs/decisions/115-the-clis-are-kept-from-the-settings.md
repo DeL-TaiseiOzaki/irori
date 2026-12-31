@@ -3,7 +3,8 @@
 Date: 2026-12-31. Status: the owner's request and answers of 2026-12-29, 30 and
 31. **Installing and updating are implemented in 0.3.105** ("Installing and
 updating as built" below), **signing in and out in 0.3.106** ("Signing in and
-out as built"). Several accounts of one CLI are a draft and not implemented.
+out as built"), **several accounts of Claude Code and Codex in 0.3.107**
+("Several accounts as built").
 Revises decision 6 of [ADR 059](059-the-window-shows-the-work.md), which lists
 the CLIs with their versions in the settings of
 [ADR 057](057-settings-by-part.md) and offers nothing to do about them; would
@@ -105,6 +106,18 @@ separates accounts by variables its vendor does not document.
    for Claude Code and Codex (owner, 2026-12-31).
 7. **irori does not look up whether a newer version of a CLI exists.** The row
    says what pressing 更新 did (owner, 2026-12-31).
+8. **A further account starts clean.** It has a configuration folder of its
+   own with nothing of the person's own CLI setup in it, and irori does not
+   touch the CLI's settings files. irori's Schema reaches every account
+   (owner, 2026-12-31).
+9. **The account of a conversation can be changed while it goes on**, and irori
+   retells what was said so far to the CLI under the other account (owner,
+   2026-12-31, in place of the proposal that a conversation keep the account it
+   started with).
+10. **The person names each account.** irori goes on reading nothing the CLI
+    prints, so it shows no account name of the vendor's (owner, 2026-12-31).
+11. **No switch turns a provider off.** Every installed CLI is offered where
+    CLIs are chosen (owner, 2026-12-31).
 
 ## Assumed, to confirm
 
@@ -132,11 +145,26 @@ confirmed it.
 - **An account is a configuration folder.** The first is the CLI's own, the one
   a terminal uses. Each further account of Claude Code or Codex is a folder in
   irori's data, given to the CLI with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
-- **A conversation keeps the account it started with**, chosen where its CLI
-  and model are chosen. Changing it starts the CLI's session again with the
-  earlier conversation retold, as changing the CLI does.
+- **A conversation's account is chosen where its model is chosen**, and kept
+  until the person changes it. An earlier text of this record said that
+  changing the CLI retells the conversation; it does not: another CLI is
+  another conversation ([ADR 017](017-conversation-history.md) D2).
+  Changing the account is like changing the access
+  ([ADR 009](009-agent-access-and-extension-compatibility.md)): a new native session in the same
+  conversation, which hears what was said so far.
+- **A new conversation starts with the CLI's own account.** It does not take
+  the account another conversation of its vault last used.
+- **A task handed to a vault's agent takes the account of the run that hands
+  it**, as a sub-session belongs to its session (ADR 114). A routine's agent
+  step takes the CLI's own: a routine's file is not one device's.
+- **Removing an account asks no confirmation.** Its folder goes with the
+  sign-in and the CLI's sessions in it; the conversations are irori's and stay,
+  and go on with the CLI's own account.
+- **At most eight further accounts per CLI**, each name one line of up to 40
+  characters and one of a kind for its CLI.
 - **This device only.** A vault on an SSH host still needs its CLI installed
-  and signed in there by hand.
+  and signed in there by hand, and has its CLI's own account alone. Which
+  account a conversation last ran with is kept per device.
 - The first-run guide does not offer the CLIs yet.
 
 ## Not decided
@@ -147,8 +175,10 @@ confirmed it.
   Installing and updating were built on the reading that Anthropic's unmodified
   installer, run on the person's own computer when they press the button, is
   the person installing Claude Code.
-- Whether a provider can be turned off, so that its CLI is not offered where
-  CLIs are chosen.
+- Whether a new conversation should start with the account its vault last
+  used, as it starts with the model last chosen there.
+- Whether a routine's agent step, or a send from the phone, can name an
+  account.
 - Whether a CLI kept by WinGet should be updated with `winget upgrade`, which
   Anthropic's page gives for Claude Code.
 
