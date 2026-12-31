@@ -454,12 +454,15 @@ test("The note format round-trips, quotes paths with spaces, re-emits other tool
   assert.deepEqual(rangeLines('3,1-2,9-12', 10), [1, 2, 3, 9, 10]);
   assert.equal(parseNote('a.md\n  key 1-\n---\n{}'), undefined);
   assert.equal(parseNote('a.md\n  key 1\n---\n[]'), undefined);
-  const start = performance.now();
+  // The process's own time, which waiting for a busy machine does not add to. All of
+  // this takes about a tenth of a second; work that grew with the product would not.
+  const start = process.cpuUsage();
   assert.equal(parseNote('x.md\n  key ' + '1-'.repeat(60000) + '\n---\n{}'), undefined);
   assert.equal(rangeLines('1,'.repeat(8000) + '1', 500).length, 1);
   // Overlapping ranges from someone else's note cost the file's length, not their product.
   assert.equal(rangeLines('1-999999999,'.repeat(1300) + '1', 1_000_000).length, 1_000_000);
   const many = 'a.md\n' + '  s_x::t_y 1-3\n'.repeat(50000) + '---\n{"prompts":{}}';
   assert.equal(formatNote(parseNote(many)!).split('\n').length, 50006);
-  assert.ok(performance.now() - start < 1000);
+  const { user, system } = process.cpuUsage(start);
+  assert.ok(user + system < 2_000_000, `${(user + system) / 1000} ms`);
 });

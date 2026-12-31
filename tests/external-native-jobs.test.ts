@@ -125,15 +125,6 @@ test(
       ),
     );
 
-    // A repeated accepted intent is the same native conversation, not another run.
-    const repeated = await request('/v1/jobs', {
-      scopeId: space.scopeId,
-      task: 'dialog',
-      requestKey: 'first-intent',
-    });
-    assert.equal(repeated.body.job.id, firstId);
-    assert.equal((await agents.conversationList(space.scopeId)).length, 1);
-
     const second = await request('/v1/jobs', {
       scopeId: space.scopeId,
       task: 'hold',

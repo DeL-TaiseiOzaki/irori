@@ -259,7 +259,7 @@ test("a run's changed files are what its end lists, or what its edits name", () 
 });
 
 test(
-  "a run's end and its record list what it changed",
+  "a run's end, its conversation and its record list what it changed, and all of it can be taken back once no run works there",
   { skip: process.platform === 'win32' && 'POSIX executable fixture', timeout: 25000 },
   async (t) => {
     const { root, write, commit } = await folder(t, true);

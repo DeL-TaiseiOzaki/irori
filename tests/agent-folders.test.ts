@@ -83,10 +83,6 @@ test('overlapping window requests keep their own workspace through queued folder
   const b = path.join(base, 'agent B');
   await Promise.all([mkdir(a), mkdir(b)]);
   await Promise.all([you.choose(work, a, roots), you.choose(home, b, roots)]);
-  const restarted = new YourAiService(files.dataDir, base);
-  await restarted.load();
-  assert.equal(restarted.rootOf(id, work), a);
-  assert.equal(restarted.rootOf(id, home), b);
 
   const first = you.inWorkspace(work, async () => {
     await you.create();

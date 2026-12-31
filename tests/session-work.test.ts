@@ -82,47 +82,63 @@ test('Even a long-running session keeps its work until seven days after the last
   await assert.rejects(lstat(two.path), { code: 'ENOENT' });
 });
 
-test('No existing folder, replacement, linked destination or legacy work is adopted or deleted', async (t) => {
-  const { work, base, root, advance } = await device(t);
+test('Cleanup and runs touch only a folder irori made: nothing that took its place, and nothing a link leads to', async (t) => {
+  // What stands at the path of a conversation's work once irori let go of it, and what of
+  // the person's must then be as it was.
+  type At = { folder: string; root: string; base: string };
+  const cases: Record<string, (at: At) => Promise<string>> = {
+    'a copy in its place': async ({ folder, root }) => {
+      await rename(folder, path.join(root, 'saved'));
+      await cp(path.join(root, 'saved'), folder, { recursive: true });
+      return path.join(folder, 'draft');
+    },
+    'a folder whose marker the person changed': async ({ folder }) => {
+      await writeFile(path.join(folder, '.gitignore'), 'personal rules');
+      return path.join(folder, 'draft');
+    },
+    'a link in place of the folder of every session': async ({ folder, root }) => {
+      const outside = path.join(root, 'outside');
+      await rename(path.dirname(folder), outside);
+      await symlink(outside, path.dirname(folder), 'junction');
+      return path.join(outside, path.basename(folder), 'draft');
+    },
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const { work, base, root, advance } = await device(t);
+    const id = randomUUID();
+    const session = await work.acquire(base, id);
+    await writeFile(path.join(session.path, 'draft'), 'keep');
+    await session.release();
+    const file = await change({ folder: session.path, root, base });
+    await assert.rejects(work.acquire(base, id), name);
+    advance(week);
+    await work.cleanup();
+    assert.equal(await readFile(file, 'utf8'), 'keep', name);
+    // The marker itself is the person's too now.
+    if (name.includes('marker'))
+      assert.equal(await readFile(path.join(session.path, '.gitignore'), 'utf8'), 'personal rules');
+    // Nor does a new conversation's work go through the link.
+    if (name.includes('link')) await assert.rejects(work.acquire(base, randomUUID()), name);
+  }
+
+  const { work, base, advance } = await device(t);
+  await assert.rejects(work.acquire(base, '../../escape'));
+  // Work of irori before sessions had folders, and a folder that was there first.
   const legacy = path.join(base, 'draft');
   await writeFile(legacy, 'keep');
-  const id = randomUUID();
-  const original = await work.acquire(base, id);
-  await original.release();
-  const saved = path.join(root, 'saved');
-  await rename(original.path, saved);
-  await cp(saved, original.path, { recursive: true });
-  await assert.rejects(work.acquire(base, id));
+  const linked = await work.acquire(base, randomUUID());
   const preexisting = randomUUID();
-  const unmanaged = path.join(path.dirname(original.path), preexisting);
+  const unmanaged = path.join(path.dirname(linked.path), preexisting);
   await mkdir(unmanaged);
   await assert.rejects(work.acquire(base, preexisting));
-  const linked = await work.acquire(base, randomUUID());
-  await linked.release();
+  // A link inside goes as a link, and what it leads to stays.
   await symlink(base, path.join(linked.path, 'link'), 'junction');
+  await linked.release();
   advance(week);
   await work.cleanup();
   await assert.rejects(lstat(linked.path), { code: 'ENOENT' });
   assert.equal(await readFile(legacy, 'utf8'), 'keep');
-  assert.ok((await lstat(original.path)).isDirectory());
   assert.ok((await lstat(unmanaged)).isDirectory());
-});
-
-test('A symlink swapped into the work tree never leads cleanup or a run outside it', async (t) => {
-  const { work, root, base, advance } = await device(t);
-  await assert.rejects(work.acquire(base, '../../escape'));
-  const id = randomUUID();
-  const original = await work.acquire(base, id);
-  await original.release();
-  const sessions = path.dirname(original.path);
-  const outside = path.join(root, 'outside');
-  await rename(sessions, outside);
-  await symlink(outside, sessions, 'junction');
-  await assert.rejects(work.acquire(base, id));
-  await assert.rejects(work.acquire(base, randomUUID()));
-  advance(week);
-  await work.cleanup();
-  assert.ok((await lstat(path.join(outside, id))).isDirectory());
 });
 
 test('Cleanup waits for a disconnected custom work folder to return', async (t) => {
@@ -136,19 +152,6 @@ test('Cleanup waits for a disconnected custom work folder to return', async (t) 
   await rename(elsewhere, base);
   await work.cleanup();
   await assert.rejects(lstat(session.path), { code: 'ENOENT' });
-});
-
-test('An expired folder whose ownership marker is gone is left alone', async (t) => {
-  const { work, base, advance } = await device(t);
-  const id = randomUUID();
-  const session = await work.acquire(base, id);
-  await session.release();
-  const marker = path.join(session.path, '.gitignore');
-  await writeFile(marker, 'personal rules');
-  advance(week);
-  await work.cleanup();
-  await assert.rejects(work.acquire(base, id));
-  assert.equal(await readFile(marker, 'utf8'), 'personal rules');
 });
 
 test('A rejected delivery outlives cleanup until a verified correction', async (t) => {

@@ -1,10 +1,11 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // Delayed host snapshots must not hide a live approval or resurrect an answered
 // request. The fixture drives the real hook without a CLI or account.
@@ -86,7 +87,7 @@ app.on('window-all-closed', () => app.quit());`,
     args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), harness],
     env,
   });
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForFunction(
@@ -186,7 +187,7 @@ app.on('window-all-closed', () => app.quit());`,
     }),
   );
 } finally {
-  await app?.close();
+  if (app) await quit(app);
   await new Promise<void>((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );

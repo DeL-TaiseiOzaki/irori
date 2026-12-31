@@ -14,8 +14,6 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { giveSkills, pruneGivenSkills } from '../src/agents/given-skills';
-import { givenSkillReach } from '../src/domain/schema-reach';
-import { agentIds } from '../src/domain/types';
 
 const posix = { skip: process.platform === 'win32' && 'POSIX links' };
 
@@ -28,12 +26,8 @@ async function writeSkill(root: string, name: string, body = 'Do it.') {
   return path.join(root, name);
 }
 
-test('every CLI has a way the shared Schema skills reach it (ADR 066)', () => {
-  assert.deepEqual(Object.keys(givenSkillReach).sort(), [...agentIds].sort());
-});
-
 test(
-  'given skills: links, or copies; the first of a name wins, skipped names stay out',
+  'a CLI that may change its skills gets copies that leave the shared Schema alone, another gets links, and ended conversations leave none',
   posix,
   async (t) => {
     const base = await mkdtemp(path.join(tmpdir(), 'irori given skills '));

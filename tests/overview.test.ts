@@ -17,84 +17,77 @@ const ids = {
   d: '00000000-0000-4000-8000-00000000000d',
 };
 
-test('the map places each brain once, the same way every time, inside the board', () => {
-  const spaces = [
-    { scopeId: ids.a, category: 'personal' },
-    { scopeId: ids.b, category: 'team' },
-    { scopeId: ids.c, category: '研究室' },
-    { scopeId: ids.d },
+test('the map stands the vaults in the workspace’s order, in rows its width has room for, clear of the irori agent', () => {
+  const vaults = (count: number, host?: (index: number) => number | undefined) =>
+    Array.from({ length: count }, (_, index) => {
+      const at = host?.(index);
+      return {
+        scopeId: `vault-${index}`,
+        host: at === undefined ? undefined : { id: `host-${at}`, name: `h${at}` },
+      };
+    });
+  const cases: {
+    name: string;
+    spaces: ReturnType<typeof vaults>;
+    hearth: boolean;
+    /** The map's width in pixels; without it, a row takes as many as it ever does. */
+    width?: number;
+    rows: number[];
+  }[] = [
+    { name: 'no vault', spaces: [], hearth: false, rows: [] },
+    { name: 'a full row', spaces: vaults(4), hearth: false, rows: [4] },
+    { name: 'a second row', spaces: vaults(6), hearth: false, rows: [4, 2] },
+    { name: 'beside the agent', spaces: vaults(6), hearth: true, rows: [4, 2] },
+    // The narrowest window's map, the default window's beside the irori agent, a wide one's.
+    { name: 'narrowest', spaces: vaults(4), hearth: true, width: 355, rows: [1, 1, 1, 1] },
+    { name: 'narrow', spaces: vaults(4), hearth: true, width: 560, rows: [2, 2] },
+    { name: 'default', spaces: vaults(4), hearth: true, width: 720, rows: [3, 1] },
+    // Names of two vaults would touch at the first width, and just do not at the second.
+    { name: 'too narrow for two', spaces: vaults(4), hearth: true, width: 450, rows: [1, 1, 1, 1] },
+    { name: 'enough for four', spaces: vaults(4), hearth: false, width: 560, rows: [4] },
+    { name: 'wide', spaces: vaults(4), hearth: true, width: 1200, rows: [4] },
+    { name: 'not measured yet', spaces: vaults(2), hearth: true, width: 0, rows: [1, 1] },
+    // This device's vaults and those of four hosts, two rows of the one and one of each other.
+    {
+      name: 'many vaults and hosts',
+      spaces: vaults(24, (index) => (index % 3 ? index % 6 : undefined)),
+      hearth: true,
+      rows: [4, 4, 4, 4, 4, 4],
+    },
   ];
-  const layout = mapLayout(spaces);
-  assert.deepEqual(layout, mapLayout(spaces.map((space) => ({ ...space }))));
-  for (const node of layout.nodes) {
-    assert.ok(node.x > 0 && node.x < board.width);
-    assert.ok(node.y > 0 && node.y < board.height);
-  }
-  // Categories do not move a vault: one row in the workspace's order, without areas.
-  assert.deepEqual(
-    layout.nodes.map((node) => node.scopeId),
-    [ids.a, ids.b, ids.c, ids.d],
-  );
-  assert.ok(layout.nodes.every((node) => node.y === layout.nodes[0].y));
-  assert.ok(layout.nodes.every((node, i) => i === 0 || node.x > layout.nodes[i - 1].x));
-  assert.equal('groups' in layout, false);
-  assert.deepEqual(layout.hosts, []);
-  assert.deepEqual(mapLayout([]), { nodes: [], hosts: [], rowStep: 210, hearth: undefined });
-});
-
-test('with your AI, the hearth is on the left and the brains keep to its right', () => {
-  const layout = mapLayout([{ scopeId: ids.a }, { scopeId: ids.b }, { scopeId: ids.c }], {
-    hearth: true,
-  });
-  assert.ok(layout.hearth && layout.hearth.x < 200);
-  for (const node of layout.nodes)
-    assert.ok(node.x > layout.hearth.x + 150 && node.x < board.width);
-});
-
-test('many vaults wrap into rows of four in order', () => {
-  const spaces = Array.from({ length: 6 }, (_, i) => ({
-    scopeId: `00000000-0000-4000-8000-00000000010${i}`,
-  }));
-  for (const hearth of [false, true]) {
-    const layout = mapLayout(spaces, { hearth });
-    const ys = [...new Set(layout.nodes.map((node) => node.y))];
-    assert.equal(ys.length, 2);
+  for (const { name, spaces, hearth, width, rows } of cases) {
+    const rowSize = width === undefined ? undefined : mapRowSize(width, { hearth });
+    const { nodes, hosts, hearth: agent } = mapLayout(spaces, { hearth, rowSize });
+    const ys = [...new Set(nodes.map((node) => node.y))];
     assert.deepEqual(
-      layout.nodes.filter((node) => node.y === ys[0]).map((node) => node.scopeId),
-      spaces.slice(0, 4).map((space) => space.scopeId),
+      ys.map((y) => nodes.filter((node) => node.y === y).length),
+      rows,
+      name,
     );
-    for (const node of layout.nodes) assert.ok(node.y > 0 && node.y < board.height);
-  }
-});
-
-test('a narrow map takes fewer vaults to a row, so their names stay clear of each other', () => {
-  // The map's width in pixels: a wide window's, the default window's beside the irori
-  // agent and the board, and the narrowest window's.
-  assert.equal(mapRowSize(1200, { hearth: true }), 4);
-  assert.equal(mapRowSize(720, { hearth: true }), 3);
-  assert.equal(mapRowSize(720), 4);
-  assert.equal(mapRowSize(560, { hearth: true }), 2);
-  assert.equal(mapRowSize(355, { hearth: true }), 1);
-  assert.equal(mapRowSize(0, { hearth: true }), 1);
-  const spaces = [{ scopeId: ids.a }, { scopeId: ids.b }, { scopeId: ids.c }];
-  for (const hearth of [false, true])
-    for (const width of [264, 355, 560, 720, 1200]) {
-      const rowSize = mapRowSize(width, { hearth });
-      const layout = mapLayout(spaces, { hearth, rowSize });
-      const rows = [...new Set(layout.nodes.map((node) => node.y))];
-      assert.equal(rows.length, Math.ceil(spaces.length / rowSize));
-      // Two vaults of a row stand far enough apart on screen for their names.
-      for (const row of rows) {
-        const xs = layout.nodes.filter((node) => node.y === row).map((node) => node.x);
-        for (const [index, x] of xs.slice(1).entries())
-          assert.ok(((x - xs[index]) * width) / board.width >= 112, `${width}px`);
-      }
-      for (const node of layout.nodes) {
-        assert.ok(node.x > 0 && node.x < board.width);
-        assert.ok(node.y > 0 && node.y < board.height);
-        if (layout.hearth) assert.ok(node.x > layout.hearth.x + 150);
-      }
+    // Read row by row from the left, the vaults are in the workspace's order, host by host.
+    const read = [...nodes].sort((one, other) => one.y - other.y || one.x - other.x);
+    const groups = [undefined, ...hosts.map((area) => area.host.id)];
+    assert.deepEqual(
+      read.map((node) => node.scopeId),
+      groups.flatMap((id) =>
+        spaces.filter((space) => space.host?.id === id).map((space) => space.scopeId),
+      ),
+      name,
+    );
+    assert.equal(!!agent, hearth, name);
+    for (const node of nodes) {
+      assert.ok(node.x > 0 && node.x < board.width, name);
+      assert.ok(node.y > 0 && node.y < board.height, name);
+      if (agent) assert.ok(node.x > agent.x + 150, name);
     }
+    for (const area of hosts)
+      assert.ok(area.y > 0 && area.y + area.height < board.height, `${name}: ${area.host.name}`);
+    // Two vaults of a row stand far enough apart on screen for their names.
+    if (width)
+      for (const [index, node] of read.slice(1).entries())
+        if (node.y === read[index].y)
+          assert.ok(((node.x - read[index].x) * width) / board.width >= 112, name);
+  }
 });
 
 const inside = (node: { x: number; y: number }, area: MapHostArea) =>
@@ -141,25 +134,6 @@ test('the vaults of each SSH host keep to an area of their own, below this devic
       if (layout.hearth) assert.ok(area.x > layout.hearth.x + 150);
     }
   }
-});
-
-test('many vaults and hosts still fit on the board', () => {
-  const spaces = Array.from({ length: 24 }, (_, i) => ({
-    scopeId: `00000000-0000-4000-8000-0000000002${String(i).padStart(2, '0')}`,
-    host:
-      i % 3
-        ? {
-            id: `00000000-0000-4000-8000-0000000003${String(i % 6).padStart(2, '0')}`,
-            name: `h${i % 6}`,
-          }
-        : undefined,
-  }));
-  const layout = mapLayout(spaces, { hearth: true });
-  assert.equal(layout.nodes.length, 24);
-  assert.equal(layout.hosts.length, 4);
-  assert.ok(layout.rowStep < 210);
-  for (const node of layout.nodes) assert.ok(node.y > 0 && node.y < board.height);
-  for (const area of layout.hosts) assert.ok(area.y > 0 && area.y + area.height < board.height);
 });
 
 function run(scopeId: string, createdAt: string, sources: [string, string][]): RunRecord {

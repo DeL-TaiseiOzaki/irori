@@ -35,7 +35,14 @@ async function vault(t: TestContext) {
   const { scopeId } = await files.register(root, 'Copies', 'personal');
   const copies = new RunCopies(files);
   const conversationId = randomUUID();
-  const start = () => RunWatch.open([{ dir: root, scopeId, prefix: '' }]);
+  const start = async () => {
+    // A run made what is no older than its start: the clock has to pass all that is there.
+    const clock = path.join(base, 'clock');
+    await fs.writeFile(clock, '');
+    const { ctimeMs } = await fs.stat(clock);
+    while (Date.now() <= ctimeMs) await new Promise((resolve) => setTimeout(resolve, 1));
+    return RunWatch.open([{ dir: root, scopeId, prefix: '' }]);
+  };
   const end = async (watch: RunWatch) => {
     const runId = randomUUID();
     const changes = await watch.changes();
@@ -115,7 +122,10 @@ test('all a run changed goes back to how the run found it, and comes again', asy
   await v.copies.put(v.scopeId, runId, 'before');
   assert.deepEqual(await v.all(), found);
 
-  await v.copies.put(v.scopeId, runId, 'after');
+  // The copies are on disk: irori started again since still finds the run by its id.
+  const restarted = new RunCopies(v.files);
+  assert.equal((await restarted.list(v.scopeId, runId)).length, 9);
+  await restarted.put(v.scopeId, runId, 'after');
   assert.deepEqual(await v.all(), left);
   assert.deepEqual(await v.stands(runId), names);
 });
@@ -170,8 +180,6 @@ test('a file whose state before the run is not known has no copy and stays', asy
   await v.write('named.log', 'mine\n');
   v.commit();
   await v.write('big-draft.bin', Buffer.alloc(700 * 1024, 1));
-  // Files are no older than the run only once a moment passed.
-  await new Promise((resolve) => setTimeout(resolve, 20));
   const watch = await v.start();
   await v.write('note.md', 'by the run\n');
   // The person saved this one in irori while the run also wrote it.
@@ -209,17 +217,19 @@ test('a file whose state before the run is not known has no copy and stays', asy
   });
 });
 
-test('a file the run only moved from where Git ignores it is not one it made', async (t) => {
+test('a new file is removed when the run made it or its content goes back to its old name, not when it was there before', async (t) => {
   const v = await vault(t);
   await v.write('.gitignore', 'private/\n*.env\n');
   await v.write('private/diary.md', 'mine, never committed\n');
   await v.write('private/draft.md', 'mine too\n');
   await v.write('secret.env', 'KEY=mine\n');
-  await v.write('note.md', 'was\n');
+  await v.write('old name.md', 'the words\n');
   v.commit();
-  await new Promise((resolve) => setTimeout(resolve, 20));
   const watch = await v.start();
-  await v.write('note.md', 'by the run\n');
+  // A rule that is added brings nothing to light that was there before.
+  await v.write('.gitignore', 'private/\n*.env\ntmp/\n');
+  await v.write('made.md', 'new\n');
+  await fs.rename(v.at('old name.md'), v.at('new name.md'));
   await fs.rename(v.at('private/diary.md'), v.at('diary.md'));
   // Moved and then written: still the file that was there.
   await fs.rename(v.at('private/draft.md'), v.at('draft.md'));
@@ -231,29 +241,30 @@ test('a file the run only moved from where Git ignores it is not one it made', a
   const { runId, changes } = await v.end(watch);
   assert.deepEqual(
     changes.map((change) => `${change.kind} ${change.path}`),
-    ['added diary.md', 'added draft.md', 'modified note.md', 'added secret.env'],
+    [
+      'modified .gitignore',
+      'added diary.md',
+      'added draft.md',
+      'added made.md',
+      'added new name.md',
+      'deleted old name.md',
+      'added secret.env',
+    ],
   );
-  assert.deepEqual(await v.stands(runId), { 'note.md': 'after' });
+  assert.deepEqual(await v.stands(runId), {
+    '.gitignore': 'after',
+    'made.md': 'after',
+    'new name.md': 'after',
+    'old name.md': 'after',
+  });
   await v.copies.put(v.scopeId, runId, 'before');
-  const all = await v.all();
-  assert.equal(all['diary.md'], 'mine, never committed\n');
-  assert.equal(all['draft.md'], 'mine too\nand the run\n');
-  assert.equal(all['secret.env'], 'KEY=the run\n');
-  assert.equal(all['note.md'], 'was\n');
-});
-
-test('a file the run renamed goes back to its name', async (t) => {
-  const v = await vault(t);
-  await v.write('old name.md', 'the words\n');
-  v.commit();
-  const found = await v.all();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const watch = await v.start();
-  await fs.rename(v.at('old name.md'), v.at('new name.md'));
-  const { runId } = await v.end(watch);
-  assert.deepEqual(await v.stands(runId), { 'new name.md': 'after', 'old name.md': 'after' });
-  await v.copies.put(v.scopeId, runId, 'before');
-  assert.deepEqual(await v.all(), found);
+  assert.deepEqual(await v.all(), {
+    '.gitignore': 'private/\n*.env\n',
+    'diary.md': 'mine, never committed\n',
+    'draft.md': 'mine too\nand the run\n',
+    'old name.md': 'the words\n',
+    'secret.env': 'KEY=the run\n',
+  });
 });
 
 test('a file is made since a time by when it was made, not by when it was moved', () => {
@@ -337,17 +348,6 @@ test('copies do not outlast their time, and a half-written one goes', async (t) 
   await fs.mkdir(half);
   await v.copies.removeConversation(v.conversationId);
   assert.deepEqual(await fs.readdir(v.copies.root), []);
-});
-
-test('a rule added to .gitignore keeps nothing from being taken back', async (t) => {
-  const v = await vault(t);
-  await v.write('.gitignore', '*.log\n');
-  v.commit();
-  const watch = await v.start();
-  await v.write('.gitignore', '*.log\ntmp/\n');
-  await v.write('made.md', 'new\n');
-  const { runId } = await v.end(watch);
-  assert.deepEqual(await v.stands(runId), { '.gitignore': 'after', 'made.md': 'after' });
 });
 
 test('nothing is read or written through a link', async (t) => {

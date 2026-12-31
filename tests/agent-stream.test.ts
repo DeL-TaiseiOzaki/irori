@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,49 @@ import { FileService } from '../src/host/files';
 import { logItems } from '../src/domain/agent-log';
 import { stepView } from '../src/domain/agent-steps';
 import type { AgentEvent } from '../src/domain/types';
+
+const posixOnly = {
+  skip: process.platform === 'win32' && 'POSIX protocol fixture executable',
+  timeout: 30000,
+};
+
+/**
+ * Runs one instruction to its end with `script` as the CLI: the events as the views got
+ * them, and the conversation as it is read again.
+ */
+async function runWith(t: TestContext, agent: 'codex' | 'claude', script: string) {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori agent stream '));
+  const previous = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = previous;
+    await rm(base, { recursive: true, force: true });
+  });
+  const bin = path.join(base, 'bin');
+  const root = path.join(base, 'KB');
+  await mkdir(bin);
+  await mkdir(root);
+  await writeFile(path.join(bin, agent), script, { mode: 0o700 });
+  process.env.PATH = bin + path.delimiter + previous;
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const { scopeId } = await files.register(root, 'KB', 'personal');
+  const events: AgentEvent[] = [];
+  let done!: () => void;
+  const completed = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  const service = new AgentService(files, (event) => {
+    events.push(event);
+    if (event.type === 'done') done();
+  });
+  t.after(() => service.cancel());
+  const conversationId = service.createConversation(scopeId, agent);
+  service.start({ scopeId, agent, conversationId, prompt: 'Stand-in turn' });
+  await completed;
+  assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-3)));
+  const read = async () => (await service.conversation(scopeId, agent, conversationId)).events;
+  return { events, read, service };
+}
 
 /** How many deltas the fixture streams for each of its two replies. */
 const deltas = 300;
@@ -34,36 +77,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 
 test(
   'Streamed deltas reach the views a few at a time, in order with the other events, and the history keeps the same words',
-  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  posixOnly,
   async (t) => {
-    const base = await mkdtemp(path.join(tmpdir(), 'irori agent stream '));
-    const previous = process.env.PATH;
-    t.after(async () => {
-      process.env.PATH = previous;
-      await rm(base, { recursive: true, force: true });
-    });
-    const bin = path.join(base, 'bin');
-    const root = path.join(base, 'KB');
-    await mkdir(bin);
-    await mkdir(root);
-    await writeFile(path.join(bin, 'codex'), codexFixture, { mode: 0o700 });
-    process.env.PATH = bin + path.delimiter + previous;
-    const files = new FileService(path.join(base, 'device'));
-    await files.init();
-    const space = await files.register(root, 'KB', 'personal');
-    const events: AgentEvent[] = [];
-    let done!: () => void;
-    const completed = new Promise<void>((resolve) => {
-      done = resolve;
-    });
-    const service = new AgentService(files, (event) => {
-      events.push(event);
-      if (event.type === 'done') done();
-    });
-    t.after(() => service.cancel());
-    service.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'Stream fixture' });
-    await completed;
-    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-3)));
+    const { events, read } = await runWith(t, 'codex', codexFixture);
     const expected = (word: string) =>
       Array.from({ length: deltas }, (_, n) => `${word}${n} `).join('');
     const text = events.filter((event) => event.type === 'text');
@@ -88,21 +104,21 @@ test(
     assert.match(tools[1].details!, /\+new/);
     assert.equal(tools[1].result, true);
     // The saved conversation holds the same replies, whole.
-    const saved = await service.conversation(space.scopeId, 'codex');
-    const replies = saved.events.filter((event) => event.type === 'text');
+    const saved = await read();
+    const replies = saved.filter((event) => event.type === 'text');
     assert.deepEqual(
       replies.map((event) => event.text),
       [expected('first'), expected('second')],
     );
     assert.deepEqual(
-      saved.events.slice(-4).map((event) => event.type),
+      saved.slice(-4).map((event) => event.type),
       ['tool', 'tool', 'text', 'done'],
     );
-    assert.equal(saved.events.filter((e) => e.type === 'tool')[0].details?.includes('diff'), false);
+    assert.equal(saved.filter((e) => e.type === 'tool')[0].details?.includes('diff'), false);
   },
 );
 
-test('What item/started keeps of an item: everything but its output and diffs', () => {
+test('A Codex step is recorded at its start without its output and diffs, and at its end whole, its output last', () => {
   assert.deepEqual(
     itemStart({
       type: 'commandExecution',
@@ -134,9 +150,7 @@ test('What item/started keeps of an item: everything but its output and diffs', 
     }),
     { type: 'mcpToolCall', id: 'm', server: 's', tool: 't', arguments: { a: 1 } },
   );
-});
-
-test('What item/completed keeps of an item: all of it, its outputs last', () => {
+  // The output comes last, so that a record cut short still says how the step ended.
   const kept = itemEnd({
     type: 'commandExecution',
     id: 'c',
@@ -179,36 +193,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 
 test(
   'Words a CLI writes while being stopped are recorded before the run’s end, and nothing after it',
-  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  posixOnly,
   async (t) => {
-    const base = await mkdtemp(path.join(tmpdir(), 'irori agent late words '));
-    const previous = process.env.PATH;
-    t.after(async () => {
-      process.env.PATH = previous;
-      await rm(base, { recursive: true, force: true });
-    });
-    const bin = path.join(base, 'bin');
-    const root = path.join(base, 'KB');
-    await mkdir(bin);
-    await mkdir(root);
-    await writeFile(path.join(bin, 'codex'), lateFixture, { mode: 0o700 });
-    process.env.PATH = bin + path.delimiter + previous;
-    const files = new FileService(path.join(base, 'device'));
-    await files.init();
-    const space = await files.register(root, 'KB', 'personal');
-    const events: AgentEvent[] = [];
-    let done!: () => void;
-    const completed = new Promise<void>((resolve) => {
-      done = resolve;
-    });
-    const service = new AgentService(files, (event) => {
-      events.push(event);
-      if (event.type === 'done') done();
-    });
-    t.after(() => service.cancel());
-    service.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'Late words fixture' });
-    await completed;
-    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-3)));
+    const { events, read, service } = await runWith(t, 'codex', lateFixture);
     const words = events
       .filter((event) => event.type === 'text')
       .map((event) => event.text)
@@ -216,15 +203,15 @@ test(
     assert.ok(words.startsWith('early '));
     assert.ok(words.endsWith('late29 '), words);
     assert.equal(events.at(-2)?.type, 'text', 'the last words come before the end');
-    // Nothing is sent or written after the end.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Whatever was still held back is sent and written now: nothing comes after the end.
+    await service.flush();
     assert.equal(events.at(-1)?.type, 'done');
-    const saved = await service.conversation(space.scopeId, 'codex');
+    const saved = await read();
     assert.deepEqual(
-      saved.events.slice(-2).map((event) => event.type),
+      saved.slice(-2).map((event) => event.type),
       ['text', 'done'],
     );
-    assert.equal(saved.events.at(-2)?.text, words);
+    assert.equal(saved.at(-2)?.text, words);
   },
 );
 
@@ -258,36 +245,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 
 test(
   'A sub-agent finishing its turn does not end the run, and its words stay out of the reply',
-  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  posixOnly,
   async (t) => {
-    const base = await mkdtemp(path.join(tmpdir(), 'irori agent sub-agent '));
-    const previous = process.env.PATH;
-    t.after(async () => {
-      process.env.PATH = previous;
-      await rm(base, { recursive: true, force: true });
-    });
-    const bin = path.join(base, 'bin');
-    const root = path.join(base, 'KB');
-    await mkdir(bin);
-    await mkdir(root);
-    await writeFile(path.join(bin, 'codex'), subAgentFixture, { mode: 0o700 });
-    process.env.PATH = bin + path.delimiter + previous;
-    const files = new FileService(path.join(base, 'device'));
-    await files.init();
-    const space = await files.register(root, 'KB', 'personal');
-    const events: AgentEvent[] = [];
-    let done!: () => void;
-    const completed = new Promise<void>((resolve) => {
-      done = resolve;
-    });
-    const service = new AgentService(files, (event) => {
-      events.push(event);
-      if (event.type === 'done') done();
-    });
-    t.after(() => service.cancel());
-    service.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'Sub-agent fixture' });
-    await completed;
-    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-3)));
+    const { events } = await runWith(t, 'codex', subAgentFixture);
     const words = events
       .filter((event) => event.type === 'text')
       .map((event) => event.text)
@@ -339,37 +299,9 @@ lines.on('close', () => process.exit(0));
 
 test(
   'A Claude Code tool result marked as an error is a failed step, in the run and in its record',
-  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  posixOnly,
   async (t) => {
-    const base = await mkdtemp(path.join(tmpdir(), 'irori claude steps '));
-    const previous = process.env.PATH;
-    t.after(async () => {
-      process.env.PATH = previous;
-      await rm(base, { recursive: true, force: true });
-    });
-    const bin = path.join(base, 'bin');
-    const root = path.join(base, 'KB');
-    await mkdir(bin);
-    await mkdir(root);
-    await writeFile(path.join(bin, 'claude'), claudeStepsFixture, { mode: 0o700 });
-    process.env.PATH = bin + path.delimiter + previous;
-    const files = new FileService(path.join(base, 'device'));
-    await files.init();
-    const space = await files.register(root, 'KB', 'personal');
-    const events: AgentEvent[] = [];
-    let done!: () => void;
-    const completed = new Promise<void>((resolve) => {
-      done = resolve;
-    });
-    const service = new AgentService(files, (event) => {
-      events.push(event);
-      if (event.type === 'done') done();
-    });
-    t.after(() => service.cancel());
-    const conversationId = service.createConversation(space.scopeId, 'claude');
-    service.start({ scopeId: space.scopeId, agent: 'claude', conversationId, prompt: 'Steps' });
-    await completed;
-    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-3)));
+    const { events, read } = await runWith(t, 'claude', claudeStepsFixture);
     const failed = (shown: AgentEvent[]) =>
       logItems(shown)
         .flatMap((item) => (item.kind === 'steps' ? item.steps : []))
@@ -379,8 +311,7 @@ test(
       ['Read', false],
     ]);
     // The saved conversation reads the same.
-    const saved = await service.conversation(space.scopeId, 'claude', conversationId);
-    assert.deepEqual(failed(saved.events), [
+    assert.deepEqual(failed(await read()), [
       ['Bash', true],
       ['Read', false],
     ]);

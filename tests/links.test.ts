@@ -1,19 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { webAddress, externalUrl } from '../src/domain/links';
+import { webAddress } from '../src/domain/links';
 import { dispatchHost, hostArguments, type HostHandlers } from '../src/domain/host-requests';
 
-test('ordinary web addresses from a reply are accepted and normalised', () => {
-  assert.equal(webAddress('https://example.com/docs')?.href, 'https://example.com/docs');
-  assert.equal(webAddress('http://example.com')?.href, 'http://example.com/');
-  assert.equal(
-    webAddress('https://例え.テスト/ページ?q=日本語')?.protocol,
-    'https:',
-    'internationalised hosts and queries stay openable',
-  );
-});
-
-test('every other scheme is refused, so a reply cannot reach the device', () => {
+test('a link in a reply opens in the browser only when it is a web address', () => {
+  // The window's request goes by the same rule, so nothing else reaches the device.
+  const opens = (...args: unknown[]) => hostArguments.openUrl.safeParse(args).success;
+  for (const [value, href] of [
+    ['https://example.com/docs', 'https://example.com/docs'],
+    ['http://example.com', 'http://example.com/'],
+    [
+      'https://例え.テスト/ページ?q=日本語',
+      'https://xn--r8jz45g.xn--zckzah/%E3%83%9A%E3%83%BC%E3%82%B8?q=%E6%97%A5%E6%9C%AC%E8%AA%9E',
+    ],
+  ]) {
+    assert.equal(webAddress(value)?.href, href);
+    assert.ok(opens(value), value);
+  }
   for (const value of [
     'javascript:alert(1)',
     'JavaScript:alert(1)',
@@ -24,25 +27,16 @@ test('every other scheme is refused, so a reply cannot reach the device', () => 
     'vscode://file/etc/passwd',
     '//example.com',
     '/notes/README.md',
+    'notes/README.md',
     'example.com',
     '',
     'https://',
     `https://example.com/${'x'.repeat(4096)}`,
-  ])
+  ]) {
     assert.equal(webAddress(value), undefined, `${value || '(empty)'} must not be openable`);
-});
-
-test('the request validator rejects the same values before they reach the host', () => {
-  assert.equal(externalUrl.safeParse('https://example.com').success, true);
-  for (const value of ['javascript:alert(1)', 'file:///etc/passwd', 'notes/README.md'])
-    assert.equal(externalUrl.safeParse(value).success, false, `${value} must not validate`);
-});
-
-test('openUrl is registered, so the preload allowlist carries it', () => {
-  assert.ok('openUrl' in hostArguments);
-  assert.equal(hostArguments.openUrl.safeParse(['https://example.com']).success, true);
-  assert.equal(hostArguments.openUrl.safeParse(['file:///etc/passwd']).success, false);
-  assert.equal(hostArguments.openUrl.safeParse([]).success, false);
+    assert.ok(!opens(value), `${value || '(empty)'} must not validate`);
+  }
+  assert.ok(!opens(), 'a request names an address');
 });
 
 test("a refused request says why in words, not as the validator's issues", () => {

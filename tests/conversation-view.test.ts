@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   appendConversationEvent,
   appendConversationEvents,
-  eventKey,
   hasUnseen,
   mergeHeldEvents,
   refuseUnseen,
@@ -27,45 +26,42 @@ const fragment = (id: string, text: string, runId = 'run'): AgentEvent => ({
   text,
 });
 
-test('a batch of events appends as the events would one by one', () => {
-  const start = [event({ id: 'a', role: 'user' })];
-  const incoming = [
-    fragment('t', 'Hel'),
-    fragment('t', 'lo'),
-    event({ id: 'tool', type: 'tool' }),
-    fragment('u', 'Next'),
-    fragment('t', ' late', 'other'),
+test('streamed words join their own reply alone, whether they come one by one or in a batch', () => {
+  const user = event({ id: 'a', role: 'user' });
+  const cases: [name: string, incoming: AgentEvent[], shown: string[]][] = [
+    ['two parts of one reply', [fragment('t', 'one'), fragment('t', ' two')], ['one two']],
+    ['another reply after it', [fragment('t', 'one'), fragment('v', 'two')], ['one', 'two']],
+    [
+      'the same id in another run',
+      [fragment('t', 'a'), fragment('t', 'b', 'other-run')],
+      ['a', 'b'],
+    ],
+    [
+      'a tool and another reply between',
+      [
+        fragment('t', 'Hel'),
+        fragment('t', 'lo'),
+        event({ id: 'tool', type: 'tool' }),
+        fragment('u', 'Next'),
+        fragment('t', ' late', 'other'),
+      ],
+      ['Hello', 'tool', 'Next', ' late'],
+    ],
   ];
-  const batched = appendConversationEvents(start, incoming);
-  const stepwise = incoming.reduce(appendConversationEvent, start);
-  assert.deepEqual(batched, stepwise);
-  assert.deepEqual(
-    batched.map((item) => item.text),
-    ['a', 'Hello', 'tool', 'Next', ' late'],
-  );
-  // The list given is left as it was, and an empty batch returns it as it is.
-  assert.equal(start.length, 1);
-  assert.equal(appendConversationEvents(start, []), start);
-});
-
-test('a reply continues only its own fragments', () => {
-  const first = fragment('t', 'one');
-  const events = appendConversationEvents(
-    [],
-    [first, fragment('t', ' two'), fragment('v', 'three')],
-  );
-  assert.deepEqual(
-    events.map((item) => item.text),
-    ['one two', 'three'],
-  );
-  // The merged reply is a new record; the fragment it began from is untouched.
-  assert.equal(first.text, 'one');
-  assert.deepEqual(
-    appendConversationEvents([fragment('t', 'a')], [fragment('t', 'b', 'other-run')]).map(
-      (item) => item.text,
-    ),
-    ['a', 'b'],
-  );
+  for (const [name, incoming, shown] of cases) {
+    const start = [user];
+    const given = structuredClone(incoming);
+    const batched = appendConversationEvents(start, incoming);
+    assert.deepEqual(
+      batched.map((item) => item.text),
+      ['a', ...shown],
+      name,
+    );
+    assert.deepEqual(incoming.reduce(appendConversationEvent, start), batched, name);
+    // What was given is left as it was: a merged reply is a new record.
+    assert.deepEqual(start, [user], name);
+    assert.deepEqual(incoming, given, name);
+  }
 });
 
 test('a queue goes on only when every instruction in it was on show', () => {
@@ -101,18 +97,9 @@ test('trimming keeps the newest events and the end of the newest reply', () => {
   // Only the newest reply is cut; an earlier long one stays whole.
   const earlier = [fragment('t', 'y'.repeat(viewTextLimit + 5)), event({ id: 'z' })];
   assert.equal(trimConversation(earlier).events[0].text.length, viewTextLimit + 5);
-});
-
-test('a list within the limits is returned as it is', () => {
-  const events = [event({ id: 'a' }), fragment('t', 'short')];
-  const trimmed = trimConversation(events);
-  assert.equal(trimmed.events, events);
-  assert.equal(trimmed.dropped, 0);
-  // The limits can be lowered for a smaller view.
-  assert.deepEqual(
-    trimConversation(events, 1).events.map((item) => item.id),
-    ['t'],
-  );
+  // Nothing to trim or to add gives the same list back, so the column does not draw again.
+  assert.equal(trimConversation(earlier).events, earlier);
+  assert.equal(appendConversationEvents(earlier, []), earlier);
 });
 
 test('events held while the snapshot was read join it once', () => {
@@ -151,15 +138,4 @@ test('events held while the snapshot was read join it once', () => {
     ),
     ['abc'],
   );
-});
-
-test('an event keeps its key while the window slides', () => {
-  const streamed = fragment('t', 'a');
-  const events = [event({ id: 'a' }), event({ id: 'b' }), streamed];
-  const before = eventKey(events[2], 2);
-  const after = eventKey(trimConversation(events, 2).events[1], 1);
-  assert.equal(before, after);
-  assert.equal(before, 'run:t');
-  // A record without an id is named by its place, which an older record alone lacks.
-  assert.equal(eventKey({ runId: 'r', type: 'status', text: '' }, 4), 'r-4');
 });

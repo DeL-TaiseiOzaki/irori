@@ -10,7 +10,6 @@ import { readAsWritten, type WrittenNode } from '../src/editor/as-written';
 import { blankMathBlocks, preserveTree, remarkFrontmatter } from '../src/editor/pieces';
 import {
   nearest,
-  positionsOf,
   richMatch,
   lineIn,
   sourceMatch,
@@ -129,49 +128,161 @@ function land(source: string, target: SearchTarget) {
     : `${text(block, 0, at)}[${text(block, at, at + to - from)}]${text(block, at + to - from)}`;
 }
 
-test('search navigation identifies repeated later matches without changing source', () => {
-  const source = '# Title\r\n\r\nneedle first\r\n\r\nneedle second\r\n';
-  const target = { query: 'NEEDLE', line: 5, preview: 'needle second' };
-  const match = sourceMatch(source, target)!;
-  assert.equal(source.slice(match.from, match.to), 'needle');
-  assert.equal(land(source, target), '[needle] second');
-});
-test('search navigation spans inline formatting, and only a stale match lands nowhere', () => {
-  const source = 'a **needle**';
-  const target = { query: 'needle', line: 1, preview: source };
-  assert.equal(land(source, target), 'a [needle]');
-  // What the page does not show takes the person to its paragraph all the same.
-  assert.equal(land(source, { query: '**', line: 1, preview: source }), '|a needle');
-  assert.equal(sourceMatch('needle replaced', target), null);
-  assert.equal(sourceMatch(source, { ...target, line: 10 }), null);
-  assert.equal(land('needle replaced', target), null);
-});
-test('a line of the file is found where the open note has it', () => {
-  const file = '# Added\n\nsame\n\nneedle\n\nsame\n';
-  const open = 'needle\n\nmine\n\nsame\n\nsame\n';
-  assert.equal(lineIn(open, file, 5), 1);
-  // Of lines that read the same, the nearest; a line only the file has keeps its number.
-  assert.equal(lineIn(open, file, 7), 7);
-  assert.equal(lineIn(open, file, 3), 5);
-  assert.equal(lineIn(open, file, 1), 1);
-  assert.equal(lineIn(open, file, 99), 99);
-});
-test('Unicode case folding does not shift source or editor offsets', () => {
-  const text = 'İ needle';
-  const target = { query: 'needle', line: 1, preview: text };
-  assert.deepEqual(sourceMatch(text, target), { from: 2, to: 8 });
-  assert.equal(land(text, target), 'İ [needle]');
-});
-test('equal occurrence counts cannot turn a hidden destination match into unrelated displayed text', () => {
-  const source = '**nee**dle [other](needle)';
-  assert.equal(land(source, { query: 'needle', line: 1, preview: source }), '|needle other');
-  const linked = '[needle](needle)';
-  assert.equal(land(linked, { query: 'needle', line: 1, preview: linked }), '[needle]');
-  // The first on the line that the page shows, when an earlier one is a destination.
-  const later = '[other](needle) and needle';
-  assert.equal(land(later, { query: 'needle', line: 1, preview: later }), 'other and [needle]');
-});
-test('a result lands in its paragraph whatever else in the note holds the word', () => {
+/** What it selects in the source, in the line it stands on. */
+function mark(source: string, target: SearchTarget) {
+  const found = sourceMatch(source, target);
+  if (!found) return null;
+  const { from, to } = found;
+  const before = source.slice(0, from).split('\n').at(-1);
+  return `${before}[${source.slice(from, to)}]${source.slice(to).split('\n')[0]}`;
+}
+
+test('A result selects its own words on the page and in the source, or leads to its paragraph where the page does not show them', () => {
+  const details =
+    '<details>\n<summary>More words</summary>\n\nfirst\n\nhidden words\n\n</details>\n';
+  const cases: {
+    name: string;
+    note: string;
+    query: string;
+    line?: number;
+    column?: number;
+    /** The line as it was when the search read it, where the note has changed since. */
+    preview?: string;
+    source: string | null;
+    page: string | null;
+  }[] = [
+    {
+      name: 'through bold text',
+      note: 'a **needle**',
+      query: 'needle',
+      source: 'a **[needle]**',
+      page: 'a [needle]',
+    },
+    {
+      name: 'a mark the page does not show',
+      note: 'a **needle**',
+      query: '**',
+      source: 'a [**]needle**',
+      page: '|a needle',
+    },
+    // Another place that holds the word is not the one that was found.
+    {
+      name: 'a line changed since',
+      note: 'needle replaced',
+      query: 'needle',
+      preview: 'a **needle**',
+      source: null,
+      page: null,
+    },
+    {
+      name: 'a line no longer there',
+      note: 'a **needle**',
+      query: 'needle',
+      line: 10,
+      preview: 'a **needle**',
+      source: null,
+      page: null,
+    },
+    {
+      name: 'after a letter whose lower case is longer',
+      note: 'İ needle',
+      query: 'needle',
+      source: 'İ [needle]',
+      page: 'İ [needle]',
+    },
+    {
+      name: 'only in an address, beside words that read the same',
+      note: '**nee**dle [other](needle)',
+      query: 'needle',
+      source: '**nee**dle [other]([needle])',
+      page: '|needle other',
+    },
+    {
+      name: 'after words that read the same only without their marks',
+      note: '**nee**dle and needle',
+      query: 'needle',
+      source: '**nee**dle and [needle]',
+      page: '|needle and needle',
+    },
+    {
+      name: 'in a label and its address',
+      note: '[needle](needle)',
+      query: 'needle',
+      source: '[[needle]](needle)',
+      page: '[needle]',
+    },
+    {
+      name: 'in an address first, then in the text',
+      note: '[other](needle) and needle',
+      query: 'needle',
+      source: '[other]([needle]) and needle',
+      page: 'other and [needle]',
+    },
+    // A backlink knows the column of its link; one that is gone gives way to the first.
+    {
+      name: 'a link after the same word',
+      note: 'note before [note](note.md)',
+      query: 'note',
+      column: 13,
+      source: 'note before [[note]](note.md)',
+      page: 'note before [note]',
+    },
+    {
+      name: 'no column',
+      note: 'note before [note](note.md)',
+      query: 'note',
+      source: '[note] before [note](note.md)',
+      page: '[note] before note',
+    },
+    {
+      name: 'a column where the word no longer is',
+      note: 'note before [note](note.md)',
+      query: 'note',
+      column: 5,
+      source: '[note] before [note](note.md)',
+      page: '[note] before note',
+    },
+    {
+      name: 'inside a toggle',
+      note: details,
+      query: 'hidden',
+      line: 6,
+      source: '[hidden] words',
+      page: '[hidden] words',
+    },
+    {
+      name: 'in the title of a toggle',
+      note: details,
+      query: 'More',
+      line: 2,
+      source: '<summary>[More] words</summary>',
+      page: '[More] words',
+    },
+    {
+      name: 'in a formula',
+      note: 'before\n\n$$\nx_{ab} + ab\n$$\n',
+      query: 'ab',
+      line: 4,
+      column: 9,
+      source: 'x_{ab} + [ab]',
+      page: 'x_{ab} + [ab]',
+    },
+    {
+      name: 'in a diagram, after quotes and items that hold the word',
+      note: '> The first needle,\n> and a needle.\n\n- An item\n  with a needle.\n\n```mermaid\ngraph TD; A-->needle\n```\n',
+      query: 'needle',
+      line: 8,
+      source: 'graph TD; A-->[needle]',
+      page: 'graph TD; A-->[needle]',
+    },
+  ];
+  for (const { name, note, query, line = 1, column, source, page, preview } of cases) {
+    const target = { query, line, column, preview: preview ?? note.split('\n')[line - 1] };
+    assert.equal(mark(note, target), source, `${name}, in the source`);
+    assert.equal(land(note, target), page, `${name}, on the page`);
+  }
+
+  // Every place of a word that a note holds throughout.
   const lines = [
     '# 長文脈の評価',
     '',
@@ -238,67 +349,51 @@ test('a result lands in its paragraph whatever else in the note holds the word',
     '|トークン & 注',
   ]);
 });
-test('a column picks the link over earlier same text, and the first stands in when it is gone', () => {
-  const source = 'note before [note](note.md)';
-  const target = { query: 'note', line: 1, preview: source };
-  assert.deepEqual(sourceMatch(source, { ...target, column: 13 }), { from: 13, to: 17 });
-  assert.deepEqual(sourceMatch(source, target), { from: 0, to: 4 });
-  assert.deepEqual(sourceMatch(source, { ...target, column: 5 }), { from: 0, to: 4 });
-  assert.equal(land(source, { ...target, column: 13 }), 'note before [note]');
+test('a line of the file is found where the open note has it', () => {
+  const file = '# Added\n\nsame\n\nneedle\n\nsame\n';
+  const open = 'needle\n\nmine\n\nsame\n\nsame\n';
+  assert.equal(lineIn(open, file, 5), 1);
+  // Of lines that read the same, the nearest; a line only the file has keeps its number.
+  assert.equal(lineIn(open, file, 7), 7);
+  assert.equal(lineIn(open, file, 3), 5);
+  assert.equal(lineIn(open, file, 1), 1);
+  assert.equal(lineIn(open, file, 99), 99);
 });
-test('CRLF source navigation uses CodeMirror offsets without rewriting file encoding', () => {
-  const source = 'first\r\n\r\nneedle\r\n';
-  const state = EditorState.create({
-    doc: source,
-    extensions: [EditorState.lineSeparator.of('\r\n')],
-  });
-  const match = sourceMatch(state.doc.toString(), { query: 'needle', line: 3, preview: 'needle' })!;
-  assert.equal(state.doc.sliceString(match.from, match.to), 'needle');
-  assert.equal(state.sliceDoc(), source);
+test('A result on a later line is found whatever ends the lines of the file', () => {
+  for (const [name, ending] of [
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+    ['CR', '\r'],
+  ]) {
+    const source = ['# Title', '', 'needle first', '', 'needle second', ''].join(ending);
+    const target = { query: 'NEEDLE', line: 5, preview: 'needle second' };
+    // The source editor counts every line's end as one character, whatever is in the file.
+    const { doc } = EditorState.create({
+      doc: source,
+      extensions: [EditorState.lineSeparator.of(ending)],
+    });
+    const match = sourceMatch(doc.toString(), target)!;
+    assert.equal(doc.sliceString(match.from, match.to), 'needle', name);
+    assert.equal(doc.lineAt(match.from).number, 5, name);
+    // The page is given the file's text as it is; a file of CR alone is no page of its own.
+    if (ending !== '\r') assert.equal(land(source, target), '[needle] second', name);
+  }
 });
 
-test('CR source navigation preserves line endings and selects the search result', () => {
-  const source = 'first\r\rneedle\r';
-  const state = EditorState.create({
-    doc: source,
-    extensions: [EditorState.lineSeparator.of('\r')],
-  });
-  const match = sourceMatch(state.doc.toString(), { query: 'needle', line: 3, preview: 'needle' })!;
-  assert.equal(state.doc.sliceString(match.from, match.to), 'needle');
-  assert.equal(state.sliceDoc(), source);
-});
-
-test('quote navigation preserves input order for ties, duplicates and same-line matches', () => {
+test('A quote that stands in several places is taken nearest to the line it was noted on', () => {
   const source = 'zero\none\none\nthree\nfour\n';
-  assert.equal(nearest(source, []), undefined);
-  assert.equal(nearest(source, [9], 20), 9);
-  assert.equal(nearest(source, [19, 0, 13, 5, 9]), 19);
-  assert.equal(nearest(source, [19, 0, 13, 5, 9], 3), 9);
-  assert.equal(nearest(source, [19, 0, 13, 5], 3), 13);
-  assert.equal(nearest(source, [5, 13], 3), 5);
-  assert.equal(nearest(source, [7, 5, 7], 2), 7);
-  // The newline itself belongs to its preceding line; the next offset starts a new one.
-  assert.equal(nearest(source, [4, 5], 1), 4);
-  assert.equal(nearest(source, [4, 5], 2), 5);
-  assert.equal(nearest(source, [0, source.length], 6), source.length);
-});
-
-test('a repeated quote in a long document resolves to the requested occurrence', () => {
-  const source = 'Repeated quote\n'.repeat(8000);
-  const positions = positionsOf(source, 'Repeated quote');
-  assert.equal(nearest(source, positions, 4000), 3999 * 15);
-  // Callers may pass candidates in either order.
-  assert.equal(nearest(source, positions.reverse(), 4000), 3999 * 15);
-});
-
-test('A result inside a toggle lands on its own block, past the title', () => {
-  const source =
-    '<details>\n<summary>More words</summary>\n\nfirst\n\nhidden words\n\n</details>\n';
-  assert.equal(land(source, { query: 'hidden', line: 6, preview: '' }), '[hidden] words');
-  assert.equal(land(source, { query: 'More', line: 2, preview: '' }), '[More] words');
-});
-
-test('A result in a formula selects its place in the TeX', () => {
-  const source = 'before\n\n$$\nx_{ab} + ab\n$$\n';
-  assert.equal(land(source, { query: 'ab', line: 4, preview: '', column: 9 }), 'x_{ab} + [ab]');
+  for (const [name, positions, line, found] of [
+    ['nowhere', [], 1, undefined],
+    ['one place, however far', [9], 20, 9],
+    ['no line: the first given', [19, 0, 13], undefined, 19],
+    ['on the line', [19, 0, 13, 5, 9], 3, 9],
+    ['two lines as near: the first given', [19, 0, 13, 5], 3, 13],
+    ['the same in the other order', [5, 13], 3, 5],
+    ['two on the line: the first given', [7, 5, 7], 2, 7],
+    // A line's end belongs to it; the next place starts a new one.
+    ['the end of a line', [4, 5], 1, 4],
+    ['the start of the next', [4, 5], 2, 5],
+    ['past the last line', [0, source.length], 6, source.length],
+  ] as [string, number[], number | undefined, number | undefined][])
+    assert.equal(nearest(source, positions, line), found, name);
 });

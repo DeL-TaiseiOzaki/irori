@@ -51,6 +51,7 @@ persistence and anchor preservation when switching languages. URLs use relative
 paths so direct links work under the `/irori/` GitHub Pages subpath.
 
 Verify with `npm run build:website` and `xvfb-run -a npm run test:website`.
-The website smoke includes both language editions, direct links, internal links,
+The website smoke includes both language editions, direct links,
 article anchors, search, keyboard controls, themes, mobile navigation and a
-JavaScript-disabled reader. Screenshots are in ignored `test-results/`.
+JavaScript-disabled reader; `tests/website-guide.test.ts`, in `npm test`, checks
+the internal links. Screenshots are in ignored `test-results/`.

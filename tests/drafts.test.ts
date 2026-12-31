@@ -19,6 +19,7 @@ import {
   DraftController,
   composerDraft,
   iroriDraft,
+  newConversationDraft,
   draftKey,
   sameDraft,
   type DraftBackend,
@@ -43,7 +44,7 @@ const backend = (service: DraftService): DraftBackend => ({
   draftWrite: (key, value, revision) => service.write(key, value, revision),
 });
 
-test('Device drafts survive host restart, preserve empty text, and retain acknowledged clears as tombstones', async (t) => {
+test('Unsent words survive a restart, emptied or sent ones too, and a late write over a newer version is refused', async (t) => {
   const { files, service, key, space } = await fixture(t);
   const first = await service.write(key, { text: 'Unsent 日本語' }, null);
   const restartedFiles = new FileService(files.dataDir);
@@ -59,71 +60,111 @@ test('Device drafts survive host restart, preserve empty text, and retain acknow
     /下書きが変更/,
   );
   assert.equal((await service.read(key))?.revision, cleared.revision);
+  // Of two writers from the same version, only the first is taken.
+  const results = await Promise.allSettled([
+    service.write(key, { text: 'First writer' }, cleared.revision),
+    service.write(key, { text: 'Stale writer' }, cleared.revision),
+  ]);
+  assert.deepEqual(
+    results.map((result) => result.status),
+    ['fulfilled', 'rejected'],
+  );
+  assert.equal((await service.read(key))?.text, 'First writer');
   assert.deepEqual((await readdir(space.root)).sort(), ['.gitignore', '.irori']);
 });
 
-test('What is written to the irori agent waits by workspace and column, with no vault behind it', async (t) => {
-  const { files, service } = await fixture(t);
-  const [you, one, two] = [randomUUID(), randomUUID(), randomUUID()];
-  const first = iroriDraft(you, one);
-  const written = await service.write(first, { text: '依頼' }, null);
-  const beside = iroriDraft(you, one, 'you-2');
-  assert.equal(await service.read(beside), null);
-  assert.equal(await service.read(iroriDraft(you, two)), null);
-  await service.write(beside, { text: '2 列目' }, null);
-  // Another start of irori finds it.
-  const restarted = new DraftService(files);
-  assert.equal((await restarted.read(first))?.text, '依頼');
-  await restarted.write(first, { text: null }, written.revision);
-  assert.equal((await restarted.read(first))?.text, null);
-  assert.equal((await restarted.read(beside))?.text, '2 列目');
-  assert.ok(sameDraft(first, draftKey.parse({ ...first })));
-  assert.ok(!sameDraft(first, beside));
-  assert.ok(!sameDraft(first, iroriDraft(you, two)));
-});
-
-test('Provider, scope, canonical checkout and conflict path are isolated; base version stays discoverable', async (t) => {
-  const { base, files, space, service, key } = await fixture(t);
-  await service.write(key, { text: 'Claude draft' }, null);
-  assert.equal(await service.read({ ...key, kind: 'composer', agent: 'codex' }), null);
-  // A second dock column keeps its own draft beside the first column's.
-  assert.equal(await service.read({ ...key, kind: 'composer', column: 2 }), null);
-  // irori mode's composer, which begins a new conversation, keeps words of its own.
-  assert.equal(await service.read({ ...key, kind: 'composer', fresh: true }), null);
-  await service.write({ ...key, kind: 'composer', column: 2 }, { text: 'Second column' }, null);
-  assert.equal((await service.read(key))?.text, 'Claude draft');
+test('Every column, CLI, vault, repository, conflict file and form keeps a draft of its own over a restart', async (t) => {
+  const { base, files, space, service } = await fixture(t);
   await mkdir(path.join(base, 'team'));
   const team = await files.register(path.join(base, 'team'), 'Team', 'team');
-  assert.equal(
-    await service.read({ kind: 'composer', scopeId: team.scopeId, agent: 'claude' }),
-    null,
-  );
-  const conflict: DraftKey = { kind: 'git-resolution', scopeId: space.scopeId, path: 'README.md' };
-  await service.write(conflict, { text: '', baseVersion: 'old-native-version' }, null);
-  assert.equal((await service.read(conflict))?.baseVersion, 'old-native-version');
-  assert.equal(await service.read({ ...conflict, path: 'another.md' }), null);
-  assert.equal(await service.read({ kind: 'git-commit', scopeId: space.scopeId }), null);
-  await mkdir(path.join(base, 'copied-checkout'));
-  const copied = new DraftService({
-    dataDir: files.dataDir,
-    get: () => ({ ...space, root: path.join(base, 'copied-checkout') }),
+  const { scopeId } = space;
+  const [you, one, two, agent] = Array.from({ length: 4 }, () => randomUUID());
+  const conflict = { kind: 'git-resolution', scopeId, path: 'README.md' } as const;
+  const commit = { kind: 'git-commit', scopeId } as const;
+  const review = { kind: 'git-review', scopeId } as const;
+  const repository = 'projects/library with spaces';
+  const keys: Record<string, DraftKey> = {
+    // As it is stored since before there were columns.
+    'a CLI in the first column': { scopeId, kind: 'composer', agent: 'claude' },
+    'another CLI': composerDraft(scopeId, 'codex'),
+    'the second column': composerDraft(scopeId, 'claude', 2),
+    'another CLI in the second column': composerDraft(scopeId, 'codex', 2),
+    'a new conversation in irori mode': newConversationDraft(scopeId, 'claude'),
+    'another vault': composerDraft(team.scopeId, 'claude'),
+    // The irori agent has no vault behind it.
+    'the irori agent': iroriDraft(you, one),
+    'the irori agent beside it': iroriDraft(you, one, 'you-2'),
+    'the irori agent in another workspace': iroriDraft(you, two),
+    'a conflict file': conflict,
+    'another conflict file': { ...conflict, path: 'another.md' },
+    'a commit message': commit,
+    'a commit message of a repository inside': { ...commit, repository },
+    'review notes': review,
+    'review notes of a repository inside': { ...review, repository },
+    'review notes of another repository': { ...review, repository: 'projects/another' },
+    'review notes of another vault': { ...review, scopeId: team.scopeId },
+    'the Schema forms of a vault': { kind: 'schema', scopeId },
+    'the Schema forms of no vault': { kind: 'schema', scopeId: agent },
+  };
+  const value = (name: string): DraftValue => ({
+    text: `Words of ${name}`,
+    // The version an edit of a conflict began on stays with it.
+    baseVersion: keys[name].kind === 'git-resolution' ? `version for ${name}` : undefined,
   });
-  assert.equal(await copied.read(key), null);
-  await symlink(space.root, path.join(base, 'alias'), 'dir');
-  const alias = new DraftService({
-    dataDir: files.dataDir,
-    get: () => ({ ...space, root: path.join(base, 'alias') }),
-  });
-  assert.equal((await alias.read(key))?.text, 'Claude draft');
+  for (const [name, key] of Object.entries(keys)) {
+    // None of the drafts written before this one answers for it.
+    assert.equal(await service.read(key), null, name);
+    await service.write(key, value(name), null);
+    const reordered = Object.fromEntries(Object.entries(key).reverse()) as DraftKey;
+    assert.deepEqual(
+      Object.keys(keys).filter((other) => sameDraft(keys[other], reordered)),
+      [name],
+    );
+  }
+  assert.deepEqual(composerDraft(scopeId, 'claude'), keys['a CLI in the first column']);
+  assert.deepEqual(composerDraft(scopeId, 'claude', 1), keys['a CLI in the first column']);
+
+  const restartedFiles = new FileService(files.dataDir);
+  await restartedFiles.init();
+  const restarted = new DraftService(restartedFiles);
+  for (const [name, key] of Object.entries(keys)) {
+    const { text, baseVersion, revision } = (await restarted.read(key))!;
+    assert.deepEqual({ text, baseVersion }, value(name), name);
+    // Sent, it is empty, and those after it still have their words.
+    await restarted.write(key, { text: null }, revision);
+    assert.equal((await restarted.read(key))?.text, null, name);
+  }
 });
 
-test('Validation bounds records and rejects unknown targets, malformed keys, missing base versions and corrupt storage', async (t) => {
+test("A vault's draft stays with its folder, on this computer or on an SSH host", async (t) => {
+  const { base, files, space, service, key } = await fixture(t);
+  await service.write(key, { text: 'Claude draft' }, null);
+  const from = (root: string) =>
+    new DraftService({ dataDir: files.dataDir, get: () => ({ ...space, root }) });
+  await mkdir(path.join(base, 'copied-checkout'));
+  assert.equal(await from(path.join(base, 'copied-checkout')).read(key), null);
+  await symlink(space.root, path.join(base, 'alias'), 'dir');
+  assert.equal((await from(path.join(base, 'alias')).read(key))?.text, 'Claude draft');
+
+  // A vault on an SSH host keeps them here, under its host and folder there.
+  const schema: DraftKey = { kind: 'schema', scopeId: space.scopeId };
+  await service.write(schema, { text: '{"rule:":{"name":"tone"}}' }, null);
+  service.elsewhere = () => 'ssh:host:/srv/notes';
+  for (const vault of [key, schema]) assert.equal(await service.read(vault), null, vault.kind);
+});
+
+test('A draft too large, of an unknown vault or path, or without its Git version is refused, and a damaged one is never written over', async (t) => {
   const { files, service, key, space } = await fixture(t);
-  for (const value of ['../escape', '/absolute', 'C:/windows', 'a\\b', 'a//b', 'a/./b', 'a\0b'])
-    assert.equal(
-      draftKey.safeParse({ kind: 'git-resolution', scopeId: space.scopeId, path: value }).success,
-      false,
-    );
+  const paths = ['../escape', '/absolute', 'C:/windows', 'a\\b', 'a//b', 'a/./b', 'a\0b', ''];
+  for (const value of paths)
+    for (const bad of [
+      { kind: 'git-resolution', scopeId: space.scopeId, path: value },
+      { kind: 'git-commit', scopeId: space.scopeId, repository: value },
+      { kind: 'git-review', scopeId: space.scopeId, repository: value },
+    ] as const) {
+      assert.equal(draftKey.safeParse(bad).success, false, `${bad.kind} ${value}`);
+      await assert.rejects(service.read(bad), `${bad.kind} ${value}`);
+    }
   await assert.rejects(
     service.read({ kind: 'composer', scopeId: randomUUID(), agent: 'claude' }),
     /Unknown space/,
@@ -144,18 +185,6 @@ test('Validation bounds records and rejects unknown targets, malformed keys, mis
   await assert.rejects(service.read(key));
   await assert.rejects(service.write(key, { text: 'Must not erase corruption' }, null));
   assert.equal(await readFile(filename, 'utf8'), '{broken JSON');
-});
-
-test('Concurrent stale draft writes cannot overwrite a later revision', async (t) => {
-  const { service, key } = await fixture(t);
-  const first = await service.write(key, { text: 'Initial' }, null);
-  const results = await Promise.allSettled([
-    service.write(key, { text: 'First writer' }, first.revision),
-    service.write(key, { text: 'Stale writer' }, first.revision),
-  ]);
-  assert.equal(results[0].status, 'fulfilled');
-  assert.equal(results[1].status, 'rejected');
-  assert.equal((await service.read(key))?.text, 'First writer');
 });
 
 test('Device draft reads and writes refuse aliased records and preserve their previous bytes on storage failure', async (t) => {
@@ -179,42 +208,6 @@ test('Device draft reads and writes refuse aliased records and preserve their pr
     /Invalid draft/,
   );
   assert.equal(JSON.parse(await readFile(saved, 'utf8')).text, 'Keep the durable original');
-});
-
-test('Git review drafts survive restart and isolate repositories, other draft kinds and vaults', async (t) => {
-  const { base, files, space, service, key: composer } = await fixture(t);
-  const own: DraftKey = { kind: 'git-review', scopeId: space.scopeId };
-  const child: DraftKey = { ...own, repository: 'projects/library with spaces' };
-  const commit: DraftKey = { kind: 'git-commit', scopeId: space.scopeId };
-  await service.write(own, { text: '[{"body":"Review the vault"}]' }, null);
-  await service.write(child, { text: '[{"body":"Review the library"}]' }, null);
-  await service.write(commit, { text: 'Unfinished commit message' }, null);
-  await service.write(composer, { text: 'Existing agent instructions' }, null);
-
-  const restartedFiles = new FileService(files.dataDir);
-  await restartedFiles.init();
-  const restarted = new DraftService(restartedFiles);
-  assert.equal((await restarted.read(own))?.text, '[{"body":"Review the vault"}]');
-  assert.equal((await restarted.read(child))?.text, '[{"body":"Review the library"}]');
-  assert.equal((await restarted.read(commit))?.text, 'Unfinished commit message');
-  assert.equal((await restarted.read(composer))?.text, 'Existing agent instructions');
-  assert.equal(await restarted.read({ ...child, repository: 'projects/another' }), null);
-  assert.equal(
-    await restarted.read({
-      kind: 'git-commit',
-      scopeId: space.scopeId,
-      repository: child.repository,
-    }),
-    null,
-  );
-
-  await mkdir(path.join(base, 'other-vault'));
-  const other = await restartedFiles.register(path.join(base, 'other-vault'), 'Other', 'team');
-  assert.equal(await restarted.read({ ...own, scopeId: other.scopeId }), null);
-  for (const repository of ['../outside', '/absolute', 'C:/windows', 'a\\b', 'a//b', 'a/./b', '']) {
-    assert.equal(draftKey.safeParse({ ...own, repository }).success, false);
-    await assert.rejects(restarted.read({ ...own, repository }));
-  }
 });
 
 function deferred<T>() {
@@ -276,7 +269,7 @@ test('Acknowledged send clears only its captured revision and preserves later ty
   assert.equal(new DraftController(key, backend(service)).snapshot().text, '');
 });
 
-test('Write failures remain visible and keep text until explicit retry succeeds; deleting all text is durable', async (t) => {
+test('A draft, an emptied or a sent one that cannot be stored says so and keeps its words until Retry stores it', async (t) => {
   const { service, key } = await fixture(t);
   let fail = true;
   const controller = new DraftController(key, {
@@ -299,47 +292,14 @@ test('Write failures remain visible and keep text until explicit retry succeeds;
   assert.equal(await controller.flush(), true);
   assert.equal((await service.read(key))?.text, '');
   assert.equal(controller.snapshot().error, '');
-});
-
-test('Explicit retry reloads a clean draft and preserves unsaved text after a stale-revision refusal', async (t) => {
-  const { service, key } = await fixture(t);
-  const controller = new DraftController(key, backend(service));
-  await controller.load();
-  controller.setText('Previously persisted');
-  await controller.flush();
-  let external = await service.write(
-    key,
-    { text: 'Newer external draft' },
-    controller.snapshot().record!.revision,
-  );
-  assert.equal(await controller.retry(), true);
-  assert.equal(controller.snapshot().text, 'Newer external draft');
-  external = await service.write(key, { text: 'Another writer' }, external.revision);
-  controller.setText('My unsaved local input');
-  assert.equal(await controller.flush(), false);
-  assert.equal(controller.snapshot().text, 'My unsaved local input');
-  assert.equal((await service.read(key))?.revision, external.revision);
-  assert.equal(await controller.retry(), true);
-  assert.equal((await service.read(key))?.text, 'My unsaved local input');
-});
-
-test('An acknowledged clear that cannot reach disk reports failure until the tombstone is durably retried', async (t) => {
-  const { service, key } = await fixture(t);
-  let failClear = true;
-  const controller = new DraftController(key, {
-    ...backend(service),
-    draftWrite: async (target, value, revision) => {
-      if (value.text === null && failClear) throw Error('Fixture clear failure');
-      return service.write(target, value, revision);
-    },
-  });
-  await controller.load();
+  // A sent message whose clearing failed would come back after a restart.
   controller.setText('Acknowledged message');
-  await controller.flush();
+  assert.equal(await controller.flush(), true);
+  fail = true;
   assert.equal(await controller.clear(controller.snapshot().record!.revision), false);
-  assert.match(controller.snapshot().error, /clear failure/);
+  assert.match(controller.snapshot().error, /disk unavailable/);
   assert.equal((await service.read(key))?.text, 'Acknowledged message');
-  failClear = false;
+  fail = false;
   assert.equal(await controller.retry(), true);
   assert.equal((await service.read(key))?.text, null);
 });
@@ -382,6 +342,7 @@ test('Two windows on one draft show what either saved; a write both raced for sa
   assert.equal(b.snapshot().text, 'B again');
   assert.match(b.snapshot().error, /別のウィンドウか操作で下書きが変更されました/);
   assert.doesNotMatch(b.snapshot().error, /Error:/);
+  assert.equal((await service.read(key))?.text, 'A again');
   // Retry keeps the text shown in B, as it says, and A shows it too.
   assert.equal(await b.retry(), true);
   await settled();
@@ -391,50 +352,10 @@ test('Two windows on one draft show what either saved; a write both raced for sa
   assert.equal(await a.clear(a.snapshot().record!.revision), true);
   await settled();
   assert.equal(b.snapshot().text, '');
-});
-
-test('Draft keys compare by their fields, and a first column keeps the key it had before columns', () => {
-  const scopeId = randomUUID();
-  assert.deepEqual(composerDraft(scopeId, 'claude'), {
-    scopeId,
-    kind: 'composer',
-    agent: 'claude',
-  });
-  assert.deepEqual(composerDraft(scopeId, 'claude', 1), composerDraft(scopeId, 'claude'));
-  assert.equal(
-    sameDraft(composerDraft(scopeId, 'codex', 2), {
-      column: 2,
-      agent: 'codex',
-      kind: 'composer',
-      scopeId,
-    }),
-    true,
-  );
-  assert.equal(
-    sameDraft(composerDraft(scopeId, 'codex', 2), composerDraft(scopeId, 'codex')),
-    false,
-  );
-  assert.equal(sameDraft(composerDraft(scopeId, 'codex'), composerDraft(scopeId, 'claude')), false);
-  assert.equal(
-    sameDraft({ scopeId, kind: 'git-commit' }, { scopeId, kind: 'git-commit', repository: 'sub' }),
-    false,
-  );
-  assert.equal(sameDraft({ scopeId, kind: 'git-commit' }, { scopeId, kind: 'git-review' }), false);
-});
-
-test('What is typed in a Schema form waits by its owner, a vault or no vault at all', async (t) => {
-  const { files, service, space } = await fixture(t);
-  const agent = randomUUID();
-  const vault: DraftKey = { kind: 'schema', scopeId: space.scopeId };
-  const none: DraftKey = { kind: 'schema', scopeId: agent };
-  await service.write(vault, { text: '{"rule:":{"name":"tone"}}' }, null);
-  await service.write(none, { text: '{"instructions:AGENTS.md":{"text":"依頼"}}' }, null);
-  const restarted = new DraftService(files);
-  assert.equal((await restarted.read(vault))?.text, '{"rule:":{"name":"tone"}}');
-  assert.equal((await restarted.read(none))?.text, '{"instructions:AGENTS.md":{"text":"依頼"}}');
-  // A vault on an SSH host keeps them here, under its host and folder there.
-  restarted.elsewhere = () => 'ssh:host:/srv/notes';
-  assert.equal(await restarted.read(vault), null);
-  assert.ok(sameDraft(vault, draftKey.parse({ ...vault })));
-  assert.ok(!sameDraft(vault, none));
+  // With nothing typed here, Retry takes in what another writer saved unheard.
+  service.onWrite = () => {};
+  await service.write(key, { text: 'Saved elsewhere' }, a.snapshot().record!.revision);
+  assert.equal(await a.retry(), true);
+  assert.equal(a.snapshot().text, 'Saved elsewhere');
+  assert.equal((await service.read(key))?.text, 'Saved elsewhere');
 });

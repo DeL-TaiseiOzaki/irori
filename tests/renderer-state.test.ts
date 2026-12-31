@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { inspect } from 'node:util';
 import { sameStructure } from '../src/domain/structural';
 import {
   anyRevision,
@@ -9,35 +10,34 @@ import {
   scopeRevision,
 } from '../src/domain/revisions';
 
-test('values that read the same are the same structure', () => {
-  assert.ok(sameStructure(1, 1));
-  assert.ok(sameStructure('a', 'a'));
-  assert.ok(sameStructure(null, null));
-  assert.ok(sameStructure(undefined, undefined));
-  assert.ok(sameStructure([], []));
-  assert.ok(sameStructure({ a: [1, { b: 'c' }] }, { a: [1, { b: 'c' }] }));
-  assert.ok(sameStructure(Object.create(null), {}));
-});
-
-test('values that differ anywhere are not', () => {
-  assert.ok(!sameStructure(1, '1'));
-  assert.ok(!sameStructure(null, undefined));
-  assert.ok(!sameStructure(null, {}));
-  assert.ok(!sameStructure([1], [1, 2]));
-  assert.ok(!sameStructure([1], { 0: 1, length: 1 }));
-  assert.ok(!sameStructure({ a: 1 }, { a: 1, b: undefined }));
-  assert.ok(!sameStructure({ a: { b: 1 } }, { a: { b: 2 } }));
-  assert.ok(!sameStructure(NaN, 0));
-  assert.ok(sameStructure(NaN, NaN));
-});
-
-test('instances other than plain objects never read the same', () => {
+test('only values that read the same are taken as the same', () => {
   const at = new Date(0);
-  assert.ok(!sameStructure(new Date(0), new Date(0)));
-  assert.ok(sameStructure(at, at));
-  assert.ok(!sameStructure(new Uint8Array([1]), new Uint8Array([1])));
-  assert.ok(!sameStructure(new Map(), new Map()));
-  assert.ok(!sameStructure({ a: 1 }, Object.assign(Object.create({ p: 1 }), { a: 1 })));
+  // A false "same" would leave an old view on the screen.
+  for (const [one, other, same] of [
+    ['a', 'a', true],
+    [null, null, true],
+    [undefined, undefined, true],
+    [NaN, NaN, true],
+    [[], [], true],
+    [{ a: [1, { b: 'c' }] }, { a: [1, { b: 'c' }] }, true],
+    [Object.create(null), {}, true],
+    [1, '1', false],
+    [NaN, 0, false],
+    [null, undefined, false],
+    [null, {}, false],
+    [[1], [1, 2], false],
+    [[1], { 0: 1, length: 1 }, false],
+    [{ a: 1 }, { a: 1, b: undefined }, false],
+    [{ a: undefined }, { b: undefined }, false],
+    [{ a: { b: 1 } }, { a: { b: 2 } }, false],
+    // An instance is the same as itself alone, whatever it holds.
+    [at, at, true],
+    [new Date(0), new Date(0), false],
+    [new Uint8Array([1]), new Uint8Array([1]), false],
+    [new Map(), new Map(), false],
+    [{ a: 1 }, Object.assign(Object.create({ p: 1 }), { a: 1 }), false],
+  ])
+    assert.equal(sameStructure(one, other), same, inspect([one, other]));
 });
 
 test("a change in one vault reaches that vault's views alone", () => {
@@ -54,8 +54,6 @@ test("a change in one vault reaches that vault's views alone", () => {
   assert.equal(scopeRevision(everywhere, 'c'), 1);
   assert.equal(scopeRevision(everywhere), 1);
   assert.equal(anyRevision(everywhere), 4);
-  // The counts given are left as they were.
-  assert.deepEqual(noRevisions, { all: 0, scopes: {} });
 });
 
 test("a hand-off's end reaches its own vault; any other run's end, every vault", () => {

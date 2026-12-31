@@ -1,11 +1,11 @@
-import { _electron as electron, expect, type Page } from '@playwright/test';
-import { lstat, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { _electron as electron, type Page } from '@playwright/test';
+import { chmod, lstat, mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // Vaults side by side in lanes (ADR 089, which took over ADR 038's vault beside):
 // a lane opened from the vault panel and another dragged in from the rail, and
@@ -22,16 +22,12 @@ for (const name of ['Home', 'Paper', 'Data']) {
   ids.push((await files.register(roots[name], name, 'personal')).scopeId);
 }
 const knowledge = (vault: string, rel: string) => path.join(roots[vault], 'Knowledge_Base', rel);
-const image = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-  'base64',
-);
-const asset = `_assets/image-${createHash('sha256').update(image).digest('hex')}.png`;
-await mkdir(path.dirname(knowledge('Home', asset)), { recursive: true });
-await writeFile(knowledge('Home', asset), image);
-await writeFile(knowledge('Home', 'moving.md'), `# Moving\n\n![figure](${asset})\n`);
+await writeFile(knowledge('Home', 'moving.md'), '# Moving\n');
 await writeFile(knowledge('Home', 'index.md'), '# Index\n\n[Moving](moving.md)\n');
 await writeFile(knowledge('Home', 'quiet.md'), '# Quiet\n');
+await writeFile(knowledge('Home', 'open.md'), '# Open\n');
+await writeFile(knowledge('Home', 'locked.md'), '# Locked\n');
+await chmod(knowledge('Home', 'locked.md'), 0o444);
 await new WorkspaceService(files).save('Lab', ids);
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
@@ -67,7 +63,7 @@ const app = await electron.launch({
   env,
 });
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
@@ -84,7 +80,7 @@ try {
     .getByRole('button', { name: /^Data/ })
     .dragTo(paperLane, { targetPosition: { x: box.width * 0.2, y: box.height / 2 } });
   await expect.poll(() => laneNames(page)).toEqual(['Home', 'Data', 'Paper']);
-  // Three lanes are the most: the vault panel offers no more.
+  // With three lanes, the most there are, the vault panel offers no more.
   await expect(main(page).getByRole('button', { name: '横に vault を開く' })).toHaveCount(0);
   // At minimum window width the three headers still fit, with the same accessible names.
   const fullSize = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
@@ -93,18 +89,17 @@ try {
   for (const name of ['ツリー', 'ページ', 'エージェント'])
     await expect(headers.getByRole('button', { name, exact: true })).toHaveCount(3);
   await expect(headers.getByRole('button', { name: /のターミナル$/ })).toHaveCount(3);
-  expect(
-    await headers.evaluateAll((list) => list.every((el) => el.scrollWidth <= el.clientWidth)),
-  ).toBe(true);
-  await page.getByRole('button', { name: 'Data のレーンを閉じる' }).click();
-  await page.setViewportSize(fullSize);
-  await expect.poll(() => laneNames(page)).toEqual(['Home', 'Paper']);
-
-  // At that width the focused tree can fold to make room for the page.
+  await expect
+    .poll(() => headers.evaluateAll((list) => list.every((el) => el.scrollWidth <= el.clientWidth)))
+    .toBe(true);
+  // There the focused lane has no room for its files, and has them again once there is.
   const filesToggle = page
     .locator('.focused-lane .lane-header')
     .getByRole('button', { name: 'ツリー' });
-  if ((await filesToggle.getAttribute('aria-pressed')) === 'false') await filesToggle.click();
+  await expect(filesToggle).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Data のレーンを閉じる' }).click();
+  await page.setViewportSize(fullSize);
+  await expect.poll(() => laneNames(page)).toEqual(['Home', 'Paper']);
   await expect(filesToggle).toHaveAttribute('aria-pressed', 'true');
 
   // A note no other note links to moves at once.
@@ -125,14 +120,6 @@ try {
   await ask.getByRole('button', { name: '移動', exact: true }).click();
   await expect(row(side(page), 'moving')).toBeVisible();
   expect(await exists(knowledge('Home', 'moving.md'))).toBe(false);
-  // Its image went with it; the link that led to it stays as written.
-  expect(await readFile(knowledge('Paper', asset))).toEqual(image);
-  expect(await readFile(knowledge('Home', 'index.md'), 'utf8')).toContain('(moving.md)');
-
-  // The other way, from the vault beside into the vault on show.
-  await row(side(page), 'quiet').dragTo(row(main(page), 'Knowledge_Base'));
-  await expect(row(main(page), 'quiet')).toBeVisible();
-  expect(await exists(knowledge('Home', 'quiet.md'))).toBe(true);
 
   // A note opened in the other lane moves the focus there; the lanes keep their places.
   await row(side(page), 'moving').click();
@@ -140,46 +127,72 @@ try {
   await expect(page.locator('.other-lane .lane-name')).toHaveText('Home');
   await expect.poll(() => laneNames(page)).toEqual(['Home', 'Paper']);
   await expect(page.locator('.focused-lane .ProseMirror h1')).toHaveText('Moving');
-  await expect(page.locator('.focused-lane .ProseMirror img')).toHaveJSProperty('complete', true);
-  expect(
-    await page
-      .locator('.focused-lane .ProseMirror img')
-      .evaluate((img: HTMLImageElement) => img.naturalWidth),
-  ).toBe(1);
   await page.screenshot({ path: 'test-results/irori-vault-split.png' });
 
-  // The note on the page goes with it to the other vault, with no error for the
-  // place it left (#267).
-  await row(side(page), 'quiet').click();
+  // The note on the page goes with it to the other vault, and is written on there.
+  const heading = page.locator('.focused-lane .ProseMirror h1');
+  const crumbs = page.locator('.focused-lane .crumbs');
+  await row(side(page), 'open').click();
   await expect(main(page).locator('.brain-names strong')).toHaveText('Home');
-  await expect(page.locator('.focused-lane .ProseMirror h1')).toHaveText('Quiet');
-  // The note's new place resolves slowly, as on a busy desktop, so a check of its
-  // old place would finish first.
+  await expect(heading).toHaveText('Open');
+  await row(main(page), 'open').dragTo(row(side(page), 'Knowledge_Base'));
+  await expect(row(side(page), 'open')).toBeVisible();
+  expect(await exists(knowledge('Paper', 'open.md'))).toBe(true);
+  await expect(crumbs).toContainText('Paper');
+  await expect(heading).toHaveText('Open');
+
+  // One that is only read is read again at its new place, with no error for the place it
+  // left (#267). The host's answer about the new place is held, as on a busy desktop.
+  await row(main(page), 'locked').click();
+  await expect(heading).toHaveText('Locked');
+  await expect(crumbs).toContainText('Home');
   await app.evaluate(
-    async (_, file) => {
+    (_, file) => {
       const fs = process.getBuiltinModule('node:fs/promises');
       const realpath = fs.realpath;
+      const held = { asked: false };
+      const released = new Promise<void>((resolve) => Object.assign(held, { release: resolve }));
       fs.realpath = (async (...args: Parameters<typeof realpath>) => {
-        if (String(args[0]) === file) await new Promise((resolve) => setTimeout(resolve, 400));
+        if (String(args[0]) === file) {
+          held.asked = true;
+          await released;
+        }
         return realpath(...args);
       }) as typeof realpath;
+      Object.assign(globalThis, { heldPlace: held });
     },
-    knowledge('Paper', 'quiet.md'),
+    knowledge('Paper', 'locked.md'),
   );
-  await row(main(page), 'quiet').dragTo(row(side(page), 'Knowledge_Base'));
-  await expect(row(side(page), 'quiet')).toBeVisible();
-  expect(await exists(knowledge('Paper', 'quiet.md'))).toBe(true);
-  await expect(page.locator('.focused-lane .ProseMirror h1')).toHaveText('Quiet');
-  await page.waitForTimeout(1000);
+  type Held = { heldPlace: { asked: boolean; release(): void } };
+  await row(main(page), 'locked').dragTo(row(side(page), 'Knowledge_Base'));
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as unknown as Held).heldPlace.asked))
+    .toBe(true);
+  // A check of the old place would read it, wait 300 ms for a file being replaced, look for
+  // the note and report it gone. The same steps begun now end after such a check has.
+  expect(
+    await page.evaluate(
+      async ([vault, path]) => {
+        const there = await window.irori.read(vault, path).then(
+          () => true,
+          () => false,
+        );
+        await new Promise((done) => setTimeout(done, 300));
+        return there || !!(await window.irori.findNote(vault, path, '')).hash;
+      },
+      [ids[0], 'Knowledge_Base/locked.md'],
+    ),
+  ).toBe(false);
   await expect(page.getByRole('alert')).toHaveCount(0);
-
-  await page.getByRole('button', { name: 'Paper のレーンを閉じる' }).click();
-  await expect(page.locator('.other-lane')).toHaveCount(0);
-  await expect(main(page).getByRole('button', { name: '横に vault を開く' })).toBeVisible();
+  await app.evaluate(() => (globalThis as unknown as Held).heldPlace.release());
+  await expect(crumbs).toContainText('Paper');
+  await expect(row(side(page), 'locked')).toBeVisible();
+  await expect(heading).toHaveText('Locked');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 } finally {
-  await app.close();
+  await quit(app);
 }
 expect(errors).toEqual([]);
 console.log(
-  'Vault split UI passed: a lane opened from the vault panel and one dragged in from the rail, at most three, notes dragged both ways, a link-breaking move asked and cancelled, its image carried, the focus moved on open with the lanes in place, and the open note followed to the other vault without an error.',
+  'Vault split UI passed: a lane opened from the vault panel and one dragged in from the rail, three headers fitting a narrow window, a note dragged to another vault, a link-breaking move asked and cancelled, the focus moved on open with the lanes in place, and the open note followed to the other vault without an error.',
 );

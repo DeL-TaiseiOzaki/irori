@@ -47,6 +47,9 @@ function fixture(
   return { service, requests };
 }
 
+const mustNotOpen = async () => assert.fail('nothing may be opened');
+const notOffered = /更新を確認してから公開ページを/;
+
 test('update checks are explicit, fixed to the public endpoint, and include Windows previews', async () => {
   const { service, requests } = fixture([release('v0.1.2'), release()]);
   assert.equal(requests.length, 0);
@@ -70,92 +73,81 @@ test('update checks are explicit, fixed to the public endpoint, and include Wind
   assert.equal(requests.length, 1, 'opening the browser does not fetch or install an artifact');
 });
 
-test('installed core versions match delivery preview tags without offering an older build', async () => {
-  for (const currentVersion of ['0.1.4', '0.1.5', '0.2.0', '1.0.0']) {
-    const { service } = fixture([release()], { currentVersion });
-    assert.equal((await service.check()).status, 'current', currentVersion);
+test('only a release newer than the installed irori is offered, by number, and never a draft or another channel', async () => {
+  // A preview tag names a delivery of the version it carries: 0.1.4 has v0.1.4-preview.1 already.
+  for (const [installed, published, offered] of [
+    ['0.1.4', [release('v0.1.4-preview.1')], undefined],
+    ['0.1.5', [release('v0.1.4-preview.1')], undefined],
+    ['0.2.0', [release('v0.1.4-preview.1')], undefined],
+    ['1.0.0', [release('v0.1.4-preview.1')], undefined],
+    ['0.1.4-preview.1', [release('v0.1.4-preview.2')], 'v0.1.4-preview.2'],
+    [
+      '0.1.3',
+      [
+        release('v0.9.0'),
+        release('v0.11.0-preview.1'),
+        release('v0.10.0'),
+        release('v0.12.0', { draft: true }),
+        release('v1.0.0-beta.1'),
+        release('v0.13.0', { prerelease: true }),
+        release('v0.11.0-preview.2'),
+      ],
+      'v0.11.0-preview.2',
+    ],
+    ['0.1.3', [release('v0.11.0-preview.2'), release('v0.11.0')], 'v0.11.0'],
+  ] as const) {
+    const { service } = fixture(published, { currentVersion: installed });
+    const result = await service.check();
+    const what = `${installed}: ${published.map((item) => item.tag_name).join()}`;
+    assert.equal(result.status, offered ? 'available' : 'current', what);
+    if (offered) assert.equal(result.release?.tag, offered, what);
   }
-  const { service } = fixture([release('v0.1.4-preview.2')], { currentVersion: '0.1.4-preview.1' });
-  assert.equal((await service.check()).status, 'available');
 });
 
-test('release ordering uses numeric versions and ignores drafts and unrelated prerelease channels', async () => {
-  const { service } = fixture([
-    release('v0.9.0'),
-    release('v0.11.0-preview.1'),
-    release('v0.10.0'),
-    release('v0.12.0', { draft: true }),
-    release('v1.0.0-beta.1'),
-    release('v0.13.0', { prerelease: true }),
-    release('v0.11.0-preview.2'),
-  ]);
-  assert.equal((await service.check()).release?.tag, 'v0.11.0-preview.2');
-  const stable = fixture([release('v0.11.0-preview.2'), release('v0.11.0')]);
-  assert.equal((await stable.service.check()).release?.tag, 'v0.11.0');
-});
-
-test('only published Windows x64 installers are considered compatible', async () => {
-  const old = release('v0.1.3-preview.1');
-  for (const assets of [
-    [],
-    [{ ...release().assets[0], state: 'new' }],
-    [{ ...release().assets[0], name: 'irori-macos-arm64.dmg' }],
-  ]) {
-    const { service } = fixture([release('v0.2.0', { assets }), old]);
-    assert.equal((await service.check()).release?.tag, old.tag_name);
+test('the newest release with the installer for this computer is offered, and nothing where irori is not distributed', async () => {
+  const tag = 'v0.2.0-preview.1';
+  const windows = installer(tag, windowsInstaller);
+  const mac = installer(tag, macInstaller);
+  // Published before it, with both installers.
+  const old = 'v0.1.4-preview.1';
+  const older = release(old, {
+    assets: [installer(old, windowsInstaller), installer(old, macInstaller)],
+  });
+  for (const [what, platform, arch, assets, offered] of [
+    ['both installers, on Windows', 'win32', 'x64', [mac, windows], windows],
+    ['both installers, on a Mac', 'darwin', 'arm64', [windows, mac], mac],
+    ['no installer', 'win32', 'x64', [], undefined],
+    ['one still uploading', 'win32', 'x64', [{ ...windows, state: 'new' }], undefined],
+    ["a Mac's alone, on Windows", 'win32', 'x64', [mac], undefined],
+    ["Windows' alone, on a Mac", 'darwin', 'arm64', [windows], undefined],
+  ] as const) {
+    const opened: string[] = [];
+    const open = async (url: string) => opened.push(url);
+    const { service } = fixture([release(tag, { assets }), older], { platform, arch });
+    const result = await service.check();
+    assert.equal(result.status, 'available', what);
+    assert.equal(result.release?.tag, offered ? tag : old, what);
+    await service.open('download', open);
+    const expected =
+      offered ?? installer(old, platform === 'win32' ? windowsInstaller : macInstaller);
+    assert.deepEqual(opened, [expected.browser_download_url], what);
+    if (offered) continue;
+    // With no older one to offer, the check says that none was found.
+    const alone = await fixture([release(tag, { assets })], { platform, arch }).service.check();
+    assert.deepEqual([alone.status, alone.reason], ['error', 'unavailable'], what);
   }
-  const { service } = fixture([release('v0.2.0', { assets: [] })]);
-  const result = await service.check();
-  assert.equal(result.status, 'error');
-  assert.equal(result.reason, 'unavailable');
-});
-
-test('targets without a published installer make no request and advertise no download', async () => {
   for (const [platform, arch] of [
     ['darwin', 'x64'],
     ['linux', 'x64'],
     ['win32', 'arm64'],
   ]) {
-    const { service, requests } = fixture([release()], { platform, arch });
+    const { service, requests } = fixture([older], { platform, arch });
     const result = await service.check();
-    assert.equal(result.status, 'unsupported');
+    assert.equal(result.status, 'unsupported', `${platform} ${arch}`);
     assert.equal(result.release, undefined);
     assert.equal(requests.length, 0);
-    await assert.rejects(service.open('download', async () => assert.fail('must not open')));
+    await assert.rejects(service.open('download', mustNotOpen), notOffered);
   }
-});
-
-test('an Apple silicon Mac is offered the published disk image, not the Windows installer', async () => {
-  const tag = 'v0.1.5-preview.2';
-  const published = release(tag, {
-    assets: [installer(tag, windowsInstaller), installer(tag, macInstaller)],
-  });
-  const { service, requests } = fixture([published], { platform: 'darwin', arch: 'arm64' });
-  const result = await service.check();
-  assert.equal(result.status, 'available');
-  assert.equal(result.release?.tag, tag);
-  assert.equal(
-    result.release?.downloadUrl,
-    `${repository}/releases/download/${tag}/irori-0.1.5-${macInstaller}`,
-  );
-  assert.equal(requests.length, 1);
-  const opened: string[] = [];
-  await service.open('download', async (url) => {
-    opened.push(url);
-  });
-  assert.deepEqual(opened, [result.release?.downloadUrl]);
-});
-
-test('a release carrying only the other platform installer is not offered', async () => {
-  const onMac = fixture([release('v0.1.5-preview.1')], { platform: 'darwin', arch: 'arm64' });
-  const macResult = await onMac.service.check();
-  assert.equal(macResult.status, 'error');
-  assert.equal(macResult.reason, 'unavailable');
-  const tag = 'v0.1.5-preview.2';
-  const onWindows = fixture([release(tag, { assets: [installer(tag, macInstaller)] })]);
-  const windowsResult = await onWindows.service.check();
-  assert.equal(windowsResult.status, 'error');
-  assert.equal(windowsResult.reason, 'unavailable');
 });
 
 test('release and download URLs must exactly match the official repository, tag and installer', async () => {
@@ -173,33 +165,85 @@ test('release and download URLs must exactly match the official repository, tag 
     ]) {
       const { service } = fixture([item]);
       assert.equal((await service.check()).reason, 'unavailable');
-      await assert.rejects(service.open('download', async () => assert.fail('must not open')));
+      await assert.rejects(service.open('download', mustNotOpen), notOffered);
     }
   }
   const { service } = fixture([release()]);
-  await assert.rejects(service.open('release', async () => assert.fail('must check first')));
+  await assert.rejects(service.open('release', mustNotOpen), notOffered);
   await service.check();
   await assert.rejects(
-    service.open('https://example.invalid' as 'release', async () => assert.fail('invalid target')),
+    service.open('https://example.invalid' as 'release', mustNotOpen),
+    notOffered,
   );
 });
 
-test('invalid response shapes and unsupported current versions are explicit errors', async () => {
-  for (const data of [{}, [{ tag_name: 'v0.1.4' }], Array.from({ length: 101 }, () => release())]) {
-    assert.equal((await fixture(data).service.check()).reason, 'invalid');
-  }
-  const badVersion = fixture([release()], { currentVersion: 'development' });
-  assert.equal((await badVersion.service.check()).reason, 'invalid');
-  assert.equal(badVersion.requests.length, 0);
-  const malformed = fixture([], { fetch: async () => new Response('{') });
-  assert.equal((await malformed.service.check()).reason, 'invalid');
-});
+test('a check that fails says why, never waits or reads without end, and can be tried again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // Read to its end, it would be a list like any other.
+  const oversize = '[]'.padEnd(2 * 1024 * 1024 + 1);
+  const status = (code: number) => async () => new Response('', { status: code });
+  for (const [what, fetch, reason] of [
+    ['no list', async () => Response.json({}), 'invalid'],
+    [
+      'a release without its fields',
+      async () => Response.json([{ tag_name: 'v0.1.4' }]),
+      'invalid',
+    ],
+    [
+      'more releases than a page holds',
+      async () => Response.json(Array.from({ length: 101 }, () => release())),
+      'invalid',
+    ],
+    ['no JSON', async () => new Response('{'), 'invalid'],
+    [
+      'an answer said to be too large',
+      async () => new Response('[]', { headers: { 'content-length': String(oversize.length) } }),
+      'invalid',
+    ],
+    ['an answer that grows too large', async () => new Response(oversize), 'invalid'],
+    ['refused', status(403), 'rate-limited'],
+    ['too many requests', status(429), 'rate-limited'],
+    ['a fault of the server', status(500), 'offline'],
+  ] as const)
+    assert.equal((await fixture([], { fetch }).service.check()).reason, reason, what);
 
-test('offline, rate limiting, and HTTP failures return useful errors and can be retried', async () => {
-  for (const status of [403, 429, 500]) {
-    const { service } = fixture([], { fetch: async () => new Response('', { status }) });
-    assert.equal((await service.check()).reason, status === 500 ? 'offline' : 'rate-limited');
+  // No answer at all, and one whose body never comes: ten seconds for the two together.
+  let abandoned = false;
+  for (const [what, answer] of [
+    ['no answer', (reached: () => void) => (reached(), new Promise<Response>(() => {}))],
+    [
+      'a body that stops',
+      (reached: () => void) =>
+        new Response(
+          new ReadableStream<Uint8Array>(
+            { pull: () => reached(), cancel: () => void (abandoned = true) },
+            { highWaterMark: 0 },
+          ),
+        ),
+    ],
+  ] as const) {
+    let checked = false;
+    let checking!: Promise<unknown>;
+    await new Promise<void>((reached) => {
+      const { service } = fixture([], { fetch: async () => answer(reached) });
+      checking = service.check().then((result) => {
+        checked = true;
+        assert.equal(result.reason, 'timeout', what);
+      });
+    });
+    t.mock.timers.tick(9_999);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(checked, false, `${what}: not before its time`);
+    t.mock.timers.tick(1);
+    await checking;
   }
+  assert(abandoned, 'a body that stopped is let go');
+
+  // An irori that does not know its own version asks for nothing.
+  const unversioned = fixture([release()], { currentVersion: 'development' });
+  assert.equal((await unversioned.service.check()).reason, 'invalid');
+  assert.equal(unversioned.requests.length, 0);
+
   let online = false;
   const { service } = fixture([], {
     fetch: async () => {
@@ -214,56 +258,8 @@ test('offline, rate limiting, and HTTP failures return useful errors and can be 
   assert.equal((await service.check()).status, 'available');
   online = false;
   await service.check();
-  await assert.rejects(
-    service.open('download', async () => assert.fail('stale update must not open')),
-  );
-});
-
-test('both declared and streamed response size are bounded', async () => {
-  const oversize = ' '.repeat(2 * 1024 * 1024 + 1);
-  for (const response of [
-    new Response('[]', { headers: { 'content-length': String(oversize.length) } }),
-    new Response(oversize),
-  ]) {
-    const { service } = fixture([], { fetch: async () => response });
-    assert.equal((await service.check()).reason, 'invalid');
-  }
-});
-
-test('the whole request has a deadline, including fetch and a stalled body stream', async () => {
-  let cancelled = false;
-  const stalled = new ReadableStream<Uint8Array>({
-    cancel() {
-      cancelled = true;
-    },
-  });
-  for (const fetch of [
-    async () => new Promise<Response>(() => {}),
-    async () => new Response(stalled),
-  ]) {
-    const { service } = fixture([], { fetch, timeoutMs: 15 });
-    assert.equal((await service.check()).reason, 'timeout');
-  }
-  assert(cancelled);
-});
-
-test('concurrent manual checks share one in-flight public request', async () => {
-  let resolve!: (response: Response) => void;
-  let requests = 0;
-  const { service } = fixture([], {
-    fetch: async () => {
-      requests++;
-      return new Promise<Response>((done) => {
-        resolve = done;
-      });
-    },
-  });
-  const first = service.check();
-  const second = service.check();
-  assert.equal(first, second);
-  assert.equal(requests, 1);
-  resolve(Response.json([release()]));
-  assert.equal((await second).status, 'available');
+  // What an earlier check offered may be out of date.
+  await assert.rejects(service.open('download', mustNotOpen), notOffered);
 });
 
 // Applying a release from inside the application.
@@ -449,37 +445,58 @@ test('an update is downloaded through the redirect, verified, staged and then re
   assert.deepEqual(calls, ['prepare', 'restart']);
 });
 
-test('bytes that differ from the published checksum or size are never staged', async () => {
+test('bytes that are not exactly what was published are never staged, and too many are not read to the end', async () => {
   const tag = 'v0.1.4-preview.1';
   const name = windowsPackage(tag);
   const altered = Buffer.from(publishedBytes);
   altered[1000] ^= 1;
-  const cases: Parameters<typeof publication>[0][] = [
-    { sums: `${digest('sha256', altered)}  ${name}\n` },
-    { sums: `${digest('sha256', publishedBytes)}  another.nupkg\n` },
-    { sums: 'not a checksum line\n' },
-    { body: () => new Response(chunked(Buffer.concat([publishedBytes, Buffer.from([1])]))) },
-    { body: () => new Response(chunked(publishedBytes.subarray(1))) },
-    {
-      body: () =>
-        new Response(chunked(publishedBytes), {
-          headers: { 'content-length': String(publishedBytes.length + 1) },
-        }),
+  let sent = 0;
+  const endless = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent > publishedBytes.length * 50) return controller.close();
+      const chunk = new Uint8Array(65_536);
+      sent += chunk.byteLength;
+      controller.enqueue(chunk);
     },
-    { body: () => new Response('', { status: 500 }) },
+  });
+  const cases: [string, Parameters<typeof publication>[0]][] = [
+    ['another checksum', { sums: `${digest('sha256', altered)}  ${name}\n` }],
+    ['altered bytes', { body: () => new Response(chunked(altered)) }],
+    [
+      'no checksum of the package',
+      { sums: `${digest('sha256', publishedBytes)}  another.nupkg\n` },
+    ],
+    ['no checksums', { sums: 'not a checksum line\n' }],
+    [
+      'one byte more',
+      { body: () => new Response(chunked(Buffer.concat([publishedBytes, Buffer.from([1])]))) },
+    ],
+    ['one byte less', { body: () => new Response(chunked(publishedBytes.subarray(1))) }],
+    [
+      'another length announced',
+      {
+        body: () =>
+          new Response(chunked(publishedBytes), {
+            headers: { 'content-length': String(publishedBytes.length + 1) },
+          }),
+      },
+    ],
+    ['a server that keeps sending', { body: () => new Response(endless) }],
+    ['a refused download', { body: () => new Response('', { status: 500 }) }],
   ];
-  for (const options of cases) {
+  for (const [what, options] of cases) {
     const { fetch } = publication(options);
     const { service, staged, directory } = await installation({ fetch });
     await service.check();
-    assert.equal(await service.install(), false);
+    assert.equal(await service.install(), false, what);
     const state = service.state().install;
-    assert.equal(state.phase, 'failed');
-    assert.match(state.phase === 'failed' ? state.detail : '', /。/);
-    assert.equal(staged.length, 0);
-    await assert.rejects(stat(directory));
-    await assert.rejects(service.restart(), 'a failed update cannot restart');
+    assert.equal(state.phase, 'failed', what);
+    assert.match(state.phase === 'failed' ? state.detail : '', /。/, what);
+    assert.equal(staged.length, 0, what);
+    await assert.rejects(stat(directory), what);
+    await assert.rejects(service.restart(), `a failed update cannot restart: ${what}`);
   }
+  assert(sent > 0 && sent < publishedBytes.length * 2, `read ${sent} bytes`);
 });
 
 test('downloads follow HTTPS redirects only, and not endlessly', async () => {
@@ -507,7 +524,7 @@ test('downloads follow HTTPS redirects only, and not endlessly', async () => {
   assert(hops <= 6, `followed ${hops} redirects`);
 });
 
-test('a download can be cancelled, and one that stops receiving is abandoned', async () => {
+test('a download can be cancelled, and one that stops receiving is abandoned', async (t) => {
   const stalled = () =>
     new Response(
       new ReadableStream<Uint8Array>({
@@ -516,24 +533,36 @@ test('a download can be cancelled, and one that stops receiving is abandoned', a
         },
       }),
     );
-  const cancelled = await installation({ fetch: publication({ body: stalled }).fetch });
-  await cancelled.service.check();
-  const pending = cancelled.service.install();
-  assert.equal(cancelled.service.install(), pending, 'one download at a time');
-  while (
-    cancelled.service.state().install.phase !== 'downloading' ||
-    (cancelled.service.state().install as { received: number }).received === 0
-  )
-    await new Promise((resolve) => setTimeout(resolve, 5));
+  /** An installation whose download has received its first bytes and gets no more. */
+  const receiving = async () => {
+    let arrived = () => {};
+    const received = new Promise<void>((resolve) => (arrived = resolve));
+    const { service, staged, directory } = await installation({
+      fetch: publication({ body: stalled }).fetch,
+      onState: ({ install }) => {
+        if (install.phase === 'downloading' && install.received > 0) arrived();
+      },
+    });
+    await service.check();
+    const pending = service.install();
+    assert.equal(service.install(), pending, 'one download at a time');
+    await received;
+    return { service, staged, directory, pending };
+  };
+  const cancelled = await receiving();
   await cancelled.service.cancel();
-  assert.equal(await pending, false);
+  assert.equal(await cancelled.pending, false);
   assert.deepEqual(cancelled.service.state().install, { phase: 'idle' });
   assert.equal(cancelled.staged.length, 0);
   await assert.rejects(stat(cancelled.directory));
 
-  const idle = await installation({ fetch: publication({ body: stalled }).fetch, idleMs: 30 });
-  await idle.service.check();
-  assert.equal(await idle.service.install(), false);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const idle = await receiving();
+  t.mock.timers.tick(59_999);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(idle.service.state().install.phase, 'downloading', 'a slow connection is no error');
+  t.mock.timers.tick(1);
+  assert.equal(await idle.pending, false);
   const state = idle.service.state().install;
   assert.equal(state.phase, 'failed');
   assert.match(state.phase === 'failed' ? state.detail : '', /ダウンロードが進まなく/);
@@ -567,61 +596,54 @@ test('installing needs a check that offered an update this installation can appl
   await assert.rejects(failing.service.restart());
 });
 
-test('automatic checks start after a delay, repeat, report through state and can stop', async () => {
-  let checks = 0;
+test('automatic checks run shortly after the start and then hourly, stop with their switch, and leave a prepared update alone', async (t) => {
+  let requests = 0;
   const { fetch } = publication({});
-  const counting = (async (input: string | URL | Request, init?: RequestInit) => {
-    if (String(input) === officialReleasesEndpoint) checks++;
-    return fetch(input, init);
-  }) as typeof globalThis.fetch;
-  const { service, states } = await installation({ fetch: counting });
-  const stop = service.watch({ delayMs: 20, intervalMs: 40 });
-  assert.equal(checks, 0, 'nothing is requested before the delay');
-  while (checks < 2) await new Promise((resolve) => setTimeout(resolve, 5));
-  stop();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const seen = checks;
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(checks, seen, 'stopped checks do not run');
-  assert.equal(states.at(-1)?.check?.status, 'available');
-  // A prepared update keeps the release it was prepared for.
-  assert.equal(await service.install(), true);
-  const before = checks;
-  const again = service.watch({ delayMs: 1, intervalMs: 5 });
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  again();
-  assert.equal(checks, before);
-});
-
-test('the device switch stops scheduled checks, keeps manual checks and resumes only once', async (t) => {
-  const { service, requests } = fixture([release()]);
+  const { service, states } = await installation({
+    fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) === officialReleasesEndpoint) requests++;
+      return fetch(input, init);
+    }) as typeof globalThis.fetch,
+  });
   const hour = 60 * 60_000;
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   service.setAutomaticChecks(false);
   t.mock.timers.tick(hour);
-  assert.equal(requests.length, 0);
+  assert.equal(requests, 0);
   assert.equal((await service.check()).status, 'available');
-  assert.equal(requests.length, 1);
+  assert.equal(requests, 1, 'a check the person asks for still runs');
   service.setAutomaticChecks(true);
   t.mock.timers.tick(5000);
   service.setAutomaticChecks(false);
   t.mock.timers.tick(hour);
-  assert.equal(requests.length, 1, 'opting out cancels the startup timer and the interval');
+  assert.equal(requests, 1, 'opting out cancels the startup timer and the interval');
 
   service.setAutomaticChecks(true);
   t.mock.timers.tick(5000);
   service.setAutomaticChecks(true); // An unrelated preference was saved.
+  assert.equal(requests, 1, 'nothing is requested before the delay');
+  const told = states.length;
   t.mock.timers.tick(5000);
-  assert.equal(requests.length, 2, 'the first timer was not delayed');
+  assert.equal(requests, 2, 'the first timer was not delayed');
   await service.check(); // Join the pending request.
+  assert.equal(requests, 2, 'two checks at once make one request');
+  assert.equal(states.length, told + 1);
+  assert.equal(states.at(-1)?.check?.status, 'available', 'the window is told the result');
   t.mock.timers.tick(5000);
-  assert.equal(requests.length, 2, 'there is no second timer');
+  assert.equal(requests, 2, 'there is no second timer');
   t.mock.timers.tick(hour - 15_000);
-  assert.equal(requests.length, 3);
+  assert.equal(requests, 3);
   await service.check();
   service.setAutomaticChecks(false);
   t.mock.timers.tick(hour);
-  assert.equal(requests.length, 3);
+  assert.equal(requests, 3);
+
+  // A prepared update keeps the release it was prepared for.
+  assert.equal(await service.install(), true);
+  service.setAutomaticChecks(true);
+  t.mock.timers.tick(2 * hour);
+  assert.equal(requests, 3);
+  service.setAutomaticChecks(false);
 });
 
 test('cleanup removes an unfinished download and what the installer left behind', async () => {
@@ -631,26 +653,6 @@ test('cleanup removes an unfinished download and what the installer left behind'
   await service.cleanup();
   await assert.rejects(stat(directory));
   assert.deepEqual(calls, ['cleanup']);
-});
-
-test('a server that keeps sending past the published size is stopped, not read to the end', async () => {
-  let pulled = 0;
-  const endless = () =>
-    new Response(
-      new ReadableStream<Uint8Array>({
-        pull(controller) {
-          if (pulled > publishedBytes.length * 50) return controller.close();
-          const chunk = new Uint8Array(65_536);
-          pulled += chunk.byteLength;
-          controller.enqueue(chunk);
-        },
-      }),
-    );
-  const { service, staged } = await installation({ fetch: publication({ body: endless }).fetch });
-  await service.check();
-  assert.equal(await service.install(), false);
-  assert.equal(staged.length, 0);
-  assert(pulled < publishedBytes.length * 2, `read ${pulled} bytes`);
 });
 
 test('a newer release listed without files is read again from its own assets endpoint', async () => {

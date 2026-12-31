@@ -5,7 +5,6 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { FileService } from '../src/host/files';
-import { hostArguments } from '../src/domain/host-requests';
 import { connectedFixture, connectionRoot } from './fixtures/cloud';
 
 async function fixture(t: TestContext) {
@@ -43,96 +42,52 @@ async function fixture(t: TestContext) {
   return { base, files, a, vault, copy };
 }
 
-test('A copy beside its original takes a free name and keeps the original as it was', async (t) => {
+test("A copied note leads where the original's links led, and within the copy when its folder was copied", async (t) => {
   const { a, copy } = await fixture(t);
-  await a.write('Knowledge_Base/notes/plan.md', '# Plan\n\n[budget](budget.md)\n');
-  await a.write('Knowledge_Base/notes/budget.md', '# Budget\n');
-  const first = await copy(a.id, 'Knowledge_Base/notes/plan.md', a.id, 'Knowledge_Base/notes');
-  assert.deepEqual(first, {
-    path: 'Knowledge_Base/notes/plan 2.md',
-    name: 'plan 2.md',
-    directory: false,
-    layer: 'Knowledge_Base',
-    note: true,
-  });
-  const second = await copy(a.id, 'Knowledge_Base/notes/plan.md', a.id, 'Knowledge_Base/notes');
-  assert.equal(second.name, 'plan 3.md');
-  assert.equal(await a.read('Knowledge_Base/notes/plan 2.md'), '# Plan\n\n[budget](budget.md)\n');
-  assert.equal(await a.read('Knowledge_Base/notes/plan.md'), '# Plan\n\n[budget](budget.md)\n');
-});
-
-test("A copy in another folder of the vault still leads where the original's links led", async (t) => {
-  const { a, copy } = await fixture(t);
+  /** A page whose body, relation and source name others; the rest of its YAML is only text. */
+  const page = (two: string, top: string, folder = 'Knowledge_Base/project') =>
+    `---\nrelations: [{rel: uses, target: ${two}}]\nsources:\n  - resource: ${folder}/two.md\n` +
+    `summary: "[two](two.md)"\n---\n[two](${two}) [top](${top}#part) [web](https://example.com)\n`;
+  const original = page('two.md', '../top.md');
   await a.write('Knowledge_Base/top.md', '# Top\n');
-  await a.write(
-    'Knowledge_Base/project/one.md',
-    '[two](two.md) [top](../top.md#part) [web](https://example.com)\n',
-  );
+  await a.write('Knowledge_Base/project/one.md', original);
   await a.write('Knowledge_Base/project/two.md', '[one](one.md)\n');
   await a.write('Knowledge_Base/project/.hidden', 'stays');
   await a.write('Knowledge_Base/archive/2026/.keep', '');
 
-  // One note: every link is rewritten for where the copy is.
+  // One note: every relative link is rewritten for where the copy is.
   const note = await copy(a.id, 'Knowledge_Base/project/one.md', a.id, 'Knowledge_Base');
   assert.equal(note.path, 'Knowledge_Base/one.md');
-  assert.equal(
-    await a.read('Knowledge_Base/one.md'),
-    '[two](project/two.md) [top](top.md#part) [web](https://example.com)\n',
-  );
+  assert.equal(await a.read(note.path), page('project/two.md', 'top.md'));
 
   // A folder: links inside it lead within the copy, links out still lead out.
   const folder = await copy(a.id, 'Knowledge_Base/project', a.id, 'Knowledge_Base/archive/2026');
+  const to = 'Knowledge_Base/archive/2026/project';
   assert.deepEqual(folder, {
-    path: 'Knowledge_Base/archive/2026/project',
+    path: to,
     name: 'project',
     directory: true,
     layer: 'Knowledge_Base',
     note: false,
   });
-  assert.equal(
-    await a.read('Knowledge_Base/archive/2026/project/one.md'),
-    '[two](two.md) [top](../../../top.md#part) [web](https://example.com)\n',
-  );
-  assert.equal(await a.read('Knowledge_Base/archive/2026/project/two.md'), '[one](one.md)\n');
+  assert.equal(await a.read(`${to}/one.md`), page('two.md', '../../../top.md', to));
+  assert.equal(await a.read(`${to}/two.md`), '[one](one.md)\n');
   // Hidden entries would be Schema in knowledge; they stay behind.
-  assert.equal(await a.exists('Knowledge_Base/archive/2026/project/.hidden'), false);
-  assert.equal(
-    await a.read('Knowledge_Base/project/one.md'),
-    '[two](two.md) [top](../top.md#part) [web](https://example.com)\n',
-  );
-});
+  assert.equal(await a.exists(`${to}/.hidden`), false);
 
-test('Copies rebase OKF paths and body links together without editing other YAML', async (t) => {
-  const { a, copy } = await fixture(t);
-  const original =
-    '\ufeff---\r\nrelations: [{target: other.md}]\r\nsources:\r\n  - resource: "../top.md#part" # keep\r\n  - resource: Knowledge_Base/project/other.md\r\nsummary: "[other](other.md)"\r\n---\r\n[other](other.md)\r\n';
-  await a.write('Knowledge_Base/project/n.md', original);
-  await a.write('Knowledge_Base/project/other.md', 'Other');
-  await a.write('Knowledge_Base/top.md', 'Top');
-  await a.write('Knowledge_Base/archive/.keep', '');
-  const note = await copy(a.id, 'Knowledge_Base/project/n.md', a.id, 'Knowledge_Base/archive');
-  assert.equal(
-    await a.read(note.path),
-    original
-      .replace('target: other.md', 'target: ../project/other.md')
-      .replace('\r\n[other](other.md)', '\r\n[other](../project/other.md)'),
+  // Beside the original, the links are right as they are.
+  assert.deepEqual(
+    await copy(a.id, 'Knowledge_Base/project/one.md', a.id, 'Knowledge_Base/project'),
+    {
+      path: 'Knowledge_Base/project/one 2.md',
+      name: 'one 2.md',
+      directory: false,
+      layer: 'Knowledge_Base',
+      note: true,
+    },
   );
-  const folder = await copy(a.id, 'Knowledge_Base/project', a.id, 'Knowledge_Base/archive');
-  assert.equal(
-    await a.read(folder.path + '/n.md'),
-    original
-      .replace('../top.md#part', '../../top.md#part')
-      .replace('Knowledge_Base/project/', 'Knowledge_Base/archive/project/'),
-  );
-  assert.equal(await a.read('Knowledge_Base/project/n.md'), original);
-});
-
-test('An unsupported source field does not hide the body or break a copy', async (t) => {
-  const { a, copy } = await fixture(t);
-  const header = '---\nsources: x.md\nsummary: "[other](other.md)"\n---\n';
-  await a.write('Knowledge_Base/a/n.md', header + '[other](other.md)\n');
-  const note = await copy(a.id, 'Knowledge_Base/a/n.md', a.id, 'Knowledge_Base');
-  assert.equal(await a.read(note.path), header + '[other](a/other.md)\n');
+  assert.equal(await a.read('Knowledge_Base/project/one 2.md'), original);
+  assert.equal(await a.read('Knowledge_Base/project/one.md'), original);
 });
 
 test('A copy refuses a folder into itself, the knowledge folder, a folder holding a vault and aliases', async (t) => {
@@ -167,33 +122,25 @@ test('A copy refuses a folder into itself, the knowledge folder, a folder holdin
   assert.equal(await a.exists('Knowledge_Base/link.txt'), false);
 });
 
-test('A note copied into another vault brings its managed images', async (t) => {
-  const { a, vault, copy } = await fixture(t);
+test('A note copied into another vault brings its managed images, never one that is a link to another file', async (t) => {
+  const { base, a, vault, copy } = await fixture(t);
   const b = await vault('B');
   const bytes = Buffer.from('png bytes');
   const image = `_assets/image-${createHash('sha256').update(bytes).digest('hex')}.png`;
   await a.write(`Knowledge_Base/${image}`, bytes);
-  await a.write('Knowledge_Base/note.md', `# Note\n\n![x](${image})\n`);
+  const outside = path.join(base, 'outside-secret.txt');
+  await writeFile(outside, 'not for the other vault');
+  const linked = `_assets/image-${'0'.repeat(64)}.png`;
+  await symlink(outside, path.join(a.root, 'Knowledge_Base', linked));
+  const text = `# Note\n\n![x](${linked})\n![y](${image})\n`;
+  await a.write('Knowledge_Base/note.md', text);
   await b.write('Knowledge_Base/inbox/.keep', '');
   const copied = await copy(a.id, 'Knowledge_Base/note.md', b.id, 'Knowledge_Base/inbox');
   assert.equal(copied.path, 'Knowledge_Base/inbox/note.md');
-  assert.equal(await b.read('Knowledge_Base/inbox/note.md'), `# Note\n\n![x](${image})\n`);
+  assert.equal(await b.read('Knowledge_Base/inbox/note.md'), text);
   assert.equal(await b.read(`Knowledge_Base/inbox/${image}`), 'png bytes');
+  assert.equal(await b.exists(`Knowledge_Base/inbox/${linked}`), false);
   assert.equal(await a.exists('Knowledge_Base/note.md'), true);
-});
-
-test('A managed image that is a link to a file outside the vault is not carried', async (t) => {
-  const { base, a, vault, copy } = await fixture(t);
-  const b = await vault('B');
-  const outside = path.join(base, 'outside-secret.txt');
-  await writeFile(outside, 'not for the other vault');
-  const image = `_assets/image-${'0'.repeat(64)}.png`;
-  await a.write('Knowledge_Base/note.md', `# Note\n\n![x](${image})\n`);
-  await mkdir(path.join(a.root, 'Knowledge_Base/_assets'), { recursive: true });
-  await symlink(outside, path.join(a.root, 'Knowledge_Base', image));
-  await b.write('Knowledge_Base/inbox/.keep', '');
-  await copy(a.id, 'Knowledge_Base/note.md', b.id, 'Knowledge_Base/inbox');
-  assert.equal(await b.exists(`Knowledge_Base/inbox/${image}`), false);
 });
 
 test('Copies go between knowledge and connected folders; a read-only one is only read', async (t) => {
@@ -240,14 +187,4 @@ test('Copies go between knowledge and connected folders; a read-only one is only
     readOnly.cloud.copyEntry(readOnly.space.scopeId, connectionRoot, source, 'again'),
     /読み取り専用/,
   );
-});
-
-test('The renderer asks for a copy only through a validated request', () => {
-  const id = '00000000-0000-4000-8000-000000000000';
-  assert.equal(
-    hostArguments.copyEntry.safeParse([id, 'Knowledge_Base/a.md', id, 'Knowledge_Base']).success,
-    true,
-  );
-  assert.equal(hostArguments.copyEntry.safeParse([id, '', id, 'Knowledge_Base']).success, false);
-  assert.equal(hostArguments.copyEntry.safeParse([id, 'a.md', 'not an id', '']).success, false);
 });

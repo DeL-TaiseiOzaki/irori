@@ -67,9 +67,8 @@ test('Shift+Enter breaks a line at the cursor and takes nothing out, wherever th
       assert.equal(press(doc, all.length), undefined);
       assert.deepEqual(press(doc, 1, 4), { line: `a/d${'/'.repeat(ends.length)}`, at: 2 });
     }
-});
 
-test('In a table cell, Shift+Enter writes the break Markdown has there', () => {
+  // In a table cell it is the break Markdown has there, also at its end.
   const row = (...cells: Node[][]) =>
     nodes.table_row.create(
       null,

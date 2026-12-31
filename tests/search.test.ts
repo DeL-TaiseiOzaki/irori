@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
@@ -119,179 +119,160 @@ test('Invalid and oversized text is reported as skipped while readable results s
     );
 });
 
-test('Preview edges never split a surrogate pair on either side of a match (#560)', async (t) => {
+test('A passage cut short keeps its match and never cuts a character in half (#560)', async (t) => {
   const { files, space, write } = await fixture(t);
-  const before = '😀' + 'a'.repeat(59);
-  const after = 'b'.repeat(119) + '😀';
-  await write('note.md', 'start' + before + 'needle' + after + 'end');
-  const result = await new SearchService(files).search(space.scopeId, 'needle');
-  assert.equal(result.hits[0].preview, '…' + before + 'needle' + after + '…');
+  const cases = [
+    // 60 characters are shown before the match and 120 after it.
+    {
+      line: '前'.repeat(500) + 'Needle' + '後'.repeat(500),
+      passage: '…' + '前'.repeat(60) + 'Needle' + '後'.repeat(120) + '…',
+    },
+    // Either edge of that falls inside an emoji.
+    {
+      line: 'start😀' + 'a'.repeat(59) + 'needle' + 'b'.repeat(119) + '😀end',
+      passage: '…😀' + 'a'.repeat(59) + 'needle' + 'b'.repeat(119) + '😀…',
+    },
+  ];
+  await write('note.md', cases.map(({ line }) => line).join('\n'));
+  const { hits } = await new SearchService(files).search(space.scopeId, 'needle');
+  assert.deepEqual(
+    hits.map((hit) => hit.preview),
+    cases.map(({ passage }) => passage),
+  );
 });
 
-test('A cap on displayed lines is independent of unread files (#559)', async (t) => {
+test('A partial result says so: what was not read apart from what was only not shown (#559)', async (t) => {
   const { files, space, write } = await fixture(t);
-  const search = new SearchService(files, { ...searchLimits, hits: 2 });
-  await write('a.md', 'needle\nneedle\n');
-  const exact = await search.search(space.scopeId, 'needle');
-  assert.equal(exact.incomplete, false);
-  assert.ok(!exact.hitsTruncated);
-  await write('b.md', 'needle\n');
-  const capped = await search.search(space.scopeId, 'needle');
-  assert.equal(capped.hits.length, 2);
-  assert.equal(capped.hitsTruncated, true);
-  assert.equal(capped.incomplete, false);
-  assert.equal(capped.scannedFiles, 2);
-  await write('bad.md', Buffer.from([0xff]));
-  const both = await search.search(space.scopeId, 'needle');
-  assert.equal(both.hitsTruncated, true);
-  assert.equal(both.incomplete, true);
-  assert.equal(both.skippedFiles, 1);
-});
-
-test('Search reports partial results when file, entry, byte or time budgets stop it', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('a.md', 'needle\nneedle\n');
-  await write('b.md', 'needle\n');
-  for (const [name, value] of Object.entries({
-    files: 1,
-    entries: 1,
-    bytes: 14,
-    milliseconds: 0,
-  })) {
-    // Each budget starts from a cold index: bytes counts what a request reads into it.
-    await rm(path.join(files.dataDir, 'search-index'), { recursive: true, force: true });
-    const result = await new SearchService(files, { ...searchLimits, [name]: value }).search(
-      space.scopeId,
-      'needle',
-    );
-    assert.equal(result.incomplete, true, name);
-    assert.ok(result.hits.length < 3, name);
-    if (name === 'files') assert.equal(result.scannedFiles, 1);
-  }
-});
-
-test('Unavailable descendants mark a search incomplete while root failures remain errors', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('a.md', 'needle');
-  await write('unavailable/b.md', 'needle');
   const entries = files.entries.bind(files);
   files.entries = async (id, directory) => {
     if (directory === 'unavailable') throw Error('Directory unavailable');
     return entries(id, directory);
   };
-  const result = await new SearchService(files).search(space.scopeId, 'needle');
-  assert.equal(result.incomplete, true);
-  assert.deepEqual(
-    result.hits.map((hit) => hit.path),
-    ['a.md'],
-  );
+  const two = { 'a.md': 'needle\nneedle\n' };
+  const three = { ...two, 'b.md': 'needle\n' };
+  const cases: {
+    name: string;
+    notes: Record<string, string | Buffer>;
+    limits?: Partial<typeof searchLimits>;
+    incomplete: boolean;
+    hitsTruncated?: boolean;
+    hits: number;
+    scanned: number;
+    skipped?: number;
+  }[] = [
+    // More lines than are shown is not files left unread.
+    {
+      name: 'as many lines as are shown',
+      notes: two,
+      limits: { hits: 2 },
+      incomplete: false,
+      hits: 2,
+      scanned: 1,
+    },
+    {
+      name: 'one line more',
+      notes: three,
+      limits: { hits: 2 },
+      incomplete: false,
+      hitsTruncated: true,
+      hits: 2,
+      scanned: 2,
+    },
+    {
+      name: 'one line more beside a file that is not text',
+      notes: { ...three, 'bad.md': Buffer.from([0xff]) },
+      limits: { hits: 2 },
+      incomplete: true,
+      hitsTruncated: true,
+      hits: 2,
+      scanned: 2,
+      skipped: 1,
+    },
+    // Each limit of the walk stops it.
+    {
+      name: 'files',
+      notes: three,
+      limits: { files: 1 },
+      incomplete: true,
+      hits: 2,
+      scanned: 1,
+    },
+    {
+      name: 'entries',
+      notes: three,
+      limits: { entries: 1 },
+      incomplete: true,
+      hits: 0,
+      scanned: 0,
+    },
+    {
+      name: 'bytes',
+      notes: three,
+      limits: { bytes: 14 },
+      incomplete: true,
+      hits: 2,
+      scanned: 1,
+    },
+    {
+      name: 'milliseconds',
+      notes: three,
+      limits: { milliseconds: 0 },
+      incomplete: true,
+      hits: 0,
+      scanned: 0,
+    },
+    {
+      name: 'a folder that cannot be listed',
+      notes: { ...two, 'unavailable/b.md': 'needle' },
+      incomplete: true,
+      hits: 2,
+      scanned: 1,
+    },
+  ];
+  for (const { name, notes, limits, skipped = 0, hitsTruncated = false, ...expected } of cases) {
+    for (const note of ['a.md', 'b.md', 'bad.md', 'unavailable'])
+      await rm(path.join(space.root, note), { recursive: true, force: true });
+    // Each starts from a cold index: `bytes` counts what a request reads into it.
+    await rm(path.join(files.dataDir, 'search-index'), { recursive: true, force: true });
+    for (const [note, text] of Object.entries(notes)) await write(note, text);
+    const result = await new SearchService(files, { ...searchLimits, ...limits }).search(
+      space.scopeId,
+      'needle',
+    );
+    assert.deepEqual(
+      {
+        incomplete: result.incomplete,
+        hitsTruncated: !!result.hitsTruncated,
+        hits: result.hits.length,
+        scanned: result.scannedFiles,
+        skipped: result.skippedFiles,
+      },
+      { ...expected, hitsTruncated, skipped },
+      name,
+    );
+  }
+  // A vault that cannot be read at all is an error, not a search that found nothing.
   await rm(space.root, { recursive: true });
   await assert.rejects(new SearchService(files).search(space.scopeId, 'needle'));
 });
 
-test(
-  'A later search supersedes an earlier request and external changes are searched afresh',
-  { timeout: 10000 },
-  async (t) => {
-    const { files, space, write } = await fixture(t);
-    await write('note.md', 'old phrase');
-    const entries = files.entries.bind(files);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let pause = true;
-    let paused!: () => void;
-    const started = new Promise<void>((resolve) => {
-      paused = resolve;
-    });
-    files.entries = async (id, directory) => {
-      if (pause) {
-        pause = false;
-        paused();
-        await gate;
-      }
-      return entries(id, directory);
-    };
-    const service = new SearchService(files);
-    const old = service.search(space.scopeId, 'old');
-    const rejected = assert.rejects(old, /新しい検索/);
-    // Wait for the first search to reach the gate; otherwise the second can take
-    // it while the first is still opening SQLite, leaving both tests waiting.
-    await started;
-    await write('note.md', 'new phrase');
-    try {
-      assert.equal((await service.search(space.scopeId, 'new')).hits.length, 1);
-    } finally {
-      release();
-    }
-    await rejected;
-    await rename(path.join(space.root, 'note.md'), path.join(space.root, 'moved.md'));
-    assert.deepEqual(
-      (await service.search(space.scopeId, 'new')).hits.map((hit) => hit.path),
-      ['moved.md'],
-    );
-    assert.deepEqual((await service.search(space.scopeId, 'old')).hits, []);
-  },
-);
-
-test(
-  'A scan of another KB meanwhile does not cancel the search in progress',
-  { timeout: 10000 },
-  async (t) => {
-    const { base, files, space, write } = await fixture(t);
-    await write('note.md', 'needle');
-    const otherRoot = path.join(base, 'Other');
-    await mkdir(otherRoot);
-    await writeFile(path.join(otherRoot, 'note.md'), 'needle and [link](other.md)');
-    const other = await files.register(otherRoot, 'Other', 'team');
-    const entries = files.entries.bind(files);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let paused!: () => void;
-    const started = new Promise<void>((resolve) => {
-      paused = resolve;
-    });
-    files.entries = async (id, directory) => {
-      if (id === space.scopeId) {
-        paused();
-        await gate;
-      }
-      return entries(id, directory);
-    };
-    const service = new SearchService(files);
-    const search = service.search(space.scopeId, 'needle');
-    await started;
-    try {
-      assert.equal((await service.search(other.scopeId, 'needle')).hits.length, 1);
-      assert.equal((await service.backlinks(other.scopeId, 'other.md')).hits.length, 1);
-    } finally {
-      release();
-    }
-    assert.deepEqual(
-      (await search).hits.map((hit) => hit.path),
-      ['note.md'],
-    );
-  },
-);
-
-test('Long matching lines keep the literal match in the preview, and IPC rejects invalid queries', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('long.md', '前'.repeat(500) + 'Needle' + '後'.repeat(500));
-  const result = await new SearchService(files).search(space.scopeId, 'needle');
-  assert.ok(result.hits[0].preview.includes('Needle'));
-  assert.ok(result.hits[0].preview.length < 200);
+test('A search is asked for only with a vault’s ID and one line of up to 200 characters', () => {
+  const id = '00000000-0000-4000-8000-000000000000';
   const calls: unknown[] = [];
   const handlers = { search: (...args: unknown[]) => calls.push(args) } as unknown as HostHandlers;
-  for (const query of ['', '  ', 'x'.repeat(201), 'line\nbreak', 'zero\0byte', {}, 7])
-    assert.throws(() => dispatchHost(handlers, 'search', [space.scopeId, query]));
-  assert.throws(() => dispatchHost(handlers, 'search', ['../other-kb', 'needle']));
+  for (const args of [
+    ...['', '  ', 'x'.repeat(201), 'line\nbreak', 'zero\0byte', {}, 7].map((query) => [id, query]),
+    ['../other-kb', 'needle'],
+    [id, 'needle', 'not a window'],
+  ])
+    assert.throws(() => dispatchHost(handlers, 'search', args), JSON.stringify(args));
   assert.deepEqual(calls, []);
-  dispatchHost(handlers, 'search', [space.scopeId, ' needle ']);
-  assert.deepEqual(calls, [[space.scopeId, 'needle']]);
-  await assert.rejects(new SearchService(files).search('unknown-scope', 'needle'), /Unknown space/);
+  dispatchHost(handlers, 'search', [id, ' needle ']);
+  dispatchHost(handlers, 'search', [id, 'x'.repeat(200), 1]);
+  assert.deepEqual(calls, [
+    [id, 'needle'],
+    [id, 'x'.repeat(200), 1],
+  ]);
 });
 
 test('One long note shows its first lines and how many more, leaving room for the others (#973)', async (t) => {
@@ -346,32 +327,6 @@ test('Search folds Unicode: decomposed, full-width and half-width text reads as 
   assert.equal(textFinder('zzz')(line), undefined);
 });
 
-test('Files whose names hold the query are found by name, the closest first (#938)', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('archive/old-ideas.md', 'nothing');
-  await write('project-ideas-list.md', 'nothing');
-  await write('ideas-2026.md', 'nothing');
-  await write('ideas.md', '# Notes\nnothing');
-  await write('body.md', 'ideas in the body');
-  await write('.hidden-ideas.md', 'nothing');
-  const result = await new SearchService(files).search(space.scopeId, 'IDEAS');
-  assert.deepEqual(result.names, [
-    'ideas.md',
-    'ideas-2026.md',
-    'project-ideas-list.md',
-    'archive/old-ideas.md',
-  ]);
-  assert.deepEqual(
-    result.hits.map((hit) => hit.path),
-    ['body.md'],
-  );
-  // Backlinks look at links only.
-  assert.equal(
-    (await new SearchService(files).backlinks(space.scopeId, 'ideas.md')).names,
-    undefined,
-  );
-});
-
 test('Words apart are all wanted in a note, and a quoted phrase stays together', async (t) => {
   assert.deepEqual(searchTerms('alpha　beta "gamma delta" alpha'), [
     'alpha',
@@ -414,62 +369,93 @@ test('Words apart are all wanted in a note, and a quoted phrase stays together',
   );
 });
 
-test('A title ranks first, and a file found by its name alone has a row without a passage', async (t) => {
+test('Files are listed by their names and titles, the closest first, and by their texts last (#938)', async (t) => {
   const { files, space, write } = await fixture(t);
+  await write('archive/old-ideas.md', 'nothing');
+  await write('project-ideas-list.md', 'nothing');
+  await write('ideas-2026.md', 'nothing');
+  await write('ideas.md', '# Notes\nnothing');
+  await write('body.md', 'ideas in the body');
+  await write('.hidden-ideas.md', 'nothing');
   await write('a.md', 'the roadmap is here');
   await write('notes/old roadmap.md', 'nothing');
   await write('notes/roadmap 2026.md', 'nothing');
   await write('roadmap.md', '# Roadmap\n');
   await write('plan.md', '---\ntitle: "Plan"\n---\n# **Plan**\n\nThe plan is here.\n');
-  const search = new SearchService(files);
-  // A line that only says the title again is no passage: the next one in the text is.
-  assert.deepEqual(
-    (await search.search(space.scopeId, 'plan')).files!.map(({ path, hit, passage }) => [
-      path,
-      hit?.line,
-      passage,
-    ]),
-    [['plan.md', 6, 'The plan is here.']],
-  );
-  const result = await search.search(space.scopeId, 'roadmap');
-  assert.deepEqual(
-    result.files!.map(({ path, passage }) => [path, passage]),
-    [
-      ['roadmap.md', undefined],
-      ['notes/roadmap 2026.md', undefined],
-      ['notes/old roadmap.md', undefined],
-      ['a.md', 'the roadmap is here'],
-    ],
-  );
-});
-
-test('A page is named and ranked by its title, and still found by its file name', async (t) => {
-  const { files, space, write } = await fixture(t);
   await write('diary.md', 'the 評価 of today');
   await write(
     'long-context-benchmark.md',
     '---\ntitle: 長文脈モデルの評価ベンチマーク\n---\n# 長文脈モデルの評価ベンチマーク\n\n手順を書く。\n',
   );
   await write('yamada-hanako.md', '---\ntitle: 山田花子\n---\n担当は評価。\n');
-  const search = new SearchService(files);
-  const rows = async (query: string) =>
-    (await search.search(space.scopeId, query)).files!.map(({ path, title, passage }) => [
-      path,
-      title,
-      passage,
-    ]);
-  // A heading that only says the page's name again is no passage.
-  assert.deepEqual(await rows('評価'), [
-    ['long-context-benchmark.md', '長文脈モデルの評価ベンチマーク', undefined],
-    ['diary.md', undefined, 'the 評価 of today'],
-    ['yamada-hanako.md', '山田花子', '担当は評価。'],
-  ]);
-  assert.equal((await rows('山田花子'))[0][1], '山田花子');
-  // The front matter is opened at, and never shown as the passage.
   await write('meta.md', '---\ndescription: zanzibar\n---\nbody\n');
-  const [meta] = (await search.search(space.scopeId, 'zanzibar')).files!;
-  assert.deepEqual([meta.path, meta.hit?.line, meta.passage], ['meta.md', 2, undefined]);
-  assert.equal((await rows('yamada'))[0][0], 'yamada-hanako.md');
+  const search = new SearchService(files);
+  type Row = [path: string, title?: string, passage?: string];
+  for (const [query, rows] of [
+    // The name itself, its start, inside it, and in a folder; one found by its name alone
+    // has no passage. A hidden file is not found.
+    [
+      'IDEAS',
+      [
+        ['ideas.md'],
+        ['ideas-2026.md'],
+        ['project-ideas-list.md'],
+        ['archive/old-ideas.md'],
+        ['body.md', undefined, 'ideas in the body'],
+      ],
+    ],
+    // A heading that only says the file's name again is no passage.
+    [
+      'roadmap',
+      [
+        ['roadmap.md'],
+        ['notes/roadmap 2026.md'],
+        ['notes/old roadmap.md'],
+        ['a.md', undefined, 'the roadmap is here'],
+      ],
+    ],
+    // Nor is one that says the title: the next line in the text is.
+    ['plan', [['plan.md', 'Plan', 'The plan is here.']]],
+    // A page's title ranks as its file's name does, and either finds it.
+    [
+      '評価',
+      [
+        ['long-context-benchmark.md', '長文脈モデルの評価ベンチマーク'],
+        ['diary.md', undefined, 'the 評価 of today'],
+        ['yamada-hanako.md', '山田花子', '担当は評価。'],
+      ],
+    ],
+    ['山田花子', [['yamada-hanako.md', '山田花子']]],
+    ['yamada', [['yamada-hanako.md', '山田花子']]],
+    // The front matter is never shown as a passage.
+    ['zanzibar', [['meta.md']]],
+  ] as [string, Row[]][]) {
+    const { files: found } = await search.search(space.scopeId, query);
+    assert.deepEqual(
+      found!.map(({ path, title, passage }) => [path, title, passage]),
+      rows.map(([path, title, passage]) => [path, title, passage]),
+      query,
+    );
+  }
+  // Where a row opens: at its passage, or at the front matter that holds the word.
+  const line = async (query: string) =>
+    (await search.search(space.scopeId, query)).files![0].hit?.line;
+  assert.equal(await line('plan'), 6);
+  assert.equal(await line('zanzibar'), 2);
+  // What an agent or the reference picker is given: the names apart from the lines.
+  const ideas = await search.search(space.scopeId, 'IDEAS');
+  assert.deepEqual(ideas.names, [
+    'ideas.md',
+    'ideas-2026.md',
+    'project-ideas-list.md',
+    'archive/old-ideas.md',
+  ]);
+  assert.deepEqual(
+    ideas.hits.map((hit) => hit.path),
+    ['body.md'],
+  );
+  // Backlinks look at links only.
+  assert.equal((await search.backlinks(space.scopeId, 'ideas.md')).names, undefined);
 });
 
 test('A Japanese word is found with a space inside it, in texts, titles and names', async (t) => {

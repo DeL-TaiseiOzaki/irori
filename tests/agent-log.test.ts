@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   endedRequests,
-  eventTarget,
   logItems,
   requestEnded,
   runTasks,
+  type TaskState,
 } from '../src/domain/agent-log';
+import type { SubSession } from '../src/domain/conversation';
 import { askedTarget } from '../src/domain/event-target';
 import type { AgentEvent } from '../src/domain/types';
 
@@ -19,12 +20,12 @@ const event = (overrides: Partial<AgentEvent>): AgentEvent => ({
   ...overrides,
 });
 
-test('a request is over for the same reasons as before, found in one pass', () => {
+test('a request is over once its own run answered it or ended, and says what was decided, live and read again', () => {
   const events = [
     event({ type: 'permission', requestId: 'p1' }),
     event({ type: 'permission', requestId: 'p2' }),
     event({ type: 'question', requestId: 'q1', runId: 'other' }),
-    event({ type: 'status', resolved: 'p1' }),
+    event({ type: 'status', resolved: 'p1', decision: 'denied', target: 'rm -rf data' }),
     // Another run's answer says nothing about this run's request.
     event({ type: 'status', resolved: 'p2', runId: 'other' }),
     event({ type: 'done', runId: 'other' }),
@@ -32,17 +33,37 @@ test('a request is over for the same reasons as before, found in one pass', () =
     event({ type: 'permission', requestId: 'p4', runId: 'later' }),
     event({ type: 'done', runId: 'later' }),
   ];
+  const requests = events.filter((item) => item.requestId);
+  const over = (isOver: (item: AgentEvent) => boolean) =>
+    requests.filter(isOver).map((item) => item.requestId);
   const ended = endedRequests(events);
-  for (const [index, item] of events.entries())
-    if (item.type === 'permission' || item.type === 'question')
-      assert.equal(ended.has(item), requestEnded(events, index), item.requestId);
   assert.deepEqual(
-    events.filter((item) => ended.has(item)).map((item) => item.requestId),
+    over((item) => ended.has(item)),
     ['p1', 'q1', 'p4'],
   );
+  // Asked of one request at a time, the answer is the same.
+  assert.deepEqual(
+    over((item) => requestEnded(events, events.indexOf(item))),
+    ['p1', 'q1', 'p4'],
+  );
+  // What ended it says what was decided; its run's end alone says nothing.
+  assert.deepEqual(
+    requests.map((item) => ended.get(item)),
+    [events[3], undefined, undefined, undefined, undefined],
+  );
+  /** The requests of a log, whether each is over and the event that says how. */
+  const shown = (log: AgentEvent[]) =>
+    logItems(log, 'run').map((item) =>
+      item.kind === 'request' ? [item.ended, item.closed] : item.kind,
+    );
+  assert.deepEqual(shown([events[0], events[3]]), ['label', [true, events[3]]]);
+  assert.deepEqual(shown([events[6]]), ['label', [false, undefined]]);
+  // Read again, the request is its record: a status line that says what was decided.
+  const record = event({ decision: 'allowed', target: 'rm -rf data', text: 'Confirm' });
+  assert.deepEqual(shown([record, event({ text: 'Confirm' })]), [[true, record], 'message']);
 });
 
-test('the log keys items by their events, so a sliding window keeps them', () => {
+test('what the log shows keeps its place while the window slides, a group of steps past its first ones', () => {
   const user = event({ role: 'user', text: 'Please' });
   const tool = event({ type: 'tool', call: 'c1', text: 'Read' });
   const result = event({ type: 'tool', call: 'c1', result: true, details: 'done' });
@@ -75,85 +96,48 @@ test('the log keys items by their events, so a sliding window keeps them', () =>
   // Closed or open, a group of steps keeps its key: the same whether more events follow.
   const open = logItems([user, tool, result], 'run');
   assert.equal(open.at(-1)!.key, steps.key);
-});
 
-test('a group of steps keeps its key after its first step leaves the window', () => {
-  const steps = Array.from({ length: 4 }, (_, n) =>
+  // The window slid past the first two of four steps: the group shown before is the same one.
+  const four = Array.from({ length: 4 }, (_, n) =>
     event({ type: 'tool', text: `step ${n}`, call: `c${n}` }),
   );
-  const events = [event({ role: 'user' }), ...steps, event({ type: 'text', text: 'Reply' })];
+  const long = [event({ role: 'user' }), ...four, event({ type: 'text', text: 'Reply' })];
   const groups = new Map<string, string>();
-  const before = logItems(events, undefined, groups).find((item) => item.kind === 'steps')!;
-  // The window slid past the user message and the first two steps.
-  const after = logItems(events.slice(3), undefined, groups).find((item) => item.kind === 'steps')!;
+  const group = (log: AgentEvent[], shown?: Map<string, string>) => {
+    const item = logItems(log, undefined, shown).find((each) => each.kind === 'steps');
+    assert.ok(item?.kind === 'steps');
+    return item;
+  };
+  const before = group(long, groups);
+  const after = group(long.slice(3), groups);
+  assert.equal(after.steps.length, 2);
   assert.equal(after.key, before.key);
-  assert.ok(after.kind === 'steps' && after.steps.length === 2);
-  // The map names the steps shown now and no others.
-  assert.deepEqual([...groups.keys()].length, 2);
   // Without a memory, a group is named by its first step.
-  assert.notEqual(logItems(events.slice(3)).find((item) => item.kind === 'steps')!.key, before.key);
-});
+  assert.notEqual(group(long.slice(3)).key, before.key);
 
-test('a resolved event shows nowhere, and a repeated id still gets a key of its own', () => {
+  // A repeated id still has a place of its own; an answered event shows nowhere.
   const twin = { id: 'same', runId: 'run', type: 'status' as const, text: 'a' };
-  const items = logItems([
+  const twins = logItems([
     twin,
     { ...twin, text: 'b' },
     event({ type: 'status', resolved: 'p1', text: '' }),
   ]);
-  assert.equal(items.length, 2);
-  assert.notEqual(items[0].key, items[1].key);
+  assert.equal(twins.length, 2);
+  assert.notEqual(twins[0].key, twins[1].key);
 });
 
-test("a run's hand-offs are listed once with their state", () => {
-  const started = event({
-    text: 'Summarise',
-    delegate: { scopeId: 'brain-a', task: 'task-1', state: 'started' },
-  });
-  const asking = event({
-    type: 'permission',
-    requestId: 'p1',
-    delegate: { scopeId: 'brain-a', task: 'task-1', state: 'working' },
-  });
-  const events = [event({ role: 'user' }), started, asking];
-  const items = logItems(events, 'run');
-  const tasks = items.find((item) => item.kind === 'tasks');
-  assert.ok(tasks && tasks.kind === 'tasks');
-  assert.deepEqual(tasks.tasks, [
-    { id: 'task-1', scopeId: 'brain-a', label: 'Summarise', state: 'waiting' },
-  ]);
-  assert.equal(items.filter((item) => item.kind === 'tasks').length, 1);
-  // Once the run is over, work still open is stopped.
-  assert.equal(runTasks(events, 'run', false)[0].state, 'stopped');
-  const reported = [
-    ...events,
-    event({ delegate: { scopeId: 'brain-a', task: 'task-1', state: 'reported' } }),
-  ];
-  assert.equal(runTasks(reported, 'run', true)[0].state, 'reported');
-  // One the person stopped is stopped, not failed.
-  const stopped = [
-    ...events,
-    event({ delegate: { scopeId: 'brain-a', task: 'task-1', state: 'stopped' } }),
-  ];
-  assert.equal(runTasks(stopped, 'run', true)[0].state, 'stopped');
-});
-
-test('a sub-session outlives the turn that handed it, and its report reads as the vault agent’s (ADR 114)', () => {
+test('a hand-off is listed once and stays at work past its turn, until its sub-session reports or stops (ADR 114)', () => {
   const delegate = { scopeId: 'brain-a', task: 'task-1' };
   const asked = event({ role: 'user', text: 'Please' });
   const started = event({ text: 'Summarise', delegate: { ...delegate, state: 'started' } });
+  const asking = event({
+    type: 'permission',
+    requestId: 'p1',
+    delegate: { ...delegate, state: 'working' },
+  });
   const done = event({ type: 'done', outcome: 'completed' });
-  const turn = [asked, started, done];
-  const live = (state: 'working' | 'waiting' | 'reported') => [
-    { ...delegate, label: 'Summarise', state },
-  ];
-  // The turn ended: the task is at work as long as the host says its sub-session is.
-  assert.equal(runTasks(turn, 'run', false, undefined, live('working'))[0].state, 'working');
-  assert.equal(runTasks(turn, 'run', false, undefined, live('waiting'))[0].state, 'waiting');
-  // It ended and its report waits for the conversation's agent.
-  assert.equal(runTasks(turn, 'run', false, undefined, live('reported'))[0].state, 'reported');
-  // Nothing of it is at work any more (irori was restarted): it stopped.
-  assert.equal(runTasks(turn, 'run', false)[0].state, 'stopped');
+  const ends = (state: 'reported' | 'stopped', runId = 'run') =>
+    event({ runId, delegate: { ...delegate, state } });
   // The report begins a later turn, and says how the task of the earlier one ended.
   const report = event({
     runId: 'later',
@@ -162,71 +146,73 @@ test('a sub-session outlives the turn that handed it, and its report reads as th
     preamble: 'irori: the report of A.\n\n',
     delegate: { ...delegate, state: 'reported' },
   });
+  const turn = [asked, started, done];
+  const rows: [string, AgentEvent[], boolean, SubSession['state'] | undefined, TaskState][] = [
+    ['at work', [asked, started], true, undefined, 'working'],
+    ['waiting on a request', [asked, started, asking], true, undefined, 'waiting'],
+    [
+      'reported in its turn',
+      [asked, started, asking, ends('reported')],
+      true,
+      undefined,
+      'reported',
+    ],
+    // One the person stopped is stopped, not failed.
+    ['stopped in its turn', [asked, started, asking, ends('stopped')], true, undefined, 'stopped'],
+    ['a request its run left', [asked, started, asking], false, undefined, 'stopped'],
+    // The turn ended: the task is as far as the host says its sub-session is.
+    ['at work past its turn', turn, false, 'working', 'working'],
+    ['waiting past its turn', turn, false, 'waiting', 'waiting'],
+    ['its report waits for the agent', turn, false, 'reported', 'reported'],
+    // Nothing of it is at work any more: irori was restarted.
+    ['nothing of it is left', turn, false, undefined, 'stopped'],
+    ['reported in a later turn', [...turn, report], false, undefined, 'reported'],
+    ['stopped with a later turn', [...turn, ends('stopped', 'later')], false, undefined, 'stopped'],
+  ];
+  for (const [name, events, active, live, state] of rows)
+    assert.deepEqual(
+      runTasks(
+        events,
+        'run',
+        active,
+        undefined,
+        live && [{ ...delegate, label: 'Summarise', state: live }],
+      ),
+      [{ id: 'task-1', scopeId: 'brain-a', label: 'Summarise', state }],
+      name,
+    );
+  // It is of the turn that handed it alone.
+  assert.deepEqual(runTasks([...turn, ends('stopped', 'later')], 'later', true), []);
+
+  // In the log it is one list, however many events it has.
+  const listed = logItems([asked, started, asking], 'run').filter((item) => item.kind === 'tasks');
+  assert.deepEqual(
+    listed.map((item) => item.kind === 'tasks' && item.tasks.map((task) => task.state)),
+    [['waiting']],
+  );
+  // Its report reads as the vault agent's words, not as the person's.
   const reply = event({ runId: 'later', type: 'text', text: 'Read it.' });
-  const events = [...turn, report, reply];
-  assert.equal(runTasks(events, 'run', false)[0].state, 'reported');
-  const items = logItems(events, 'later');
+  const items = logItems([...turn, report, reply], 'later');
   assert.deepEqual(
     items.map((item) => item.kind),
     ['user', 'tasks', 'message', 'report', 'label', 'message'],
   );
-  const shown = items.find((item) => item.kind === 'report');
-  assert.ok(shown && shown.kind === 'report');
+  const shown = items[3];
+  assert.ok(shown.kind === 'report');
   assert.equal(shown.event, report);
-  const tasks = items.find((item) => item.kind === 'tasks');
-  assert.ok(tasks && tasks.kind === 'tasks');
+  const tasks = items[1];
+  assert.ok(tasks.kind === 'tasks');
   assert.equal(tasks.tasks[0].state, 'reported');
-  // A sub-session stopped with a later turn is stopped in the list of the turn that handed it.
-  const stoppedLater = [
-    ...turn,
-    event({ runId: 'later', role: 'user', text: 'Stop' }),
-    event({ runId: 'later', delegate: { ...delegate, state: 'stopped' } }),
-  ];
-  assert.equal(runTasks(stoppedLater, 'run', false, undefined, [])[0].state, 'stopped');
-  assert.equal(runTasks(stoppedLater, 'later', true).length, 0);
 });
 
-test('the target of a step is read from its details', () => {
-  assert.equal(eventTarget(JSON.stringify({ input: { file_path: 'notes/a.md' } })), 'notes/a.md');
-  assert.equal(eventTarget(JSON.stringify({ command: 'ls' })), 'ls');
-  // A step names what a search looks for; a permission, the folder it reads too.
-  const search = JSON.stringify({ pattern: 'cache', path: '/srv/private' });
-  assert.equal(eventTarget(search), 'cache');
-  assert.equal(askedTarget(search), 'cache\n/srv/private');
-  assert.equal(askedTarget(JSON.stringify({ file_path: 'notes/a.md' })), 'notes/a.md');
-  assert.equal(eventTarget('not json'), '');
-  assert.equal(eventTarget(undefined), '');
-});
-
-test('a closed request carries what was decided, live and from its saved record', () => {
-  const asked = event({ type: 'permission', requestId: 'p1', target: 'rm -rf data' });
-  const answer = event({ resolved: 'p1', decision: 'denied', target: 'rm -rf data' });
-  const stopped = event({ type: 'question', requestId: 'q1' });
-  const done = event({ type: 'done', outcome: 'cancelled' });
-  const ended = endedRequests([asked, answer, stopped, done]);
-  assert.equal(ended.get(asked), answer);
-  // Ended by its run's end alone: nothing says what was decided.
-  assert.equal(ended.has(stopped), true);
-  assert.equal(ended.get(stopped), undefined);
-  // Reopened, the request is its record: a status line that says what was decided.
-  const record = event({
-    decision: 'allowed',
-    target: 'rm -rf data',
-    text: 'Fixture confirmation',
-  });
-  const old = event({ text: 'Fixture confirmation' });
-  const items = logItems([record, old], 'run');
-  assert.deepEqual(
-    items.map((item) => item.kind),
-    ['request', 'message'],
-  );
-  const closed = items[0];
-  if (closed.kind === 'request') {
-    assert.equal(closed.ended, true);
-    assert.equal(closed.closed, record);
-  }
-  const live = logItems([asked, answer], 'run').find((item) => item.kind === 'request');
-  if (live?.kind === 'request') assert.equal(live.closed, answer);
+test('a permission names the folder a search would read, not only what it looks for', () => {
+  const asks = (input: object) => askedTarget(JSON.stringify(input));
+  assert.equal(asks({ pattern: 'cache', path: '/srv/private' }), 'cache\n/srv/private');
+  assert.equal(asks({ file_path: 'notes/a.md' }), 'notes/a.md');
+  assert.equal(asks({ input: { file_path: 'notes/a.md' } }), 'notes/a.md');
+  assert.equal(asks({ command: 'ls' }), 'ls');
+  assert.equal(askedTarget('not json'), '');
+  assert.equal(askedTarget(undefined), '');
 });
 
 test('replaced runs that stand together fold into one, with the files they changed', () => {

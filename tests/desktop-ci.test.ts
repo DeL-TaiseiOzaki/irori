@@ -13,7 +13,15 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { chooseSmokes, smokeName, uiSmokeGroups } from '../scripts/run-ui-smokes';
+import { parse } from 'yaml';
+import {
+  chooseSmokes,
+  runSmoke,
+  skippedStatus,
+  smokeName,
+  summary,
+  uiSmokeGroups,
+} from '../scripts/run-ui-smokes';
 
 const project = process.cwd();
 
@@ -73,8 +81,13 @@ test('every Electron UI smoke is in exactly one CI group', () => {
     .filter((name) => name === 'ui-smoke.ts' || name.endsWith('-ui-smoke.ts'))
     .map((name) => `scripts/${name}`)
     .sort();
-  assert.equal(uiSmokeGroups.length, 3);
   assert.deepEqual(uiSmokeGroups.flat().sort(), expected);
+  // A group the workflow does not name would never run.
+  const workflow = parse(readFileSync(path.join(project, '.github/workflows/app.yml'), 'utf8'));
+  assert.deepEqual(
+    workflow.jobs.ui.strategy.matrix.group,
+    uiSmokeGroups.map((_, index) => index + 1),
+  );
 });
 
 test('test:ui runs every smoke, a CI group, or the smokes named', () => {
@@ -91,9 +104,49 @@ test('test:ui runs every smoke, a CI group, or the smokes named', () => {
   });
   // Every smoke has a name of its own, so a name never stands for two of them.
   assert.equal(new Set(all.map(smokeName)).size, all.length);
-  assert.throws(() => chooseSmokes(['4']), /no CI group 4/);
-  assert.throws(() => chooseSmokes(['lane']), /No UI smoke is named lane\. They are: ui, dock,/);
+  assert.throws(() => chooseSmokes([`${uiSmokeGroups.length + 1}`]), /no CI group \d/);
+  assert.throws(() => chooseSmokes(['lane']), /No UI smoke is named lane\. They are: .*\blanes,/);
   assert.throws(() => chooseSmokes(['--keepgoing']), /Unknown option --keepgoing/);
+});
+
+test('the runner tells a skipped smoke from a passed one, ends one that does not end, and says what a failure left unrun', async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'irori smoke runner '));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const script = (name: string, text: string) => {
+    const file = path.join(folder, `${name}.mjs`);
+    writeFileSync(file, text);
+    return file;
+  };
+  const ends = (status: number) => `process.exit(${status});`;
+  const [passed, skipped, failed, endless] = [
+    await runSmoke(script('passed', ends(0))),
+    await runSmoke(script('skipped', ends(skippedStatus))),
+    await runSmoke(script('failed', ends(3))),
+    // Asked to end at its limit, as a smoke waiting on a dialog nobody answers would be.
+    await runSmoke(script('endless', 'setInterval(() => {}, 1000);'), 200),
+  ];
+  assert.deepEqual(
+    [passed, skipped, failed, endless].map(({ outcome, status }) => [outcome, status]),
+    [
+      ['ok', 0],
+      ['skip', skippedStatus],
+      ['FAIL', 3],
+      ['TIME', 124],
+    ],
+  );
+  const timed = (result: typeof passed, seconds: number) => ({ ...result, seconds });
+  // A skipped smoke is not among the passed ones, and what a failure left unrun is said.
+  assert.deepEqual(summary([timed(passed, 61), timed(skipped, 2), timed(failed, 7)], 5), [
+    'UI smokes: 1 of 5 passed, 1 skipped',
+    `  ok     61s  ${passed.script}`,
+    `  skip    2s  ${skipped.script}`,
+    `  FAIL    7s  ${failed.script}`,
+    '  2 not run after the failure; --keep-going runs them too.',
+  ]);
+  assert.deepEqual(summary([timed(passed, 1)], 1), [
+    'UI smokes: 1 of 1 passed',
+    `  ok      1s  ${passed.script}`,
+  ]);
 });
 
 const bashFixtures = { skip: process.platform === 'win32' && 'CI plan runs on Linux' };

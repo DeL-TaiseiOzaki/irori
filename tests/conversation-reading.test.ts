@@ -14,7 +14,7 @@ const waiting = (id: string): QueuedMessage => ({ id, prompt: id, queuedAt: '' }
 const running: Reading = { ...unread, of: 'running', ready: true, held: false };
 const read = changeReading(running, 'running', { queued: [waiting('behind')] });
 
-test('what was read of a running conversation sends nothing of the one shown next', () => {
+test('what is read of one conversation, or done there late, never sends the queue of another', () => {
   assert.equal(queueGoesOn(readingOf(read, 'running'), true), undefined);
   assert.equal(queueGoesOn(readingOf(read, 'running'), false), 'follows');
   // The first drawing of another conversation, which has no run: nothing is known of it yet.
@@ -24,9 +24,7 @@ test('what was read of a running conversation sends nothing of the one shown nex
   // Nor does an instruction the person let go on for the one before.
   const resumed = changeReading(read, 'running', { held: true, resumed: true });
   assert.equal(queueGoesOn(readingOf(resumed, 'held'), false), undefined);
-});
-
-test('a change to a conversation no longer on show is dropped', () => {
+  // A change to a conversation no longer on show is dropped.
   const held = { ...unread, of: 'held', ready: true, queued: [waiting('kept')] };
   assert.equal(changeReading(held, 'running', { held: false, resumed: true }), held);
   assert.equal(queueGoesOn(held, false), undefined);

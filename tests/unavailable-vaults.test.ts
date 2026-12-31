@@ -6,7 +6,7 @@ import path from 'node:path';
 import { FileService } from '../src/host/files';
 import { unavailableText } from '../src/domain/unavailable-vaults';
 
-test('a vault whose folder is missing says where and why, and comes back without a restart', async (t) => {
+test('a vault whose folder or declaration is missing or cut off says where and why, and comes back without a restart, also from a new place', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori unavailable '));
   t.after(() => rm(base, { recursive: true, force: true }));
   const data = path.join(base, 'device');

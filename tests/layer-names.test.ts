@@ -52,7 +52,7 @@ test('Layer names are kept in scope.json, and an empty one returns to irori’s'
 });
 
 test('Renaming the knowledge folder moves it and carries links, comments, drafts and note places', async (t) => {
-  const { files, id, write, read, meta, root } = await fixture(t);
+  const { files, id, write, read, meta, root, base } = await fixture(t);
   await write('Knowledge_Base/wiki/a.md', '# A\n\n[B](b.md) [top](../../index.md)\n');
   await write(
     'Knowledge_Base/wiki/b.md',
@@ -71,6 +71,8 @@ test('Renaming the knowledge folder moves it and carries links, comments, drafts
   await addNoteComment(files, git, id, 'Knowledge_Base/wiki/a.md', { body: 'Check this' });
   const draft = await files.read(id, 'Knowledge_Base/wiki/b.md');
   await files.draft({ ...draft, text: draft.text + 'unsaved\n' });
+  const kept = draftFile(path.join(base, 'device'), id, 'Knowledge_Base/wiki/b.md');
+  await lstat(kept);
 
   const result = await renameLayerFolder({ files }, id, 'Knowledge_Base', '知識');
   assert.equal(result.previous, 'Knowledge_Base');
@@ -86,6 +88,7 @@ test('Renaming the knowledge folder moves it and carries links, comments, drafts
   // The page holds unsaved text, so its rooted source is left for the person.
   assert.deepEqual(result.skipped, ['知識/wiki/b.md']);
   assert.equal((await files.read(id, '知識/wiki/b.md')).draft?.text, draft.text + 'unsaved\n');
+  await assert.rejects(lstat(kept), { code: 'ENOENT' });
   assert.deepEqual(
     (await readNoteComments(files, id, '知識/wiki/a.md')).map((c) => c.body),
     ['Check this'],
@@ -206,16 +209,6 @@ test('The declaration is applied to the pages of the knowledge folder the vault 
     { name: 'uses', description: undefined, from: 'any', to: ['concept'], uses: 1, findings: 0 },
   ]);
   assert.equal(report.findingCount, 0);
-});
-
-test('Drafts of moved knowledge files are kept under their new paths', async (t) => {
-  const { files, id, write, base } = await fixture(t);
-  await write('Knowledge_Base/x.md', '# X\n');
-  const doc = await files.read(id, 'Knowledge_Base/x.md');
-  await files.draft({ ...doc, text: '# X edited\n' });
-  await files.renameLayerFolder(id, 'Knowledge_Base', 'notes');
-  await assert.rejects(lstat(draftFile(path.join(base, 'device'), id, 'Knowledge_Base/x.md')));
-  assert.equal((await files.read(id, 'notes/x.md')).draft?.text, '# X edited\n');
 });
 
 test('The person’s lines of a moved page stay theirs on this device', async (t) => {

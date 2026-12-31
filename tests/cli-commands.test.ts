@@ -269,6 +269,10 @@ test(
     assert.equal(review.params.delivery, 'inline');
     assert.ok(reviewed.some((event) => event.type === 'text' && event.text === 'No findings.'));
     assert.ok(!reviewed.some((event) => event.type === 'tool'));
+    // Alone, it reviews what is not committed.
+    assert.equal((await run('/review')).at(-1)?.outcome, 'completed');
+    const alone = (await sent()).filter((m) => m.method === 'review/start').at(-1);
+    assert.deepEqual(alone.params.target, { type: 'uncommittedChanges' });
 
     // A name Codex does not know goes as words, alone.
     await run('/nope');

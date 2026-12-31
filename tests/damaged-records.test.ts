@@ -189,7 +189,7 @@ test('a draft that cannot be read is set aside and the note opens as saved', asy
   );
 });
 
-test('one workspace that cannot be read leaves the others on the start screen, in place', async (t) => {
+test('one workspace that cannot be read is left out, the others keep their order and the list as it was is kept', async (t) => {
   const base = await folder(t);
   const files = new FileService(base);
   await files.init();

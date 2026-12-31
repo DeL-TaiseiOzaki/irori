@@ -15,25 +15,26 @@ import {
 const aside: NoteDraft = { text: 'set aside', baseHash: 'first' };
 const note = { text: 'on disk', hash: 'second', draft: aside };
 
-test('The words being typed are kept over the drafts that wait, and undone words leave those alone', () => {
-  assert.deepEqual(keptDraft(note, 'typing'), {
-    text: 'typing',
-    baseHash: 'second',
-    earlier: aside,
-  });
-  assert.equal(keptDraft(note, note.text), aside);
+test('Words not in the file are kept on the version they were written on, over the drafts that wait', () => {
   const alone = { text: note.text, hash: note.hash };
-  assert.deepEqual(keptDraft(alone, 'typing'), { text: 'typing', baseHash: 'second' });
-  assert.equal(keptDraft(alone, note.text), undefined);
-});
-
-test('Words restored over another version keep the version they were written on', () => {
-  const restored = { text: note.text, hash: note.hash };
-  assert.deepEqual(keptDraft(restored, aside.text, aside.baseHash), aside);
-  assert.deepEqual(keptDraft(restored, `${aside.text} and more`, aside.baseHash), {
-    text: `${aside.text} and more`,
-    baseHash: aside.baseHash,
-  });
+  const more = `${aside.text} and more`;
+  for (const [what, kept, expected] of [
+    [
+      'typed over a waiting draft',
+      keptDraft(note, 'typing'),
+      { text: 'typing', baseHash: 'second', earlier: aside },
+    ],
+    ['undone over a waiting draft', keptDraft(note, note.text), aside],
+    ['typed alone', keptDraft(alone, 'typing'), { text: 'typing', baseHash: 'second' }],
+    ['undone alone', keptDraft(alone, note.text), undefined],
+    ['restored over another version', keptDraft(alone, aside.text, aside.baseHash), aside],
+    [
+      'restored and typed on',
+      keptDraft(alone, more, aside.baseHash),
+      { text: more, baseHash: aside.baseHash },
+    ],
+  ] as const)
+    assert.deepEqual(kept, expected, what);
 });
 
 test('Only a draft whose words the file holds is let go, wherever it waits', () => {

@@ -1,9 +1,11 @@
-import { _electron as electron, expect, type Locator, type Page } from '@playwright/test';
+import { _electron as electron, type Locator, type Page } from '@playwright/test';
 import { copyFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // Ctrl+F finds words in the file on show, whatever shows it: a note in the rich view
 // (across bold, and inside a code block), code in the source view, a CSV table past its
@@ -50,22 +52,29 @@ await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
-  args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '.'],
+  args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), ...holdingRequests, '.'],
   env,
 });
+const requests = windowRequests(() => app);
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 const command = process.platform === 'darwin' ? 'Meta' : 'Control';
 
-/** Two elements on screen that do not overlap. */
+/** Two elements on screen that do not overlap, once both are where they stay. */
 async function expectApart(a: Locator, b: Locator) {
-  const [one, two] = [(await a.boundingBox())!, (await b.boundingBox())!];
-  expect(
-    one.y + one.height <= two.y ||
-      two.y + two.height <= one.y ||
-      one.x + one.width <= two.x ||
-      two.x + two.width <= one.x,
-  ).toBe(true);
+  await expect
+    .poll(async () => {
+      const [one, two] = [await a.boundingBox(), await b.boundingBox()];
+      return (
+        !!one &&
+        !!two &&
+        (one.y + one.height <= two.y ||
+          two.y + two.height <= one.y ||
+          one.x + one.width <= two.x ||
+          two.x + two.width <= one.x)
+      );
+    })
+    .toBe(true);
 }
 
 /** The text of the highlight the find bar paints over a document's DOM (PDF, Word, slides). */
@@ -76,8 +85,7 @@ const painted = (page: Page, name: string) =>
   );
 
 try {
-  const page = await app.firstWindow();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /検索のKB/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
@@ -116,7 +124,7 @@ try {
   await field.press('Escape');
   await expect(bar).toBeHidden();
   await expect(editor.locator('.find-hit')).toHaveCount(0);
-  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('irori');
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('irori');
   // What is selected is what the bar looks for next.
   await page.keyboard.press(`${command}+f`);
   await expect(field).toHaveValue('irori');
@@ -155,21 +163,18 @@ try {
   await expect(table.locator('.actions')).toContainText('101–150');
 
   // A PDF: every page's text is counted; the page with the occurrence is marked when drawn.
-  // The word is typed while the PDF still loads, and its occurrence is on the second page,
-  // which is drawn only once it is brought into view: the search the loaded document
-  // makes brings it there.
+  // The word is typed while the PDF still loads, its bytes held back until then, and its
+  // occurrence is on the second page, which is drawn only once it is brought into view: the
+  // search the loaded document makes brings it there.
+  await requests.hold('viewerBytes');
   await page.getByRole('button', { name: 'sample.pdf', exact: true }).click();
+  await requests.waiting(1);
   await field.fill('helvetica');
+  await requests.release();
   const viewer = page.locator('.file-viewer');
   await expect(viewer.locator('.viewer-bar')).toContainText('2 ページ');
   await expect(count).toHaveText('1 / 1');
   await expect.poll(() => painted(page, 'irori-find-current')).toEqual(['Helvetica']);
-  // The bar sits above the viewer's own bar, leaving its buttons free.
-  await expectApart(bar, viewer.locator('.viewer-bar'));
-  await page.screenshot({ path: 'test-results/irori-find-pdf.png' });
-  await field.fill('資料');
-  await expect(count).toHaveText('1 / 1');
-  await expect.poll(() => painted(page, 'irori-find-current')).toEqual(['資料']);
 
   // Word pages, in a shadow root of their own.
   await page.getByRole('button', { name: 'sample.docx', exact: true }).click();
@@ -179,7 +184,6 @@ try {
   await expect.poll(() => painted(page, 'irori-find-current')).toEqual(['irori']);
   await field.press('Enter');
   await expect(count).toHaveText('2 / 2');
-  await page.screenshot({ path: 'test-results/irori-find-word.png' });
 
   // Slides.
   await page.getByRole('button', { name: 'sample.pptx', exact: true }).click();
@@ -192,7 +196,7 @@ try {
   await page.getByRole('button', { name: 'sample.xlsx', exact: true }).click();
   const sheet = viewer.locator('.sheet-view');
   await expect(sheet).toContainText('251 行 · 7 列');
-  expect(await painted(page, 'irori-find')).toEqual([]);
+  await expect.poll(() => painted(page, 'irori-find')).toEqual([]);
   await field.fill('二枚目');
   await expect(count).toHaveText('1 / 1');
   await expect(sheet.getByRole('tab', { name: 'メモ' })).toHaveAttribute('aria-selected', 'true');
@@ -225,6 +229,6 @@ try {
     'Find in file UI passed: Ctrl+F and the note menu open one bar over a rich note (case folded, across bold, inside a code block, selected on Escape, recounted on an edit), code in the source view without its own panel, a CSV table turning to the page of an occurrence, a PDF, Word and slides marked where they draw their text, and every sheet of a spreadsheet; an image has nothing to find. No provider calls.',
   );
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

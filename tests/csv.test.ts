@@ -5,7 +5,7 @@ import { parseCsv } from '../src/domain/csv';
 const table =
   '﻿id,label,note,parentId,group,unknown\r\nroot,ナレッジ,notes/概念.md,,基礎,"keep, this"\r\nresearch,調査,notes/調査.md,root,調査,"two\r\nlines"\r\n';
 
-test('The CSV table retains quoted unknown fields, BOM/CRLF values and string identities', () => {
+test('A CSV table shows every value as written, and one that is broken or too long is refused', () => {
   const parsed = parseCsv(table);
   assert.equal(parsed.columns.at(-1), 'unknown');
   assert.equal(parsed.rows[0].at(-1), 'keep, this');

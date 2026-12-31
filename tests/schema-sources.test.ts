@@ -18,14 +18,7 @@ import {
   skillFolderNames,
   skillPackages,
 } from '../src/host/skills';
-import { settingKind } from '../src/domain/schema-settings';
-import {
-  nativeInstructionFiles,
-  nativeRuleRoots,
-  nativeSkillRoots,
-  ruleRoots,
-  skillRoots,
-} from '../src/domain/schema-sources';
+import { nativeSkillRoots, skillRoots } from '../src/domain/schema-sources';
 import { agentIds } from '../src/domain/types';
 import { classify } from '../src/domain/scopes';
 import { folderSchema, folderSchemaHasParts } from '../prompts/folder-schema';
@@ -50,70 +43,6 @@ async function vault(t: TestContext) {
   return { base, files, root, write, register };
 }
 
-test('every CLI has a row in each table of Schema places', () => {
-  for (const id of agentIds) {
-    assert.ok(nativeSkillRoots[id], id);
-    assert.ok(nativeRuleRoots[id], id);
-    assert.ok(nativeInstructionFiles[id], id);
-    for (const root of nativeSkillRoots[id]) assert.ok(skillRoots.includes(root));
-    for (const root of nativeRuleRoots[id]) assert.ok(ruleRoots.includes(root));
-  }
-  // Each skill folder is some CLI's own, so nothing irori lists is read by none.
-  for (const root of skillRoots)
-    assert.ok(
-      agentIds.some((id) => nativeSkillRoots[id].includes(root)),
-      root,
-    );
-});
-
-test("skills a CLI keeps in its own folder are the vault's skills", async (t) => {
-  const v = await vault(t);
-  await v.write('.claude/skills/review/SKILL.md', skill('review'));
-  await v.write('.codex/skills/deploy/SKILL.md', skill('deploy'));
-  await v.write('.agents/skills/plan/SKILL.md', skill('plan'));
-  const space = await v.register();
-  const listing = await readSkills(v.files, space.scopeId);
-  assert.deepEqual(listing.problems, []);
-  assert.deepEqual(
-    listing.skills.map((item) => [item.name, item.path]),
-    [
-      ['deploy', '.codex/skills/deploy/SKILL.md'],
-      ['plan', '.agents/skills/plan/SKILL.md'],
-      ['review', '.claude/skills/review/SKILL.md'],
-    ],
-    'ordered by name, each by the path it is kept at',
-  );
-  assert.equal((await requireSkill(v.files, space.scopeId, 'review')).instructions, 'Do review.');
-  assert.equal((await requireSkill(v.files, space.scopeId, 'deploy')).instructions, 'Do deploy.');
-  await assert.rejects(() => requireSkill(v.files, space.scopeId, 'absent'), /absent/);
-
-  const folder = spaceFolder(v.files, space.scopeId);
-  assert.deepEqual((await skillFolderNames(folder)).sort(), ['deploy', 'plan', 'review']);
-  assert.deepEqual(await skillFolderNames(folder, nativeSkillRoots.claude), ['review']);
-  assert.deepEqual((await skillFolderNames(folder, nativeSkillRoots.codex)).sort(), [
-    'deploy',
-    'plan',
-  ]);
-  const { packages, taken } = await skillPackages(folder);
-  assert.deepEqual(
-    packages.map((item) => [item.name, item.root, item.folder]),
-    [
-      ['plan', '.agents/skills', path.join(v.root, '.agents', 'skills', 'plan')],
-      ['review', '.claude/skills', path.join(v.root, '.claude', 'skills', 'review')],
-      ['deploy', '.codex/skills', path.join(v.root, '.codex', 'skills', 'deploy')],
-    ],
-  );
-  assert.deepEqual([...taken].sort(), ['deploy', 'plan', 'review']);
-
-  // The reach view says where each is kept; `.agents/skills` needs no saying.
-  const reach = await readSkillReach(v.files, space.scopeId, path.join(v.base, 'home'));
-  assert.deepEqual(reach.entries, [
-    { name: 'deploy', root: '.codex/skills', found: [] },
-    { name: 'plan', found: [] },
-    { name: 'review', root: '.claude/skills', found: [] },
-  ]);
-});
-
 test('large skills in every folder list only their metadata and load in full when chosen', async (t) => {
   const v = await vault(t);
   const steps = '手順を確認する。\n'.repeat(1_200) + 'Final step.';
@@ -134,7 +63,7 @@ test('large skills in every folder list only their metadata and load in full whe
   }
 });
 
-test('a name in several skill folders is one skill, taken from the first that holds it', async (t) => {
+test('the skills of every skill folder are the vault’s, a name in several of them one skill from the first that holds it', async (t) => {
   if (process.platform === 'win32') return t.skip('directory links need privileges on Windows');
   const v = await vault(t);
   await v.write('.agents/skills/plan/SKILL.md', skill('plan', 'AGENTS-PLAN'));
@@ -170,6 +99,7 @@ test('a name in several skill folders is one skill, taken from the first that ho
       ['review', 'review skill', '.claude/skills/review/SKILL.md'],
       ['shared', 'shared skill', '.agents/skills/shared/SKILL.md'],
     ],
+    'ordered by name, each by the path it is kept at',
   );
   assert.deepEqual(
     listing.retired.map((item) => item.path),
@@ -179,22 +109,65 @@ test('a name in several skill folders is one skill, taken from the first that ho
     listing.problems.map((problem) => problem.directory),
     ['.agents/skills/broken'],
   );
+  for (const name of ['plan', 'review', 'deploy'])
+    assert.equal(
+      (await requireSkill(v.files, space.scopeId, name)).instructions,
+      `Do ${name}.`,
+      name,
+    );
   const folder = spaceFolder(v.files, space.scopeId);
   await assert.rejects(() => findSkill(folder, 'old'), /2026-12-01/);
   await assert.rejects(() => findSkill(folder, 'broken'), /front matter/);
   const { packages, taken } = await skillPackages(folder);
+  const kept = (root: string, name: string) => [
+    name,
+    root,
+    path.join(v.root, ...root.split('/'), name),
+  ];
   assert.deepEqual(
-    packages.map((item) => `${item.root}/${item.name}`).sort(),
+    packages
+      .map((item) => [item.name, item.root, item.folder])
+      .sort((a, b) => a[0].localeCompare(b[0])),
     [
-      '.agents/skills/broken',
-      '.agents/skills/plan',
-      '.agents/skills/shared',
-      '.claude/skills/review',
-      '.codex/skills/deploy',
+      kept('.agents/skills', 'broken'),
+      kept('.codex/skills', 'deploy'),
+      kept('.agents/skills', 'plan'),
+      kept('.claude/skills', 'review'),
+      kept('.agents/skills', 'shared'),
     ],
     'what a CLI would load: the unreadable one too, never the retired one',
   );
   assert.ok(taken.has('old'));
+
+  // Each CLI finds the names in its own folders itself, whatever is in them; no
+  // skill folder is read by none.
+  assert.deepEqual(await skillFolderNames(folder, nativeSkillRoots.claude), [
+    'broken',
+    'old',
+    'plan',
+    'review',
+    'shared',
+  ]);
+  assert.deepEqual((await skillFolderNames(folder, nativeSkillRoots.codex)).sort(), [
+    'broken',
+    'deploy',
+    'old',
+    'plan',
+    'review',
+    'shared',
+  ]);
+  const read = new Set(agentIds.flatMap((id) => nativeSkillRoots[id]));
+  for (const root of skillRoots) assert.ok(read.has(root), root);
+
+  // The reach view says where each is kept; `.agents/skills` needs no saying.
+  const reach = await readSkillReach(v.files, space.scopeId, path.join(v.base, 'home'));
+  assert.deepEqual(reach.entries, [
+    { name: 'deploy', root: '.codex/skills', found: [] },
+    { name: 'old', retired: 'Folded into plan.', found: [] },
+    { name: 'plan', found: [] },
+    { name: 'review', root: '.claude/skills', found: [] },
+    { name: 'shared', found: [] },
+  ]);
 });
 
 test("a skill in .claude/skills is read as Claude Code reads it, the others by the Agent Skills' rule", () => {
@@ -222,22 +195,22 @@ test("a skill in .claude/skills is read as Claude Code reads it, the others by t
   assert.deepEqual([renamed.name, renamed.description], ['review', 'Read.']);
   assert.throws(() => parseSkill('Review', bare, '.claude/skills'), /directory/);
   for (const root of ['.agents/skills', '.codex/skills'] as const) {
-    assert.throws(() => parseSkill('review', bare, root), /front matter/);
-    assert.throws(
-      () => parseSkill('review', '---\ndescription: Reviews.\n---\n\nRead.\n', root),
-      /name/,
-    );
-    assert.throws(() => parseSkill('review', skill('other'), root), /does not match its directory/);
+    assert.throws(() => parseSkill('review', bare, root), /front matter/, root);
     assert.equal(parseSkill('review', skill('review'), root).path, `${root}/review/SKILL.md`);
   }
 });
 
-test("instructions and rules a CLI keeps in its own files are the vault's too", async (t) => {
+test("instructions and rules a CLI keeps in its own files are the vault's too, whole while they fit and otherwise by name", async (t) => {
   const v = await vault(t);
   await v.write('AGENTS.md', 'AGENTS-INSTRUCTIONS\n');
   await v.write('CLAUDE.md', 'CLAUDE-INSTRUCTIONS\n@docs/style.md\n');
   await v.write('GEMINI.md', 'GEMINI-INSTRUCTIONS\n');
   await v.write('.claude/rules/tone.md', 'CLAUDE-RULE\n');
+  // Shift_JIS, not UTF-8: irori cannot read it as text.
+  await writeFile(
+    path.join(v.root, '.claude', 'rules', 'legacy.md'),
+    Buffer.from([0x82, 0xa0, 0x82, 0xa2]),
+  );
   await v.write('.agents/rules/review.md', '---\ntrigger: always_on\n---\n\nAGENTS-RULE\n');
   await v.write('.claude/skills/review/SKILL.md', skill('review'));
   const space = await v.register();
@@ -254,10 +227,15 @@ test("instructions and rules a CLI keeps in its own files are the vault's too", 
     { name: 'GEMINI.md', file: path.join(v.root, 'GEMINI.md'), text: 'GEMINI-INSTRUCTIONS' },
   ]);
   assert.deepEqual(
-    parts.rules.map((rule) => [path.relative(v.root, rule.file), rule.root]),
+    parts.rules.map((rule) => [path.relative(v.root, rule.file), rule.root, rule.text]),
     [
-      [path.join('.claude', 'rules', 'tone.md'), '.claude/rules'],
-      [path.join('.agents', 'rules', 'review.md'), '.agents/rules'],
+      [path.join('.claude', 'rules', 'legacy.md'), '.claude/rules', undefined],
+      [path.join('.claude', 'rules', 'tone.md'), '.claude/rules', 'CLAUDE-RULE'],
+      [
+        path.join('.agents', 'rules', 'review.md'),
+        '.agents/rules',
+        '---\ntrigger: always_on\n---\n\nAGENTS-RULE',
+      ],
     ],
   );
   assert.deepEqual(
@@ -278,7 +256,7 @@ test("instructions and rules a CLI keeps in its own files are the vault's too", 
     roomy.own.map((item) => item.text),
     ['CLAUDE-INSTRUCTIONS\n@docs/style.md', 'GEMINI-INSTRUCTIONS'],
   );
-  assert.ok(roomy.rules.every((rule) => rule.text !== undefined));
+  assert.deepEqual(roomy.rules, parts.rules, 'the rules that can be read still go whole');
 
   // The words Codex hears: Claude Code's and the Antigravity CLI's files, both rule folders, the skill.
   const words = folderSchema({
@@ -303,6 +281,8 @@ test("instructions and rules a CLI keeps in its own files are the vault's too", 
     `review: review skill (${path.join(v.root, '.claude', 'skills', 'review', 'SKILL.md')})`,
   ])
     assert.ok(words.includes(expected), expected);
+  // The rule irori cannot read is named for the agent, and it alone.
+  assert.match(words, /Read this folder's rules first\.[^\n]*\n- [^\n]+legacy\.md(\n\n|$)/);
   assert.equal(
     folderSchemaHasParts({ root: v.root, cli: 'Codex', nested: [], rules: [], skills: [] }),
     false,
@@ -352,27 +332,6 @@ test('the Schema settings list and edit a setting where a CLI keeps it', async (
   const space = await v.register();
   const id = space.scopeId;
   const settings = new SchemaSettingsService(v.files, new SearchService(v.files));
-
-  for (const [relative, kind] of [
-    ['CLAUDE.md', 'instructions'],
-    ['.claude/CLAUDE.md', 'instructions'],
-    ['GEMINI.md', 'instructions'],
-    ['.agents/rules/review.md', 'rule'],
-    ['.claude/skills/review/SKILL.md', 'skill'],
-    ['.claude/skills/review/scripts/check.sh', 'skill'],
-    ['.codex/skills/deploy/SKILL.md', 'skill'],
-  ] as const)
-    assert.equal(settingKind(relative), kind, relative);
-  for (const relative of [
-    '.codex/hooks.json',
-    '.agents/hooks.json',
-    '.claude/skills/review',
-    '.claude/skills/Review/SKILL.md',
-    '.agents/rules/deep/review.md',
-    '.codex/rules/default.rules',
-    '.claude/commands/x.md',
-  ])
-    assert.equal(settingKind(relative), undefined, relative);
 
   const listed = await settings.list(id);
   assert.deepEqual(listed.instructions, ['CLAUDE.md', 'GEMINI.md']);

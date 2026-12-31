@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { plainMarkdown } from '../src/domain/markdown-text';
 
-test('a reply in Markdown reads as the words its rendering shows', () => {
+test('a reply in Markdown reads as the words its rendering shows, also when it is cut', () => {
   // As Codex and Claude Code write a reply: a heading, a list, links to web pages
   // and to files by their absolute paths, inline code and a code block.
   const reply = [
@@ -51,9 +51,6 @@ test('a reply in Markdown reads as the words its rendering shows', () => {
       'Done: `ticks` and *stars*.',
     ].join('\n'),
   );
-});
-
-test('the end of a reply cut inside its code block still reads as words', () => {
   // The kept end of a long reply may start inside a code block: the fence that
   // closes it must not turn the words after it into code.
   assert.equal(

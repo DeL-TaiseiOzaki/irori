@@ -251,18 +251,20 @@ reach the folder through `irori sessions` (ADR 081).
 ## Verification
 
 - `tests/session-files.test.ts`: a conversation as one file (first line,
-  events, file mode, nothing in the data directory), a rename keeping the
+  events, file mode), a rename keeping the
   events byte for byte, the list and one conversation as text, a rewind and a
   copy, the folders of before moved (a damaged one kept whole, an empty one and
   a link removed, a second start). `tests/harnesses.test.ts` keeps one through
   the agent service with protocol fixtures in
-  `~/irori/sessions`; `tests/irori-command.test.ts` runs `irori sessions` as the
-  irori agent and a vault agent; `tests/remote-hosts-agents.test.ts` finds a vault
-  host's in its `<data>/sessions`.
+  `~/irori/sessions` and nowhere else; `tests/irori-command.test.ts` runs
+  `irori sessions` as the irori agent and a vault agent;
+  `tests/remote-hosts-agents.test.ts` finds a vault host's in its
+  `<data>/sessions`.
 - `tests/conversations.test.ts`: the file, title and file modes; appends,
   streamed ids across writes and the 1 MiB mark; a damaged first line, a damaged
   and a cut line; the queue across conversations and restart; a claim
-  interrupted before its message; limits; rename, pin, archive and delete.
+  interrupted before its message; limits; rename, pin, archive and delete; the
+  irori agent's history per workspace.
 - `tests/sessions.test.ts`: the device id; resume only with the same access; a
   failed resume and the next turn; another device id; another checkout; a
   damaged device id (Codex protocol fixture).
@@ -278,8 +280,7 @@ reach the folder through `irori sessions` (ADR 081).
 - `tests/conversation-migration.test.ts`: records of a vault and the irori
   agent, a handle alone, damaged and misfiled records, the old files unchanged
   and a second run.
-- `scripts/conversations-ui-smoke.ts`: the migrated conversation, a conversation
-  kept as a folder before 0.3.29 moved to `~/irori/sessions`, 新しい会話, a
-  send waiting behind another conversation's run, rename, pin, archive, delete,
-  restart, and the irori agent's separate history.
+- `scripts/conversations-ui-smoke.ts`: a conversation kept as a folder before
+  0.3.29 moved to `~/irori/sessions`, 新しい会話, a conversation running beside
+  another's run, rename, pin, archive, delete and restart.
 - Real CLIs were not run for this change.

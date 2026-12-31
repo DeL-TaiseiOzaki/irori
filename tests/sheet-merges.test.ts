@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { utils } from 'xlsx';
-import { pageMerges } from '../src/domain/sheet-merges';
+import { pageMerges, type MergedCell } from '../src/domain/sheet-merges';
 
 /** The columns each row of a page fills: its own cells, and those spanned from above. */
 function filled(
@@ -26,55 +26,57 @@ function filled(
   return counts;
 }
 
-test('a merge across a page break keeps every value under its own column', () => {
+test('merged cells keep every value under its own column, across a page break and at the edge of what is shown', () => {
   // A 部署 column merged over A150:A250 and a block over B10:C11, in a 300-row sheet.
-  const merges = ['A150:A250', 'B10:C11'].map((range) => utils.decode_range(range));
-  const page = (start: number) =>
-    pageMerges(merges, { firstRow: 0, firstColumn: 0, start, rows: 200, columns: 3 });
-
-  const first = page(0);
-  // The merge begins on the first page and is cut at its last row.
-  assert.deepEqual(first.spans.get('149:0'), { rows: 51, cols: 1 });
-  assert.deepEqual(first.spans.get('9:1'), { rows: 2, cols: 2 });
-  assert.ok(first.covered.has('199:0'));
-  assert.ok(!first.covered.has('200:0'));
-  assert.deepEqual(filled(first, 0, 200, 3), Array(200).fill(3));
-
-  const second = page(200);
-  // It begins again at the second page's first row, with the merge's value from row 150.
-  assert.deepEqual(second.spans.get('200:0'), {
-    rows: 50,
-    cols: 1,
-    from: { row: 149, column: 0 },
-  });
-  assert.ok(second.covered.has('249:0'));
-  assert.ok(!second.covered.has('250:0'));
-  assert.ok(!second.spans.has('9:1'));
-  assert.deepEqual(filled(second, 200, 100, 3), Array(100).fill(3));
-});
-
-test('a merge is drawn within the rows and columns a page shows', () => {
-  // A sheet whose range starts at B3, with a merge wider than the columns shown.
-  const merges = [utils.decode_range('C5:Z6')];
-  const layout = pageMerges(merges, {
-    firstRow: 2,
-    firstColumn: 1,
-    start: 0,
-    rows: 200,
-    columns: 4,
-  });
-  assert.deepEqual(layout.spans.get('2:1'), { rows: 2, cols: 3 });
-  assert.ok(layout.covered.has('3:3'));
-  assert.ok(!layout.covered.has('3:4'));
-  // A merge wholly past the columns shown is not drawn.
-  assert.equal(
-    pageMerges([utils.decode_range('F1:G2')], {
-      firstRow: 0,
-      firstColumn: 0,
+  const long = { merges: ['A150:A250', 'B10:C11'], firstRow: 0, firstColumn: 0, columns: 3 };
+  const cases: ({
+    name: string;
+    merges: string[];
+    spans: Record<string, MergedCell>;
+  } & Parameters<typeof pageMerges>[1])[] = [
+    {
+      name: 'the first page, where the long merge begins and is cut at the last row',
+      ...long,
       start: 0,
       rows: 200,
+      spans: { '149:0': { rows: 51, cols: 1 }, '9:1': { rows: 2, cols: 2 } },
+    },
+    {
+      name: 'the second page, where it begins again with the value from row 150',
+      ...long,
+      start: 200,
+      rows: 100,
+      spans: { '200:0': { rows: 50, cols: 1, from: { row: 149, column: 0 } } },
+    },
+    {
+      // The merge past the columns shown is not drawn.
+      name: 'a sheet that starts at B3, with a merge wider than the columns shown and one past them',
+      merges: ['C5:Z6', 'H8:I9'],
+      firstRow: 2,
+      firstColumn: 1,
       columns: 4,
-    }).spans.size,
-    0,
-  );
+      start: 0,
+      rows: 200,
+      spans: { '2:1': { rows: 2, cols: 3 } },
+    },
+  ];
+  for (const { name, merges, spans, ...page } of cases) {
+    const layout = pageMerges(
+      merges.map((range) => utils.decode_range(range)),
+      page,
+    );
+    assert.deepEqual(Object.fromEntries(layout.spans), spans, name);
+    assert.deepEqual(
+      filled(layout, page.start, page.rows, page.columns),
+      Array(page.rows).fill(page.columns),
+      name,
+    );
+    // Only cells of this page are covered: a merge may name a whole sheet.
+    const areas = Object.values(spans).map(({ rows, cols }) => rows * cols - 1);
+    assert.equal(
+      layout.covered.size,
+      areas.reduce((sum, area) => sum + area, 0),
+      name,
+    );
+  }
 });

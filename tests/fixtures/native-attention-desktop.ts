@@ -1,9 +1,10 @@
-import { chromium, expect } from '@playwright/test';
+import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { expect } from './smoke';
 
 /** Electron without Playwright's default focus/visibility emulation, for actual attention checks. */
 export async function nativeAttentionDesktop(base: string, env: Record<string, string>) {

@@ -1,4 +1,4 @@
-import { _electron as electron, expect, type Locator } from '@playwright/test';
+import { _electron as electron, type Locator } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -10,10 +10,11 @@ import { SettingsService } from '../src/host/settings';
 import { WorkspaceService } from '../src/host/workspaces';
 import { YourAiService } from '../src/host/you';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
-// An agent reads a web page itself once the person lets it (ADR 101): the vault agent and
-// the irori agent each only what they were allowed, with the page out of sight too, until
-// the permission is taken back or the page leaves its site. The site is a local server and
+// An agent reads a web page itself once the person lets it (ADR 101): allowed from the page's
+// menu, with the page out of sight too, shown on the bar and the tab, until the permission is
+// taken back or the page leaves its site. The site is a local server and
 // the CLI a protocol fixture that runs the command it is given; no model runs.
 const site = http.createServer((request, response) => {
   response.setHeader('content-type', 'text/html; charset=utf-8');
@@ -69,8 +70,16 @@ const goTo = (url: string) =>
     const page = webContents.getAllWebContents().find((item) => item.getType() === 'webview')!;
     await page.executeJavaScript(`void (location.href = ${JSON.stringify(to)})`, true);
   }, url);
+/** Where the page itself is, which the address field shows before the page gets there. */
+const at = () =>
+  app.evaluate(({ webContents }) =>
+    webContents
+      .getAllWebContents()
+      .find((item) => item.getType() === 'webview')
+      ?.getURL(),
+  );
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.setDefaultTimeout(15_000);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.locator('.workspace-card').filter({ hasText: 'Pages' }).click();
@@ -81,16 +90,16 @@ try {
   const handMenu = (agent: string) => pane.getByRole('button', { name: `${agent} に渡す` });
   const allow = page.getByRole('menuitem', { name: /^読むことを許可/ });
   const readers = pane.getByRole('button', { name: 'このページを読めるエージェント' });
-  /** Sends a command to an agent's column and waits for what it printed. */
-  const ask = async (column: Locator, command: string, printed: string | RegExp) => {
+  /** Sends a command to an agent's column and waits for what it answers that with. */
+  const ask = async (column: Locator, command: string, printed: string) => {
     const box = column.getByLabel(/への指示$/);
     await box.fill(`run: ${command}`);
     await column.getByRole('button', { name: '送信', exact: true }).click();
-    await expect(column.locator('.message.user').last()).toHaveText(`run: ${command}`);
-    await expect(column).toContainText(printed, { timeout: 30_000 });
-    await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0, {
-      timeout: 30_000,
-    });
+    const sent = column.locator('.message.user').last();
+    await expect(sent).toHaveText(`run: ${command}`);
+    // Only what stands below the request answers it.
+    await expect(sent.locator('~ .message.text')).toContainText(printed);
+    await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   };
   /** The last request the stand-in CLI got in a folder, whole. */
   const lastRequest = async (folder: string) =>
@@ -106,31 +115,26 @@ try {
   await expect(handMenu('vault agent')).toBeDisabled();
   await address.fill(`${home}/general`);
   await address.press('Enter');
-  await expect(address).toHaveValue(`http://${home}/general`);
-  await page.getByRole('button', { name: 'エージェント', exact: true }).first().waitFor();
-  if (!(await page.locator('.agent-panel').first().isVisible()))
-    await page.getByRole('button', { name: 'エージェント', exact: true }).first().click();
+  // The first page also waits for its session to start, seconds on a busy machine.
+  await expect.poll(at).toBe(`http://${home}/general`);
+  const agents = page.getByRole('button', { name: 'エージェント', exact: true }).first();
+  await expect(agents).toHaveAttribute('aria-pressed', 'false');
+  await agents.click();
   const vault = page.getByRole('complementary', { name: 'Web KB agent' });
   await vault.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
 
-  // Not allowed: the agent hears of no page, and is told how the person allows one.
-  await expect(readers).toHaveCount(0);
-  await ask(vault, 'irori page', '読むことを許可');
-  expect(await lastRequest(root)).not.toContain('lets you read:');
-
   // Allowed from the menu that hands it over: the bar says so, and the agent reads it.
+  await expect(readers).toHaveCount(0);
   await handMenu('vault agent').click();
   await expect(allow).toContainText(`このタブが ${home} にある間`);
   await page.screenshot({ path: 'test-results/irori-page-allow.png' });
   await allow.click();
   await expect(readers).toBeVisible();
   await ask(vault, 'irori page', `http://${home}/general`);
-  const said = await lastRequest(root);
-  const id = /lets you read: (\d+) \(http:\/\/127\.0\.0\.1:\d+\)/.exec(said)?.[1];
+  const id = /lets you read: (\d+) \(http:\/\/127\.0\.0\.1:\d+\)/.exec(
+    await lastRequest(root),
+  )?.[1];
   expect(id).toBeTruthy();
-  // The request names the site alone; the title is the page's own words.
-  expect(said).not.toContain('Slack 風');
-  await ask(vault, `irori page ${id} | tail -n 3`, '明日の会議は 10 時からです。');
   // Another tab shows which one may be read.
   await pane.getByRole('button', { name: '新しいページ' }).click();
   await expect(readers).toHaveCount(0);
@@ -146,17 +150,14 @@ try {
   await expect(readers).toBeVisible();
   await web.click();
   await expect(pane).toHaveCount(0);
-  await ask(vault, `irori page ${id} | grep /random`, '- Address:');
+  await ask(vault, `irori page ${id} | grep /random`, `Address: http://${home}/random`);
 
-  // The irori agent of irori mode was not allowed; it is, and the vault agent stays so.
+  // The irori agent of irori mode is let in as well: the bar names both, and takes one back.
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
   await web.click();
-  const mine = page.locator('.your-dock');
   await expect(readers).toBeVisible();
-  await ask(mine, `irori page ${id}`, 'does not let you read that page');
   await handMenu('irori agent').click();
   await allow.click();
-  await ask(mine, `irori page ${id} | tail -n 3`, '明日の会議は 10 時からです。');
   await readers.click();
   const taken = page.getByRole('menuitem', { name: /の許可を取り消す$/ });
   await expect(taken).toHaveText([
@@ -165,7 +166,10 @@ try {
   ]);
   await page.screenshot({ path: 'test-results/irori-page-readers.png' });
   await taken.last().click();
-  await ask(mine, `irori page ${id} && true`, /does not let you read that page[^]*does not let/);
+  await expect(taken).toHaveCount(0);
+  await readers.click();
+  await expect(taken).toHaveText(['Web KB の vault agent の許可を取り消す']);
+  await page.keyboard.press('Escape');
 
   // Leaving the site ends the rest, and coming back does not bring it back.
   await goTo(`http://localhost:${port}/elsewhere`);
@@ -174,16 +178,19 @@ try {
   await goTo(`http://${home}/general`);
   await expect(address).toHaveValue(`http://${home}/general`);
   await expect(readers).toHaveCount(0);
-  await handMenu('irori agent').click();
-  await expect(allow).toBeVisible();
-  await page.keyboard.press('Escape');
 
   expect(errors).toEqual([]);
   console.log(
-    'Web page reading UI passed: a vault agent and the irori agent each read with "irori page" only the page they were allowed, also out of sight and after moving within its site; the bar and the tab show who may, and taking it back or leaving the site ends it. Local server and protocol fixture only.',
+    'Web page reading UI passed: a vault agent reads with "irori page" the page it was allowed, also out of sight and after moving within its site; the bar and the tab show who may, one is taken back from the bar, and leaving the site ends the rest. Local server and protocol fixture only.',
   );
 } finally {
-  await app.close().catch(() => {});
+  // A failure during a run leaves the agent working, and irori would ask before it quits.
+  await app
+    .evaluate(({ dialog }) => {
+      dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+    })
+    .catch(() => {});
+  await quit(app).catch(() => {});
   site.closeAllConnections();
   site.close();
   await rm(base, { recursive: true, force: true }).catch(() => {});

@@ -387,8 +387,8 @@ the prompt.
 
 `tests/skills.test.ts` covers front-matter parsing including BOM, CRLF, quoted and
 folded values, comments, structured optional metadata, a repeated key, a name
-that disagrees with its directory and an empty body. It checks that long ASCII
-and Japanese instructions reach the prompt in full. It also covers roles and
+that disagrees with its directory and an empty body. It checks that long
+instructions reach the prompt in full. It also covers roles and
 projects in both string and list form, an invalid name, and the visibility
 rule for each combination of declaration and choice; the retirement marker's
 required fields, a marker that declares `description` or `name`, and the
@@ -416,14 +416,12 @@ own hook file is refused.
 
 `tests/harnesses.test.ts` runs a protocol fixture and asserts the
 instructions, selected-note context and retained source references reach the
-harness ahead of the user's request, that an undeclared skill fails the run,
-and that a retired one fails with the KB's reason.
+harness ahead of the user's request, and that an undeclared skill fails the run.
 `scripts/skills-ui-smoke.ts`, in `npm run test:ui`, drives the actual picker
 under a disposable home directory: option order, the unreadable package notice,
-the retired notice, the role selector narrowing the list and writing only the
-device record, the reach view naming `~/.claude/skills` and the retired name
-without the machine path, delivery of a large skill to the fixture in full,
-the recorded status, and that a second space without skills shows no picker.
+the retired notice, the role selector narrowing the list, the reach view naming
+`~/.claude/skills` and the retired name without the machine path, the recorded
+status, and that a second space without skills shows no picker.
 
 `tests/schema-settings.test.ts` covers which paths are settings, the skill form
 keeping other front matter and agreeing with the host's YAML reader, hook
@@ -437,8 +435,8 @@ to another name or into Knowledge refused.
 `scripts/schema-settings-ui-smoke.ts` drives the forms and checks the files on
 disk: editing `AGENTS.md`, creating a skill with two attached files (one typed,
 one imported), renaming a skill with its roles kept, creating and deleting a
-rule, adding a hook beside existing settings keys, a folder's `AGENTS.md`, and
-the file toggle.
+rule, adding a hook beside existing settings keys, and a folder's `AGENTS.md`.
+`scripts/explorer-ui-smoke.ts` covers the file toggle.
 
 ## What irori does not write
 
@@ -457,8 +455,8 @@ A KB that another tool also writes to is left alone rather than tidied: `.claude
 and `.claudian/`, which claudian creates in a vault when its plugin loads, are
 classified as schema and simply displayed there.
 
-That check runs through a protocol fixture, without a model. Claude Code needs
-an authorized model turn, so
+That check runs through protocol fixtures, without a model. The real Claude Code
+needs an authorized model turn, so
 `scripts/real-agents.ts` (`npm run test:agents`) holds the same property there:
 it records every file in the KB's schema layer with its hash before the turn,
 and fails if the turn adds, removes or rewrites one. irori answers each

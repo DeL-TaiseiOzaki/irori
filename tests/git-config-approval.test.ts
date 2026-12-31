@@ -22,29 +22,43 @@ async function repository(t: test.TestContext) {
   return { base, root };
 }
 
-test('config entries are read with the keys Git compares', () => {
-  assert.deepEqual(
-    configEntries(
-      '[core]\n\thooksPath = .h\n[filter "LFS"]\n  clean = x %f\n[includeIf "gitdir:~/"]\npath = a\n[credential] helper\n',
-    ),
-    [
-      ['core.hookspath', '.h'],
-      ['filter.LFS.clean', 'x %f'],
-      ['includeif.gitdir:~/.path', 'a'],
-      ['credential.helper', 'true'],
-    ],
-  );
-});
+test('a plain repository needs no leave; one whose configuration or hooks run programs is named with them', async (t) => {
+  // Keys as Git compares them: sections and names in lower case, a subsection as written.
+  for (const [text, entries] of [
+    ['[core]\n\thooksPath = .h\n', [['core.hookspath', '.h']]],
+    ['[filter "LFS"]\n  clean = x %f\n', [['filter.LFS.clean', 'x %f']]],
+    ['[includeIf "gitdir:~/"]\npath = a\n', [['includeif.gitdir:~/.path', 'a']]],
+    ['[credential] helper\n', [['credential.helper', 'true']]],
+    ['[core]\n\tsshCommand = foo \\\nbar\n', [['core.sshcommand', 'foo bar']]],
+  ] as const)
+    assert.deepEqual(configEntries(text), entries, text);
 
-test('a plain repository needs no leave; programs in its configuration and hooks do', async (t) => {
   const { root } = await repository(t);
   assert.equal(await gitConfigRuns(root), undefined);
-  await writeFile(path.join(root, '.git', 'config'), '[filter "x"]\n\tclean = run-me\n', {
-    flag: 'a',
-  });
+  await writeFile(
+    path.join(root, '.git', 'config'),
+    '[filter "x"]\n\tclean = run-me\n[protocol "ext"]\n\tallow = always\n',
+    { flag: 'a' },
+  );
+  await writeFile(path.join(root, '.git', 'config.worktree'), '[core]\n\thooksPath = elsewhere\n');
   await writeFile(path.join(root, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\n');
-  const runs = await gitConfigRuns(path.join(root));
-  assert.deepEqual(runs?.found, ['filter.x.clean = run-me', 'hooks/pre-commit']);
+  assert.deepEqual((await gitConfigRuns(root))?.found, [
+    'filter.x.clean = run-me',
+    'protocol.ext.allow = always',
+    'core.hookspath = elsewhere',
+    'hooks/pre-commit',
+  ]);
+
+  // A command longer than what is shown of it still counts whole.
+  const digest = async (command: string) => {
+    await writeFile(
+      path.join(root, '.git', 'config.worktree'),
+      `[core]\n\tsshCommand = ${command}\n`,
+    );
+    return (await gitConfigRuns(root))?.digest;
+  };
+  const long = 'x'.repeat(220);
+  assert.notEqual(await digest(long + 'A'), await digest(long + 'B'));
 });
 
 test('Git does not run where the person refused, and asks once when they allow', async (t) => {

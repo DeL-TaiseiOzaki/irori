@@ -205,9 +205,9 @@ the rewrite reads every note of the layer as the scan does, within its limits.
 refusals, the symlink that leaves the space, the nested registered KB, the
 `contents/` rejection and the validated IPC request.
 `scripts/links-ui-smoke.ts` drives the real application: it follows a link down
-into a folder, back up out of it, reports a missing page while the note stays
-open, and carries unsaved text through a link by saving it first — and it
-checks that a plain click opens nothing.
+into a folder, back up out of it, marks a link to a page not written yet and
+makes the page from it, and carries unsaved text through a link by saving it
+first — and it checks that a plain click opens nothing.
 
 For backlinks, the same test file covers each way a destination is written,
 code spans and fenced code, NFC comparison, the label a hit carries and the
@@ -215,17 +215,18 @@ links that have none, the folded comparison beside the disk probe — asserting
 whichever answer the fixture's own disk gives — linear time on crafted lines,
 the layer exclusions, the note's own link, an incomplete scan and the validated
 request. `tests/search-navigation.test.ts` covers the column
-choosing the link over earlier identical text. The UI suite lists the note
+choosing the link over earlier identical text, and a label the page does not
+show leading to its paragraph. The UI suite lists the note
 linking to a page, sees a note written while the list is open join it with
-nothing pressed, opens a formatted-label hit with the notice naming its line,
-opens a plain one with its label selected, and shows the answer for a note
-nothing links to.
+nothing pressed, opens a plain one with its label selected, and shows the answer
+for a note nothing links to.
 
 For moves, `tests/move-links.test.ts` covers each destination form and the
 form chosen for a new path, code and every other byte left alone, the moved
 note's own links to siblings, parents and itself, several referring notes in
 nested folders with the layer exclusions and a move back, a referring note
-edited meanwhile or holding unsaved text, a declined update, the guard on wiki
-and HTML references, linear time and the validated requests. The UI suite
-renames a page and moves one into a folder, reads the dialog's count and the
-status line, and follows the rewritten links both ways.
+edited meanwhile or holding unsaved text, a declined update and the guard on wiki
+and HTML references; `tests/note-links.test.ts` covers linear time and the
+validated requests. The UI suite renames a page, reads the dialog's count, the
+status line and the rewritten link on disk, and
+`scripts/daily-workflow-ui-smoke.ts` moves a note into a folder.

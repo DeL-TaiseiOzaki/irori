@@ -291,6 +291,7 @@ test('A layer folder’s rename is refused before anything moves, or goes back a
   const before = await tree(root);
   const ignore = path.join(root, '.gitignore');
   const moved = t.mock.method(fs, 'rename');
+  // Root writes a read-only file all the same, so only another user sees this refusal.
   if (process.getuid?.() !== 0) {
     await chmod(ignore, 0o444);
     await assert.rejects(files.renameLayerFolder(id, 'contents', 'materials'), /「.gitignore」/);

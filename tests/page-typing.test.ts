@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PageTyping, letter, pageWait } from '../src/host/page-typing';
 
-test('a key reaches a page only when the window said the person put the keyboard there', () => {
+test('a key reaches a page only when the window said the person put the keyboard there, and no page after a press until it says where', () => {
   const typing = new PageTyping();
   // Nothing was said: a page that took the keyboard by itself gets no key.
   assert.equal(typing.down('a', 0), 'refused');
@@ -19,17 +19,11 @@ test('a key reaches a page only when the window said the person put the keyboard
   // Another page takes the keyboard while the person writes in the first.
   assert.equal(typing.down('b', 0), 'refused');
   assert.equal(typing.down('a', 0), 'through');
-});
-
-test('a press takes the keyboard from the page that had it, until the window says where', () => {
-  const typing = new PageTyping();
-  typing.said('a', 0);
-  assert.equal(typing.down('a', 0), 'through');
-  // The person pressed another page; the first takes the keyboard back before the window
+  // The person pressed the other page; the first takes the keyboard back before the window
   // has said anything.
-  typing.pressed(100);
+  typing.pressed(200);
   assert.equal(typing.down('a', 0), 'refused');
-  typing.said('b', 100);
+  typing.said('b', 200);
   assert.equal(typing.down('a', 0), 'refused');
   assert.equal(typing.down('b', 0), 'through');
 });
@@ -88,43 +82,53 @@ test('what is written after pressing a page waits for it to take the keyboard', 
   assert.equal(typing.down(undefined, 1900), 'through');
 });
 
-test('the wait ends when the page did not take the keyboard', () => {
+test('the wait for a pressed page ends in the window when the page does not take the keyboard, and a shortcut never waits', () => {
+  const ends: [string, number, (typing: PageTyping) => void][] = [
+    ['the press was on no page', 1002, (typing) => typing.said(undefined, 1000)],
+    [
+      'the page had the press and left the keyboard where it was',
+      1011,
+      (typing) => {
+        typing.said('a', 1000);
+        assert.equal(typing.down(undefined, 1010), 'held');
+        typing.said('a', 1000, false);
+      },
+    ],
+    [
+      'the page stays busy: no longer than the limit',
+      1000 + pageWait,
+      (typing) => {
+        typing.said('a', 1000);
+        assert.equal(typing.settle(undefined, 1000 + pageWait - 1), undefined);
+      },
+    ],
+    [
+      'a shortcut',
+      1003,
+      (typing) => assert.equal(typing.down(undefined, 1002, true), 'through', 'a shortcut'),
+    ],
+  ];
+  for (const [name, at, end] of ends) {
+    const typing = new PageTyping();
+    typing.pressed(1000, true);
+    assert.equal(typing.down(undefined, 1001), 'held', name);
+    end(typing);
+    assert.equal(typing.settle(undefined, at), 'window', name);
+    assert.equal(typing.down(undefined, at), 'through', name);
+  }
+  // Another page that takes the keyboard meanwhile has nothing by it, and ends nothing.
   const typing = new PageTyping();
-  // The window says the press was not on a page at all.
   typing.pressed(1000, true);
-  assert.equal(typing.down(undefined, 1001), 'held');
-  typing.said(undefined, 1000);
-  assert.equal(typing.settle(undefined, 1002), 'window');
-  assert.equal(typing.down(undefined, 1003), 'through');
-  // The page had the press and left the keyboard where it was.
-  typing.pressed(2000, true);
-  typing.said('a', 2000);
-  assert.equal(typing.down(undefined, 2010), 'held');
-  typing.said('a', 2000, false);
-  assert.equal(typing.settle(undefined, 2011), 'window');
-  assert.equal(typing.down(undefined, 2012), 'through');
-  // The page stays busy: no longer than the limit.
-  typing.pressed(3000, true);
-  typing.said('a', 3000);
-  assert.equal(typing.settle(undefined, 3000 + pageWait - 1), undefined);
-  assert.equal(typing.settle(undefined, 3000 + pageWait), 'window');
-  // Another page that takes the keyboard meanwhile has nothing by it.
-  typing.pressed(6000, true);
-  typing.said('a', 6000);
-  assert.equal(typing.down('b', 6001), 'refused');
-  assert.equal(typing.settle('b', 6002), undefined);
-});
-
-test('nothing waits after a press in the window itself, or for a shortcut', () => {
-  const typing = new PageTyping();
-  typing.pressed(1000, false);
-  assert.equal(typing.down(undefined, 1001), 'through');
-  typing.pressed(2000, true);
-  assert.equal(typing.down(undefined, 2001, true), 'through');
-  assert.equal(typing.down(undefined, 2002), 'through');
-  // No page is drawn: the press is not told, and nothing waits.
+  typing.said('a', 1000);
+  assert.equal(typing.down('b', 1001), 'refused');
+  assert.equal(typing.settle('b', 1002), undefined);
+  // A press in the window itself, or one the window is not told of (no page is drawn), ends
+  // the wait of the press before it and starts none.
+  typing.pressed(1100, false);
+  assert.equal(typing.down(undefined, 1101), 'through');
+  typing.pressed(1200, true);
   typing.pressed();
-  assert.equal(typing.down(undefined, 0), 'through');
+  assert.equal(typing.down(undefined, 1201), 'through');
 });
 
 test("letters held back are the window's to have again, unless a page has the keyboard after all", () => {

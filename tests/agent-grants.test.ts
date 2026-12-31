@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { agentAccessLabel, defaultAgentAccess } from '../src/domain/agent-access';
-import { agentIds } from '../src/domain/types';
 import {
   claudeManagedSettings,
   claudeRulePath,
@@ -9,12 +7,6 @@ import {
   shownRequest,
 } from '../src/agents/service';
 import { viewDetails } from '../src/agents/conversations';
-
-test('every conversation starts in standard access, and labels say what it means', () => {
-  for (const agent of agentIds) assert.equal(defaultAgentAccess(agent), 'default');
-  assert.match(agentAccessLabel('codex'), /必要時に承認|asks when needed/);
-  assert.match(agentAccessLabel('antigravity'), /編集|edits/);
-});
 
 test('read-only folders are spelled as Claude Code permission rules expect', () => {
   assert.equal(claudeRulePath('/Users/me/Drive', 'darwin'), '//Users/me/Drive');

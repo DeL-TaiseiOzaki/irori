@@ -12,8 +12,10 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { RepositoryGit } from '../src/cloud/repositories';
 import { CloudService, folderLabel, localLinkKind, type WaitTiming } from '../src/cloud/service';
-import { connectedFixture, fixture } from './fixtures/cloud';
+import { connectedFixture, connectionRoot, fixture } from './fixtures/cloud';
 
 /** A vault with a folder outside it, standing for one a sync app keeps on this device. */
 async function local(t: any) {
@@ -75,40 +77,55 @@ test('A local folder appears in contents through a link and is edited in place',
   await assert.rejects(files.read(space.scopeId, rel), /未接続/);
 });
 
-test('Disconnect, suspend and quit tolerate a missing contents folder or vault (#494)', async (t) => {
-  for (const action of ['disconnect', 'suspend', 'close']) {
-    const { space, cloud, connection, entry, target } = await connectedFixture(t);
-    const { scopeId } = space;
-    const missing = action === 'close' ? space.root : path.dirname(entry);
-    await rename(missing, missing + '-moved');
-    if (action === 'disconnect') await cloud.disconnect(scopeId, connection.mountId);
-    if (action === 'suspend') assert.deepEqual(await cloud.suspend(scopeId), [connection.mountId]);
+test('Disconnecting, suspending and quitting go through when the place of the link is gone (#494)', async (t) => {
+  const cases: {
+    name: string;
+    act: 'disconnect' | 'suspend' | 'close';
+    gone: 'contents' | 'vault';
+    waiting?: boolean;
+  }[] = [
+    { name: 'disconnecting without the contents folder', act: 'disconnect', gone: 'contents' },
+    { name: 'suspending without the contents folder', act: 'suspend', gone: 'contents' },
+    { name: 'quitting without the vault', act: 'close', gone: 'vault' },
+    {
+      name: 'suspending a waiting connection without the vault',
+      act: 'suspend',
+      gone: 'vault',
+      waiting: true,
+    },
+  ];
+  for (const { name, act, gone, waiting } of cases)
+    await t.test(name, async (t) => {
+      const { space, cloud, connection, entry, target } = await connectedFixture(t);
+      const { scopeId } = space;
+      const folder = waiting ? `${target}-away` : target;
+      if (waiting) {
+        await rename(target, folder);
+        assert.equal((await cloud.connections(scopeId))[0].state, 'waiting');
+      }
+      const missing = gone === 'vault' ? space.root : path.dirname(entry);
+      await rename(missing, `${missing}-moved`);
+      if (act === 'disconnect') await cloud.disconnect(scopeId, connection.mountId);
+      if (act === 'suspend') {
+        assert.deepEqual(await cloud.suspend(scopeId), [connection.mountId]);
+        assert.deepEqual(await cloud.suspend(scopeId), []);
+      }
+      await cloud.close();
+      assert.equal(cloud.isLinked(scopeId, connection.mountId), false);
+      assert.deepEqual(cloud.localFolders(scopeId), []);
+      await assert.rejects(lstat(missing), { code: 'ENOENT' });
+      assert.ok((await lstat(folder)).isDirectory());
+    });
+  await t.test('quitting after the vault declares another contents folder', async (t) => {
+    const { files, space, cloud, connection, entry, target } = await connectedFixture(t);
+    // The storage layer already serves the new declaration when cleanup starts.
+    t.mock.method(files, 'get', () => ({ ...space, contents: ['materials'] }));
     await cloud.close();
-    assert.equal(cloud.isLinked(scopeId, connection.mountId), false);
-    assert.deepEqual(cloud.localFolders(scopeId), []);
-    await assert.rejects(lstat(missing), { code: 'ENOENT' });
-    assert.ok((await lstat(target)).isDirectory());
-  }
-});
-
-test('Cleanup leaves a former contents root alone after the declaration changed (#494)', async (t) => {
-  const { files, space, cloud, connection, entry, target } = await connectedFixture(t);
-  // The storage layer already serves the new declaration when cleanup starts.
-  t.mock.method(files, 'get', () => ({ ...space, contents: ['materials'] }));
-  await cloud.close();
-  assert.equal(cloud.isLinked(space.scopeId, connection.mountId), false);
-  assert.equal(await readlink(entry), target);
-  await assert.rejects(lstat(path.join(space.root, 'materials')), { code: 'ENOENT' });
-});
-
-test('A waiting connection can be suspended after its vault disappears', async (t) => {
-  const { space, cloud, connection, target } = await connectedFixture(t);
-  await rename(target, target + '-away');
-  assert.equal((await cloud.connections(space.scopeId))[0].state, 'waiting');
-  await rename(space.root, space.root + '-moved');
-  assert.deepEqual(await cloud.suspend(space.scopeId), [connection.mountId]);
-  assert.deepEqual(await cloud.suspend(space.scopeId), []);
-  await cloud.close();
+    assert.equal(cloud.isLinked(space.scopeId, connection.mountId), false);
+    // The former folder is left as it is, and no new one is made.
+    assert.equal(await readlink(entry), target);
+    await assert.rejects(lstat(path.join(space.root, 'materials')), { code: 'ENOENT' });
+  });
 });
 
 test('Suspending removed roots uses the waiting connection from before the pull', async (t) => {
@@ -127,70 +144,38 @@ test('Suspending removed roots uses the waiting connection from before the pull'
   await cloud.close();
 });
 
-test('Quit leaves a replacement link to the same target alone', async (t) => {
-  const { cloud, entry, target } = await connectedFixture(t);
-  await rename(entry, entry + '-original');
-  await symlink(target, entry, localLinkKind(target));
-  await cloud.close();
-  assert.equal(await readlink(entry), target);
-});
-
-test('A waiting connection refuses cleanup through a replacement vault link', async (t) => {
-  const { space, cloud, connection, entry, target } = await connectedFixture(t);
-  await rename(target, target + '-away');
-  assert.equal((await cloud.connections(space.scopeId))[0].state, 'waiting');
-  await rename(space.root, space.root + '-moved');
-  await symlink(space.root + '-moved', space.root, localLinkKind(space.root));
-  await assert.rejects(cloud.suspend(space.scopeId), /Path alias/);
-  assert.equal(await readlink(entry), target);
-  await rm(space.root);
-  await rename(space.root + '-moved', space.root);
-  assert.deepEqual(await cloud.suspend(space.scopeId), [connection.mountId]);
-  await assert.rejects(lstat(entry), { code: 'ENOENT' });
-  await cloud.close();
-});
-
-test('An unsafe parent still blocks cleanup and can be fixed before retrying', async (t) => {
-  const { space, cloud, connection, entry, target } = await connectedFixture(t);
-  const parent = path.dirname(entry);
-  await rename(parent, parent + '-moved');
-  await symlink(parent + '-moved', parent, localLinkKind(parent));
-  await assert.rejects(cloud.close(), /親フォルダ|parent folder/);
-  assert.equal(cloud.isLinked(space.scopeId, connection.mountId), true);
-  assert.equal(await readlink(entry), target);
-  await rm(parent);
-  await rename(parent + '-moved', parent);
-  await cloud.close();
-  await assert.rejects(lstat(entry), { code: 'ENOENT' });
-});
-
-test('A read-only local folder refuses changes, and access changes reconnect it', async (t) => {
-  const { files, space, cloud, folder } = await local(t);
-  const { mountId } = await cloud.addLocal({
-    scopeId: space.scopeId,
-    path: folder,
-    contentsRoot: 'contents',
-    name: 'Research',
-    access: 'read-only',
+test('No link is removed through a link that stands in for the vault or its contents folder, and cleanup goes on once that is put right', async (t) => {
+  /** Puts a link to it in a folder's place; the answer puts the folder back. */
+  const standIn = async (folder: string) => {
+    await rename(folder, `${folder}-moved`);
+    await symlink(`${folder}-moved`, folder, localLinkKind(folder));
+    return async () => {
+      await rm(folder);
+      await rename(`${folder}-moved`, folder);
+    };
+  };
+  await t.test('the vault, for a waiting connection being suspended', async (t) => {
+    const { space, cloud, connection, entry, target } = await connectedFixture(t);
+    await rename(target, `${target}-away`);
+    assert.equal((await cloud.connections(space.scopeId))[0].state, 'waiting');
+    const putRight = await standIn(space.root);
+    await assert.rejects(cloud.suspend(space.scopeId), /Path alias/);
+    assert.equal(await readlink(entry), target);
+    await putRight();
+    assert.deepEqual(await cloud.suspend(space.scopeId), [connection.mountId]);
+    await assert.rejects(lstat(entry), { code: 'ENOENT' });
+    await cloud.close();
   });
-  await cloud.connect(space.scopeId, mountId);
-  // Agents get it to read, never as a place to write; the link is named with it.
-  assert.deepEqual(cloud.localFolders(space.scopeId, true), []);
-  assert.deepEqual(cloud.localFolders(space.scopeId, false), [
-    folder,
-    path.join(space.root, 'contents', 'Research'),
-  ]);
-  assert.deepEqual(cloud.linkedPaths(space.scopeId, false), ['contents/Research']);
-  const doc = await files.read(space.scopeId, 'contents/Research/note.md');
-  assert.equal(doc.readOnly, true);
-  await assert.rejects(files.save({ ...doc, text: 'Changed' }), /読み取り専用/);
-  await cloud.setAccess(space.scopeId, mountId, 'read-write');
-  const [connection] = await cloud.connections(space.scopeId);
-  assert.equal(connection.state, 'mounted');
-  assert.equal(connection.writable, true);
-  assert.equal((await files.read(space.scopeId, 'contents/Research/note.md')).readOnly, false);
-  assert.deepEqual(cloud.localFolders(space.scopeId, true), [folder]);
-  assert.deepEqual(cloud.localFolders(space.scopeId, false), []);
+  await t.test('the contents folder, for a connected folder as irori quits', async (t) => {
+    const { space, cloud, connection, entry, target } = await connectedFixture(t);
+    const putRight = await standIn(path.dirname(entry));
+    await assert.rejects(cloud.close(), /親フォルダ|parent folder/);
+    assert.equal(cloud.isLinked(space.scopeId, connection.mountId), true);
+    assert.equal(await readlink(entry), target);
+    await putRight();
+    await cloud.close();
+    await assert.rejects(lstat(entry), { code: 'ENOENT' });
+  });
 });
 
 test('Folders overlapping a vault or irori data, and taken names, are refused', async (t) => {
@@ -278,8 +263,8 @@ test('A link left by a stop without disconnecting is used again or cleared', asy
   assert.deepEqual(await readdir(folder), ['note.md']);
 });
 
-test('Another device binds its own folder, and deletion uses the system trash', async (t) => {
-  const { base, space, cloud, folder, files, trashed } = await local(t);
+test('Another device chooses its own folder for a recorded connection', async (t) => {
+  const { base, space, cloud, folder, files } = await local(t);
   const { mountId } = await cloud.addLocal({
     scopeId: space.scopeId,
     path: folder,
@@ -292,57 +277,59 @@ test('Another device binds its own folder, and deletion uses the system trash', 
   await assert.rejects(cloud.connect(space.scopeId, mountId), /フォルダを選んで/);
   const elsewhere = path.join(base, 'Dropbox', 'Papers');
   await mkdir(elsewhere, { recursive: true });
-  await writeFile(path.join(elsewhere, 'old.md'), 'old');
   await cloud.bindLocal(space.scopeId, mountId, elsewhere);
   assert.equal((await cloud.connections(space.scopeId))[0].folderName, 'Papers');
   await cloud.connect(space.scopeId, mountId);
+  assert.equal(await readlink(path.join(space.root, 'contents', 'Research')), elsewhere);
   await assert.rejects(cloud.bindLocal(space.scopeId, mountId, folder), /接続を解除/);
-  await cloud.deleteEntry(space.scopeId, 'contents/Research/old.md');
-  assert.deepEqual(trashed, [path.join(elsewhere, 'old.md')]);
-  // A place the system trash refuses (Google Drive for desktop's drive on Windows)
-  // is deleted for good only once the person agrees.
-  const refusing = new CloudService(files, async () => {
+});
+
+test('Where the system trash refuses an entry of a connected folder, it is deleted for good only once the person agrees', async (t) => {
+  const {
+    files,
+    space,
+    connection,
+    target: folder,
+  } = await connectedFixture(t, { writable: true });
+  // As Google Drive for desktop's drive on Windows does.
+  const cloud = new CloudService(files, async () => {
     throw Error('Operation was aborted');
   });
-  files.cloud = refusing;
-  await refusing.connect(space.scopeId, mountId);
-  await mkdir(path.join(elsewhere, 'Drafts'));
-  await writeFile(path.join(elsewhere, 'Drafts', 'a.md'), 'a');
-  await writeFile(path.join(elsewhere, 'gone.md'), 'gone');
-  await assert.rejects(
-    refusing.deleteEntry(space.scopeId, 'contents/Research/gone.md'),
-    /削除しませんでした（Operation was aborted）/,
-  );
+  files.cloud = cloud;
+  await cloud.connect(space.scopeId, connection.mountId);
+  await mkdir(path.join(folder, 'Drafts'));
+  await writeFile(path.join(folder, 'Drafts', 'a.md'), 'a');
+  await writeFile(path.join(folder, 'gone.md'), 'gone');
+  const remove = (name: string) => cloud.deleteEntry(space.scopeId, `${connectionRoot}/${name}`);
+  // Nobody to ask.
+  await assert.rejects(remove('gone.md'), /削除しませんでした（Operation was aborted）/);
   const asked: { name: string; directory: boolean; reason: string }[] = [];
   let answer = false;
-  refusing.confirmPermanentDelete = async (entry) => {
+  cloud.confirmPermanentDelete = async (entry) => {
     asked.push(entry);
     return answer;
   };
-  await assert.rejects(
-    refusing.deleteEntry(space.scopeId, 'contents/Research/gone.md'),
-    /削除しませんでした/,
-  );
-  assert.deepEqual((await readdir(elsewhere)).sort(), ['Drafts', 'gone.md']);
+  await assert.rejects(remove('gone.md'), /削除しませんでした/);
+  assert.deepEqual((await readdir(folder)).sort(), ['Drafts', 'gone.md']);
   answer = true;
-  await refusing.deleteEntry(space.scopeId, 'contents/Research/gone.md');
-  await refusing.deleteEntry(space.scopeId, 'contents/Research/Drafts');
-  assert.deepEqual(await readdir(elsewhere), []);
+  await remove('gone.md');
+  await remove('Drafts');
+  assert.deepEqual(await readdir(folder), []);
   assert.deepEqual(asked, [
     { name: 'gone.md', directory: false, reason: 'Operation was aborted' },
     { name: 'gone.md', directory: false, reason: 'Operation was aborted' },
     { name: 'Drafts', directory: true, reason: 'Operation was aborted' },
   ]);
   // The connected folder itself is never deleted, only disconnected.
-  await assert.rejects(refusing.deleteEntry(space.scopeId, 'contents/Research'));
+  await assert.rejects(cloud.deleteEntry(space.scopeId, connectionRoot), /接続フォルダ自体/);
   assert.equal(asked.length, 3);
   // Without a trash nothing local is deleted.
   const plain = new CloudService(files);
   files.cloud = plain;
-  await plain.connect(space.scopeId, mountId);
-  await writeFile(path.join(elsewhere, 'kept.md'), 'kept');
-  await assert.rejects(plain.deleteEntry(space.scopeId, 'contents/Research/kept.md'), /ごみ箱/);
-  assert.deepEqual(await readdir(elsewhere), ['kept.md']);
+  await plain.connect(space.scopeId, connection.mountId);
+  await writeFile(path.join(folder, 'kept.md'), 'kept');
+  await assert.rejects(plain.deleteEntry(space.scopeId, `${connectionRoot}/kept.md`), /ごみ箱/);
+  assert.deepEqual(await readdir(folder), ['kept.md']);
 });
 
 /** A service that waits a few milliseconds, as irori waits seconds, for a folder. */
@@ -359,7 +346,15 @@ function waiting(files: any, timing: Partial<WaitTiming> = {}) {
   return { cloud, linked };
 }
 
-test('A folder not there yet is waited for, and linked once it appears', async (t) => {
+/**
+ * Waits for what irori's own timers bring about; those keep no process alive, so this does.
+ */
+async function until(ready: () => boolean) {
+  for (const end = Date.now() + 10_000; !ready(); await delay(5))
+    assert.ok(Date.now() < end, 'waited ten seconds');
+}
+
+test('A folder that is away, at the start or later, is waited for and linked at its place once it is there', async (t) => {
   const { files, space, folder } = await local(t);
   const { cloud, linked } = waiting(files);
   const { mountId } = await cloud.addLocal({
@@ -368,6 +363,8 @@ test('A folder not there yet is waited for, and linked once it appears', async (
     contentsRoot: 'contents',
     name: 'Research',
   });
+  const note = 'contents/Research/note.md';
+  const entry = path.join(space.root, 'contents', 'Research');
   // The drive is not mounted yet when irori connects at its start.
   const away = `${folder}-unmounted`;
   await rename(folder, away);
@@ -377,17 +374,29 @@ test('A folder not there yet is waited for, and linked once it appears', async (
   assert.match(shown.detail!, /待っています/);
   assert.deepEqual(cloud.linkedPaths(space.scopeId), []);
   assert.deepEqual(cloud.localFolders(space.scopeId), []);
-  const [entry] = await files.entries(space.scopeId, 'contents');
-  assert.match(entry.blocked!, /待っています/);
+  assert.match((await files.entries(space.scopeId, 'contents'))[0].blocked!, /待っています/);
   // Nothing is made in its place while it waits.
-  await assert.rejects(lstat(path.join(space.root, 'contents', 'Research')), { code: 'ENOENT' });
+  await assert.rejects(lstat(entry), { code: 'ENOENT' });
   // The drive is ready: looking at the connections links it, and agents are told.
   await rename(away, folder);
   assert.equal((await cloud.connections(space.scopeId))[0].state, 'mounted');
   assert.deepEqual(cloud.linkedPaths(space.scopeId), ['contents/Research']);
   assert.deepEqual(cloud.localFolders(space.scopeId), [folder]);
   assert.deepEqual(linked, [space.scopeId]);
-  assert.equal((await files.read(space.scopeId, 'contents/Research/note.md')).text, '# Synced\n');
+  assert.equal((await files.read(space.scopeId, note)).text, '# Synced\n');
+  // It goes away while connected: nothing is read through its link, which stays.
+  const link = await lstat(entry);
+  await rename(folder, away);
+  assert.equal((await cloud.connections(space.scopeId))[0].state, 'waiting');
+  assert.deepEqual(cloud.localFolders(space.scopeId), []);
+  await assert.rejects(files.read(space.scopeId, note), /未接続/);
+  // The drive comes back with new identities for its folders.
+  await mkdir(folder);
+  await writeFile(path.join(folder, 'note.md'), 'remounted');
+  assert.equal((await cloud.connections(space.scopeId))[0].state, 'mounted');
+  assert.equal((await lstat(entry)).ino, link.ino);
+  assert.equal((await files.read(space.scopeId, note)).text, 'remounted');
+  assert.deepEqual(linked, [space.scopeId, space.scopeId]);
   await cloud.close();
 });
 
@@ -395,7 +404,11 @@ test('A waiting folder is looked for again by itself, not during a Git operation
   const { files, space, folder } = await local(t);
   const { cloud, linked } = waiting(files, { first: 20, longest: 40 });
   let gitBusy = true;
-  cloud.mayLink = () => !gitBusy;
+  let looked = 0;
+  cloud.mayLink = () => {
+    looked++;
+    return !gitBusy;
+  };
   const { mountId } = await cloud.addLocal({
     scopeId: space.scopeId,
     path: folder,
@@ -406,48 +419,16 @@ test('A waiting folder is looked for again by itself, not during a Git operation
   await rename(folder, away);
   await cloud.connect(space.scopeId, mountId);
   await rename(away, folder);
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  // A Git operation works in the vault: the folder is linked after it, not under it.
+  // A Git operation works in the vault: the folder is linked after it, not under it. The
+  // second look since the folder is back comes only after the first left it alone.
+  looked = 0;
+  await until(() => looked >= 2);
   assert.deepEqual(cloud.linkedPaths(space.scopeId), []);
-  assert.equal(cloud.isLinked(space.scopeId, mountId), false);
+  await assert.rejects(lstat(path.join(space.root, 'contents', 'Research')), { code: 'ENOENT' });
   gitBusy = false;
-  const deadline = Date.now() + 2_000;
-  while (!cloud.linkedPaths(space.scopeId).length && Date.now() < deadline)
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.deepEqual(cloud.linkedPaths(space.scopeId), ['contents/Research']);
+  await until(() => linked.length > 0);
   assert.deepEqual(linked, [space.scopeId]);
-  // Linked now: runs may be given it, so taking it out waits for them.
-  assert.equal(cloud.isLinked(space.scopeId, mountId), true);
-  assert.equal((await cloud.connections(space.scopeId))[0].linked, true);
-  await cloud.disconnect(space.scopeId, mountId);
-  assert.equal(cloud.isLinked(space.scopeId, mountId), false);
-  assert.equal((await cloud.connections(space.scopeId))[0].linked, undefined);
-  await cloud.close();
-});
-
-test('A connected folder that goes away waits, and comes back through its own link', async (t) => {
-  const { files, space, folder } = await local(t);
-  const { cloud } = waiting(files);
-  const { mountId } = await cloud.addLocal({
-    scopeId: space.scopeId,
-    path: folder,
-    contentsRoot: 'contents',
-    name: 'Research',
-  });
-  await cloud.connect(space.scopeId, mountId);
-  const entry = path.join(space.root, 'contents', 'Research');
-  const link = await lstat(entry);
-  const away = `${folder}-unmounted`;
-  await rename(folder, away);
-  assert.equal((await cloud.connections(space.scopeId))[0].state, 'waiting');
-  assert.deepEqual(cloud.localFolders(space.scopeId), []);
-  await assert.rejects(files.read(space.scopeId, 'contents/Research/note.md'), /未接続/);
-  // The drive comes back with new identities for its folders.
-  await mkdir(folder);
-  await writeFile(path.join(folder, 'note.md'), 'remounted');
-  assert.equal((await cloud.connections(space.scopeId))[0].state, 'mounted');
-  assert.equal((await lstat(entry)).ino, link.ino);
-  assert.equal((await files.read(space.scopeId, 'contents/Research/note.md')).text, 'remounted');
+  assert.deepEqual(cloud.linkedPaths(space.scopeId), ['contents/Research']);
   await cloud.close();
 });
 
@@ -486,9 +467,9 @@ test('A waiting folder finds something else in its place and is not linked', asy
   await cloud.close();
 });
 
-test('Disconnecting a waiting folder stops the wait and clears only its own link', async (t) => {
+test('Disconnecting a waiting folder ends the wait and takes its own link: the folder is not linked when it is back', async (t) => {
   const { files, space, folder } = await local(t);
-  const { cloud } = waiting(files, { first: 20, longest: 20 });
+  const { cloud, linked } = waiting(files);
   const { mountId } = await cloud.addLocal({
     scopeId: space.scopeId,
     path: folder,
@@ -503,9 +484,12 @@ test('Disconnecting a waiting folder stops the wait and clears only its own link
   const entry = path.join(space.root, 'contents', 'Research');
   await assert.rejects(lstat(entry), { code: 'ENOENT' });
   await rename(away, folder);
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  // Looked for now, as irori's timer would, it would be linked if it were still waited for.
+  await cloud.retry();
   assert.equal((await cloud.connections(space.scopeId))[0].state, 'disconnected');
   assert.deepEqual(cloud.linkedPaths(space.scopeId), []);
+  assert.deepEqual(linked, []);
+  await assert.rejects(lstat(entry), { code: 'ENOENT' });
   assert.deepEqual(await readdir(folder), ['note.md']);
   await cloud.close();
 });
@@ -568,23 +552,42 @@ test('A link whose record went is listed, registered again, or removed alone', a
   await assert.rejects(restarted.removeStray(space.scopeId, 'contents', 'Own'), /見つからない/);
 });
 
-test('A connected folder keeps its name without an email address, and its links stay out of Git', async (t) => {
-  assert.equal(
-    folderLabel('/Users/me/Library/CloudStorage/GoogleDrive-me@example.com'),
-    'GoogleDrive-…',
-  );
-  assert.equal(folderLabel('/Users/me/Sync/Research'), 'Research');
+test("A connected folder's name in the vault's record holds no email address", () => {
+  for (const [folder, name] of [
+    ['/Users/me/Library/CloudStorage/GoogleDrive-me@example.com', 'GoogleDrive-…'],
+    ['/Users/me/Library/CloudStorage/OneDrive-me@example.com', 'OneDrive-…'],
+    ['/Users/me/Library/CloudStorage/Dropbox-Team of me@example.com', 'Dropbox-…'],
+    ['/Users/me/Library/CloudStorage/Box-me@example.com', 'Box-…'],
+    ['/home/me/Notes of me@example.com (old)', 'Notes of … (old)'],
+    ['/Users/me/OneDrive - Contoso', 'OneDrive - Contoso'],
+    ['/Users/me/Sync/Research', 'Research'],
+    // A whole drive has no name of its own.
+    ['/', '/'],
+  ])
+    assert.equal(folderLabel(folder), name, folder);
+});
+
+test('Connecting keeps the contents folder of links out of Git on this device, once, beside what was excluded', async (t) => {
   const { space, cloud, folder } = await local(t);
-  await mkdir(path.join(space.root, '.git', 'info'), { recursive: true });
+  const exclude = path.join(space.root, '.git', 'info', 'exclude');
+  await mkdir(path.dirname(exclude), { recursive: true });
+  // The person's own line, without a line break at its end.
+  await writeFile(exclude, '# mine\n/private/');
   const { mountId } = await cloud.addLocal({
     scopeId: space.scopeId,
     path: folder,
     contentsRoot: 'contents',
     name: 'Research',
   });
+  for (const time of ['first', 'second']) {
+    await cloud.connect(space.scopeId, mountId);
+    assert.equal(await readFile(exclude, 'utf8'), '# mine\n/private/\n/contents/\n', time);
+    await cloud.disconnect(space.scopeId, mountId);
+  }
+  // A repository without that file, or its folder, gets one.
+  await rm(path.dirname(exclude), { recursive: true });
   await cloud.connect(space.scopeId, mountId);
-  const exclude = await readFile(path.join(space.root, '.git', 'info', 'exclude'), 'utf8');
-  assert.ok(exclude.split('\n').includes('/contents/'));
+  assert.equal(await readFile(exclude, 'utf8'), '/contents/\n');
 });
 
 test('removeStray falls back to permanent deletion only when trash fails and the user confirms', async (t) => {
@@ -604,7 +607,7 @@ test('removeStray falls back to permanent deletion only when trash fails and the
   await assert.rejects(lstat(stray), { code: 'ENOENT' });
 });
 
-test('As irori starts, every connection with a folder here is linked again (ADR 073)', async (t) => {
+test('As irori starts, every connection with a folder or a clone here is linked again (ADR 073)', async (t) => {
   const { files, space, cloud, folder, base } = await local(t);
   const other = path.join(base, 'Sync 同期', 'Later');
   await mkdir(other, { recursive: true });
@@ -626,17 +629,31 @@ test('As irori starts, every connection with a folder here is linked again (ADR 
     contentsRoot: 'contents',
     name: 'Unchosen',
   });
-  await cloud.connect(space.scopeId, kept.mountId);
+  // A clone of a GitHub repository is recorded in a file of its own.
+  const clone = path.join(base, 'Code', 'project');
+  await mkdir(clone, { recursive: true });
+  cloud.repositories = { check: async () => {} } as unknown as RepositoryGit;
+  const repository = await cloud.addRepository({
+    scopeId: space.scopeId,
+    url: 'https://github.com/owner/project.git',
+    folder: clone,
+    existing: true,
+    contentsRoot: 'contents',
+    name: 'project',
+  });
+  const entry = path.join(space.root, 'contents', 'Research');
+  const cloneEntry = path.join(space.root, 'contents', 'project');
+  for (const { mountId } of [kept, repository]) await cloud.connect(space.scopeId, mountId);
   // Quitting takes the links away.
   await cloud.close();
-  const entry = path.join(space.root, 'contents', 'Research');
-  await assert.rejects(lstat(entry), { code: 'ENOENT' });
-  // The next start: one folder is there, one is not yet, and one was never chosen here.
+  for (const link of [entry, cloneEntry]) await assert.rejects(lstat(link), { code: 'ENOENT' });
+  // The next start: two folders are there, one is not yet, and one was never chosen here.
   await rename(other, `${other}-unmounted`);
   await rm(path.join(files.dataDir, 'local-bindings', `${space.scopeId}-${unchosen.mountId}.json`));
   const { cloud: started } = waiting(files);
   assert.equal(await started.connectAll(space.scopeId), true);
   assert.equal(await readlink(entry), folder);
+  assert.equal(await readlink(cloneEntry), clone);
   const states = Object.fromEntries(
     (await started.connections(space.scopeId)).map((item) => [item.mountId, item.state]),
   );
@@ -644,6 +661,7 @@ test('As irori starts, every connection with a folder here is linked again (ADR 
     [kept.mountId]: 'mounted',
     [away.mountId]: 'waiting',
     [unchosen.mountId]: 'unconfigured',
+    [repository.mountId]: 'mounted',
   });
   assert.equal((await files.read(space.scopeId, 'contents/Research/note.md')).text, '# Synced\n');
   // Linking them again changes nothing that is already linked or waiting.

@@ -157,13 +157,10 @@ test('Conversations kept before ADR 017 become conversations once, with their ev
   assert.equal((await conversationMetas(dataDir)).length, 3);
 });
 
-test('Without old records the migration only leaves its mark and makes no device id', async (t) => {
+test('A first start, with no records of before ADR 017, goes through and is not looked at again', async (t) => {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'irori migration empty '));
   t.after(() => rm(dataDir, { recursive: true, force: true }));
-  const result = await migrateConversations(dataDir, {
-    deviceId: () => Promise.reject(Error('not needed')),
-    spaceName: () => undefined,
-  });
-  assert.deepEqual(result, { migrated: 0, skipped: [] });
-  assert.deepEqual((await readdir(dataDir)).sort(), ['conversations-migrated.json']);
+  const options = { deviceId: async () => randomUUID(), spaceName: () => undefined };
+  assert.deepEqual(await migrateConversations(dataDir, options), { migrated: 0, skipped: [] });
+  assert.deepEqual(await readdir(dataDir), ['conversations-migrated.json']);
 });

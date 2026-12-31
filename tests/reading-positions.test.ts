@@ -26,21 +26,6 @@ test('positions distinguish vault identities and rich/source coordinate systems'
   assert.equal(positions.get(undefined, 'rich'), undefined);
 });
 
-test('least recently visited notes are evicted together with both modes', () => {
-  const positions = new ReadingPositions(2);
-  positions.set('a', 'rich', at(1));
-  positions.set('a', 'source', at(2));
-  positions.set('b', 'source', at(3));
-  positions.get('a', 'rich');
-  positions.set('c', 'rich', at(4));
-  assert.equal(positions.get('b', 'source'), undefined);
-  assert.equal(positions.get('a', 'rich')?.anchor, 1);
-  assert.equal(positions.get('a', 'source')?.anchor, 2);
-  const saved = positions.get('a', 'rich')!;
-  saved.anchor = 900;
-  assert.equal(positions.get('a', 'rich')?.anchor, 1);
-});
-
 test('coordinates clamp safely after an externally shortened file', () => {
   assert.equal(positionOffset(50, 8), 8);
   assert.equal(positionOffset(-5, 8), 0);

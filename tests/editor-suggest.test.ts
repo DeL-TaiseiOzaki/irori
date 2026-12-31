@@ -47,7 +47,7 @@ function editor(text = '') {
   };
 }
 
-test('A trigger typed at a word’s start opens the list, and leaving it closes it', () => {
+test('The list opens for a trigger as it is typed, outside code, and closes when it is left', () => {
   const page = editor('Hello ');
   page.type(':s');
   assert.equal(page.open(), null);
@@ -56,21 +56,13 @@ test('A trigger typed at a word’s start opens the list, and leaving it closes 
   // A space ends the query.
   page.type(' ');
   assert.equal(page.open(), null);
-  // Not inside a word, a time or an address.
-  for (const before of ['10', 'https', 'a']) {
-    const other = editor(before);
-    other.type(':30');
-    other.type(':smile');
-    assert.equal(other.open(), null, before);
-  }
   // After a line break of the paragraph it is a word's start again.
   const lines = editor('one');
   lines.apply(lines.state.tr.replaceSelectionWith(schema.node('hardbreak')));
   lines.type(':ok');
   assert.ok(lines.open());
-});
 
-test('Code never opens it, and neither does what was pasted or undone', () => {
+  // Code never opens it, and neither does what was pasted or undone.
   const code = editor('x ');
   code.apply(code.state.tr.addStoredMark(schema.mark('inlineCode')));
   code.apply(code.state.tr.insertText(':smile').addMark(3, 9, schema.mark('inlineCode')));

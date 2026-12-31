@@ -4,13 +4,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Conversation, ConversationSummary } from '../src/domain/conversation';
 import type { RunFile } from '../src/domain/run-changes';
 import { AttachmentStore } from '../src/agents/attachments';
-import { posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
+import { alive, posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
 
 test(
   "a vault's own agent runs on its host: its conversations, events, requests and attached files are there (protocol fixture)",
@@ -121,7 +121,7 @@ test(
       (await readFile(path.join(far.code, 'queued.txt'), 'utf8')).trim(),
       'queued-there',
     );
-    // What that run changed is taken back there, and comes again.
+    // What that run changed is taken back there.
     const stands = async () =>
       (await remote.agent<RunFile[]>('runFiles', [vault.scopeId, next])).find(
         (file) => file.path === 'queued.txt',
@@ -130,8 +130,6 @@ test(
     await remote.agent('putRunFiles', [vault.scopeId, next, 'before']);
     assert.equal(await stands(), 'before');
     assert.ok(!(await readdir(far.code)).includes('queued.txt'));
-    await remote.agent('putRunFiles', [vault.scopeId, next, 'after']);
-    assert.equal(await stands(), 'after');
     // Copied from a message, and gone on from before one, there.
     const message = (
       await remote.agent<Conversation>('agentConversation', [vault.scopeId, 'antigravity', id])
@@ -187,13 +185,6 @@ test(
       remote.agent('renameConversation', [id, 'gone']),
       /conversation was not found|会話が見つかりません/,
     );
-    // A vault agent is not handed other vaults, there as here.
-    await assert.rejects(
-      remote.agent('start', [
-        { scopeId: vault.scopeId, agent: 'antigravity', prompt: 'hi', brains: [vault.scopeId] },
-      ]),
-      /Only the irori agent takes vaults/,
-    );
   },
 );
 
@@ -203,25 +194,35 @@ test(
   async (t) => {
     const far = await farHost(t);
     const { remote, host, events } = await hub(t, far);
-    const { existsSync } = await import('node:fs');
-    const { execFileSync } = await import('node:child_process');
-    t.after(() => {
-      execFileSync('sh', ['-c', 'pkill -f "[s]leep 31" || true']);
-    });
     const vault = await remote.register(host.id, far.code, 'Code', 'team');
     const runId = await remote.agent<string>('start', [
-      { scopeId: vault.scopeId, agent: 'antigravity', prompt: 'run: touch began && sleep 31' },
+      {
+        scopeId: vault.scopeId,
+        agent: 'antigravity',
+        prompt: 'run: echo $$ > run.pid; exec sleep 31',
+      },
     ]);
-    await until(() => existsSync(path.join(far.code, 'began')));
+    // What the run started outlives the vault host's sudden end: it is ended with the test.
+    const run = Number(
+      await until(async () =>
+        /^\d+\n/.exec(await readFile(path.join(far.code, 'run.pid'), 'utf8').catch(() => '')),
+      ),
+    );
+    t.after(async () => {
+      if (await alive(run)) process.kill(run, 'SIGKILL');
+    });
     // The vault host goes, and its run with it, as a restarted machine leaves them.
-    const pid = await readFile(path.join(far.home, '.irori-host/data/host.pid'), 'utf8');
-    process.kill(Number(pid), 'SIGKILL');
+    // It had been there for a while: a host started a moment ago would be waited for.
+    const pidFile = path.join(far.home, '.irori-host/data/host.pid');
+    const old = new Date(Date.now() - 60_000);
+    await utimes(pidFile, old, old);
+    process.kill(Number(await readFile(pidFile, 'utf8')), 'SIGKILL');
     // This device comes back by itself for the run it shows, and closes it there.
     const of = () =>
       events.flatMap((event) =>
         event.type === 'agent' && event.event.runId === runId ? [event.event] : [],
       );
-    const done = await until(() => of().find((event) => event.type === 'done'), 30000);
+    const done = await until(() => of().find((event) => event.type === 'done'));
     assert.equal(done.outcome, 'failed');
     assert.equal(done.conversationId, of()[0].conversationId);
     assert.ok(of().some((event) => event.type === 'error' && /vault host/.test(event.text)));

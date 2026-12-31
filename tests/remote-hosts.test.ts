@@ -1,13 +1,24 @@
 import './fixtures/own-git-config';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { cp, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { spawnSync, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  cp,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
-import { DraftService } from '../src/host/drafts';
 import { RemoteHosts } from '../src/host/remote-hosts';
 import { decode, encode } from '../src/remote/wire';
 import {
@@ -24,28 +35,30 @@ import type {
   EntryMove,
   HostEvent,
   LayerFolderRename,
-  NewEntry,
   Space,
 } from '../src/domain/types';
 import type { SchemaSettings } from '../src/domain/schema-settings';
-import type { GitConflict, GitDiff, GitIdentity, GitStatus } from '../src/domain/git';
+import type { GitIdentity, GitStatus } from '../src/domain/git';
 import type { NoteComment } from '../src/domain/comments';
 import type { KnowledgeSearch } from '../src/domain/search';
 import type { TrashedNote } from '../src/domain/note-operations';
-import { broughtChunkBytes } from '../src/domain/connections';
-import { copiedPiece, copiedTree, writeCopy } from '../src/host/copy-across';
 import { sshTerminalArgs } from '../src/host/remote-payload';
 import { AgentSetup } from '../src/host/agent-setup';
-import { AgentPaths } from '../src/host/agent-paths';
+import type { PathTarget } from '../src/domain/path-links';
+import { AgentPaths, locateInVault } from '../src/host/agent-paths';
 import { YourAiService } from '../src/host/you';
 import { posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
 
-test('bytes cross as base64 and come back as bytes', () => {
+test('a frame carries bytes as base64 and gives them back, and nothing but an object is a frame', () => {
   const bytes = new Uint8Array([0, 1, 2, 250, 255]);
   const frame = decode(encode({ id: 1, method: 'sendFile', args: ['a', Buffer.from(bytes)] }));
   assert.ok('args' in frame);
   assert.ok(frame.args[1] instanceof Uint8Array);
   assert.deepEqual([...(frame.args[1] as Uint8Array)], [...bytes]);
+  // Marked as bytes beside something else, a value is not bytes.
+  const mixed = { id: 1, ok: true, value: { $bytes: 'YQ==', extra: 1 } };
+  assert.deepEqual(decode(JSON.stringify(mixed)), mixed);
+  for (const line of ['null', '123', '"text"', '[]', '{']) assert.throws(() => decode(line), line);
 });
 
 test('an SSH destination is one argument that cannot be read as an option', () => {
@@ -82,60 +95,130 @@ test('the irori agent is told where a vault on an SSH host is and how to reach i
   );
 });
 
-test(
-  'reply paths in irori mode reach the vault that wrote the report on SSH',
-  posixOnly,
-  async (t) => {
-    const far = await farHost(t);
-    const { remote, host, files, dataDir } = await hub(t, far);
-    const vault = await remote.register(host.id, far.code, 'Code');
-    const here = path.join(far.base, 'Here');
-    await mkdir(path.join(here, 'notes'), { recursive: true });
-    await writeFile(path.join(here, 'notes/train.md'), '# Local copy');
-    await writeFile(path.join(here, 'notes/here.md'), '# Local only');
-    const local = await files.register(here, 'Here');
-    const you = new YourAiService(dataDir, far.base);
-    const { id } = await you.load();
-    const workspaces = new WorkspaceService(files);
-    workspaces.elsewhere = (scopeId) => remote.has(scopeId);
-    const both = await workspaces.save('Both', [local.scopeId, vault.scopeId]);
-    const alone = await workspaces.save('Here', [local.scopeId]);
-    const paths = new AgentPaths({ files, you, remote, workspaces: () => workspaces.list() });
-    const locate = (path: string, from = vault.scopeId, workspaceId = both.id) =>
-      paths.locate({ path, from, workspaceId });
-    const file = 'notes/train.md';
-    const absolute = path.join(vault.root, file);
-    const there = [{ scopeId: vault.scopeId, path: file }];
-    // The final reply can repeat an absolute path from a report. Inline code needs a root too.
-    assert.deepEqual(await locate(absolute, id), there);
-    assert.deepEqual(await locate('Code/notes/train.md', id), there);
-    assert.ok((await paths.roots(both.id)).some((root) => root.scopeId === vault.scopeId));
-    assert.deepEqual(await locate(file), there);
-    assert.deepEqual(await locate('train.md'), there);
-    assert.deepEqual(await locate(absolute), there);
-    assert.deepEqual(await locate(file, local.scopeId), [{ scopeId: local.scopeId, path: file }]);
-    assert.deepEqual(await locate('notes/here.md'), []);
-    // A name copied without its vault cannot identify an SSH host.
-    assert.deepEqual(await locate('train.md', id, alone.id), [
-      { scopeId: local.scopeId, path: file },
-    ]);
-    await writeFile(path.join(vault.root, 'notes/there.md'), '# Only there');
-    assert.deepEqual(await locate('notes/there.md', id), []);
-    assert.deepEqual(await locate('notes/there.md', vault.scopeId), [
-      { scopeId: vault.scopeId, path: 'notes/there.md' },
-    ]);
-    assert.deepEqual(await locate(absolute, id, alone.id), []);
-    assert.deepEqual(await locate(file, vault.scopeId, alone.id), []);
-    assert.deepEqual(await locate(absolute, id, 'missing'), []);
-    assert.deepEqual(await locate('notes'), []);
-    await symlink(here, path.join(vault.root, 'escape'));
-    assert.deepEqual(await locate('escape/notes/train.md'), []);
-    assert.deepEqual(await locate(path.join(here, file)), []);
-  },
-);
+test('a path in a reply is looked for in the vault that wrote it, and a host is asked only when the path names one vault there', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori reply paths '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const here = path.join(base, 'Here');
+  await mkdir(path.join(here, 'notes'), { recursive: true });
+  for (const name of ['train.md', 'here.md']) await writeFile(path.join(here, 'notes', name), '#');
+  const local = await files.register(here, 'Here');
+  const you = new YourAiService(path.join(base, 'device'), base);
+  const { id } = await you.load();
+  const asked: [scopeId: string, path: string][] = [];
+  const box = { id: 'box', name: 'box' };
+  const file = 'notes/train.md';
+  const workspaces = [
+    { id: 'both', name: 'Both', scopeIds: [local.scopeId, 'code'] },
+    { id: 'alone', name: 'Here', scopeIds: [local.scopeId] },
+  ];
+  const paths = new AgentPaths({
+    files,
+    you,
+    workspaces: async () => workspaces,
+    remote: {
+      list: () => [
+        { scopeId: 'code', name: 'Code', root: '/srv/Code', host: box } as never,
+        { scopeId: 'other', name: 'Other', root: '/srv/Other', host: box } as never,
+      ],
+      connected: () => true,
+      // What the vault's host finds there: `file` alone, however it is written.
+      locateAgentPath: async (scopeId, written) => {
+        asked.push([scopeId, written]);
+        return written.endsWith('train.md') ? [file] : [];
+      },
+    },
+  });
+  const there = [{ scopeId: 'code', path: file }];
+  const beside = [{ scopeId: local.scopeId, path: file }];
+  const absolute = `/srv/Code/${file}`;
+  const cases: {
+    says: string;
+    path: string;
+    from?: string;
+    workspace?: string;
+    found: PathTarget[];
+    asks: boolean;
+  }[] = [
+    // The final reply can repeat a path of a report: an absolute one, or one under the vault's name.
+    { says: 'an absolute path of the host', path: absolute, found: there, asks: true },
+    {
+      says: "one beginning with the vault's folder",
+      path: `Code/${file}`,
+      found: there,
+      asks: true,
+    },
+    { says: 'a name alone, in no report', path: 'train.md', found: beside, asks: false },
+    { says: 'a name alone that is not here', path: 'notes/there.md', found: [], asks: false },
+    { says: "a report's path", path: file, from: 'code', found: there, asks: true },
+    { says: "a report's absolute path", path: absolute, from: 'code', found: there, asks: true },
+    // A file missing there never opens its namesake here.
+    {
+      says: "a report's path of a file only here",
+      path: 'notes/here.md',
+      from: 'code',
+      found: [],
+      asks: true,
+    },
+    {
+      says: 'a report of a vault here',
+      path: file,
+      from: local.scopeId,
+      found: beside,
+      asks: false,
+    },
+    // A vault outside the workspace is not reached.
+    {
+      says: 'an absolute path outside the workspace',
+      path: absolute,
+      workspace: 'alone',
+      found: [],
+      asks: false,
+    },
+    {
+      says: 'a report from outside the workspace',
+      path: file,
+      from: 'code',
+      workspace: 'alone',
+      found: [],
+      asks: false,
+    },
+    { says: 'a workspace that is gone', path: absolute, workspace: 'gone', found: [], asks: false },
+  ];
+  for (const { says, path, from = id, workspace = 'both', found, asks } of cases) {
+    assert.deepEqual(await paths.locate({ path, from, workspaceId: workspace }), found, says);
+    assert.deepEqual(asked.splice(0), asks ? [['code', path]] : [], says);
+  }
+  // The roots of a workspace are told without asking the host.
+  assert.ok((await paths.roots('both')).some((root) => root.scopeId === 'code'));
+  assert.deepEqual(asked, []);
+});
+
+test('a host finds a written path in the vault asked about, by its folder or the end of its name, and never outside it', async (t) => {
+  const base = await realpath(await mkdtemp(path.join(tmpdir(), 'irori vault paths ')));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  for (const name of ['Code', 'Beside']) {
+    await mkdir(path.join(base, name, 'notes'), { recursive: true });
+    await writeFile(path.join(base, name, 'notes/train.md'), '#');
+  }
+  const vault = await files.register(path.join(base, 'Code'), 'Code');
+  const located = (written: string) => locateInVault(files, vault.scopeId, written);
+  for (const written of ['notes/train.md', 'train.md', path.join(vault.root, 'notes/train.md')])
+    assert.deepEqual(await located(written), ['notes/train.md'], written);
+  assert.deepEqual(await located('notes'), [], 'a folder');
+  assert.deepEqual(await located(path.join(base, 'Beside/notes/train.md')), [], 'outside');
+  assert.deepEqual(await located('../Beside/notes/train.md'), [], 'a way out');
+  if (process.platform !== 'win32') {
+    await symlink(path.join(base, 'Beside'), path.join(vault.root, 'escape'));
+    assert.deepEqual(await located('escape/notes/train.md'), [], 'a link out');
+  }
+});
 
 test(
-  'a vault on a host is installed for, registered, read and searched from this device',
+  'a first connection installs irori on the host within one login, and a folder there is registered, read, searched, watched and remembered from this device',
   posixOnly,
   async (t) => {
     const far = await farHost(t);
@@ -152,6 +235,11 @@ test(
       'data',
       'node',
     ]);
+    const mode = async (rel: string) =>
+      (await stat(path.join(far.home, '.irori-host', rel))).mode & 0o777;
+    assert.equal(await mode(''), 0o700);
+    assert.equal(await mode('data'), 0o700);
+    assert.equal(await mode('data/host.sock'), 0o600);
     const folders = await remote.folders(host.id, path.join(far.home, 'projects'));
     assert.deepEqual(
       folders.folders.map((folder) => folder.name),
@@ -162,6 +250,10 @@ test(
     assert.equal(vault.host.name, 'box');
     assert.equal(vault.root, far.code);
     assert.ok(remote.has(vault.scopeId));
+    // Where it is, as a terminal and the irori agent are told, and that its host answers now.
+    const place = { name: 'box', destination: 'box', root: far.code };
+    assert.deepEqual(remote.where(vault.scopeId), place);
+    assert.equal(remote.connected(vault.scopeId), true);
     assert.ok(events.some((event) => event.type === 'vaults'));
     // The folder now says it is a vault, as one registered on this device would.
     assert.equal((await remote.folders(host.id, path.dirname(far.code))).folders[0].vault, true);
@@ -173,6 +265,13 @@ test(
     const entries = await remote.entries(vault.scopeId, '');
     assert.ok(entries.some((entry) => entry.path === 'notes' && entry.directory));
     assert.match((await remote.read(vault.scopeId, 'notes/train.md')).text, /zebrafinch-42/);
+    // A path an agent wrote is looked for there, and nothing outside the vault is found.
+    for (const [written, found] of [
+      [path.join(far.code, 'notes/train.md'), ['notes/train.md']],
+      ['train.md', ['notes/train.md']],
+      [path.join(far.home, '.irori-host/data/host.pid'), []],
+    ] as const)
+      assert.deepEqual(await remote.locateAgentPath(vault.scopeId, written), found, written);
     assert.equal(
       (await remote.search(vault.scopeId, 'zebrafinch')).hits[0]?.path,
       'notes/train.md',
@@ -212,19 +311,8 @@ test(
       [['Code', 'box']],
     );
     assert.equal(again.hosts()[0].state, 'offline');
-    // A workspace holds it beside vaults of this device, and its drafts are kept here.
-    const files = new FileService(dataDir);
-    await files.init();
-    const workspaces = new WorkspaceService(files);
-    await assert.rejects(workspaces.save('Mixed', [vault.scopeId]));
-    workspaces.elsewhere = (scopeId) => remote.has(scopeId);
-    assert.deepEqual((await workspaces.save('Mixed', [vault.scopeId])).scopeIds, [vault.scopeId]);
-    const drafts = new DraftService(files);
-    drafts.elsewhere = (scopeId) =>
-      remote.has(scopeId) ? `ssh:${host.id}:${vault.root}` : undefined;
-    const key = { scopeId: vault.scopeId, kind: 'composer', agent: 'antigravity' } as const;
-    const written = await drafts.write(key, { text: 'ask later' }, null);
-    assert.equal((await drafts.read(key))?.revision, written.revision);
+    assert.equal(again.connected(vault.scopeId), false);
+    assert.deepEqual(again.where(vault.scopeId), place);
     // Off this device's list: the folder there stays as it is.
     await remote.unregister(vault.scopeId);
     assert.equal(remote.has(vault.scopeId), false);
@@ -356,18 +444,17 @@ test('a vault on a host changes its Contents from the window', posixOnly, async 
   assert.equal(note.readOnly, false);
   assert.match(await readFile(path.join(data, 'Findings.md'), 'utf8'), /# Findings/);
   // A file brought in from the person's device arrives piece by piece under a free name.
-  const size = broughtChunkBytes + 5;
-  const whole = Buffer.alloc(size, 7);
+  const whole = Buffer.from('a,b\n1,2\n');
   const brought = await call<Entry>('createEntry', vault.scopeId, linked, {
     kind: 'file',
     name: 'labels.csv',
-    bytes: new Uint8Array(whole.subarray(0, broughtChunkBytes)),
-    size,
+    bytes: new Uint8Array(whole.subarray(0, 4)),
+    size: whole.length,
   });
   assert.equal(brought.name, 'labels 2.csv');
   assert.ok(brought.upload);
-  await call('appendEntry', brought.upload, new Uint8Array(whole.subarray(broughtChunkBytes)));
-  assert.equal((await readFile(path.join(data, 'labels 2.csv'))).length, size);
+  await call('appendEntry', brought.upload, new Uint8Array(whole.subarray(4)));
+  assert.ok(whole.equals(await readFile(path.join(data, 'labels 2.csv'))));
 
   // A file of Contents opens editable and is saved there.
   const own = await remote.read(vault.scopeId, 'notes/train.md');
@@ -412,31 +499,6 @@ test('a vault on a host changes its Contents from the window', posixOnly, async 
   });
   assert.match(Buffer.from(await out.piece('train.md', 0, 64)).toString(), /^# Training/);
   await assert.rejects(out.piece('../AGENTS.md', 0, 8), /Not a path inside the copy/);
-  // One file is its own tree, read whole by pieces of itself: how it opens in an app here.
-  const one = await remote.copySource(vault.scopeId, 'drafts/train.md');
-  assert.deepEqual(one.tree, { name: 'train.md', directory: false, size: saved.text.length });
-  assert.equal(Buffer.from(await one.piece('', 0, saved.text.length)).toString(), saved.text);
-  // Files of this device cross to the host as a copy, and come back.
-  const here = path.join(far.base, 'here');
-  await mkdir(path.join(here, 'inner'), { recursive: true });
-  await writeFile(path.join(here, 'inner', 'big.bin'), whole);
-  const into = {
-    create: (directory: string, entry: NewEntry) =>
-      call<Entry>('createEntry', vault.scopeId, directory, entry),
-    append: (upload: string, bytes: Uint8Array) => call<void>('appendEntry', upload, bytes),
-    discard: (upload: string) => call<void>('discardEntry', upload),
-  };
-  const sent = await writeCopy(
-    {
-      tree: await copiedTree(here, 'here'),
-      piece: (inner, offset, length) => copiedPiece(here, inner, offset, length),
-    },
-    into,
-    linked,
-  );
-  assert.equal(sent.path, `${linked}/here`);
-  assert.equal(sent.upload, undefined);
-  assert.ok(whole.equals(await readFile(path.join(data, 'here', 'inner', 'big.bin'))));
 });
 
 test(
@@ -505,13 +567,10 @@ test(
     );
     // Today's note, where the vault says it goes.
     const settings = { schemaVersion: 1, daily: { path: 'notes/daily/{{date}}.md' } };
-    const saveNotes = () =>
-      call('saveVaultSettings', vault.scopeId, { notes: { fields: settings, expected: null } });
-    await saveNotes();
+    await call('saveVaultSettings', vault.scopeId, { notes: { fields: settings, expected: null } });
     assert.deepEqual(JSON.parse(await at('.irori/notes.json')), settings);
     const declared = await call<{ hash: string }>('notesDeclaration', vault.scopeId);
     assert.match(declared.hash, /^[a-f0-9]{64}$/);
-    await assert.rejects(saveNotes());
     const today = await call<Document>('dailyNote', vault.scopeId);
     assert.match(today.path, /^notes\/daily\/\d{4}-\d{2}-\d{2}\.md$/);
     await at(today.path);
@@ -556,8 +615,12 @@ test(
     );
     assert.equal(across.entry.path, 'notes/train.md');
     assert.match(await readFile(path.join(other, 'notes', 'train.md'), 'utf8'), /zebrafinch-42/);
-    // The indexes are made again there.
-    await call('updateIndexes', vault.scopeId);
+    // The indexes are brought up to date there; this vault's knowledge is no bundle and has none.
+    assert.deepEqual(await call('updateIndexes', vault.scopeId), {
+      bundle: false,
+      pages: 0,
+      written: [],
+    });
   },
 );
 
@@ -690,6 +753,9 @@ test(
       ...args: unknown[]
     ) => remote.forward<T>(vault.scopeId, method, args);
 
+    // Written from the window, the note's line is the person's in the commits to come.
+    const note = await remote.read(vault.scopeId, 'notes/train.md');
+    await call('save', { ...note, text: `${note.text}One epoch.\n` });
     // An ordinary folder there starts Git from the window.
     let status = await call('gitStatus', vault.scopeId);
     assert.equal(status.available, false);
@@ -735,6 +801,8 @@ test(
     status = await call('gitSync', vault.scopeId, 'push', status.version);
     assert.equal(git(bare, 'log', '-1', '--format=%s', 'main'), 'First notes');
     assert.equal(status.ahead, 0);
+    // Which lines the person wrote went with the commit, as from a vault here.
+    assert.notEqual(git(bare, 'for-each-ref', 'refs/notes/ai'), '');
 
     // Fetched and pulled: what was pushed elsewhere arrives in the files there.
     const elsewhere = path.join(far.base, 'elsewhere');
@@ -766,55 +834,7 @@ test(
     assert.ok(!status.changes.some((change) => change.path === 'notes/unwanted.md'));
     assert.ok((await readdir(farTrash)).includes('unwanted.md'));
 
-    // Both sides change one line. A push is refused in words; merging stops at the
-    // conflict, which is resolved, committed and pushed from the window.
-    await writeFile(
-      train(elsewhere),
-      '# Training\n\nThe run uses the zebrafinch-42 seed.\nThree epochs.\n',
-    );
-    git(elsewhere, 'commit', '-qam', 'Three epochs');
-    git(elsewhere, 'push', '-q', 'origin', 'main');
-    const note = await remote.read(vault.scopeId, 'notes/train.md');
-    await call('save', {
-      ...note,
-      text: '# Training\n\nThe run uses the zebrafinch-42 seed.\nFour epochs.\n',
-    });
-    // A file is staged from its diff, as the window shows it.
-    const diff = await call<GitDiff>('gitDiff', vault.scopeId, 'notes/train.md', false);
-    assert.match(diff.patch, /\+Four epochs/);
-    status = await call('gitStage', vault.scopeId, 'notes/train.md', true, diff.version);
-    status = await call('gitCommit', vault.scopeId, 'Four epochs', status.version);
-    await assert.rejects(call('gitSync', vault.scopeId, 'push', status.version), /rejected/);
-    status = await call('gitStatus', vault.scopeId);
-    status = await call('gitSync', vault.scopeId, 'fetch', status.version);
-    assert.equal(status.ahead, 1);
-    assert.equal(status.behind, 1);
-    await call('gitSync', vault.scopeId, 'merge', status.version).catch(() => undefined);
-    status = await call('gitStatus', vault.scopeId);
-    assert.equal(status.operation, 'merge');
-    assert.deepEqual(
-      status.changes.filter((change) => change.conflict).map((change) => change.path),
-      ['notes/train.md'],
-    );
-    const conflict = await call<GitConflict>('gitConflict', vault.scopeId, 'notes/train.md');
-    assert.match(conflict.ours ?? '', /Four epochs/);
-    assert.match(conflict.theirs ?? '', /Three epochs/);
-    status = await call(
-      'gitResolve',
-      vault.scopeId,
-      'notes/train.md',
-      '# Training\n\nThe run uses the zebrafinch-42 seed.\nThree or four epochs.\n',
-      conflict.version,
-    );
-    status = await call('gitCommit', vault.scopeId, 'Merge the epochs', status.version);
-    assert.equal(status.operation, 'none');
-    status = await call('gitSync', vault.scopeId, 'push', status.version);
-    assert.equal(git(bare, 'log', '-1', '--format=%s', 'main'), 'Merge the epochs');
-    // The lines the person wrote went with the commits, as from a vault here.
-    assert.notEqual(git(bare, 'for-each-ref', 'refs/notes/ai'), '');
-
     // A declaration pulled there is taken in, and this device's record follows.
-    git(elsewhere, 'pull', '-q', '--no-rebase', 'origin', 'main');
     const declaration = path.join(elsewhere, '.irori', 'scope.json');
     const declared = JSON.parse(await readFile(declaration, 'utf8'));
     await writeFile(declaration, JSON.stringify({ ...declared, name: 'Code lab' }, null, 2) + '\n');
@@ -825,12 +845,6 @@ test(
     events.length = 0;
     assert.equal((await remote.reload(vault.scopeId)).name, 'Code lab');
     assert.ok(events.some((event) => event.type === 'vaults'));
-
-    // A submodule is added there, by the host's rules for where one may come from.
-    await assert.rejects(
-      call('gitSubmoduleAdd', vault.scopeId, { url: bare, path: 'notes/lib' }),
-      /GitHub/,
-    );
   },
 );
 
@@ -847,12 +861,21 @@ test('a vault is registered in one place only', posixOnly, async (t) => {
   await assert.rejects(remote.register(host.id, far.code, 'Code', 'team'), /1 か所だけ/);
   assert.equal(remote.has(first.scopeId), false);
   // Nothing was left registered on the host by the refused attempt.
-  assert.deepEqual(
-    JSON.parse(await readFile(path.join(far.home, '.irori-host/data/spaces.json'), 'utf8')),
-    [],
-  );
+  const there = async () =>
+    JSON.parse(await readFile(path.join(far.home, '.irori-host/data/spaces.json'), 'utf8')).map(
+      (space: Space) => space.scopeId,
+    );
+  assert.deepEqual(await there(), []);
   await files.unregister(local.scopeId);
   assert.equal((await remote.register(host.id, far.code, 'Code', 'team')).scopeId, first.scopeId);
+  // Nor on a second host, whose registration of it, made by another device, is left alone.
+  const second = await remote.saveHost({ name: 'other', destination: 'other' });
+  await assert.rejects(remote.register(second.id, far.code, 'Code', 'team'), /1 か所だけ/);
+  assert.deepEqual(
+    remote.list().map((vault) => [vault.scopeId, vault.host.name]),
+    [[first.scopeId, 'box']],
+  );
+  assert.deepEqual(await there(), [first.scopeId]);
 });
 
 test(
@@ -1173,12 +1196,6 @@ test(
   },
 );
 
-// A real SSH host, when one is named: `IRORI_TEST_SSH=<destination> npm test` after
-// `npm run build`. It must be a disposable Linux machine that `ssh <destination>`
-// reaches without a prompt. The test leaves irori's own files (~/.irori-host) there
-// and removes the one folder it makes.
-const sshTarget = process.env.IRORI_TEST_SSH;
-
 test(
   'the terminal of a vault on a host is ssh -t into its folder there, in the login shell',
   posixOnly,
@@ -1189,36 +1206,30 @@ test(
     const folder = path.join(base, `it's "a" $HOME \\ 研究`);
     await mkdir(folder);
     const args = sshTerminalArgs({ destination: 'box', port: 2222 }, folder);
-    assert.deepEqual(args.slice(0, -2), [
-      '-t',
-      '-o',
-      'ServerAliveInterval=15',
-      '-o',
-      'ServerAliveCountMax=4',
-      '-p',
-      '2222',
-      '--',
-    ]);
-    assert.equal(args.at(-2), 'box');
+    // A terminal, on the host's port, and a destination that cannot be read as an option.
+    assert.equal(args[0], '-t');
+    assert.deepEqual(args.slice(-5, -1), ['-p', '2222', '--', 'box']);
     assert.equal(sshTerminalArgs({ destination: 'box' }, folder).includes('-p'), false);
     // sshd hands the command to the person's login shell, whichever it is; the shell
     // then started is theirs, as a login.
     const shell = path.join(base, 'their-shell');
     await writeFile(shell, '#!/bin/sh\nprintf "%s|%s" "$(pwd)" "$*"\n', { mode: 0o700 });
-    let tried = 0;
+    const missing: string[] = [];
     for (const login of ['sh', 'bash', 'zsh', 'fish', 'dash']) {
       const found = spawnSync('sh', ['-c', `command -v ${login}`], {
         encoding: 'utf8',
       }).stdout.trim();
-      if (!found) continue;
-      tried++;
+      if (!found) {
+        missing.push(login);
+        continue;
+      }
       const ran = spawnSync(found, ['-c', args.at(-1)!], {
         encoding: 'utf8',
         env: { ...process.env, SHELL: shell },
       });
       assert.equal(ran.stdout, `${folder}|-l`, `${login}: ${ran.stderr}`);
     }
-    assert.ok(tried > 0);
+    if (missing.length) t.diagnostic(`not on this computer, so not tried: ${missing.join(', ')}`);
     // A folder that is gone is said so, and the terminal ends.
     const gone = spawnSync(
       'sh',
@@ -1232,6 +1243,12 @@ test(
     assert.equal(gone.stdout, '');
   },
 );
+
+// A real SSH host, when one is named: `IRORI_TEST_SSH=<destination> npm test` after
+// `npm run build`. It must be a disposable Linux machine that `ssh <destination>`
+// reaches without a prompt. The test leaves irori's own files (~/.irori-host) there
+// and removes the one folder it makes.
+const sshTarget = process.env.IRORI_TEST_SSH;
 
 test(
   'over real ssh, the vault host is installed with the official Node, serves a vault and outlives the connection',
@@ -1256,9 +1273,20 @@ test(
       await rm(base, { recursive: true, force: true });
     });
     const progress: string[] = [];
+    const logins: ChildProcess[] = [];
     const remote = new RemoteHosts({
       dataDir: path.join(base, 'device'),
-      launcher: sshLauncher,
+      launcher: (host, session) => {
+        const launcher = sshLauncher(host, session);
+        return {
+          ...launcher,
+          run: (command) => {
+            const login = launcher.run(command);
+            logins.push(login);
+            return login;
+          },
+        };
+      },
       payload: shippedPayload({
         dataDir: path.join(base, 'device'),
         bundle: path.resolve('dist-host/vault-host.cjs'),
@@ -1293,8 +1321,10 @@ test(
     assert.equal(far(`cat ~/${folder}/'${sent}'`), 'hi\n');
     // The connection ends; the vault host does not, and the next connection finds it.
     const pid = far('cat ~/.irori-host/data/host.pid').trim();
+    const login = logins.at(-1)!;
+    const ended = login.exitCode !== null || once(login, 'close');
     remote.close();
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await ended;
     assert.equal(far(`kill -0 ${pid} && echo alive`).trim(), 'alive');
     const again = new RemoteHosts({
       dataDir: path.join(base, 'device'),

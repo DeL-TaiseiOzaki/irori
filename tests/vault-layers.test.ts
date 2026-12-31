@@ -5,7 +5,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { renameLayerFolder } from '../src/host/layer-folders';
-import { classify, isPropertyPage } from '../src/domain/scopes';
+import { classify, isPropertyPage, ownContents } from '../src/domain/scopes';
 import {
   agentWord,
   declaredLayers,
@@ -15,7 +15,6 @@ import {
   vaultLayers,
 } from '../src/domain/layers';
 import { hostArguments } from '../src/domain/host-requests';
-import { parseIroriCommand } from '../src/domain/irori-command';
 import { vaultIntro } from '../prompts';
 import { brainsCommandPreamble } from '../prompts/irori-agent';
 import { connectedFixture, connectionName } from './fixtures/cloud';
@@ -67,29 +66,44 @@ test('A vault is a Vault, a Container or a Corpus by its layers', () => {
   assert.equal(agentWord({ layers: ['Knowledge_Base'] }), 'corpus agent');
 });
 
-test('A vault’s own files are Knowledge, else Contents, else Schema; a contents folder stays Contents', () => {
-  const full = { contents: ['contents'] };
-  const workspace = { contents: ['contents'], layers: ['contents' as const] };
-  const notes = { contents: ['contents'], layers: ['Knowledge_Base' as const] };
-  assert.equal(classify(full, 'docs/plan.md'), 'Knowledge_Base');
-  // A workspace for code: its own files are Contents (ADR 071).
-  assert.equal(classify(workspace, 'docs/plan.md'), 'contents');
-  assert.equal(classify(workspace, 'Knowledge_Base/old.md'), 'contents');
-  assert.equal(classify(workspace, 'AGENTS.md'), 'schema');
-  assert.equal(classify(workspace, '.github/workflows/ci.yml'), 'schema');
-  // An empty list has both layers (ADR 078): they are Knowledge.
-  assert.equal(classify({ contents: ['contents'], layers: [] }, 'docs/plan.md'), 'Knowledge_Base');
-  assert.equal(classify(workspace, 'contents/repo/src/main.ts'), 'contents');
-  // What was connected is never read as the vault's own files, shown or not.
-  assert.equal(classify(notes, 'contents/repo/src/main.ts'), 'contents');
-  assert.equal(classify(notes, 'wiki/page.md'), 'Knowledge_Base');
-  assert.equal(
-    isPropertyPage(
-      { ...workspace, schemaVersion: 1, scopeId: '', name: '', root: '' },
-      'docs/plan.md',
-    ),
-    false,
-  );
+test('A vault’s own files are Knowledge, else Contents, or what the vault chose; Schema and contents folders stay what they are', () => {
+  const both = { contents: ['contents'] };
+  const container = { ...both, layers: ['contents' as const] };
+  const corpus = { ...both, layers: ['Knowledge_Base' as const] };
+  const empty = { ...both, layers: [] as 'contents'[] };
+  const chosen = { ...both, rootLayer: 'contents' as const };
+  const wiki = { ...chosen, knowledge: 'wiki' };
+  for (const [says, vault, relative, layer] of [
+    ['both layers', both, 'docs/plan.md', 'Knowledge_Base'],
+    // An empty list, which no vault is given any more, reads as both (ADR 078).
+    ['an empty list', empty, 'docs/plan.md', 'Knowledge_Base'],
+    ['a Corpus', corpus, 'wiki/page.md', 'Knowledge_Base'],
+    // A workspace for code: its own files are Contents (ADR 071).
+    ['a Container', container, 'docs/plan.md', 'contents'],
+    ['a Container', container, 'Knowledge_Base/old.md', 'contents'],
+    ['a Container', container, 'AGENTS.md', 'schema'],
+    ['a Container', container, '.github/workflows/ci.yml', 'schema'],
+    ['a Container', container, 'contents/repo/src/main.ts', 'contents'],
+    // What was connected is never read as the vault's own files, shown or not.
+    ['a Corpus', corpus, 'contents/repo/src/main.ts', 'contents'],
+    ['Contents chosen', chosen, 'src/main.ts', 'contents'],
+    ['Contents chosen', chosen, 'AGENTS.md', 'schema'],
+    ['Contents chosen', chosen, 'Knowledge_Base/Notes/idea.md', 'Knowledge_Base'],
+    ['Contents chosen, a named folder', wiki, 'wiki/page.md', 'Knowledge_Base'],
+    ['Contents chosen, a named folder', wiki, 'wikipedia/page.md', 'contents'],
+    // The choice counts only beside a named Knowledge folder.
+    ['chosen, the root as Knowledge', { ...chosen, knowledge: '.' }, 'src/a.ts', 'Knowledge_Base'],
+    ['chosen, a Corpus', { ...chosen, layers: corpus.layers }, 'src/a.ts', 'Knowledge_Base'],
+  ] as const)
+    assert.equal(classify(vault, relative), layer, `${says}: ${relative}`);
+  // What a contents folder holds is connected, not the vault's own.
+  assert.equal(ownContents(chosen, 'src/main.ts'), true);
+  assert.equal(ownContents(chosen, 'contents/repo/main.ts'), false);
+  assert.equal(ownContents(both, 'src/main.ts'), false);
+  // Only a knowledge page shows its properties.
+  const space = { schemaVersion: 1 as const, scopeId: '', name: '', root: '' };
+  assert.equal(isPropertyPage({ ...space, ...both }, 'docs/plan.md'), true);
+  assert.equal(isPropertyPage({ ...space, ...container }, 'docs/plan.md'), false);
 });
 
 test('The layers are kept in scope.json and come back as they were', async (t) => {
@@ -113,6 +127,10 @@ test('The layers are kept in scope.json and come back as they were', async (t) =
   // Read again from disk, as after a restart or a pull.
   assert.deepEqual((await files.reloadDeclaration(id)).layers, ['contents']);
 
+  // The window names the layers in a save of the vault's settings; Schema is not one to choose.
+  const asked = (layers: string[]) => hostArguments.saveVaultSettings.parse([id, { layers }])[1];
+  assert.deepEqual(asked(['contents']), { layers: ['contents'] });
+  assert.throws(() => asked(['schema']));
   // A vault is never Schema alone (ADR 078).
   await assert.rejects(
     files.update(id, { layers: [] }),
@@ -245,34 +263,7 @@ test('Contents is left out only once nothing is connected, and then takes no con
   );
 });
 
-test('The window and the irori command name the layers a vault has', () => {
-  const id = '3f0e7f4e-6f0a-4c0e-9a55-0d5a2a6d7c11';
-  assert.deepEqual(hostArguments.saveVaultSettings.parse([id, { layers: ['contents'] }])[1], {
-    layers: ['contents'],
-  });
-  assert.throws(() => hostArguments.saveVaultSettings.parse([id, { layers: ['schema'] }]));
-  assert.deepEqual(parseIroriCommand(['set', 'Dev', '--layers', 'schema,contents']), {
-    kind: 'set',
-    vault: 'Dev',
-    layers: ['contents'],
-  });
-  assert.deepEqual(
-    (parseIroriCommand(['set', 'Dev', '--layers', 'Contents, Knowledge']) as { layers: unknown })
-      .layers,
-    ['Knowledge_Base', 'contents'],
-  );
-  // Schema alone is no vault (ADR 078).
-  assert.throws(
-    () => parseIroriCommand(['set', 'Dev', '--layers', 'schema']),
-    /--layers names knowledge, contents or both/,
-  );
-  assert.throws(
-    () => parseIroriCommand(['set', 'Dev', '--layers', 'notes']),
-    /--layers lists the layers the vault has/,
-  );
-});
-
-test('A vault agent hears the layers its vault has, and a whole vault what it always heard', () => {
+test('A vault agent is told which layers its vault has and lacks, and with both nothing more than before', () => {
   const vault = {
     name: 'Workshop',
     contents: ['contents'],

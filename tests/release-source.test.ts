@@ -1,62 +1,69 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  builtCommit,
-  catchUp,
-  findPullRequestRun,
-  resolveRun,
-  type Api,
-  type Git,
-} from '../scripts/release-source';
+import { catchUp, resolveRun, type Api, type Git } from '../scripts/release-source';
 
 const repo = 'owner/irori';
 const head = 'a'.repeat(40);
 const testMerge = 'b'.repeat(40);
 const merged = 'c'.repeat(40);
 const pushed = 'd'.repeat(40);
+const earlier = 'e'.repeat(40);
+const treeOfMerge = 'tree-of-merge';
+const movedOn = 'tree-before-main-moved';
 
-const artifacts = (sha: string) => ({
-  artifacts: ['linux-x64', 'win32-x64', 'darwin-arm64'].map((platform) => ({
-    name: `unsigned-irori-${platform}-${sha}`,
+const packages = (sha: string, ...others: string[]) =>
+  ['linux-x64', 'win32-x64', 'darwin-arm64'].map((platform, index) => ({
+    name: `unsigned-irori-${platform}-${others[index] ?? sha}`,
     expired: false,
-  })),
-});
+  }));
+const passed = {
+  status: 'completed',
+  conclusion: 'success',
+  path: '.github/workflows/app.yml',
+  head_repository: { full_name: repo },
+};
 
-function fixture(changes: { run?: object; builtTree?: string; onMain?: boolean } = {}) {
-  const runs: Record<string, any> = {
-    '1': {
-      status: 'completed',
-      conclusion: 'success',
-      path: '.github/workflows/app.yml',
-      event: 'pull_request',
-      head_sha: head,
-      head_repository: { full_name: repo },
-      ...changes.run,
-    },
-    '2': {
-      status: 'completed',
-      conclusion: 'success',
-      path: '.github/workflows/app.yml',
-      event: 'push',
-      head_sha: pushed,
-      head_repository: { full_name: repo },
-    },
+/**
+ * GitHub and Git as a merged pull request leaves them. Run 1 is the pull request's own, which
+ * built `testMerge`; run 2 is main's own of `pushed`, a direct push; run 3 is main's own of
+ * `merged`, started by hand. `mainRuns` is what GitHub lists for the commit on main.
+ */
+interface Changes {
+  run?: object;
+  artifacts?: object[];
+  builtTree?: string;
+  onMain?: boolean;
+  mainRuns?: object[];
+}
+function fixture(changes: Changes = {}) {
+  const runs: Record<string, object> = {
+    '1': { ...passed, event: 'pull_request', head_sha: head },
+    '2': { ...passed, event: 'push', head_sha: pushed },
+    '3': { ...passed, event: 'workflow_dispatch', head_sha: merged },
+  };
+  const built: Record<string, string> = { '1': testMerge, '2': pushed, '3': merged };
+  const pull = {
+    number: 7,
+    merged_at: '2026-10-12T00:00:00Z',
+    base: { ref: 'main' },
+    head: { sha: head },
+    merge_commit_sha: merged,
   };
   const api: Api = (path) => {
     const run = /^repos\/owner\/irori\/actions\/runs\/(\d+)(\/artifacts.*)?$/.exec(path);
-    if (run) return run[2] ? artifacts(run[1] === '1' ? testMerge : pushed) : runs[run[1]];
-    if (path === `repos/${repo}/commits/${head}/pulls`)
-      return [
-        {
-          number: 7,
-          merged_at: '2026-10-12T00:00:00Z',
-          base: { ref: 'main' },
-          head: { sha: head },
-          merge_commit_sha: merged,
-        },
-      ];
+    if (run)
+      return run[2]
+        ? { artifacts: changes.artifacts ?? packages(built[run[1]]) }
+        : { ...runs[run[1]], ...changes.run };
+    // GitHub lists the pull request for every commit of its branch and for its merge.
+    if (new RegExp(`^repos/${repo}/commits/(${head}|${earlier}|${merged})/pulls$`).test(path))
+      return [pull];
+    if (path === `repos/${repo}/commits/${pushed}/pulls`) return [];
     if (path === `repos/${repo}/git/commits/${testMerge}`)
-      return { tree: { sha: changes.builtTree ?? 'tree-of-merge' } };
+      return { tree: { sha: changes.builtTree ?? treeOfMerge } };
+    if (path.includes('event=pull_request') && path.includes(`head_sha=${head}`))
+      return { workflow_runs: [{ id: 1 }] };
+    if (path.includes('branch=main')) return { workflow_runs: changes.mainRuns ?? [] };
     throw new Error(`Unexpected ${path}`);
   };
   const git: Git = (...args) => {
@@ -64,141 +71,67 @@ function fixture(changes: { run?: object; builtTree?: string; onMain?: boolean }
       if (changes.onMain === false) throw new Error('not an ancestor');
       return '';
     }
-    if (args[0] === 'rev-parse') return args[1] === `${merged}^{tree}` ? 'tree-of-merge' : 'other';
+    if (args[0] === 'rev-parse')
+      return args[1] === `${merged}^{tree}` ? treeOfMerge : 'tree-of-push';
     throw new Error(`Unexpected git ${args.join(' ')}`);
   };
   return { api, git };
 }
 
-test('The package artifacts name the one commit a run built', () => {
-  assert.equal(builtCommit(artifacts(testMerge).artifacts.map((item) => item.name)), testMerge);
-  assert.throws(() => builtCommit([]), /found 0/);
-  assert.throws(
-    () => builtCommit([`unsigned-irori-linux-x64-${head}`, `unsigned-irori-win32-x64-${pushed}`]),
-    /found 2/,
-  );
-});
-
-test("A pull request's run publishes main's merge when it packaged the same tree", () => {
+test("A preview is published from the merged pull request's run of the same tree, or from main's own run", () => {
   const { api, git } = fixture();
-  assert.deepEqual(resolveRun(repo, '1', api, git), {
-    commit: merged,
-    built: testMerge,
-    tree: 'tree-of-merge',
-    pullRequest: 7,
-  });
+  for (const [run, source] of [
+    ['1', { commit: merged, built: testMerge, tree: treeOfMerge, pullRequest: 7 }],
+    ['2', { commit: pushed, built: pushed, tree: 'tree-of-push', pullRequest: undefined }],
+  ] as const)
+    assert.deepEqual(resolveRun(repo, run, api, git), source);
 });
 
-test("A pull request's run is refused once main moved before the merge", () => {
-  const { api, git } = fixture({ builtTree: 'tree-before-main-moved' });
-  assert.throws(() => resolveRun(repo, '1', api, git), /main changed after the run/);
-});
-
-test('An earlier head of a merged pull request is not what main received', () => {
-  const { api, git } = fixture({ run: { head_sha: 'e'.repeat(40) } });
-  const lookups: Api = (path) =>
-    path.endsWith(`/commits/${'e'.repeat(40)}/pulls`)
-      ? [{ number: 7, merged_at: 'x', base: { ref: 'main' }, head: { sha: head } }]
-      : api(path);
-  assert.throws(() => resolveRun(repo, '1', lookups, git), /no pull request merged into main/);
-});
-
-test('Failed, foreign and off-main runs are refused', () => {
-  for (const [changes, message] of [
-    [{ run: { conclusion: 'failure' } }, /did not succeed/],
-    [{ run: { status: 'in_progress' } }, /not completed/],
-    [{ run: { path: '.github/workflows/website.yml' } }, /not a verify and package run/],
-    [{ run: { head_repository: { full_name: 'fork/irori' } } }, /outside owner\/irori/],
-    [{ onMain: false }, /is not on main/],
-  ] as const) {
+test('A run that did not build and test exactly what main holds is refused', () => {
+  for (const [run, changes, message] of [
+    // main moved between the run and the merge: nobody tested the source main received.
+    ['1', { builtTree: movedOn }, /main changed after the run/],
+    ['1', { run: { head_sha: earlier } }, /no pull request merged into main/],
+    ['1', { onMain: false }, /is not on main/],
+    ['1', { run: { conclusion: 'failure' } }, /did not succeed/],
+    ['1', { run: { status: 'in_progress' } }, /not completed/],
+    ['1', { run: { path: '.github/workflows/website.yml' } }, /not a verify and package run/],
+    ['1', { run: { head_repository: { full_name: 'fork/irori' } } }, /outside owner\/irori/],
+    ['1', { artifacts: [] }, /one commit, found 0/],
+    ['1', { artifacts: packages(testMerge, pushed) }, /one commit, found 2/],
+    [
+      '1',
+      { artifacts: packages(testMerge).map((item) => ({ ...item, expired: true })) },
+      /one commit, found 0/,
+    ],
+    ['2', { artifacts: packages(merged) }, /not its own commit/],
+  ] as [string, Changes, RegExp][]) {
     const { api, git } = fixture(changes);
-    assert.throws(() => resolveRun(repo, '1', api, git), message);
+    assert.throws(() => resolveRun(repo, run, api, git), message);
   }
 });
 
-test("main's own run publishes the commit it packaged", () => {
-  const { api } = fixture();
-  const git: Git = (...args) => (args[0] === 'rev-parse' ? 'tree-of-push' : '');
-  assert.deepEqual(resolveRun(repo, '2', api, git), {
-    commit: pushed,
-    built: pushed,
-    tree: 'tree-of-push',
-    pullRequest: undefined,
-  });
-});
-
-test('A merge commit leads to its pull request run, and a direct push to none', () => {
-  const api: Api = (path) => {
-    if (path === `repos/${repo}/commits/${merged}/pulls`)
-      return [{ merge_commit_sha: merged, base: { ref: 'main' }, head: { sha: head } }];
-    if (path === `repos/${repo}/commits/${pushed}/pulls`) return [];
-    if (path.includes(`head_sha=${head}`)) return { workflow_runs: [{ id: 41 }] };
-    throw new Error(`Unexpected ${path}`);
-  };
-  assert.equal(findPullRequestRun(repo, merged, api), '41');
-  assert.equal(findPullRequestRun(repo, pushed, api), undefined);
-});
-
-// A merge whose push GitHub dropped: no workflow started for it (2026-12-07, irori 0.3.32).
-function catchUpFixture(mainRuns: object[], builtTree = 'tree-of-merge') {
-  const { api: base, git } = fixture({ builtTree });
-  const api: Api = (path) => {
-    if (path === `repos/${repo}/commits/${merged}/pulls`)
-      return [{ merge_commit_sha: merged, base: { ref: 'main' }, head: { sha: head } }];
-    if (path.includes(`event=pull_request`) && path.includes(`head_sha=${head}`))
-      return { workflow_runs: [{ id: 1 }] };
-    if (path.includes('branch=main') && path.includes(`head_sha=${merged}`))
-      return { workflow_runs: mainRuns };
-    if (path === `repos/${repo}/actions/runs/3`)
-      return {
-        status: 'completed',
-        conclusion: 'success',
-        path: '.github/workflows/app.yml',
-        event: 'workflow_dispatch',
-        head_sha: merged,
-        head_repository: { full_name: repo },
-      };
-    if (path === `repos/${repo}/actions/runs/3/artifacts?per_page=100`) return artifacts(merged);
-    return base(path);
-  };
-  return { api, git };
-}
-
-test("Catching up on a dropped push publishes from the pull request's run", () => {
-  const { api, git } = catchUpFixture([]);
-  assert.deepEqual(catchUp(repo, merged, api, git), { action: 'publish', run: '1' });
-});
-
-test("Catching up falls back to main's own run once main moved under the pull request", () => {
-  const passed = { id: 3, event: 'workflow_dispatch', status: 'completed', conclusion: 'success' };
-  const { api, git } = catchUpFixture([passed], 'tree-before-main-moved');
-  assert.deepEqual(catchUp(repo, merged, api, git), { action: 'publish', run: '3' });
-});
-
-test("Catching up waits for main's run, builds a commit main never ran and stops at a failure", () => {
+// GitHub dropped the push of a merge and no workflow started for it (2026-12-07, irori 0.3.32).
+test("Catching up on a dropped push publishes from the pull request's run or main's own, waits for a run that is going, builds what never ran and stops at a failure", () => {
+  const own = { id: 3, event: 'workflow_dispatch', status: 'completed', conclusion: 'success' };
   const going = { id: 4, event: 'push', status: 'in_progress', conclusion: null };
   const failed = { id: 5, event: 'push', status: 'completed', conclusion: 'failure' };
   const pullRequest = { id: 6, event: 'pull_request', status: 'completed', conclusion: 'success' };
-  const moved = 'tree-before-main-moved';
-  const action = (runs: object[]) => {
-    const { api, git } = catchUpFixture(runs, moved);
-    return catchUp(repo, merged, api, git).action;
-  };
-  assert.equal(action([going]), 'wait');
-  assert.equal(action([failed, going]), 'wait');
-  assert.equal(action([]), 'build');
-  // Only main's own runs count here; a pull request's run was already considered.
-  assert.equal(action([pullRequest]), 'build');
-  assert.equal(action([failed]), 'stop');
-});
-
-test("Catching up stops at main's run when it carries no packages to publish", () => {
-  const passed = { id: 3, event: 'workflow_dispatch', status: 'completed', conclusion: 'success' };
-  const { api: base, git } = catchUpFixture([passed], 'tree-before-main-moved');
-  const api: Api = (path) =>
-    path === `repos/${repo}/actions/runs/3/artifacts?per_page=100` ? { artifacts: [] } : base(path);
-  assert.deepEqual(catchUp(repo, merged, api, git), {
-    action: 'stop',
-    reason: 'Expected the package artifacts of one commit, found 0',
-  });
+  for (const [says, commit, changes, action, run] of [
+    ["the pull request's run", merged, {}, 'publish', '1'],
+    ["main's run, main having moved", merged, { mainRuns: [own] }, 'publish', '3'],
+    ['a direct push', pushed, { mainRuns: [{ ...own, id: 2 }] }, 'publish', '2'],
+    ["main's run going", merged, { mainRuns: [going] }, 'wait'],
+    ['going after a failure', merged, { mainRuns: [failed, going] }, 'wait'],
+    ['nothing ran', merged, { mainRuns: [] }, 'build'],
+    // Only main's own runs count here; a pull request's run was already considered.
+    ["another pull request's run", merged, { mainRuns: [pullRequest] }, 'build'],
+    ['a failure', merged, { mainRuns: [failed] }, 'stop'],
+    ['no packages', merged, { mainRuns: [own], artifacts: [] }, 'stop'],
+  ] as [string, string, Changes, string, string?][]) {
+    const { api, git } = fixture(changes.mainRuns ? { builtTree: movedOn, ...changes } : changes);
+    const next = catchUp(repo, commit, api, git);
+    assert.equal(next.action, action, says);
+    assert.equal(next.action === 'publish' ? next.run : undefined, run, says);
+  }
 });

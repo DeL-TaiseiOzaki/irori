@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EditorState } from '@codemirror/state';
 import { keepLineEndings, mixedLineEndings } from '../src/domain/line-diff';
 import { documentEncoding } from '../src/editor/preservation';
 
@@ -45,17 +44,4 @@ test('The rich view writes a mixed file back with its own line endings', () => {
   // A file with one kind of ending is written with that ending throughout, as before.
   assert.equal(documentEncoding('a\r\nb\r\n').restore('a\nb\nc\n'), 'a\r\nb\r\nc\r\n');
   assert.equal(documentEncoding('a\nb\n').restore('a\nb\nc\n'), 'a\nb\nc\n');
-});
-
-test('The source view shows every line break of a mixed file as one, and writes it back unchanged', () => {
-  const text = 'line one crlf\r\nline two lf\nline three crlf\r\nlast\r\n';
-  const state = EditorState.create({ doc: text });
-  assert.equal(state.doc.lines, 5);
-  assert.equal(state.doc.line(3).text, 'line three crlf');
-  assert.equal(keepLineEndings(text, state.sliceDoc()), text);
-  const edited = state.update({ changes: { from: state.doc.line(2).to, insert: '!' } }).state;
-  assert.equal(
-    keepLineEndings(text, edited.sliceDoc()),
-    'line one crlf\r\nline two lf!\nline three crlf\r\nlast\r\n',
-  );
 });

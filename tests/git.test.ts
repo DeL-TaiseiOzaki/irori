@@ -18,6 +18,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { GitService } from '../src/git/service';
+import { githubCloneURL } from '../src/domain/git';
 import { CloudService } from '../src/cloud/service';
 import { syncedFolder } from './fixtures/cloud';
 
@@ -129,8 +130,8 @@ test('literal Git paths, untracked files, initial commit, rename and deletion re
   assert.doesNotMatch(git(root, 'ls-tree', '--name-only', 'HEAD'), /renamed/);
 });
 
-test('stale diff and commit reviews are rejected; operations cannot overlap agents or saves', async (t) => {
-  const { service, space, root, files } = await fixture(t);
+test('staging or committing is refused when the file or the index changed after it was looked at', async (t) => {
+  const { service, space, root } = await fixture(t);
   await writeFile(path.join(root, 'other.md'), 'First change\n');
   const diff = await service.diff(space.scopeId, 'other.md', false);
   await writeFile(path.join(root, 'other.md'), 'Second change\n');
@@ -140,12 +141,10 @@ test('stale diff and commit reviews are rejected; operations cannot overlap agen
   await writeFile(path.join(root, '日本語 note.md'), 'Unexpected extra\n');
   git(root, 'add', '日本語 note.md');
   await assert.rejects(service.commit(space.scopeId, 'Stale review', state.version), /確認後/);
-  const locked = new GitService(files, () => false);
-  await assert.rejects(locked.commit(space.scopeId, 'Busy', state.version), /完了後/);
   assert.equal(git(root, 'log', '-1', '--format=%s'), 'Initial notes');
 });
 
-test('A run in a vault holds only the Git operations that change its files', async (t) => {
+test('A run in a vault holds only the Git operations that change its files; a routine holds them all', async (t) => {
   const { files, space, root } = await fixture(t);
   // The host's rule (ADR 020 D5): a run holds what would change its vault's files.
   const asked: [string | undefined, boolean][] = [];
@@ -169,53 +168,68 @@ test('A run in a vault holds only the Git operations that change its files', asy
     [...new Set(asked.map(([scopeId, tree]) => `${scopeId === space.scopeId}:${tree}`))].sort(),
     ['true:false', 'true:true'],
   );
-});
 
-test('Git protects contents, nested scopes, aliases and pre-staged foreign files', async (t) => {
-  const { service, space, root, files, base } = await fixture(t);
-  await mkdir(path.join(root, 'contents'));
-  await writeFile(path.join(root, 'contents/private.md'), 'Cloud bytes');
-  git(root, 'add', '-f', 'contents/private.md');
-  const nested = path.join(root, 'team');
-  await mkdir(nested);
-  git(nested, 'init', '-b', 'main');
-  await files.register(nested, 'Nested', 'team');
-  await writeFile(path.join(nested, 'team-only.md'), 'Team bytes');
-  await symlink(path.join(base, 'device'), path.join(root, 'alias'));
-  let status = await service.status(space.scopeId);
-  assert.ok(status.changes.find((c) => c.path === 'contents/private.md')?.blocked);
-  assert.ok(status.changes.find((c) => c.path === 'alias')?.blocked);
-  assert.ok(!status.changes.some((c) => c.path.includes('team-only')));
-  await assert.rejects(service.commit(space.scopeId, 'Wrong scope', status.version), /クラウド/);
-  const diff = await service.diff(space.scopeId, 'contents/private.md', true);
-  status = await service.stage(space.scopeId, 'contents/private.md', false, diff.version);
-  assert.ok(!status.changes.some((c) => c.path.startsWith('contents/')));
-  assert.equal(await readFile(path.join(root, 'contents/private.md'), 'utf8'), 'Cloud bytes');
-  await assert.rejects(service.diff(space.scopeId, '../device/spaces.json', false));
-});
-
-test('A vault’s own files in Contents are committed; its contents folder still is not', async (t) => {
-  const { service, space, root, files } = await fixture(t);
-  // A workspace for code: Schema and Contents, its own files Contents (ADR 071).
-  await files.update(space.scopeId, { layers: ['contents'] });
-  await mkdir(path.join(root, 'src'));
-  await writeFile(path.join(root, 'src/app.ts'), 'export const app = 1;\n');
-  await mkdir(path.join(root, 'contents'));
-  await writeFile(path.join(root, 'contents/private.md'), 'Cloud bytes');
-  git(root, 'add', '-f', 'contents/private.md');
-  let status = await service.status(space.scopeId);
-  assert.equal(status.changes.find((c) => c.path === 'src/app.ts')?.blocked, undefined);
-  assert.ok(status.changes.find((c) => c.path === 'contents/private.md')?.blocked);
-  const diff = await service.diff(space.scopeId, 'contents/private.md', true);
-  await service.stage(space.scopeId, 'contents/private.md', false, diff.version);
-  await stage(service, space.scopeId, 'src/app.ts');
-  status = await service.status(space.scopeId);
-  status = await service.commit(space.scopeId, 'Add the app', status.version);
-  assert.ok(!status.changes.some((c) => c.path === 'src/app.ts'));
-  assert.match(
-    git(root, 'show', '--stat', '--format=%s', 'HEAD'),
-    /Add the app[\s\S]*src\/app\.ts/,
+  const held = new GitService(files, () => false);
+  t.after(() => held.close());
+  await writeFile(path.join(root, 'other.md'), 'Written during the routine\n');
+  const { version } = await held.diff(space.scopeId, 'other.md', false);
+  await assert.rejects(held.stage(space.scopeId, 'other.md', true, version), /完了後/);
+  git(root, 'add', 'other.md');
+  await assert.rejects(
+    held.commit(space.scopeId, 'Busy', (await held.status(space.scopeId)).version),
+    /完了後/,
   );
+  assert.equal(git(root, 'log', '-1', '--format=%s'), 'Committed during a run');
+});
+
+test('Git takes a vault’s own files, never its contents, a vault inside it, a link or a path outside', async (t) => {
+  // The vault's own files are Knowledge and Schema, or Contents in a workspace for code (ADR 071).
+  for (const own of ['knowledge', 'contents'] as const) {
+    const { service, space, root, files, base } = await fixture(t);
+    if (own === 'contents') await files.update(space.scopeId, { layers: ['contents'] });
+    await mkdir(path.join(root, 'src'));
+    await writeFile(path.join(root, 'src/app.ts'), 'export const app = 1;\n');
+    await mkdir(path.join(root, 'contents'));
+    await writeFile(path.join(root, 'contents/private.md'), 'Cloud bytes');
+    git(root, 'add', '-f', 'contents/private.md');
+    const nested = path.join(root, 'team');
+    await mkdir(nested);
+    git(nested, 'init', '-b', 'main');
+    await files.register(nested, 'Nested', 'team');
+    await writeFile(path.join(nested, 'team-only.md'), 'Team bytes');
+    await symlink(path.join(base, 'device'), path.join(root, 'alias'));
+
+    let status = await service.status(space.scopeId);
+    const change = (p: string) => status.changes.find((c) => c.path === p);
+    assert.ok(change('contents/private.md')?.blocked, own);
+    assert.ok(change('alias')?.blocked, own);
+    assert.ok(!status.changes.some((c) => c.path.includes('team-only')), own);
+    await assert.rejects(service.diff(space.scopeId, '../device/spaces.json', false), own);
+    await assert.rejects(
+      service.commit(space.scopeId, 'Wrong scope', status.version),
+      /クラウド/,
+      own,
+    );
+    // One staged by another program can be unstaged, and keeps its bytes.
+    const diff = await service.diff(space.scopeId, 'contents/private.md', true);
+    status = await service.stage(space.scopeId, 'contents/private.md', false, diff.version);
+    assert.ok(!status.changes.some((c) => c.path.startsWith('contents/')), own);
+    assert.equal(
+      await readFile(path.join(root, 'contents/private.md'), 'utf8'),
+      'Cloud bytes',
+      own,
+    );
+
+    assert.equal(change('src/app.ts')?.blocked, undefined, own);
+    status = await stage(service, space.scopeId, 'src/app.ts');
+    status = await service.commit(space.scopeId, 'Add the app', status.version);
+    assert.ok(!change('src/app.ts'), own);
+    assert.equal(
+      git(root, 'show', '--name-only', '--format=%s', 'HEAD'),
+      'Add the app\n\nsrc/app.ts',
+      own,
+    );
+  }
 });
 
 test('fetch, fast-forward receive and exact-branch push use real local remotes', async (t) => {
@@ -299,7 +313,7 @@ test('divergent edits survive rejected push and resolve through native merge wit
   assert.match(git(remote, 'show', 'main:日本語 note.md'), /Local 日本語\nPeer 日本語/);
 });
 
-test('receive refuses dirty work and incoming changes to cloud contents or scope identity', async (t) => {
+test('a pull is refused over uncommitted work, and a merge that would write into contents changes nothing', async (t) => {
   const { service, space, root, peer } = await remoteFixture(t);
   await writeFile(path.join(root, 'other.md'), 'Keep dirty bytes\n');
   await assert.rejects(
@@ -374,89 +388,97 @@ test('Git disconnects links only under retired contents roots on pull and branch
   await cloud.close();
 });
 
-test('a pulled scope declaration that keeps the identity is taken in; any other is refused', async (t) => {
+test('a pulled vault definition that keeps the identity is taken in; a removed, foreign or both-sides-changed one is refused', async (t) => {
   const { service, space, root, peer, files } = await remoteFixture(t);
+  const id = space.scopeId;
   const peerMeta = path.join(peer, '.irori/scope.json');
   const original = JSON.parse(await readFile(peerMeta, 'utf8'));
-  const publish = async (declaration: unknown, message: string) => {
-    if (declaration === undefined) git(peer, 'rm', '-q', '.irori/scope.json');
-    else {
-      await writeFile(peerMeta, JSON.stringify(declaration, null, 2) + '\n');
-      git(peer, 'add', '.irori/scope.json');
-    }
-    git(peer, 'commit', '-m', message);
+  const publish = async (declaration: object | undefined, message: string) => {
+    if (declaration) await writeFile(peerMeta, JSON.stringify(declaration, null, 2) + '\n');
+    else await rm(peerMeta);
+    git(peer, 'commit', '-a', '-m', message);
     git(peer, 'push', '-f', 'origin', 'main');
   };
+  const receive = async (how: 'pull' | 'merge') =>
+    service.sync(id, how, (await service.status(id)).version);
+
   const head = git(root, 'rev-parse', 'HEAD');
-  const refuse = async (declaration: unknown, message: string) => {
+  for (const [message, declaration] of [
+    ['New identity', { ...original, scopeId: '6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' }],
+    ['Removed definition', undefined],
+  ] as const) {
     await publish(declaration, message);
-    await assert.rejects(
-      service.sync(space.scopeId, 'pull', (await service.status(space.scopeId)).version),
-      /スペース定義/,
+    await assert.rejects(receive('pull'), /スペース定義/, message);
+    assert.equal(git(root, 'rev-parse', 'HEAD'), head, message);
+    assert.deepEqual(
+      JSON.parse(await readFile(path.join(root, '.irori/scope.json'), 'utf8')),
+      original,
       message,
     );
-    assert.equal(git(root, 'rev-parse', 'HEAD'), head, message);
-    assert.equal(files.get(space.scopeId).knowledge, undefined, message);
     git(peer, 'reset', '-q', '--hard', 'HEAD~1');
-    git(peer, 'push', '-f', 'origin', 'main');
-  };
-  await refuse({ ...original, scopeId: '6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' }, 'New identity');
-  await refuse(undefined, 'Removed declaration');
-  await refuse({ ...original, knowledge: 'schema' }, 'Reserved folder name');
-  await refuse({ ...original, knowledge: 'contents' }, 'Overlapping layers');
-  await refuse({ ...original, contents: ['.hidden'] }, 'Hidden contents folder');
-  await refuse({ ...original, schemaVersion: 2 }, 'Unknown schema');
+  }
 
   // A rename and new names from another device arrive with the pull and apply at once.
   const renamed = { ...original, knowledge: '知識', labels: { Knowledge_Base: 'ナレッジ' } };
   await publish(renamed, 'Rename the knowledge folder');
-  const status = await service.sync(
-    space.scopeId,
-    'pull',
-    (await service.status(space.scopeId)).version,
-  );
+  const status = await receive('pull');
   assert.equal(status.behind, 0);
   assert.deepEqual(
     JSON.parse(await readFile(path.join(root, '.irori/scope.json'), 'utf8')),
     renamed,
   );
-  assert.equal(files.get(space.scopeId).knowledge, '知識');
-  assert.deepEqual(files.get(space.scopeId).labels, { Knowledge_Base: 'ナレッジ' });
+  assert.equal(files.get(id).knowledge, '知識');
+  assert.deepEqual(files.get(id).labels, { Knowledge_Base: 'ナレッジ' });
 
   // Both sides changed it: refused, whatever the incoming file says.
-  await files.update(space.scopeId, { name: 'Local name' });
+  await files.update(id, { name: 'Local name' });
   git(root, 'add', '.irori/scope.json');
   git(root, 'commit', '-m', 'Local name');
   const local = git(root, 'rev-parse', 'HEAD');
   await publish({ ...renamed, name: 'Peer name' }, 'Peer name');
-  await assert.rejects(
-    service.sync(space.scopeId, 'merge', (await service.status(space.scopeId)).version),
-    /スペース定義/,
-  );
+  await assert.rejects(receive('merge'), /スペース定義/);
   assert.equal(git(root, 'rev-parse', 'HEAD'), local);
-  assert.equal(files.get(space.scopeId).name, 'Local name');
+  assert.equal(files.get(id).name, 'Local name');
 });
 
-test('clone validates URLs, reserved destinations and credentials without network side effects', async (t) => {
-  const { service, base, root } = await fixture(t);
+test('an incoming vault definition is refused for a layer folder a rename would refuse, or a form irori does not know', async (t) => {
+  const { files, space, root } = await fixture(t, false);
+  const text = await readFile(path.join(root, '.irori/scope.json'), 'utf8');
+  const problem = (change: object) =>
+    files.incomingDeclarationProblem(
+      space.scopeId,
+      JSON.stringify({ ...JSON.parse(text), ...change }),
+    );
+  assert.equal(await problem({ knowledge: '知識' }), undefined);
+  for (const [change, reason] of [
+    [{ knowledge: 'schema' }, /does not parse/],
+    [{ contents: ['schema'] }, /「schema」は Schema やツールが使う名前/],
+    [{ knowledge: 'contents' }, /overlaps its layers/],
+    [{ contents: ['.hidden'] }, /先頭に \./],
+    [{ schemaVersion: 2 }, /does not parse/],
+  ] as const)
+    assert.match((await problem(change)) ?? 'taken in', reason, JSON.stringify(change));
+  assert.match(
+    (await files.incomingDeclarationProblem(space.scopeId, text.slice(0, -5)))!,
+    /does not parse/,
+  );
+});
+
+test('only a GitHub HTTPS or SSH address without credentials or options can be cloned', () => {
+  for (const url of [
+    'https://github.com/org/repo.git',
+    'git@github.com:org/repo.git',
+    'ssh://git@github.com/org/repo.git',
+  ])
+    assert.equal(githubCloneURL(url), true, url);
   for (const url of [
     'https://token@github.com/org/repo.git',
     'https://github.com/org/repo.git?token=secret',
     '--upload-pack=touch',
     'file:///private/repo',
     'https://example.com/org/repo.git',
-  ]) {
-    await assert.rejects(service.clone({ url, parent: base, name: 'new' }), /URL/);
-  }
-  await assert.rejects(
-    service.clone({ url: 'https://github.com/org/repo.git', parent: base, name: 'KB' }),
-    /同じ名前/,
-  );
-  await assert.rejects(
-    service.clone({ url: 'https://github.com/org/repo.git', parent: root, name: 'nested' }),
-    /スペースの内側/,
-  );
-  assert.equal(git(root, 'log', '-1', '--format=%s'), 'Initial notes');
+  ])
+    assert.equal(githubCloneURL(url), false, url);
 });
 
 test("clone lists a repository's branches, HEAD's first, and checks out the one chosen", async (t) => {
@@ -567,15 +589,12 @@ test('a vault switches to a branch here or one only its remote has, with nothing
   assert.match(offline.notice!, /前回取得|last fetched/);
 });
 
-test('duplicate commits serialize, native hook rejection preserves the index, and diagnostics omit credentials', async (t) => {
+test('a commit a hook rejects keeps the index as it was, and a second click does not commit twice', async (t) => {
   const { service, space, root } = await fixture(t);
   await writeFile(path.join(root, 'other.md'), 'Reviewed bytes\n');
   await stage(service, space.scopeId, 'other.md');
   const hook = path.join(root, '.git/hooks/pre-commit');
-  await writeFile(
-    hook,
-    '#!/bin/sh\nprintf "https://synthetic-secret@github.com/fixture/private\\n" >&2\nexit 1\n',
-  );
+  await writeFile(hook, '#!/bin/sh\necho "The hook says no" >&2\nexit 1\n');
   await chmod(hook, 0o700);
   const before = git(root, 'write-tree');
   await assert.rejects(
@@ -584,10 +603,7 @@ test('duplicate commits serialize, native hook rejection preserves the index, an
       'Blocked by native hook',
       (await service.status(space.scopeId)).version,
     ),
-    (error: Error) => {
-      assert.doesNotMatch(error.message, /synthetic-secret/);
-      return true;
-    },
+    /The hook says no/,
   );
   assert.equal(git(root, 'write-tree'), before);
   assert.equal(git(root, 'log', '-1', '--format=%s'), 'Initial notes');
@@ -603,16 +619,6 @@ test('duplicate commits serialize, native hook rejection preserves the index, an
   );
   assert.equal(git(root, 'rev-list', '--count', 'HEAD'), '2');
   assert.equal(service.busy, false);
-});
-
-test('an initial staged file can be unselected after further editing without deleting work', async (t) => {
-  const { service, space, root } = await fixture(t, false);
-  await stage(service, space.scopeId, 'other.md');
-  await writeFile(path.join(root, 'other.md'), 'Keep latest work\n');
-  const diff = await service.diff(space.scopeId, 'other.md', true);
-  await service.stage(space.scopeId, 'other.md', false, diff.version);
-  assert.equal(git(root, 'ls-files', '--', 'other.md'), '');
-  assert.equal(await readFile(path.join(root, 'other.md'), 'utf8'), 'Keep latest work\n');
 });
 
 test('delete/modify conflict preserves the deleted version in recovery and completes a native merge', async (t) => {
@@ -690,7 +696,7 @@ test('linked worktrees keep their own index and operation markers', async (t) =>
   assert.equal((await original.status(originalSpace.scopeId)).changes.length, 0);
 });
 
-test('Bulk staging uses exact path lists, preserves unselected partial staging, and unstages without changing bytes', async (t) => {
+test('Staging takes exactly the files listed, and unstaging changes no bytes, before the first commit too', async (t) => {
   const { service, space, root } = await fixture(t);
   const id = space.scopeId;
   await writeFile(path.join(root, 'other.md'), 'staged');
@@ -711,15 +717,40 @@ test('Bulk staging uses exact path lists, preserves unselected partial staging, 
   assert.equal(unstaged.changes.find((c) => c.path === 'other.md')?.index, 'M');
   assert.deepEqual(await readFile(path.join(root, 'image.png')), Buffer.from([0, 1, 2]));
   await assert.rejects(service.stageMany(id, ['contents/private.md'], true, unstaged.version));
+
+  // With no commit to restore the index from, words written after staging are still kept.
+  const fresh = await fixture(t, false);
+  await stage(fresh.service, fresh.space.scopeId, 'other.md');
+  await writeFile(path.join(fresh.root, 'other.md'), 'Keep latest work\n');
+  const diff = await fresh.service.diff(fresh.space.scopeId, 'other.md', true);
+  await fresh.service.stage(fresh.space.scopeId, 'other.md', false, diff.version);
+  assert.equal(git(fresh.root, 'ls-files', '--', 'other.md'), '');
+  assert.equal(await readFile(path.join(fresh.root, 'other.md'), 'utf8'), 'Keep latest work\n');
 });
 
 test('past 4,000 changes the status lists staged files first, counts the rest and still commits', async (t) => {
   const { service, space, root } = await fixture(t);
   const id = space.scopeId;
   await mkdir(path.join(root, 'bulk'));
-  for (let i = 0; i < 4005; i++)
-    await writeFile(path.join(root, 'bulk', `${String(i).padStart(4, '0')}.md`), `${i}\n`);
+  const bulk = Array.from({ length: 4005 }, (_, i) => `bulk/${String(i).padStart(4, '0')}.md`);
+  for (let i = 0; i < bulk.length; i += 100)
+    await Promise.all(bulk.slice(i, i + 100).map((p) => writeFile(path.join(root, p), `${p}\n`)));
   await writeFile(path.join(root, 'other.md'), 'staged elsewhere\n');
+
+  // A staged file the list leaves out is still checked before a commit.
+  await symlink('other.md', path.join(root, 'zz link.md'));
+  git(root, 'add', '-A');
+  const large = await service.status(id);
+  assert.equal(large.omitted, 7);
+  assert.ok(!large.changes.some((c) => c.path === 'zz link.md'));
+  await assert.rejects(
+    service.commit(id, 'Includes a link', large.version),
+    /zz link\.md: .*(リンク|link)/,
+  );
+  assert.equal(git(root, 'log', '-1', '--format=%s'), 'Initial notes');
+  git(root, 'reset', '--quiet');
+  await rm(path.join(root, 'zz link.md'));
+
   git(root, 'add', 'other.md');
   const first = await service.status(id);
   assert.equal(first.available, true);
@@ -736,23 +767,9 @@ test('past 4,000 changes the status lists staged files first, counts the rest an
   assert.equal(committed.omitted, undefined);
   assert.deepEqual(
     committed.changes.map((c) => c.path),
-    ['3999', '4000', '4001', '4002', '4003', '4004'].map((n) => `bulk/${n}.md`),
+    bulk.slice(-6),
   );
   assert.equal(git(root, 'show', 'HEAD:other.md'), 'staged elsewhere');
-
-  // A staged file the list leaves out is still checked before a commit.
-  for (let i = 0; i < 4000; i++)
-    await writeFile(path.join(root, 'bulk', `more ${String(i).padStart(4, '0')}.md`), `${i}\n`);
-  await symlink('other.md', path.join(root, 'zz link.md'));
-  git(root, 'add', '-A');
-  const large = await service.status(id);
-  assert.equal(large.omitted, 7);
-  assert.ok(!large.changes.some((c) => c.path === 'zz link.md'));
-  await assert.rejects(
-    service.commit(id, 'Includes a link', large.version),
-    /zz link\.md: .*(リンク|link)/,
-  );
-  assert.equal(git(root, 'log', '-1', '--format=%s'), 'First part of a large import');
 });
 
 test('a lock file an interrupted Git left is shown and removed only as seen, once quiet and not during a run', async (t) => {

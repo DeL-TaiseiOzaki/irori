@@ -51,7 +51,10 @@ test('A dropped folder comes with everything inside it, read in batches, without
   assert.equal(await pdf.file.text(), 'a.pdf');
 });
 
-test('A drop holding more files than the limit is refused whole', async () => {
+test('A drop past a limit is refused whole: too many files, or folders too deep', async () => {
   const many = Array.from({ length: broughtFileLimit + 1 }, (_, i) => file(`${i}.txt`));
-  await assert.rejects(readDropped([folder('many', many)]), TooManyFiles);
+  await assert.rejects(readDropped([folder('many', many)]), TooManyFiles, 'files');
+  let deep = folder('innermost', [file('a.txt')]);
+  for (let depth = 0; depth < 40; depth++) deep = folder(`around ${depth}`, [deep]);
+  await assert.rejects(readDropped([deep]), TooManyFiles, 'depth');
 });

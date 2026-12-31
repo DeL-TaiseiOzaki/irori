@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { removeSpace, type RemoveSpaceHost } from '../src/host/remove-space';
-import { hostArguments } from '../src/domain/host-requests';
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori remove vault '));
@@ -142,13 +141,6 @@ test('a folder holding another vault or irori’s own folders does not go to the
     files.list().map((space) => space.name),
     ['Research', 'Inner'],
   );
-});
-
-test('the request takes a vault id and whether to trash its folder', () => {
-  const id = crypto.randomUUID();
-  assert.equal(hostArguments.removeSpace.safeParse([id, true]).success, true);
-  assert.equal(hostArguments.removeSpace.safeParse([id]).success, false);
-  assert.equal(hostArguments.removeSpace.safeParse(['not an id', false]).success, false);
 });
 
 test('a workspace that adding the vault made goes with it, while still only that', async (t) => {

@@ -6,9 +6,14 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { foldsCase, resolveLink } from '../src/host/links';
 import { SearchService, searchLimits } from '../src/host/search';
-import { linksTo, resolveNoteLink, rewriteLinks, samePath } from '../src/domain/note-links';
-import type { KnowledgeSearch } from '../src/domain/search';
-import { dispatchHost, type HostHandlers } from '../src/domain/host-requests';
+import {
+  linkCount,
+  linksTo,
+  resolveNoteLink,
+  rewriteLinks,
+  samePath,
+} from '../src/domain/note-links';
+import { hostArguments } from '../src/domain/host-requests';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori links '));
@@ -26,77 +31,50 @@ async function fixture(t: TestContext) {
   return { base, root, files, space, write };
 }
 
-test('A link written in a note resolves against that note, not the knowledge base root', () => {
+test('A link is read from the note it is written in, and only inside the vault or to a web address', () => {
   const from = 'Knowledge_Base/wiki/topic.md';
-  assert.deepEqual(resolveNoteLink(from, 'other.md'), {
-    kind: 'internal',
-    path: 'Knowledge_Base/wiki/other.md',
-  });
-  assert.deepEqual(resolveNoteLink(from, './other.md'), {
-    kind: 'internal',
-    path: 'Knowledge_Base/wiki/other.md',
-  });
-  assert.deepEqual(resolveNoteLink(from, '../decisions/2026-09-21.md'), {
-    kind: 'internal',
-    path: 'Knowledge_Base/decisions/2026-09-21.md',
-  });
-  // A heading in the target is navigation inside that page, not part of its identity.
-  assert.deepEqual(resolveNoteLink(from, 'other.md#決定'), {
-    kind: 'internal',
-    path: 'Knowledge_Base/wiki/other.md',
-  });
-  // Editors percent-encode what a Markdown target cannot carry literally.
-  assert.deepEqual(resolveNoteLink(from, '%E6%97%A5%E6%9C%AC%E8%AA%9E%20note.md'), {
-    kind: 'internal',
-    path: 'Knowledge_Base/wiki/日本語 note.md',
-  });
-  assert.deepEqual(resolveNoteLink('top.md', 'sub/deep/../page.md'), {
-    kind: 'internal',
-    path: 'sub/page.md',
-  });
-});
-
-test('Only a relative path inside the knowledge base, or a web address, is followed', () => {
-  const from = 'Knowledge_Base/wiki/topic.md';
+  for (const [note, href, path] of [
+    [from, 'other.md', 'Knowledge_Base/wiki/other.md'],
+    [from, './other.md', 'Knowledge_Base/wiki/other.md'],
+    [from, '../decisions/2026-09-21.md', 'Knowledge_Base/decisions/2026-09-21.md'],
+    ['top.md', 'sub/deep/../page.md', 'sub/page.md'],
+    // A heading in the target is navigation inside that page, not part of its identity.
+    [from, 'other.md#決定', 'Knowledge_Base/wiki/other.md'],
+    // Editors percent-encode what a Markdown target cannot carry literally.
+    [from, '%E6%97%A5%E6%9C%AC%E8%AA%9E%20note.md', 'Knowledge_Base/wiki/日本語 note.md'],
+    // A folder link, as an OKF index lists a subfolder, opens that folder's index (ADR 028).
+    [from, 'sub/', 'Knowledge_Base/wiki/sub/index.md'],
+    [from, '../journal/', 'Knowledge_Base/journal/index.md'],
+    // A folder inside the vault resolves, and the host refuses it as something that is
+    // not a document.
+    [from, '..', 'Knowledge_Base'],
+  ])
+    assert.deepEqual(resolveNoteLink(note, href), { kind: 'internal', path }, href);
   assert.deepEqual(resolveNoteLink(from, 'https://example.com/a?b=1'), {
     kind: 'external',
     url: 'https://example.com/a?b=1',
   });
   assert.deepEqual(resolveNoteLink(from, '#見出し'), { kind: 'anchor' });
-  for (const href of [
-    'mailto:someone@example.com',
-    'file:///etc/passwd',
-    'javascript:alert(1)',
-    'data:text/html,<script>',
-    '//example.com/a',
-    '/etc/passwd',
-    'C:\\Windows\\system.ini',
-    'sub\\page.md',
-    '%E0%A4%A.md',
-    '   ',
-    '../../../../etc/passwd',
+  for (const [note, href] of [
+    [from, 'mailto:someone@example.com'],
+    [from, 'file:///etc/passwd'],
+    [from, 'javascript:alert(1)'],
+    [from, 'data:text/html,<script>'],
+    [from, '//example.com/a'],
+    [from, '/etc/passwd'],
+    [from, 'C:\\Windows\\system.ini'],
+    [from, 'sub\\page.md'],
+    [from, '%E0%A4%A.md'],
+    [from, '   '],
+    [from, '../../../../etc/passwd'],
+    // One step too many, to the vault's own root.
+    ['top.md', '..'],
   ])
     assert.equal(
-      resolveNoteLink(from, href).kind,
+      resolveNoteLink(note, href).kind,
       'rejected',
       `${href} must not resolve to a path`,
     );
-  // A folder link, as an OKF index lists a subfolder, opens that folder's index (ADR 028).
-  assert.deepEqual(resolveNoteLink(from, 'sub/'), {
-    kind: 'internal',
-    path: 'Knowledge_Base/wiki/sub/index.md',
-  });
-  assert.deepEqual(resolveNoteLink(from, '../journal/'), {
-    kind: 'internal',
-    path: 'Knowledge_Base/journal/index.md',
-  });
-  // Leaving the knowledge base by one step too many is refused here; a folder inside
-  // it resolves, and the host refuses it as something that is not a document.
-  assert.equal(resolveNoteLink('top.md', '..').kind, 'rejected');
-  assert.deepEqual(resolveNoteLink(from, '..'), {
-    kind: 'internal',
-    path: 'Knowledge_Base',
-  });
 });
 
 test('The host answers what is actually at the link, through the space guards', async (t) => {
@@ -131,7 +109,7 @@ test('The host answers what is actually at the link, through the space guards', 
   });
 });
 
-test('A link out of the space, or into another registered KB, is refused', async (t) => {
+test('A link through a symbolic link out of the vault, into another vault or into Contents is refused', async (t) => {
   const { base, root, files, space, write } = await fixture(t);
   await write('Knowledge_Base/wiki/topic.md');
   const outside = path.join(base, 'outside.md');
@@ -149,45 +127,37 @@ test('A link out of the space, or into another registered KB, is refused', async
     (await resolveLink(files, space.scopeId, from, '../nested/inner.md')).kind,
     'rejected',
   );
+  // Links to a connected folder's files are not followed, whatever its connection.
+  await write('contents/drive/report.md');
+  const contents = await resolveLink(files, space.scopeId, from, '../../contents/drive/report.md');
+  assert.equal(contents.kind, 'rejected');
+  assert.match(contents.reason, /contents/);
 });
 
-test('Contents links are refused while the cloud connection is unverified', async (t) => {
-  const { root, files, space, write } = await fixture(t);
-  await write('Knowledge_Base/wiki/topic.md');
-  await mkdir(path.join(root, 'contents/drive'), { recursive: true });
-  await writeFile(path.join(root, 'contents/drive/report.md'), '# report\n');
-  const resolved = await resolveLink(
-    files,
-    space.scopeId,
-    'Knowledge_Base/wiki/topic.md',
-    '../../contents/drive/report.md',
-  );
-  assert.equal(resolved.kind, 'rejected');
-  assert.match(resolved.reason, /contents/);
-});
-
-test('The renderer reaches link resolution only through the validated request', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('Knowledge_Base/wiki/topic.md');
-  await write('Knowledge_Base/wiki/other.md');
-  const handlers = {
-    resolveLink: (scopeId: string, from: string, href: string) =>
-      resolveLink(files, scopeId, from, href),
-  } as unknown as HostHandlers;
-  assert.deepEqual(
-    await dispatchHost(handlers, 'resolveLink', [
-      space.scopeId,
-      'Knowledge_Base/wiki/topic.md',
-      'other.md',
-    ]),
-    { kind: 'file', path: 'Knowledge_Base/wiki/other.md', note: true },
-  );
-  await assert.rejects(async () =>
-    dispatchHost(handlers, 'resolveLink', ['not-a-uuid', 'topic.md', 'other.md']),
-  );
-  await assert.rejects(async () =>
-    dispatchHost(handlers, 'resolveLink', [space.scopeId, 'topic.md', '']),
-  );
+test('The window asks about links and moves only with a vault ID and bounded paths', () => {
+  const id = '6d1a3c84-9f0e-4c8b-9a51-2f3e4d5c6b7a';
+  const note = { scopeId: id, path: 'b.md', text: '# b\n', hash: 'a'.repeat(64) };
+  for (const [method, taken, refused] of [
+    [
+      'resolveLink',
+      [id, 'topic.md', 'other.md'],
+      [
+        ['not-a-uuid', 'topic.md', 'other.md'],
+        [id, 'topic.md', ''],
+        [id, 'topic.md', 'x'.repeat(4097)],
+      ],
+    ],
+    ['backlinks', [id, 'b.md'], [['not-a-uuid', 'b.md'], [id, 7], [id]]],
+    ['referringLinks', [id, 'b.md'], [['not-a-uuid', 'b.md'], [id, 7], [id]]],
+    // Whether links are rewritten is always said.
+    ['moveNote', [note, 'c.md', true], [[note, 'c.md'], [note, 'c.md', 'yes'], [note]]],
+    ['moveToVault', [id, 'K/a.md', id, 'K'], [[id, 'K/a.md', 'not a vault', 'K']]],
+    ['vaultMoveLinks', [id, 'K/a.md'], [[id, '']]],
+  ] as const) {
+    const takes = (args: unknown) => hostArguments[method].safeParse(args).success;
+    assert.ok(takes(taken), method);
+    for (const args of refused) assert.ok(!takes(args), `${method} ${JSON.stringify(args)}`);
+  }
 });
 
 function linkingLines(from: string, target: string, text: string, foldCase = false) {
@@ -195,87 +165,120 @@ function linkingLines(from: string, target: string, text: string, foldCase = fal
   return text.split('\n').flatMap((line, index) => (match(line) ? [index + 1] : []));
 }
 
-test('A backlink is a Markdown link that resolves to the note, as a reader sees it', () => {
-  const text = [
-    '[plain](target.md)',
-    '[heading and title](./target.md#見出し "title")',
-    '[elsewhere](other.md) then [second](<target.md>)',
-    '[from the root](../wiki/target.md)',
-    '[ref]: target.md',
-    '`[code span](target.md)`',
-    '````md',
-    '[fenced](target.md)',
-    '```',
-    '[still fenced](target.md)',
-    '````',
-    '~~~',
-    '[tilde fenced](target.md)',
-    '~~~',
-    '```inline``` [after inline code](target.md)',
-    '[web](https://example.com/wiki/target.md)',
-    '[above the KB](../../target.md)',
-    '[anchor](#target.md)',
-    '[prefix](target.md.bak)',
-  ].join('\n');
-  assert.deepEqual(linkingLines('wiki/topic.md', 'wiki/target.md', text), [1, 2, 3, 4, 5, 15]);
-});
-
-test('Backlinks and moves leave indented and quoted code examples alone', () => {
-  const lines = [
-    '\ufeff```',
-    '[example](a.md)',
-    '```',
-    'Paragraph',
-    '',
-    '    [example](a.md)',
-    '\t[example](a.md)',
-    '',
-    '[live](a.md)',
-    '> ```md',
-    '> [example](a.md)',
-    '> ```',
-    '> [live](a.md)',
-    '> > ~~~~',
-    '> > [example](a.md)',
-    '> [live](a.md)',
-    '>',
-    '>     [example](a.md)',
-    '> ```',
-    '> [example](a.md)',
-    '[live](a.md)',
-    '    [live](a.md)',
-    '- list',
-    '',
-    '    [live](a.md)',
-    '',
-    '      [example](a.md)',
-    '1. > ```',
-    '   > [example](a.md)',
-    '   > ```',
-    '   > [live](a.md)',
+test('Backlinks and moves take the links a reader sees, however written, and leave code alone', () => {
+  const meeting = 'wiki/会議 メモ (1).md';
+  const guide = 'ガイド.md';
+  // A line is a pair where it holds a link to the note: as written, and after the note moved.
+  const cases: {
+    from: string;
+    target: string;
+    next: string;
+    lines: (string | [written: string, moved: string])[];
+  }[] = [
+    {
+      from: 'wiki/topic.md',
+      target: 'wiki/target.md',
+      next: 'wiki/moved.md',
+      lines: [
+        ['[plain](target.md)', '[plain](moved.md)'],
+        [
+          '[heading and title](./target.md#見出し "title")',
+          '[heading and title](moved.md#見出し "title")',
+        ],
+        [
+          '[elsewhere](other.md) then [second](<target.md>)',
+          '[elsewhere](other.md) then [second](<moved.md>)',
+        ],
+        ['[from the root](../wiki/target.md)', '[from the root](moved.md)'],
+        ['[ref]: target.md', '[ref]: moved.md'],
+        '`[code span](target.md)`',
+        '````md',
+        '[fenced](target.md)',
+        '```',
+        '[still fenced](target.md)',
+        '````',
+        '~~~',
+        '[tilde fenced](target.md)',
+        '~~~',
+        [
+          '```inline``` [after inline code](target.md)',
+          '```inline``` [after inline code](moved.md)',
+        ],
+        '[web](https://example.com/wiki/target.md)',
+        '[above the KB](../../target.md)',
+        '[anchor](#target.md)',
+        '[prefix](target.md.bak)',
+      ],
+    },
+    {
+      from: 'index.md',
+      target: 'a.md',
+      next: 'b.md',
+      lines: [
+        '\ufeff```',
+        '[example](a.md)',
+        '```',
+        'Paragraph',
+        '',
+        '    [example](a.md)',
+        '\t[example](a.md)',
+        '',
+        ['[live](a.md)', '[live](b.md)'],
+        '> ```md',
+        '> [example](a.md)',
+        '> ```',
+        ['> [live](a.md)', '> [live](b.md)'],
+        '> > ~~~~',
+        '> > [example](a.md)',
+        ['> [live](a.md)', '> [live](b.md)'],
+        '>',
+        '>     [example](a.md)',
+        '> ```',
+        '> [example](a.md)',
+        ['[live](a.md)', '[live](b.md)'],
+        ['    [live](a.md)', '    [live](b.md)'],
+        '- list',
+        '',
+        ['    [live](a.md)', '    [live](b.md)'],
+        '',
+        '      [example](a.md)',
+        '1. > ```',
+        '   > [example](a.md)',
+        '   > ```',
+        ['   > [live](a.md)', '   > [live](b.md)'],
+      ],
+    },
+    {
+      from: 'wiki/index.md',
+      target: meeting,
+      next: 'wiki/b.md',
+      lines: [
+        ['- [会議](<会議 メモ (1).md>)', '- [会議](<b.md>)'],
+        ['- [会議](%E4%BC%9A%E8%AD%B0%20%E3%83%A1%E3%83%A2%20(1).md)', '- [会議](b.md)'],
+        ['- [会議](会議%20メモ%20\\(1\\).md)', '- [会議](b.md)'],
+      ],
+    },
+    // A Mac can store a Japanese name decomposed while the link is written composed.
+    {
+      from: 'index.md',
+      target: guide.normalize('NFD'),
+      next: 'b.md',
+      lines: [[`[手引き](${guide})`, '[手引き](b.md)']],
+    },
   ];
-  const text = lines.join('\n');
-  const live = lines.flatMap((line, index) => (line.includes('[live]') ? [index + 1] : []));
-  assert.deepEqual(linkingLines('index.md', 'a.md', text), live);
-  assert.deepEqual(
-    rewriteLinks(text, 'index.md', 'index.md', (p) => (p === 'a.md' ? 'b.md' : undefined)),
-    { text: text.replaceAll('[live](a.md)', '[live](b.md)'), links: live.length },
-  );
-});
-
-test('A backlink is found however the editor or an agent wrote the destination', () => {
-  const target = 'wiki/会議 メモ (1).md';
-  for (const href of [
-    '<会議 メモ (1).md>',
-    '%E4%BC%9A%E8%AD%B0%20%E3%83%A1%E3%83%A2%20(1).md',
-    '会議%20メモ%20\\(1\\).md',
-  ])
-    assert.deepEqual(linkingLines('wiki/index.md', target, `- [会議](${href})`), [1], href);
-  // A Mac can store a Japanese name decomposed while the link is written composed.
-  assert.deepEqual(
-    linkingLines('index.md', 'ガイド.md'.normalize('NFD'), '[手引き](ガイド.md)'),
-    [1],
-  );
+  for (const { from, target, next, lines } of cases) {
+    const text = lines.map((line) => (typeof line === 'string' ? line : line[0])).join('\n');
+    const live = lines.flatMap((line, index) => (typeof line === 'string' ? [] : [index + 1]));
+    assert.deepEqual(linkingLines(from, target, text), live, target);
+    assert.deepEqual(
+      rewriteLinks(text, from, from, (p) => (samePath(p, target) ? next : undefined)),
+      {
+        text: lines.map((line) => (typeof line === 'string' ? line : line[1])).join('\n'),
+        links: live.length,
+      },
+      target,
+    );
+  }
 });
 
 test('A hit names the label a reader sees, or nothing where no visible text is the link', () => {
@@ -336,18 +339,39 @@ test('A link in another case counts only where the disk folds case, as following
   if (aliases) assert.deepEqual(await lines('wiki/Note.md'), ['index.md:1', 'index.md:2']);
 });
 
-test('A crafted line is read in linear time, since the scan blocks the main process', () => {
-  const match = linksTo('a.md', 'b.md');
-  const runs = Array.from({ length: 2000 }, (_, i) => '`'.repeat(2000 - i)).join(' x ');
-  const start = performance.now();
-  // Each took many seconds with a backtracking pattern.
-  assert.equal(match('`'.repeat(100_000) + 'a`'), null);
-  assert.ok(match(`${runs} [b](b.md)`));
-  // Pairing the label's brackets is one pass, not one per bracket or per link.
-  assert.ok(match('['.repeat(100_000) + '](b.md)'));
-  assert.ok(match('[x](x.md) '.repeat(20_000) + '[b](b.md)'));
-  assert.ok(match('](b.md)'.repeat(20_000)));
-  assert.ok(performance.now() - start < 1000);
+test('The links of a crafted note are read and rewritten in linear time, since the work blocks the main process', () => {
+  // Each took many seconds with a backtracking pattern, or a pass per bracket or per link.
+  const shapes: Record<string, (size: number) => [line: string, links: number]> = {
+    'a code span never closed': (size) => ['`'.repeat(size) + 'a`', 0],
+    'backtick runs of every length': (size) => {
+      const longest = Math.round(Math.sqrt(2 * size));
+      const runs = Array.from({ length: longest }, (_, i) => '`'.repeat(longest - i));
+      return [`${runs.join(' x ')} [b](b.md)`, 1];
+    },
+    'brackets never closed': (size) => ['['.repeat(size) + '](b.md)', 1],
+    'many links': (size) => ['[x](x.md) '.repeat(size / 10) + '[b](b.md)', 1],
+    'ends of links alone': (size) => ['](b.md)'.repeat(size / 10), size / 10],
+    'destinations never closed': (size) => ['[x]('.repeat(size / 4), 0],
+  };
+  for (const [name, shape] of Object.entries(shapes)) {
+    // This thread's own work and not the time that passed: another process may hold the machine.
+    const work = (size: number) => {
+      const [line, links] = shape(size);
+      const spent = Array.from({ length: 3 }, () => {
+        const before = process.threadCpuUsage();
+        assert.equal(!!linksTo('a.md', 'b.md')(line), links > 0, name);
+        assert.equal(linkCount(line, 'a.md', 'b.md'), links, name);
+        const moved = (p: string) => (p === 'b.md' ? 'c.md' : undefined);
+        assert.equal(rewriteLinks(line, 'a.md', 'a.md', moved).links, links, name);
+        const { user, system } = process.threadCpuUsage(before);
+        return (user + system) / 1000;
+      });
+      return Math.min(...spent);
+    };
+    // Eight times the text is about eight times the work; were it quadratic, 64 times.
+    const [small, large] = [work(10_000), work(80_000)];
+    assert.ok(large < 24 * small + 100, `${name}: ${small} ms, then ${large} ms`);
+  }
 });
 
 test('Backlinks come from the other notes of the knowledge layer', async (t) => {
@@ -397,23 +421,4 @@ test('Backlinks come from the other notes of the knowledge layer', async (t) => 
     'wiki/target.md',
   );
   assert.equal(stopped.incomplete, true);
-});
-
-test('The renderer reaches backlinks only through the validated request', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('a.md', '[b](b.md)\n');
-  const search = new SearchService(files);
-  const handlers = {
-    backlinks: (scopeId: string, target: string) => search.backlinks(scopeId, target),
-  } as unknown as HostHandlers;
-  const result = (await dispatchHost(handlers, 'backlinks', [
-    space.scopeId,
-    'b.md',
-  ])) as KnowledgeSearch;
-  assert.deepEqual(
-    result.hits.map((hit) => hit.path),
-    ['a.md'],
-  );
-  for (const args of [['not-a-uuid', 'b.md'], [space.scopeId, 7], [space.scopeId]])
-    await assert.rejects(async () => dispatchHost(handlers, 'backlinks', args));
 });

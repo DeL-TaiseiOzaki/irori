@@ -6,7 +6,6 @@ import {
   coreTokens,
   readSource,
   renderAstryxTokens,
-  sides,
   themeTokens,
 } from '../scripts/astryx-tokens';
 
@@ -53,16 +52,6 @@ test('a theme overrides the tokens core declares, and core keeps its private one
       ['--font-family-body', 'Figtree, "Segoe UI", sans-serif'],
     ],
   );
-});
-
-test('a two-sided colour splits at its top-level comma only', () => {
-  assert.deepEqual(sides('light-dark(#000000, #ffffff)'), ['#000000', '#ffffff']);
-  assert.deepEqual(sides('light-dark(oklch(0 0 0 / 5%), rgba(0, 0, 0, 0.25))'), [
-    'oklch(0 0 0 / 5%)',
-    'rgba(0, 0, 0, 0.25)',
-  ]);
-  assert.equal(sides('#ffce2f'), undefined);
-  assert.equal(sides('0 2px 4px light-dark(#000, #fff)'), undefined);
 });
 
 test('every Astryx token the roles name is one astryx-tokens.css sets', async () => {

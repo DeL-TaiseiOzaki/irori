@@ -1,13 +1,12 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { FileService } from '../src/host/files';
 import { SearchService } from '../src/host/search';
 import { SearchIndex } from '../src/host/search-index';
-import { hostArguments } from '../src/domain/host-requests';
 
 function gate() {
   let release!: () => void;
@@ -31,55 +30,6 @@ async function fixture(t: TestContext) {
   };
   return { files, space, write };
 }
-
-test('Backlink candidates cover every accepted destination form and unchanged results avoid text reads', async (t) => {
-  const { files, space, write } = await fixture(t);
-  const target = 'É Note(1).md';
-  await write(target, '# Target');
-  const cases = [
-    ['a.md', '[inline](<./É Note(1).md#anchor>)'],
-    ['sub/b.md', '![image](../%C3%89%20Note%281%29.md)'],
-    ['c.md', '[id]: <É Note(1).md>'],
-    ['d.md', '[escaped](%C3%89%20Note\\(1\\).md)'],
-    ['e.md', '[case](<é note(1).MD>)'],
-    ['f.md', '[unicode](<E\u0301 Note(1).md>)'],
-    ['g.md', '[balanced](É%20Note(1).md)'],
-  ];
-  for (const [file, text] of cases) await write(file, text);
-  await write('fenced.md', '```md\n[code](<É Note(1).md>)\n```\n`[code](<É Note(1).md>)`');
-  await write('wiki.md', '[[É Note(1).md]]');
-  for (let i = 0; i < 50; i++) await write(`prose-${i}.md`, 'Only prose, no link destination.');
-  // Observe a case-insensitive volume without relying on the test machine's filesystem.
-  const resolve = files.resolve.bind(files);
-  files.resolve = (id, relative, allowRoot) =>
-    resolve(id, relative === target.toUpperCase() ? target : relative, allowRoot);
-  let textReads = 0;
-  const text = SearchIndex.prototype.text;
-  SearchIndex.prototype.text = function (id) {
-    textReads++;
-    return text.call(this, id);
-  };
-  t.after(() => {
-    SearchIndex.prototype.text = text;
-  });
-  const service = new SearchService(files);
-  const first = await service.backlinks(space.scopeId, target);
-  assert.equal(first.incomplete, false);
-  assert.deepEqual(first.hits.map((hit) => hit.path).sort(), cases.map(([file]) => file).sort());
-  assert.equal(first.scannedFiles, 60);
-  assert.equal(textReads, 8);
-  assert.deepEqual(await service.backlinks(space.scopeId, target), first);
-  assert.equal(textReads, 8);
-  await write('a.md', 'The link was removed.');
-  assert.deepEqual(
-    (await service.backlinks(space.scopeId, target)).hits.map((hit) => hit.path).sort(),
-    cases
-      .slice(1)
-      .map(([file]) => file)
-      .sort(),
-  );
-  assert.equal(textReads, 15);
-});
 
 test('Identical in-flight backlinks share one layer walk', async (t) => {
   const { files, space, write } = await fixture(t);
@@ -108,66 +58,84 @@ test('Identical in-flight backlinks share one layer walk', async (t) => {
   assert.ok(results.every((result) => result.hits.length === 1));
 });
 
-test('Two windows can search the same vault and refresh different backlinks concurrently', async (t) => {
-  const {
-    files,
-    space: { scopeId },
-    write,
-  } = await fixture(t);
+test('Only a new search in the same window replaces the one in progress', async (t) => {
+  const { files, space, write } = await fixture(t);
+  const otherRoot = path.join(files.dataDir, '..', 'Other');
+  await mkdir(otherRoot);
+  await writeFile(path.join(otherRoot, 'c.md'), 'beta [d](d.md)');
+  const other = await files.register(otherRoot, 'Other', 'team');
   await write('a.md', 'alpha [b](b.md)');
   await write('b.md', 'beta [a](a.md)');
-  const service = new SearchService(files);
-  const first = service.search(scopeId, 'alpha', 1);
-  const second = service.search(scopeId, 'beta', 2);
-  const results = await Promise.all([
-    first,
-    second,
-    service.backlinks(scopeId, 'a.md'),
-    service.backlinks(scopeId, 'b.md'),
-  ]);
-  assert.deepEqual(
-    results.map((r) => r.hits.map((hit) => hit.path)),
-    [['a.md'], ['b.md'], ['b.md'], ['a.md']],
-  );
-  assert.deepEqual(hostArguments.search.parse([scopeId, 'alpha', 1]), [scopeId, 'alpha', 1]);
-  assert.equal(hostArguments.search.safeParse([scopeId, 'alpha', 'bad']).success, false);
-  const old = service.search(scopeId, 'alpha', 1);
-  const fresh = service.search(scopeId, 'beta', 1);
-  await assert.rejects(old, /新しい検索/);
-  assert.equal((await fresh).hits[0].path, 'b.md');
-});
-
-test('Backlinks and references do not cancel a user search or collide in a cold index', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('target.md', '# Target');
-  await write('note.md', 'needle [link](target.md)');
+  const { scopeId } = space;
   const entries = files.entries.bind(files);
-  const started = gate(),
-    resume = gate();
-  t.after(resume.release);
-  let paused = false;
+  let hold: ReturnType<typeof gate> | undefined;
+  let started = gate();
   files.entries = async (id, directory) => {
-    if (!paused) {
-      paused = true;
+    const held = hold;
+    hold = undefined;
+    if (held) {
       started.release();
-      await resume.wait;
+      await held.wait;
     }
     return entries(id, directory);
   };
-  const service = new SearchService(files);
-  const search = service.search(space.scopeId, 'needle');
-  await started.wait;
-  const [backlinks, references] = await Promise.all([
-    service.backlinks(space.scopeId, 'target.md'),
-    service.references(space.scopeId, 'target.md'),
-  ]);
-  assert.equal(backlinks.hits.length, 1);
-  assert.equal(references.hits.length, 1);
-  resume.release();
-  assert.equal((await search).hits.length, 1);
-  const db = new DatabaseSync(path.join(files.dataDir, 'search-index', `${space.scopeId}.sqlite`));
-  assert.equal((db.prepare('SELECT count(*) AS n FROM notes').get() as { n: number }).n, 2);
-  db.close();
+  for (const { name, ask, finds, replaces } of [
+    {
+      name: 'a search in the same window',
+      ask: (service: SearchService) => service.search(scopeId, 'beta', 1),
+      finds: 'b.md',
+      replaces: true,
+    },
+    {
+      name: 'a search in another window',
+      ask: (service: SearchService) => service.search(scopeId, 'beta', 2),
+      finds: 'b.md',
+    },
+    {
+      name: 'a search in another vault',
+      ask: (service: SearchService) => service.search(other.scopeId, 'beta', 1),
+      finds: 'c.md',
+    },
+    {
+      name: 'the backlinks of a note',
+      ask: (service: SearchService) => service.backlinks(scopeId, 'a.md'),
+      finds: 'b.md',
+    },
+    {
+      name: 'the backlinks of a note in another vault',
+      ask: (service: SearchService) => service.backlinks(other.scopeId, 'd.md'),
+      finds: 'c.md',
+    },
+    {
+      name: 'the references to a note, for a move',
+      ask: (service: SearchService) => service.references(scopeId, 'b.md'),
+      finds: 'a.md',
+    },
+  ]) {
+    // Both begin on an index that is not there yet.
+    await rm(path.join(files.dataDir, 'search-index'), { recursive: true, force: true });
+    const service = new SearchService(files);
+    const resume = gate();
+    t.after(resume.release);
+    started = gate();
+    hold = resume;
+    const first = service.search(scopeId, 'alpha', 1).then(
+      (result) => result.hits.map((hit) => hit.path),
+      (error: Error) => error.message,
+    );
+    // The other is asked for once the first is certainly under way.
+    await started.wait;
+    const second = await ask(service);
+    resume.release();
+    assert.deepEqual(
+      second.hits.map((hit) => hit.path),
+      [finds],
+      name,
+    );
+    const outcome = await first;
+    if (replaces) assert.match(String(outcome), /新しい検索/, name);
+    else assert.deepEqual(outcome, ['a.md'], name);
+  }
 });
 
 test('Superseding a scan preserves the validated file it just read and its buffered rows', async (t) => {
@@ -223,138 +191,70 @@ test('Superseding a scan preserves the validated file it just read and its buffe
   assert.equal(reads, before);
 });
 
-test("Recreating a missing candidate table preserves the current cache's checked texts", async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('note.md', '[link](target.md)');
-  const service = new SearchService(files);
-  await service.search(space.scopeId, 'link');
-  const filename = path.join(files.dataDir, 'search-index', `${space.scopeId}.sqlite`);
-  const db = new DatabaseSync(filename);
-  db.exec('DROP TABLE link_candidates');
-  db.close();
-  let reads = 0;
-  const reader = service as unknown as { read: (...args: any[]) => Promise<string> };
-  const read = reader.read.bind(service);
-  reader.read = async (...args) => {
-    reads++;
-    return read(...args);
-  };
-  assert.equal((await service.backlinks(space.scopeId, 'target.md')).hits.length, 1);
-  assert.equal(reads, 0);
-});
-
-test('Returning from an older index writer rebuilds rows without backlink candidates', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('target.md', '# Target');
-  await write('existing.md', '[link](target.md)');
-  const service = new SearchService(files);
-  assert.equal((await service.backlinks(space.scopeId, 'target.md')).hits.length, 1);
-  await write('older-writer.md', '[another link](target.md)');
-  const metadata = await stat(path.join(space.root, 'older-writer.md'));
-  const filename = path.join(files.dataDir, 'search-index', `${space.scopeId}.sqlite`);
-  const db = new DatabaseSync(filename);
-  // An older writer can keep the table yet insert a fully validated notes row
-  // without updating it. Merely checking that the table exists misses this row.
-  db.exec('PRAGMA user_version = 1');
-  const { rowid } = db
-    .prepare('INSERT INTO notes(path, size, mtime, text) VALUES (?, ?, ?, ?) RETURNING rowid')
-    .get('older-writer.md', metadata.size, metadata.mtimeMs, '[another link](target.md)') as {
-    rowid: number;
-  };
-  assert.equal(db.prepare('SELECT id FROM link_candidates WHERE id = ?').get(rowid), undefined);
-  db.close();
-  assert.deepEqual(
-    (await service.backlinks(space.scopeId, 'target.md')).hits.map((hit) => hit.path).sort(),
-    ['existing.md', 'older-writer.md'],
-  );
-  const rebuilt = new DatabaseSync(filename);
-  assert.equal(
-    (rebuilt.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-    3,
-  );
-  rebuilt.close();
-});
-
-test('A parallel refresh retains the rows an earlier user search already checked', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('a.md', 'needle old [link](target.md)');
-  await write('target.md', '# Target');
-  await mkdir(path.join(space.root, 'later'));
-  const service = new SearchService(files);
-  await service.search(space.scopeId, 'needle');
-  const entries = files.entries.bind(files);
-  const started = gate(),
-    resume = gate();
-  t.after(resume.release);
-  let paused = false;
-  files.entries = async (id, directory) => {
-    if (directory === 'later' && !paused) {
+test('A note changed while a search runs keeps its place in that search and is found as it is now afterwards', async (t) => {
+  for (const { name, warm } of [
+    { name: 'changed after the search had checked it', warm: true },
+    { name: 'changed after the search had read it', warm: false },
+  ]) {
+    const { files, space, write } = await fixture(t);
+    await write('a.md', 'needle old [link](old.md)');
+    await mkdir(path.join(space.root, 'later'));
+    const service = new SearchService(files);
+    if (warm) await service.search(space.scopeId, 'needle');
+    const started = gate(),
+      resume = gate();
+    t.after(resume.release);
+    let paused = false;
+    const pause = async () => {
+      if (paused) return;
       paused = true;
       started.release();
       await resume.wait;
-    }
-    return entries(id, directory);
-  };
-  const searching = service.search(space.scopeId, 'needle');
-  await started.wait;
-  await write('a.md', 'needle fresh without a link');
-  assert.deepEqual((await service.backlinks(space.scopeId, 'target.md')).hits, []);
-  resume.release();
-  assert.deepEqual(
-    (await searching).hits.map((hit) => hit.preview),
-    ['needle old [link](target.md)'],
-  );
-  assert.deepEqual(
-    (await service.search(space.scopeId, 'fresh')).hits.map((hit) => hit.path),
-    ['a.md'],
-  );
-  const db = new DatabaseSync(path.join(files.dataDir, 'search-index', `${space.scopeId}.sqlite`));
-  assert.equal((db.prepare('SELECT count(*) AS n FROM notes').get() as { n: number }).n, 2);
-  db.close();
+    };
+    // An indexed note is only checked, and the walk goes on to the next folder; one that is
+    // not is read.
+    const entries = files.entries.bind(files);
+    files.entries = async (id, directory) => {
+      if (warm && directory === 'later') await pause();
+      return entries(id, directory);
+    };
+    const reader = service as unknown as { read: (...args: any[]) => Promise<string> };
+    const read = reader.read.bind(service);
+    let reads = 0;
+    reader.read = async (...args) => {
+      reads++;
+      const text = await read(...args);
+      if (!warm) await pause();
+      return text;
+    };
+    const searching = service.search(space.scopeId, 'needle');
+    await started.wait;
+    await write('a.md', 'needle fresh [link](target.md)');
+    // The open note's backlinks refresh the index under the search.
+    const linking = async (target: string) =>
+      (await service.backlinks(space.scopeId, target)).hits.map((hit) => hit.path);
+    assert.deepEqual(await linking('target.md'), ['a.md'], name);
+    assert.deepEqual(await linking('old.md'), [], name);
+    const before = reads;
+    resume.release();
+    assert.deepEqual(
+      (await searching).hits.map((hit) => hit.preview),
+      ['needle old [link](old.md)'],
+      name,
+    );
+    assert.deepEqual(
+      (await service.search(space.scopeId, 'needle')).hits.map((hit) => hit.preview),
+      ['needle fresh [link](target.md)'],
+      name,
+    );
+    assert.deepEqual((await service.search(space.scopeId, 'old')).hits, [], name);
+    assert.deepEqual(await linking('target.md'), ['a.md'], name);
+    // The older text did not take the newer one's place, which would have to be read again.
+    assert.equal(reads, before, name);
+  }
 });
 
-test('A delayed checked read cannot replace a newer parallel observation in the cache', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('a.md', 'needle old');
-  await write('target.md', '# Target');
-  const service = new SearchService(files);
-  const reader = service as unknown as { read: (...args: any[]) => Promise<string> };
-  const read = reader.read.bind(service);
-  const started = gate(),
-    resume = gate();
-  t.after(resume.release);
-  let paused = false;
-  reader.read = async (...args) => {
-    const text = await read(...args);
-    if (args[2] === 'a.md' && !paused) {
-      paused = true;
-      started.release();
-      await resume.wait;
-    }
-    return text;
-  };
-  const searching = service.search(space.scopeId, 'needle');
-  await started.wait;
-  await write('a.md', 'needle fresh [link](target.md)');
-  assert.equal((await service.backlinks(space.scopeId, 'target.md')).hits.length, 1);
-  resume.release();
-  assert.deepEqual(
-    (await searching).hits.map((hit) => hit.preview),
-    ['needle old'],
-  );
-  const db = new DatabaseSync(path.join(files.dataDir, 'search-index', `${space.scopeId}.sqlite`));
-  assert.deepEqual(
-    db
-      .prepare("SELECT text FROM notes WHERE path = 'a.md'")
-      .all()
-      .map((row) => row.text),
-    ['needle fresh [link](target.md)'],
-  );
-  db.close();
-  assert.equal((await service.backlinks(space.scopeId, 'target.md')).hits.length, 1);
-});
-
-test('A damaged shared cache waits for overlapping readers to finish before rebuilding', async (t) => {
+test('A damaged index that two requests share is rebuilt once both have ended', async (t) => {
   const { files, space, write } = await fixture(t);
   await write('note.md', 'needle [link](target.md)');
   const service = new SearchService(files);

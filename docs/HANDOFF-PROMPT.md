@@ -170,7 +170,7 @@ checkout on `main`.
    and moving the workspace connection. The UI smoke fixtures cannot model a
    mount, so the new sidebar menu and dialogs have only been exercised through
    service tests; reproduce reported problems with `tests/fixtures/cloud.ts`
-   (`mountedFixture`) where possible.
+   (`connectedFixture`) where possible.
 2. **Drive gaps listed in ADR 012.** Knowledge records keep a moved Drive
    file's old path; a deleted Drive folder's files go to Drive's trash one by
    one (`operations/purge` would trash the folder as one item but bypasses the
@@ -224,10 +224,10 @@ npm run build:website && xvfb-run -a npm run test:website
 
 **Never run `npm run package`, `make` or `test:package` in a worktree whose
 `node_modules` is a symlink to this checkout's**; give such a worktree a real
-copy (`cp -a`) first. `git-ui-smoke` is timing-sensitive and has failed
-intermittently on `未解決 0 件`, locally and in CI; the Windows package job has
-failed once on the packaged app's first heading. Rerun the failed job alone
-before treating either as a regression. Never run `npm test` alongside
+copy (`cp -a`) first. `git-ui-smoke` has failed intermittently on `未解決 0 件`
+in the past, locally and in CI (20 runs in a row passed on 2026-12-31); the
+Windows package job has failed once on the packaged app's first heading. Rerun
+the failed job alone before treating either as a regression. Never run `npm test` alongside
 `npm run test:ui`. See [PACKAGING](PACKAGING.md) for native package checks.
 
 A pull request that changes what ships — as `scripts/release-policy.ts` decides,

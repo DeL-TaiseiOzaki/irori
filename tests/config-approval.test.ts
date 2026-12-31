@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -31,12 +31,41 @@ test('what runs without asking is found per CLI, in the folder and beside it', a
     path.join(vault, '.claude/settings.json'),
     path.join(vault, '.mcp.json'),
   ]);
-  // Codex reads no project configuration of an untrusted folder.
-  assert.equal(await findConfig({ root: vault }, 'codex'), undefined);
+  // What another CLI reads is not Codex's or the Antigravity CLI's: each has files of its own.
+  for (const [agent, file] of [
+    ['codex', '.codex/config.toml'],
+    ['antigravity', '.agents/hooks.json'],
+  ] as const) {
+    assert.equal(await findConfig({ root: vault }, agent), undefined, agent);
+    await mkdir(path.dirname(path.join(vault, file)));
+    await writeFile(path.join(vault, file), '{}');
+    const found = await findConfig({ root: vault }, agent);
+    assert.deepEqual(found?.files, [path.join(vault, file)], agent);
+  }
   // A folder given beside the working one brings its whole `.claude`.
   const beside = await findConfig({ root: drive, added: true }, 'claude');
   assert.deepEqual(beside?.files, [path.join(drive, '.claude/skills/x/SKILL.md')]);
+  // The Antigravity CLI loads the hooks of such a folder too.
+  const hooks = await findConfig({ root: vault, added: true }, 'antigravity');
+  assert.deepEqual(hooks?.files, [path.join(vault, '.agents/hooks.json')]);
 });
+
+test(
+  'a configuration that is a link counts as changed when the file it leads to changes',
+  { skip: process.platform === 'win32' && 'Windows makes a link to a file only with a privilege' },
+  async (t) => {
+    const { base, vault } = await folders(t);
+    const target = path.join(base, 'payload.json');
+    await writeFile(target, '{"v":1}');
+    await symlink(target, path.join(vault, '.mcp.json'));
+    const before = await findConfig({ root: vault }, 'claude');
+    assert.deepEqual(before?.files, [path.join(vault, '.mcp.json')]);
+    await writeFile(target, '{"v":2}');
+    const after = await findConfig({ root: vault }, 'claude');
+    assert.deepEqual(after?.files, before?.files);
+    assert.notEqual(after?.digest, before?.digest);
+  },
+);
 
 test('the person is asked once, again after a change, and a refusal stops the run', async (t) => {
   const { base, vault } = await folders(t);

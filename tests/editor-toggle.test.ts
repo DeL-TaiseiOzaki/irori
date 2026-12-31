@@ -30,7 +30,7 @@ const types = (nodes: Mdast[]): string[] =>
     node.type === 'iroriToggle' ? `toggle(${types(node.children!).join()})` : node.type,
   );
 
-test('A plain <details> is a toggle of any blocks, nested ones too', () => {
+test('A plain <details> is a toggle of any blocks; one that cannot be carried through is not', () => {
   const source = [
     '<details>',
     '<summary>A &amp; B</summary>',
@@ -63,9 +63,8 @@ test('A plain <details> is a toggle of any blocks, nested ones too', () => {
   assert.equal(outer.position!.end.offset, source.indexOf('\n\n> '));
   assert.equal(readToggle(outer.value!)!.summary, 'A & B');
   assert.deepEqual(types(quote.children!), ['toggle(paragraph)']);
-});
 
-test('A toggle that cannot be carried through stays as it is read', () => {
+  // With attributes, markup in its title, HTML or a `$$` inside, no empty line, no end, or in an item.
   for (const source of [
     '<details class="x">\n<summary>T</summary>\n\nbody\n\n</details>\n',
     '<details>\n<summary><b>T</b></summary>\n\nbody\n\n</details>\n',

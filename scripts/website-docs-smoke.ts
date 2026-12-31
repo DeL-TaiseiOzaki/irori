@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { pages, languages, labels } from '../website/docs/navigation';
+import { labels } from '../website/docs/navigation';
 
 /** Real built HTML, served under a project subpath without an SPA fallback. */
 export async function checkDocumentation(page: Page) {
@@ -49,103 +49,20 @@ export async function checkDocumentation(page: Page) {
   try {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(root);
-    for (const name of ['Docs', 'Documentation']) {
-      await page.getByRole('link', { name, exact: true }).click();
-      await page.waitForURL(doc('en'));
-      await page.goBack();
-    }
+    await page.getByRole('link', { name: 'Docs', exact: true }).click();
+    await page.waitForURL(doc('en'));
     await page.goto(`${root}docs/`);
     await page.getByRole('link', { name: 'English documentation' }).click();
     await page.waitForURL(doc('en'));
     await page.goBack();
     await page.getByRole('link', { name: '日本語ドキュメント' }).click();
     await page.waitForURL(doc('ja'));
-    await page.locator('#guide-navigation[open]').waitFor();
-    await page.screenshot({ path: 'test-results/irori-docs-desktop-ja.png', fullPage: true });
-
-    // Every article is complete HTML, with valid headings, assets and local links.
-    const links = new Set<string>();
-    for (const language of languages) {
-      for (const article of pages) {
-        await page.goto(doc(language, article.slug));
-        assert.equal(await page.locator('html').getAttribute('lang'), language);
-        assert.equal(await page.locator('h1').count(), 1);
-        assert.equal(
-          await page
-            .locator('h1,h2,h3,h4,h5,h6')
-            .first()
-            .evaluate((el) => el.tagName),
-          'H1',
-        );
-        assert.equal(await page.locator('nav:not([aria-label])').count(), 0);
-        assert.equal(
-          await page.locator('.header-actions').getAttribute('aria-label'),
-          labels[language].actions,
-        );
-        assert.equal(
-          await page.locator('meta[property="og:url"]').getAttribute('content'),
-          await page.locator('link[rel="canonical"]').getAttribute('href'),
-        );
-        if (article.slug === 'index') {
-          await expect(
-            page.getByRole('group', { name: 'Schema, Knowledge, Contents' }),
-          ).toBeVisible();
-        }
-        assert.equal(
-          await page.title(),
-          `${await page.locator('h1').innerText()} | irori ${labels[language].docs}`,
-        );
-        assert((await page.locator('.article-body').innerText()).length > 150);
-        assert.equal(await page.locator('.sidebar [aria-current="page"]').count(), 1);
-        assert.equal(
-          await page.locator('.sidebar [aria-current="page"]').getAttribute('href'),
-          './',
-        );
-        assert(await page.locator('link[rel="alternate"][hreflang="ja"]').count());
-        assert(await page.locator('link[rel="alternate"][hreflang="en"]').count());
-        const destinations = await page
-          .locator('a[href]')
-          .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
-        destinations.filter((url) => url.startsWith(root)).forEach((url) => links.add(url));
-        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        if (article.slug === 'daily-notes') {
-          assert.equal(
-            await page.locator('.article-body h2').count(),
-            3,
-            'Code examples must not become outline entries',
-          );
-          assert.equal(await page.locator('.outline-rail nav a').count(), 3);
-        }
-        if (article.slug === 'quickstart') {
-          await page.locator('.guide-screenshot').evaluate(async (img) => {
-            await (img as HTMLImageElement).decode();
-          });
-        }
-      }
-    }
-    const documents = new Map<string, string>();
-    for (const link of links) {
-      const url = new URL(link);
-      const hash = url.hash;
-      url.hash = '';
-      const target = url.href;
-      let html = documents.get(target);
-      if (!html) {
-        const response = await page.request.get(target);
-        assert.equal(response.status(), 200, `Local link: ${link}`);
-        html = await response.text();
-        documents.set(target, html);
-      }
-      if (hash) assert(html.includes(`id="${hash.slice(1)}"`), `Missing anchor: ${link}`);
-    }
 
     // Language switching preserves the article and current section in both directions.
     await page.goto(doc('ja', 'agents') + '#section-3');
     await page.getByRole('link', { name: 'English', exact: true }).click();
     await page.waitForURL(doc('en', 'agents') + '#section-3');
     assert.equal(await page.locator('h1').innerText(), 'AI agents');
-    await page.reload();
-    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     await page.getByRole('link', { name: '日本語', exact: true }).click();
     await page.waitForURL(doc('ja', 'agents') + '#section-3');
     await page.goBack();
@@ -190,18 +107,12 @@ export async function checkDocumentation(page: Page) {
     await page.keyboard.press('Control+k');
     await page.locator('#search-input').fill('not sent to Drive');
     await page.locator('#search-results a').first().waitFor();
-    assert(
-      (await page.locator('#search-results a').first().getAttribute('href'))?.startsWith(doc('en')),
-    );
+    const result = await page.locator('#search-results a').first().getAttribute('href');
+    assert(result?.startsWith(doc('en')));
     await page.screenshot({ path: 'test-results/irori-docs-search-en.png' });
-    await input.fill('mermaid');
-    await expect(page.locator('#search-status')).toHaveText('1 article');
-    await input.fill('Google Drive');
-    const count = await page.locator('#search-results a').count();
-    assert(count > 1);
-    await expect(page.locator('#search-status')).toHaveText(`${count} articles`);
+    // Enter in the search box opens the first result.
     await page.keyboard.press('Enter');
-    await page.waitForURL(doc('en', 'drive'));
+    await page.waitForURL(result!);
     await page.goto(doc('en', 'notes'));
 
     // Theme choice survives reloads and language navigation.
@@ -229,20 +140,19 @@ export async function checkDocumentation(page: Page) {
     assert.equal(await page.locator('#guide-navigation[open]').count(), 0);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: 'test-results/irori-docs-mobile-ja.png', fullPage: true });
-    await page.getByRole('link', { name: 'English', exact: true }).click();
-    await page.waitForURL(doc('en', 'routines'));
-    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.getByRole('button', { name: labels.en.search }).click();
-    await page.locator('#search-input').fill('routine');
+    await page.getByRole('button', { name: labels.ja.search }).click();
+    await page.locator('#search-input').fill('ルーティン');
     await page.locator('#search-results a').first().waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.keyboard.press('Escape');
+    // The introduction has a table, which is what a narrow page has least room for.
     await page.goto(doc('ja'));
+    await page.locator('.article-body table').first().waitFor();
     await page.setViewportSize({ width: 320, height: 720 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(broken, []);
     console.log(
-      `Documentation smoke passed: ${pages.length * languages.length} static articles, ${links.size} links, project subpath, both locales, anchors, search, keyboard, themes and mobile.`,
+      'Documentation smoke passed: project subpath, both locales, search, keyboard, themes and mobile.',
     );
   } finally {
     page.off('response', responseListener);

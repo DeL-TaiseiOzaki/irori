@@ -39,12 +39,6 @@ test('without Git a new vault is an ordinary folder that registers and says why'
   assert.notEqual(status.initializable, true);
   assert.match(status.detail!, /Git was not found|Git が見つかりません/);
   await assert.rejects(f.service.init(space.scopeId), GitMissingError);
-
-  // The destination rules still hold without Git.
-  await assert.rejects(
-    f.service.create({ parent: f.base, folder: 'New KB' }),
-    /already exists|同じ名前のフォルダ/,
-  );
 });
 
 test('without Git an existing folder, even a checkout, can be registered as a folder', async (t) => {

@@ -1,7 +1,7 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileView } from '../src/domain/file-views';
@@ -10,6 +10,7 @@ import { LibraryStore } from '../src/host/page-libraries';
 import type { ToFileView } from '../src/remote-control/file-view';
 import { buildRemotePage } from '../website/remote/build';
 import { startNetworkRelay } from '../tests/fixtures/network-relay';
+import { expect, quit } from '../tests/fixtures/smoke';
 
 /*
  * The page that shows a conversation's files on a phone (ADR 111), with real files made ready
@@ -218,16 +219,18 @@ try {
   await expect(page.frameLocator('iframe').locator('#part')).toHaveText('part');
   await drawn(page.frameLocator('iframe').locator('img'));
   // One made for phones is as wide as this one.
-  expect(await page.locator('body').evaluate(() => innerWidth)).toBe(390);
+  await expect.poll(() => page.locator('body').evaluate(() => innerWidth)).toBe(390);
   // Drawn smaller or not, the frame leaves nothing beside it to scroll to.
-  expect(
-    await view
-      .locator('.page-holder')
-      .evaluate((holder) => [
-        holder.scrollWidth - holder.clientWidth,
-        holder.scrollHeight - holder.clientHeight,
-      ]),
-  ).toEqual([0, 0]);
+  await expect
+    .poll(() =>
+      view
+        .locator('.page-holder')
+        .evaluate((holder) => [
+          holder.scrollWidth - holder.clientWidth,
+          holder.scrollHeight - holder.clientHeight,
+        ]),
+    )
+    .toEqual([0, 0]);
   await shoot('page');
   await page.locator('#link').click();
   await expect
@@ -244,16 +247,32 @@ try {
   await expect
     .poll(async () => Math.round((await page.locator('#s').boundingBox())!.width))
     .toBeLessThanOrEqual(390);
-  await view.getByRole('button', { name: '次へ ›' }).click();
-  await view.getByRole('button', { name: '次へ ›' }).click();
-  await view.getByRole('button', { name: '‹ 前へ' }).click();
-  await expect(page.locator('#s')).toHaveText('Slide 2');
+  for (const [button, slide] of [
+    ['次へ ›', 'Slide 2'],
+    ['次へ ›', 'Slide 3'],
+    ['‹ 前へ', 'Slide 2'],
+  ]) {
+    await view.getByRole('button', { name: button }).click();
+    await expect(page.locator('#s')).toHaveText(slide);
+  }
   await shoot('deck');
 
+  // The last thing the page tries is to go away itself. Once that is refused, a request of
+  // the window's own arrives, and it is the only one: what the page sent would be before it.
+  await phone.evaluate(({ BrowserWindow }) => {
+    const refused: string[] = [];
+    Object.assign(globalThis, { refused });
+    BrowserWindow.getAllWindows()[0].webContents.on('did-fail-load', (_event, _code, why, url) => {
+      if (why === 'ERR_BLOCKED_BY_CSP') refused.push(url);
+    });
+  });
   await show('leave.html');
   await expect(page.locator('#here')).toHaveText('ran');
-  await mobile.waitForTimeout(1500);
-  expect(reached).toEqual([]);
+  await expect
+    .poll(() => phone.evaluate(() => (globalThis as unknown as { refused: string[] }).refused))
+    .toContain(`${away}/go`);
+  await phone.evaluate(async ({ net }, url) => void (await net.fetch(url)), `${away}/control`);
+  expect(reached).toEqual(['/control']);
   expect(mobile.url()).toBe(`${relay.page}holder.html`);
 
   await show('sample.pdf');
@@ -312,7 +331,8 @@ window.ReactNativeWebView = { postMessage: (text) => window.said.push(JSON.parse
   expect(errors).toEqual([]);
   console.log('File view UI smoke passed.');
 } finally {
-  await phone.close();
+  await quit(phone);
   await relay.close();
   outside.close();
+  await rm(base, { recursive: true, force: true });
 }

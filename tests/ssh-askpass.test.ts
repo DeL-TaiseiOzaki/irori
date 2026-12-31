@@ -11,6 +11,9 @@ const posixOnly = {
     process.platform === 'win32' && 'Windows runs a program of its own, built with its compiler',
 };
 
+/** How long a program that was started may take to ask, or one that was ended to be noticed. */
+const waiting = { interval: 10, timeout: 20000 };
+
 /** irori's side of what `ssh` asks, with this Node standing in for irori's own program. */
 async function askpass(t: TestContext) {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'irori askpass '));
@@ -93,13 +96,13 @@ test(
 
     // A question still open when the attempt ends is taken back: its program fails, its asker is told.
     let gone: AbortSignal | undefined;
-    const waiting: AskLogin = (_question, signal) => {
+    const unanswered: AskLogin = (_question, signal) => {
       gone = signal;
       return new Promise(() => {});
     };
-    const open = service.session(waiting)!;
+    const open = service.session(unanswered)!;
     const pending = run(open.env, 'Verification code:');
-    while (!open.asking()) await new Promise((resolve) => setTimeout(resolve, 10));
+    await t.waitFor(() => assert.ok(open.asking()), waiting);
     open.settle();
     assert.deepEqual(await pending.done, { code: 1, out: '' });
     assert.equal(gone?.aborted, true);
@@ -128,10 +131,10 @@ test(
       return new Promise(() => {});
     })!;
     const killed = run(leaving.env, 'Password:');
-    while (!leaving.asking()) await new Promise((resolve) => setTimeout(resolve, 10));
+    await t.waitFor(() => assert.ok(leaving.asking()), waiting);
     killed.child.kill('SIGKILL');
     await killed.done;
-    while (!left?.aborted) await new Promise((resolve) => setTimeout(resolve, 10));
+    await t.waitFor(() => assert.ok(left?.aborted), waiting);
     assert.equal(leaving.asking(), false);
   },
 );
@@ -155,7 +158,11 @@ test('on Windows nothing can be asked without the program built for it', async (
 
 test(
   'on Windows ssh is given the name of its program alone, and where to find it',
-  { skip: process.platform !== 'win32' && 'a named pipe is listened on, which Windows has' },
+  {
+    skip:
+      process.platform !== 'win32' &&
+      'only Windows has the named pipe it listens on; the Windows job runs it',
+  },
   async (t) => {
     // A folder with letters ssh.exe cannot take in a path: the reason the name goes alone.
     const dataDir = await mkdtemp(path.join(tmpdir(), 'irori askpass 日本語 '));

@@ -11,7 +11,6 @@ import { addNoteComment, readNoteComments } from '../src/host/comments';
 import { noteDirectory } from '../src/host/notes';
 import { classify } from '../src/domain/scopes';
 import { knowledgeFolder, layerRoots, movedPath } from '../src/domain/layers';
-import { bundlePage } from '../src/domain/bundle';
 import { hostArguments } from '../src/domain/host-requests';
 
 async function fixture(t: TestContext, name = 'KB') {
@@ -35,35 +34,42 @@ async function fixture(t: TestContext, name = 'KB') {
 const git = { userEmail: async () => 'person@example.com' };
 const okf = '---\nokf_version: "0.2"\n---\n';
 
-test('The vault’s root is a knowledge folder of its own, `.` in the declaration', () => {
+test('The vault’s root can be its Knowledge folder, asked for in settings or by a declaration that is pulled', async (t) => {
+  const { files, root, meta } = await fixture(t);
+  const { scopeId } = await files.register(root, 'Root', 'personal');
+  // `.` is the vault's root; a folder outside is no layer.
+  for (const [folder, allowed] of [
+    ['.', true],
+    ['..', false],
+  ] as const) {
+    assert.equal(
+      hostArguments.saveVaultSettings.safeParse([scopeId, { folders: { Knowledge_Base: folder } }])
+        .success,
+      allowed,
+      folder,
+    );
+    const incoming = JSON.stringify({ ...(await meta()), knowledge: folder });
+    assert.equal(
+      await files.incomingDeclarationProblem(scopeId, incoming),
+      allowed ? undefined : 'The incoming declaration does not parse',
+      folder,
+    );
+  }
+  // The notes at its top are Knowledge; the agents' files beside them stay Schema.
   const space = { knowledge: '.', contents: ['contents'] };
   assert.equal(knowledgeFolder(space), '');
   assert.deepEqual(layerRoots(space), ['contents']);
-  assert.equal(classify(space, 'wiki/a.md'), 'Knowledge_Base');
-  assert.equal(classify(space, 'index.md'), 'Knowledge_Base');
-  assert.equal(classify(space, 'README.md'), 'schema');
-  assert.equal(classify(space, 'AGENTS.md'), 'schema');
-  assert.equal(classify(space, 'contents/drive/a.md'), 'contents');
-  // The bundle's pages are every Markdown file but Schema's and the indexes.
-  assert(bundlePage('wiki/a.md', ''));
-  assert(!bundlePage('AGENTS.md', ''));
-  assert(!bundlePage('readme.md', ''));
-  assert(!bundlePage('index.md', ''));
-  // Moves to and from the root name the entries that moved.
-  const up = { from: 'Knowledge_Base', to: '', entries: ['wiki', 'index.md'] };
-  assert.equal(movedPath(up, 'Knowledge_Base/wiki/a.md'), 'wiki/a.md');
-  assert.equal(movedPath(up, 'AGENTS.md'), undefined);
+  for (const [file, layer] of [
+    ['wiki/a.md', 'Knowledge_Base'],
+    ['index.md', 'Knowledge_Base'],
+    ['README.md', 'schema'],
+    ['AGENTS.md', 'schema'],
+    ['contents/drive/a.md', 'contents'],
+  ])
+    assert.equal(classify(space, file), layer, file);
+  // A folder that only begins like one that moved keeps its place.
   const down = { from: '', to: 'Knowledge_Base', entries: ['wiki', 'index.md'] };
-  assert.equal(movedPath(down, 'wiki/a.md'), 'Knowledge_Base/wiki/a.md');
-  assert.equal(movedPath(down, 'index.md'), 'Knowledge_Base/index.md');
-  assert.equal(movedPath(down, 'AGENTS.md'), undefined);
   assert.equal(movedPath(down, 'wikis/a.md'), undefined);
-  // Only the knowledge folder may be the root.
-  const id = '00000000-0000-4000-8000-000000000000';
-  const folders = (names: object) => () =>
-    hostArguments.saveVaultSettings.parse([id, { folders: names }]);
-  assert.doesNotThrow(folders({ Knowledge_Base: '.' }));
-  assert.throws(folders({ Knowledge_Base: '..' }));
 });
 
 test('Knowledge moves to the vault’s root and back, carrying links, comments, drafts and note places', async (t) => {
@@ -226,16 +232,4 @@ test('A folder registered with its OKF bundle at the root keeps knowledge there,
   const ontology = await service.ontology(space.scopeId);
   assert.equal(ontology.report!.pages, 3);
   assert.deepEqual(ontology.indexes, { folders: 4, added: 0, changed: 0 });
-});
-
-test('A pulled declaration may name the root as the knowledge folder', async (t) => {
-  const { files, root, meta } = await fixture(t);
-  const space = await files.register(root, 'Root', 'personal');
-  const incoming = JSON.stringify({ ...(await meta()), knowledge: '.' });
-  assert.equal(await files.incomingDeclarationProblem(space.scopeId, incoming), undefined);
-  const outside = JSON.stringify({ ...(await meta()), knowledge: '..' });
-  assert.equal(
-    await files.incomingDeclarationProblem(space.scopeId, outside),
-    'The incoming declaration does not parse',
-  );
 });

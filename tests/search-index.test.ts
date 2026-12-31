@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { FileService } from '../src/host/files';
 import { SearchService } from '../src/host/search';
-import { trigramQuery } from '../src/host/search-index';
+import { SearchIndex } from '../src/host/search-index';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori search index '));
@@ -133,75 +133,83 @@ test('Files modified, added, removed or renamed since they were indexed are read
   assert.equal(reads(), 8);
 });
 
-test('Queries under three characters read the indexed text; longer ones are narrowed first', async (t) => {
+test('The index hides nothing the text holds, whatever the length or the case of a word', async (t) => {
   const { files, space, write } = await fixture(t);
-  await write('a.md', '日本語の文章です。\nEnglish line\n');
-  await write('b.md', 'ただの本\nsay "hi"\n');
+  await write('a.md', '日本語の文章です。\nEnglish line\nÉCLAIR ＯＲＢＩＴＡＬ\nᲐᲑᲒ\n');
+  await write('b.md', 'ただの本\nsay "hi"\na 24"wide screen\néclair ｏｒｂｉｔａｌ\nაბგ\n');
   const service = new SearchService(files);
-  const paths = async (query: string) =>
-    (await service.search(space.scopeId, query)).hits.map((hit) => `${hit.path}:${hit.line}`);
-  assert.deepEqual(await paths('本'), ['a.md:1', 'b.md:1']);
-  assert.deepEqual(await paths('日本'), ['a.md:1']);
-  assert.deepEqual(await paths('日本語'), ['a.md:1']);
-  assert.deepEqual(await paths('の本'), ['b.md:1']);
-  assert.deepEqual(await paths('の文'), ['a.md:1']);
-  assert.deepEqual(await paths('"hi"'), ['b.md:2']);
-  assert.deepEqual(await paths('lish li'), ['a.md:2']);
-  assert.equal(trigramQuery('日本'), '');
-  assert.equal(trigramQuery('日本語で'), '("日本語") AND ("本語で")');
-  assert.equal(trigramQuery('a"b'), '("a""b")');
-});
-
-test('Matching ignores case as the line matcher does, beyond ASCII and Unicode 6.1', async (t) => {
-  const { files, space, write } = await fixture(t);
-  await write('upper.md', 'ÉCLAIR ΑΒΓΔ ПРИВЕТ ＯＲＢＩＴＡＬ\nᲐ Ბ Გ\n');
-  await write('lower.md', 'éclair αβγδ привет ｏｒｂｉｔａｌ\nა ბ გ\n');
-  const service = new SearchService(files);
-  for (const query of ['éclair', 'ΑΒΓΔ', 'Привет', 'ｏｒｂｉｔａｌ', 'ა ბ გ', 'Ა Ბ Გ', 'É', 'ｂｉ'])
+  for (const [query, lines] of [
+    // One or two characters narrow nothing: every indexed text is read.
+    ['本', ['a.md:1', 'b.md:1']],
+    ['日本', ['a.md:1']],
+    ['"hi"', ['b.md:2']],
+    ['É', ['a.md:3', 'b.md:4']],
+    // From three on, the index is asked first.
+    ['日本語', ['a.md:1']],
+    ['"lish li"', ['a.md:2']],
+    ['24"wide', ['b.md:3']],
+    ['éclair', ['a.md:3', 'b.md:4']],
+    ['ｏｒｂｉｔａｌ', ['a.md:3', 'b.md:4']],
+    // SQLite's own table of cases is older than these letters' capitals.
+    ['აბგ', ['a.md:4', 'b.md:5']],
+    ['ᲐᲑᲒ', ['a.md:4', 'b.md:5']],
+  ] as const)
     assert.deepEqual(
-      (await service.search(space.scopeId, query)).hits.map((hit) => hit.path).sort(),
-      ['lower.md', 'upper.md'],
+      (await service.search(space.scopeId, query)).hits
+        .map((hit) => `${hit.path}:${hit.line}`)
+        .sort(),
+      lines,
       query,
     );
-  // Full-width letters read as the ASCII they fold to (#974).
-  assert.deepEqual(
-    (await service.search(space.scopeId, 'ORBITAL')).hits.map((hit) => hit.path).sort(),
-    ['lower.md', 'upper.md'],
-  );
 });
 
-test('A file that is not a database, or from another schema version, is rebuilt', async (t) => {
+test('An index that is damaged, or that another version of irori wrote, is rebuilt and never believed', async (t) => {
   const { files, space, write, indexFile } = await fixture(t);
-  await write('a.md', 'needle\n');
-  const service = new SearchService(files);
-  await service.search(space.scopeId, 'needle');
-  await writeFile(indexFile, 'not a database at all');
-  assert.equal((await service.search(space.scopeId, 'needle')).hits.length, 1);
-  assert.equal((await readFile(indexFile)).subarray(0, 15).toString(), 'SQLite format 3');
-  const other = new DatabaseSync(indexFile);
-  other.exec('PRAGMA user_version = 99');
-  other.close();
-  assert.equal((await service.search(space.scopeId, 'needle')).hits.length, 1);
-  const rebuilt = new DatabaseSync(indexFile);
-  assert.equal(
-    (rebuilt.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-    3,
-  );
-  rebuilt.close();
-  // Damage in a page only a query reads — the trigram index's own b-tree —
-  // fails the request that meets it; the next one starts from a fresh database.
-  const layout = new DatabaseSync(indexFile);
-  const { rootpage } = layout
-    .prepare("SELECT rootpage FROM sqlite_master WHERE name = 'notes_idx'")
-    .get() as { rootpage: number };
-  layout.close();
-  const bytes = await readFile(indexFile);
-  await writeFile(indexFile, bytes.fill(0xff, (rootpage - 1) * 4096, rootpage * 4096));
-  await assert.rejects(service.search(space.scopeId, 'needle'), /malformed/);
-  assert.equal((await service.search(space.scopeId, 'needle')).hits.length, 1);
+  await write('note.md', 'needle [link](target.md)\n');
+  // A new service each time: irori started again.
+  const search = () => new SearchService(files).search(space.scopeId, 'needle');
+  const backlinks = () => new SearchService(files).backlinks(space.scopeId, 'target.md');
+  const alter = (statement: string) => {
+    const db = new DatabaseSync(indexFile);
+    db.exec(statement);
+    db.close();
+  };
+  await search();
+  for (const { name, damage, fails } of [
+    { name: 'not a database', damage: () => writeFile(indexFile, 'not a database at all') },
+    {
+      name: 'a later version',
+      damage: () => alter("UPDATE notes SET text = 'other'; PRAGMA user_version = 99"),
+    },
+    // The first version kept no list of the notes that can hold a link.
+    {
+      name: 'an older version',
+      damage: () => alter('DELETE FROM link_candidates; PRAGMA user_version = 1'),
+    },
+    // Damage in a page only a query reads — the trigram index's own b-tree — fails the
+    // request that meets it; the next one starts from a fresh database.
+    {
+      name: 'a damaged page',
+      damage: async () => {
+        const db = new DatabaseSync(indexFile);
+        const { rootpage } = db
+          .prepare("SELECT rootpage FROM sqlite_master WHERE name = 'notes_idx'")
+          .get() as { rootpage: number };
+        db.close();
+        const bytes = await readFile(indexFile);
+        await writeFile(indexFile, bytes.fill(0xff, (rootpage - 1) * 4096, rootpage * 4096));
+      },
+      fails: /malformed/,
+    },
+  ]) {
+    await damage();
+    if (fails) await assert.rejects(search(), fails, name);
+    assert.equal((await search()).hits.length, 1, name);
+    assert.equal((await backlinks()).hits.length, 1, name);
+  }
 });
 
-test("A note's title is kept in the index for as long as its file stands", async (t) => {
+test('A row’s title is the one its note has now, whatever the index was left with', async (t) => {
   const { files, space, write, reads, indexFile } = await fixture(t);
   await write('plan.md', '---\ntitle: 計画書\n---\nneedle\n');
   await write('plain.md', 'needle\n');
@@ -214,53 +222,62 @@ test("A note's title is kept in the index for as long as its file stands", async
         file.title,
       ]),
     );
-  const stored = (statement: string) => {
-    const db = new DatabaseSync(indexFile);
-    const rows = db.prepare(statement).all();
-    db.close();
-    return rows.map((row) => row.title);
-  };
   const named = { 'plan.md': '計画書', 'plain.md': undefined, 'data.txt': undefined };
   assert.deepEqual(await titles(), named);
-  assert.deepEqual(stored('SELECT title FROM titles WHERE title IS NOT NULL'), ['計画書']);
-  // It is the index that says it, not the note's file opened again.
-  stored("UPDATE titles SET title = 'From the index' WHERE title IS NOT NULL RETURNING title");
-  assert.equal((await titles())['plan.md'], 'From the index');
-  assert.equal(reads(), 3);
-  // One read of a file since replaced, or under an id an older irori gave another file, is not believed.
-  stored('UPDATE titles SET mtime = mtime - 1 RETURNING title');
-  assert.deepEqual(await titles(), named);
-  // An index an older irori wrote has none: they come from its texts, once.
-  stored('DELETE FROM titles RETURNING title');
-  assert.deepEqual(await titles(), named);
-  assert.equal(stored('SELECT title FROM titles').length, 3);
+  for (const [left, statement] of [
+    ['as it was', ''],
+    // Read of a file since replaced, or under an id an older irori gave another file.
+    [
+      'with the title of another file',
+      "UPDATE titles SET mtime = mtime - 1, title = 'Another file'",
+    ],
+    ['without titles, by an older irori', 'DELETE FROM titles'],
+  ]) {
+    const db = new DatabaseSync(indexFile);
+    db.exec(statement);
+    db.close();
+    assert.deepEqual(await titles(), named, left);
+  }
+  // The notes were opened once each: what an index lacks comes from the texts it holds.
   assert.equal(reads(), 3);
   await write('plan.md', '---\ntitle: 新しい計画\n---\nneedle\n');
-  assert.equal((await titles('新しい計画'))['plan.md'], '新しい計画');
-  assert.deepEqual(stored('SELECT title FROM titles WHERE title IS NOT NULL'), ['新しい計画']);
+  assert.deepEqual(await titles('新しい計画'), { 'plan.md': '新しい計画' });
 });
 
-test('Backlinks are answered from the indexed text and follow edits to it', async (t) => {
+test('Backlinks follow the notes that link, in every form of link, and read again only what changed', async (t) => {
   const { files, space, write, reads } = await fixture(t);
+  // The encodings of a destination are in note-links.test.ts; here, what a link can look like.
   await write('target.md', '# 対象\n');
-  await write('a.md', '[対象](target.md)\n');
-  await write('b.md', 'no link yet\n');
+  await write('image.md', '![対象](target.md)\n');
+  await write('inline.md', '[対象](target.md)\n');
+  await write('sub/reference.md', '[対象]: ../target.md\n');
+  await write('code.md', '`[対象](target.md)`\n');
+  await write('prose.md', 'no link yet\n');
   await write('notes.txt', '[対象](target.md)\n');
+  let texts = 0;
+  const text = SearchIndex.prototype.text;
+  SearchIndex.prototype.text = function (id) {
+    texts++;
+    return text.call(this, id);
+  };
+  t.after(() => {
+    SearchIndex.prototype.text = text;
+  });
   const service = new SearchService(files);
   const linking = async () =>
     (await service.backlinks(space.scopeId, 'target.md')).hits.map((hit) => hit.path);
-  assert.deepEqual(await linking(), ['a.md']);
-  assert.equal(reads(), 3);
-  assert.deepEqual(await linking(), ['a.md']);
-  assert.equal(reads(), 3);
-  await write('a.md', 'link removed\n');
-  await write('b.md', 'now [対象](./target.md#見出し)\n');
-  assert.deepEqual(await linking(), ['b.md']);
-  assert.equal(reads(), 5);
-  // Text search shares the rows: only the note it has not met is read.
-  assert.deepEqual(
-    (await service.search(space.scopeId, 'target')).hits.map((hit) => hit.path),
-    ['b.md', 'notes.txt'],
+  assert.deepEqual(await linking(), ['image.md', 'inline.md', 'sub/reference.md']);
+  // Six notes are opened, and only the four that can hold a link are looked through.
+  assert.deepEqual([reads(), texts], [6, 4]);
+  assert.deepEqual(await linking(), ['image.md', 'inline.md', 'sub/reference.md']);
+  assert.deepEqual([reads(), texts], [6, 4]);
+  await write('inline.md', 'link removed\n');
+  await write('prose.md', 'now [対象](./target.md#見出し)\n');
+  assert.deepEqual(await linking(), ['image.md', 'prose.md', 'sub/reference.md']);
+  assert.deepEqual([reads(), texts], [8, 8]);
+  // A text search shares the index: only the file the backlinks had no use for is opened.
+  assert.ok(
+    (await service.search(space.scopeId, 'target')).hits.some((hit) => hit.path === 'notes.txt'),
   );
-  assert.equal(reads(), 6);
+  assert.equal(reads(), 9);
 });

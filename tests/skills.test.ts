@@ -12,7 +12,6 @@ import {
   skillsRoot,
 } from '../src/domain/skills';
 import { promptWithSkill } from '../prompts';
-import { skillReachRules, userSkillRoots } from '../src/domain/skill-reach';
 import { FileService } from '../src/host/files';
 import {
   parseRetired,
@@ -88,15 +87,6 @@ test('A skill package declares a name matching its directory, a description and 
   );
 });
 
-test('A selected skill keeps the full instructions beyond 16 KiB in the request', () => {
-  for (const text of ['x'.repeat(24_000), 'あ'.repeat(9_000)]) {
-    const instructions = `${text}\nFinal step.`;
-    const skill = parseSkill('capture', body('capture', 'Capture notes.', instructions));
-    assert.equal(skill.instructions, instructions);
-    assert.ok(promptWithSkill(skill, 'Start.').includes(instructions));
-  }
-});
-
 test('A skill may name the roles and projects it is for, and a reader who chose one sees it', () => {
   // The Agent Skills convention keeps metadata values as strings; a list is tolerated.
   const scoped = parseSkill(
@@ -156,11 +146,14 @@ test('A retirement marker says when, why and what replaces a skill, and never lo
     assert.throws(() => parseRetired('old', text), reason, text);
 });
 
-test("The chosen skill precedes the request and is named as this KB's own content", () => {
-  const skill = parseSkill('distill', body('distill'));
+test('The chosen skill goes whole before the request, saying where it is from; a run names one by a valid name only', () => {
+  // Longer than the former limit of 16 KiB.
+  const steps = `# Steps\n\n${'手順を確認する。\n'.repeat(1_200)}Final step.`;
+  const skill = parseSkill('distill', body('distill', undefined, steps));
   const composed = promptWithSkill(skill, 'Sort out yesterday.');
+  assert(composed.includes(steps), 'the instructions are whole');
   assert(
-    composed.indexOf('# Steps') < composed.indexOf('Sort out yesterday.'),
+    composed.indexOf('Final step.') < composed.indexOf('Sort out yesterday.'),
     'the request stays last',
   );
   assert(composed.includes('.agents/skills/distill/SKILL.md'), 'the source is stated');
@@ -318,7 +311,7 @@ test('Skills kept once in the Schema and linked into .agents/skills are listed a
   await assert.rejects(() => requireSkill(files, space.scopeId, 'borrowed'), /alias/);
 });
 
-test('A retired skill is listed with its reason, refused for a run, and checked against user-scope copies', async (t) => {
+test('A retired skill is listed with its reason and refused for a run, and the reach view finds personal copies without giving out a machine path', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori retired skills '));
   t.after(() => rm(base, { recursive: true, force: true }));
   const files = new FileService(path.join(base, 'device'));
@@ -380,13 +373,4 @@ test('A retired skill is listed with its reason, refused for a run, and checked 
     { name: 'promote', found: ['~/.gemini/config/skills'] },
   ]);
   assert.equal(JSON.stringify(reach).includes(home), false, 'no machine path leaves the host');
-  assert.deepEqual(userSkillRoots, [
-    '~/.agents/skills',
-    '~/.codex/skills',
-    '~/.claude/skills',
-    '~/.gemini/config/skills',
-  ]);
-  assert.ok(
-    Object.values(skillReachRules).every((rule) => rule.user.every((dir) => dir.startsWith('~/'))),
-  );
 });

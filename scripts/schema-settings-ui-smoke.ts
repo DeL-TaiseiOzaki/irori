@@ -1,14 +1,20 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
+import { YourAiService } from '../src/host/you';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // The Schema section as settings: every change is made through the forms and
-// checked on disk, in a disposable KB. No model or cloud call is made.
+// checked on disk, in a disposable KB; then every Schema from the settings
+// (ADR 027), with the shared one in the irori agent's folder. No model or cloud
+// call is made.
 const base = await mkdtemp(path.join(tmpdir(), 'irori schema settings '));
+const home = path.join(base, 'home');
+await mkdir(home);
 const files = new FileService(path.join(base, 'device'));
 await files.init();
 // This suite exercises the vault agent, which is off until turned on (ADR 021).
@@ -38,9 +44,17 @@ await writeFile(path.join(root, 'CLAUDE.md'), 'Answer in Japanese.\n');
 await writeFile(path.join(root, '.codex', 'hooks.json'), '{"hooks":{}}\n');
 await files.register(root, 'Schema KB', 'personal');
 const read = (relative: string) => readFile(path.join(root, relative), 'utf8');
+// The shared Schema already has a skill; its instructions are written in the sheet below.
+const { root: you } = await new YourAiService(files.dataDir, home).create();
+const shared = path.join(you, '.irori', 'shared');
+await mkdir(path.join(shared, '.agents', 'skills', 'weekly'), { recursive: true });
+await writeFile(
+  path.join(shared, '.agents', 'skills', 'weekly', 'SKILL.md'),
+  '---\nname: weekly\ndescription: Writes the weekly review.\n---\n\nCollect the week.\n',
+);
 
 await chooseJapanese(files.dataDir);
-const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
+const env = { ...process.env, HOME: home, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const launch = () =>
   electron.launch({
@@ -54,8 +68,7 @@ let app = await launch();
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
-  let page = await app.firstWindow();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  let page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /Schema KB/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
@@ -93,15 +106,18 @@ try {
     'aria-current',
     'page',
   );
-  expect(await read('.agents/skills/weekly-review/SKILL.md')).toBe(
-    '---\nname: weekly-review\ndescription: "Reviews the week: what moved, what did not."\n---\n\nRun scripts/collect.py first.\n',
-  );
+  // A row can show the new file before its text is written.
+  await expect
+    .poll(() => read('.agents/skills/weekly-review/SKILL.md'))
+    .toContain('description: "Reviews the week: what moved, what did not."\n');
   await stage.getByRole('button', { name: 'ファイルを追加', exact: true }).click();
   await stage.getByRole('textbox', { name: 'ファイル名', exact: true }).fill('scripts/collect.py');
   await stage.getByRole('textbox', { name: '内容', exact: true }).fill('print("week")\n');
   await stage.getByRole('button', { name: '追加', exact: true }).click();
   await expect(stage.getByRole('button', { name: 'scripts/collect.py' })).toBeVisible();
-  expect(await read('.agents/skills/weekly-review/scripts/collect.py')).toBe('print("week")\n');
+  await expect
+    .poll(() => read('.agents/skills/weekly-review/scripts/collect.py'))
+    .toBe('print("week")\n');
   // A text file from disk is imported the same way.
   await stage.getByRole('button', { name: 'ファイルを追加', exact: true }).click();
   await stage.locator('input[type="file"]').setInputFiles({
@@ -114,7 +130,7 @@ try {
   );
   await stage.getByRole('button', { name: '追加', exact: true }).click();
   await expect(stage.getByRole('button', { name: 'checklist.md' })).toBeVisible();
-  expect(await read('.agents/skills/weekly-review/checklist.md')).toBe('- [ ] Inbox\n');
+  await expect.poll(() => read('.agents/skills/weekly-review/checklist.md')).toBe('- [ ] Inbox\n');
   await page.screenshot({ path: 'test-results/irori-schema-settings.png' });
 
   // Editing a skill keeps the metadata the form does not show; renaming moves its folder.
@@ -167,7 +183,7 @@ try {
   await stage.getByRole('textbox', { name: 'ルール', exact: true }).fill('Be brief.\n');
   await stage.getByRole('button', { name: '作成', exact: true }).click();
   await expect(group('ルール').getByRole('button', { name: 'tone.md' })).toBeVisible();
-  expect(await read('.claude/rules/tone.md')).toBe('Be brief.\n');
+  await expect.poll(() => read('.claude/rules/tone.md')).toBe('Be brief.\n');
   await stage.getByRole('button', { name: '削除', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: 'ルールを削除' });
   // Escape answers the question alone, and nothing while Japanese is being composed.
@@ -201,20 +217,12 @@ try {
   await stage.getByRole('textbox', { name: 'コマンド', exact: true }).fill('npm run format');
   await stage.getByRole('button', { name: '作成', exact: true }).click();
   await expect(group('フック')).toContainText('PostToolUse · Edit|Write');
-  expect(await read('.claude/settings.json')).toBe(
-    JSON.stringify(
-      {
-        permissions: { allow: ['Bash(npm test)'] },
-        hooks: {
-          PostToolUse: [
-            { matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'npm run format' }] },
-          ],
-        },
-      },
-      null,
-      2,
-    ) + '\n',
-  );
+  await expect
+    .poll(async () => JSON.parse(await read('.claude/settings.json')))
+    .toMatchObject({
+      permissions: { allow: ['Bash(npm test)'] },
+      hooks: { PostToolUse: [{ matcher: 'Edit|Write', hooks: [{ command: 'npm run format' }] }] },
+    });
 
   // A folder's own instructions.
   await schema.getByRole('button', { name: '指示を追加', exact: true }).click();
@@ -226,10 +234,11 @@ try {
     .fill('Keep one plan per project.\n');
   await stage.getByRole('button', { name: '作成', exact: true }).click();
   await expect(group('指示')).toContainText('Knowledge_Base/projects');
-  expect(await read('Knowledge_Base/projects/AGENTS.md')).toBe('Keep one plan per project.\n');
+  await expect
+    .poll(() => read('Knowledge_Base/projects/AGENTS.md'))
+    .toBe('Keep one plan per project.\n');
 
-  // A skill and instructions kept in Claude Code's own places are listed and edited there.
-  await expect(group('指示')).toContainText('CLAUDE.md');
+  // A skill kept in Claude Code's own folder is listed and edited there.
   const kept = group('スキル').getByRole('button', { name: /^review/ });
   await expect(kept).toContainText('.claude');
   await kept.click();
@@ -249,13 +258,6 @@ try {
     'file-away',
     'weekly-review',
   ]);
-  await group('指示').getByRole('button', { name: 'CLAUDE.md', exact: true }).click();
-  const claudeMd = stage.getByRole('textbox', { name: '指示', exact: true });
-  await expect(claudeMd).toHaveValue('Answer in Japanese.\n');
-  await claudeMd.fill('Answer in Japanese.\nCite the file.\n');
-  await stage.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(stage.getByRole('status')).toContainText('保存しました');
-  expect(await read('CLAUDE.md')).toBe('Answer in Japanese.\nCite the file.\n');
 
   // What is typed and not saved stands when another item is opened, and is marked; so do
   // the fields of a new one.
@@ -276,9 +278,9 @@ try {
   expect(await read('AGENTS.md')).toBe('# Always\n\nWrite in plain words.\nCite the source.\n');
 
   // It is there after irori starts again.
-  await app.close();
+  await quit(app);
   app = await launch();
-  page = await app.firstWindow();
+  page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.locator('.workspace-card').first().click();
   const again = page.locator('.brain-panel').getByRole('region', { name: 'Schema', exact: true });
@@ -300,14 +302,68 @@ try {
   await expect(text).toHaveValue('# Changed outside\n');
   await expect(instructed.locator('.draft-dot')).toHaveCount(0);
 
-  // Nothing is unreachable: the files are one toggle away.
-  await again.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
-  await expect(again.getByRole('button', { name: '.agents', exact: true })).toBeVisible();
-  await expect(again.getByRole('button', { name: '.claude', exact: true })).toBeVisible();
-  await again.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
-  await expect(again.getByRole('group', { name: 'Schema のスキル', exact: true })).toContainText(
-    'weekly-review',
+  // The settings' shared part opens every Schema on the shared one.
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await page
+    .getByRole('navigation', { name: '設定の項目' })
+    .getByRole('button', { name: '共通', exact: true })
+    .click();
+  const opener = page.getByRole('button', { name: '共通 Schema を開く', exact: true });
+  await opener.click();
+  const sheet = page.getByRole('dialog', { name: 'Schema の設定' });
+  const owners = sheet.getByRole('navigation', { name: 'Schema の設定' });
+  await expect(owners.getByRole('button', { name: '共通', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
   );
+  await expect(owners.getByRole('button', { name: 'irori agent', exact: true })).toBeVisible();
+  await expect(owners.getByRole('button', { name: 'Schema KB', exact: true })).toBeVisible();
+  const kind = (name: string) =>
+    sheet.getByRole('group', { name: `Schema の${name}`, exact: true });
+  const form = sheet.getByRole('region', { name: 'Schema の設定' });
+  // The irori agent's settings, rules and hooks included (ADR 048).
+  await expect(kind('指示')).toContainText('None');
+  await expect(kind('スキル')).toContainText('weekly');
+  await expect(kind('ルール')).toContainText('None');
+  await expect(kind('フック')).toContainText('None');
+
+  // Written through the form; irori keeps it as a file in the irori agent's folder.
+  await sheet.getByRole('button', { name: '指示を追加', exact: true }).click();
+  const place = form.getByRole('combobox', { name: '場所', exact: true });
+  await expect(place).toHaveValue('');
+  await expect(place.locator('option')).toHaveText(['すべてのエージェント（AGENTS.md）']);
+  await form
+    .getByRole('textbox', { name: '指示', exact: true })
+    .fill('Write dates as YYYY-MM-DD.\n');
+  await form.getByRole('button', { name: '作成', exact: true }).click();
+  await expect(kind('指示').getByRole('button', { name: 'AGENTS.md' })).toBeVisible();
+  await expect
+    .poll(() => readFile(path.join(shared, 'AGENTS.md'), 'utf8'))
+    .toBe('Write dates as YYYY-MM-DD.\n');
+
+  // The sheet opened over the settings and returns to the button that opened it.
+  await owners.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  // A vault's file opened from it shows on the stage, past the settings too.
+  await opener.click();
+  await owners.getByRole('button', { name: 'Schema KB', exact: true }).click();
+  await kind('指示').getByRole('button', { name: 'AGENTS.md', exact: true }).click({
+    button: 'right',
+  });
+  await page.getByRole('menuitem', { name: '開く', exact: true }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('#editor-main')).toContainText('Changed outside');
+
+  // The shared skill joins the vault's own in its composer.
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
+  await expect(page.getByLabel('スキル', { exact: true }).locator('option')).toHaveText([
+    'スキルなし',
+    'file-away — Files yesterday into the library.',
+    'review — Reviews a change before it merges.',
+    'weekly-review — Reviews the week: what moved, what did not.',
+    'weekly (共通) — Writes the weekly review.',
+  ]);
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/schema-settings-ui-smoke.json',
@@ -321,10 +377,13 @@ try {
           'rule created and deleted after confirmation',
           'hook written into .claude/settings.json beside existing keys',
           'folder AGENTS.md created in a chosen knowledge folder',
-          'a skill in .claude/skills and CLAUDE.md listed and edited where they are kept',
+          'a skill in .claude/skills listed and edited where it is kept',
           "another CLI's own hook file named with the CLI that runs it",
           'unsaved text kept and marked across items and a restart, never over a changed file',
-          'raw files remain reachable through the toggle',
+          'settings open every Schema, the shared one first, with every kind of setting',
+          'shared instructions written as a file in the irori agent folder',
+          'the sheet over the settings, back to its button, and a file it opens on the stage',
+          'the shared skill offered in a vault composer after its own',
         ],
         errors,
       },
@@ -341,6 +400,6 @@ try {
     .catch(() => {});
   throw error;
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

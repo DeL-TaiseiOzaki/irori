@@ -326,7 +326,7 @@ test(
   },
 );
 
-test('Steering waits for a turn to open and answers none once it is closed', async () => {
+test('An instruction sent now waits for the turn to open, and is told when the run can take none', async () => {
   const steering = new Steering();
   const ready = steering.ready();
   const steer = async () => true;
@@ -342,18 +342,18 @@ test('Steering waits for a turn to open and answers none once it is closed', asy
   assert.equal(await waiting, undefined);
 });
 
-test('A message channel gives what was pushed, in order, and ends once closed', async () => {
+test('Words for a CLI reach it in order, whether it waits for them or not, and none is taken once its input is closed', async () => {
   const channel = new MessageChannel<number>();
-  const read = (async () => {
-    const seen: number[] = [];
-    for await (const item of channel) seen.push(item);
-    return seen;
-  })();
-  channel.push(1);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  const read = channel[Symbol.asyncIterator]();
+  const waiting = read.next();
+  assert.equal(channel.push(1), true);
+  assert.equal((await waiting).value, 1);
   channel.push(2);
   channel.push(3);
   channel.close();
+  // Refused, so the instruction goes back to its queue instead of being lost.
   assert.equal(channel.push(4), false);
-  assert.deepEqual(await read, [1, 2, 3]);
+  assert.equal((await read.next()).value, 2);
+  assert.equal((await read.next()).value, 3);
+  assert.equal((await read.next()).done, true);
 });
