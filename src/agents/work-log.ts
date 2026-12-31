@@ -9,8 +9,11 @@ import { SerialQueue } from '../host/serial-queue';
 // irori keeps what was done for each task as one JSONL file in `logs`, beside the
 // irori agent's folder and the conversations (`~/irori/logs`, ADR 112 decision 9):
 // one line per fact, appended as a run ends, whichever vault and CLI did the work.
-// A session that has no task yet is logged by its own id, which is its task's id
-// once it has one. Nothing here is asked of a CLI.
+// Every run that had a conversation leaves a line: what a run changed is not
+// always seen, so a run is not left out for seeming to have changed nothing. A
+// session that has no task yet is logged by its own id, which is its task's id
+// once it has one, and a task handed to a vault's agent with the session that
+// handed it. Nothing here is asked of a CLI.
 
 /** The folder of work logs beside the irori agent's folder. */
 export const logsFolder = (iroriAgentFolder: string) =>
@@ -39,8 +42,12 @@ const runLine = z.object({
     title: z.string().max(200),
     agent: z.enum(agentIds),
     model: agentModel.nullable(),
-    /** Whose conversation it is: a vault's agent's, by the vault's name, or the irori agent's. */
-    owner: z.string().max(200),
+    /** Whose conversation it is: a vault's agent's or the irori agent's, as it was named then. */
+    owner: z.object({
+      kind: z.enum(['vault', 'irori-agent']),
+      id: z.string().max(200),
+      name: z.string().max(200),
+    }),
   }),
   /** What began the run when it was not the person: a routine, a hand-off or a report. */
   origin: z.enum(['routine', 'hand-off', 'report']).optional(),
@@ -68,6 +75,10 @@ const deletedLine = z.object({
 export const workLogLine = z.discriminatedUnion('type', [runLine, deletedLine]);
 export type WorkLogLine = z.infer<typeof workLogLine>;
 export type RunLogLine = z.infer<typeof runLine>;
+
+/** A name or a title as a log line keeps it: one line, cut to what a line holds. */
+export const loggedName = (name: string) =>
+  [...name.replace(/\s+/g, ' ').trim()].slice(0, 200).join('');
 
 /** A request as a log line keeps it. */
 export function loggedRequest(request: string) {

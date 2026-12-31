@@ -22,6 +22,7 @@ import { SchemaSettingsService } from '../src/host/schema-settings';
 import { readFolderSkills } from '../src/host/skills';
 import { AgentService } from '../src/agents/service';
 import { SessionWork } from '../src/agents/session-work';
+import { WorkLog } from '../src/agents/work-log';
 import { defaultAgentAccess } from '../src/domain/agent-access';
 import { writeDecision, type Delegation } from '../src/agents/delegation';
 import { brainAgentNames } from '../src/domain/you';
@@ -508,6 +509,24 @@ test(
     // The hand-offs are kept with the conversation.
     const saved = await service.conversation(id, 'claude');
     assert.ok(saved.events.some((event) => event.delegate?.state === 'reported'));
+    // What the vault's agent did is logged with the session that handed it the task.
+    const logged = await new WorkLog(path.join(path.dirname(root), 'logs')).read(sessionId);
+    assert.equal(logged.damaged, 0);
+    const handedOver = logged.lines.find(
+      (line) => line.type === 'run' && line.origin === 'hand-off',
+    );
+    assert.ok(handedOver?.type === 'run');
+    assert.equal(handedOver.request, 'Write a note in Product. Ask first.');
+    assert.deepEqual(
+      [handedOver.session.owner.kind, handedOver.session.owner.name],
+      ['vault', 'Product'],
+    );
+    const asking = logged.lines.find(
+      (line) => line.type === 'run' && line.session.id === sessionId,
+    );
+    assert.ok(asking?.type === 'run');
+    assert.equal(asking.request, 'Write a decision note. Ask first.');
+    assert.deepEqual(asking.sandbox, ['next.md']);
   },
 );
 

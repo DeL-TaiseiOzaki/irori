@@ -265,8 +265,11 @@ export class SessionWork {
     });
   }
 
-  /** Removes the folders past their time, and gives the ids of those that went. */
-  async cleanup() {
+  /**
+   * Removes the folders past their time, and gives the ids of those that went.
+   * `before` hears of each folder that is there before it goes; one it refuses stays.
+   */
+  async cleanup(before?: (item: KeptWork) => Promise<void>) {
     const gone: string[] = [];
     if (!(await ifPresent(fs.lstat(this.records)))?.isDirectory()) return gone;
     for (const name of await fs.readdir(this.records)) {
@@ -283,6 +286,13 @@ export class SessionWork {
           if (!(await fs.lstat(path.dirname(folder))).isDirectory()) return;
           if (await ifPresent(fs.lstat(folder))) {
             if (!(await owned(item))) return;
+            await before?.({
+              id: item.id,
+              base: item.base,
+              path: folder,
+              lastUse: item.lastUse,
+              ...(item.hosted && { hosted: true as const }),
+            });
             await fs.rm(folder, { recursive: true });
           }
           await fs.unlink(file);

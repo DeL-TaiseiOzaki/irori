@@ -11,6 +11,7 @@ import type { WorkFile } from '../src/agents/work-snapshot';
 import { YourAiService } from '../src/host/you';
 import { SessionWork, sandboxUsed } from '../src/agents/session-work';
 import { TaskStore } from '../src/agents/tasks';
+import { WorkLog } from '../src/agents/work-log';
 import { hostArguments } from '../src/domain/host-requests';
 import type { AgentEvent, StartRun } from '../src/domain/types';
 import { FileService } from '../src/host/files';
@@ -976,6 +977,74 @@ test(
       'completed',
     );
     assert.equal((await record(named.id)).title, 'Named before its place was known');
+  },
+);
+
+test(
+  'work is logged a line a run with its task, and what goes with a Sandbox is named first',
+  fixtureOptions,
+  async (t) => {
+    const { data, home, space, service, serve, run, sandbox } = await desk(t);
+    // Beside the irori agent's folder, whichever vault and CLI did the work.
+    const folder = path.join(home, 'irori', 'logs');
+    const logs = new WorkLog(folder);
+    const first = service.createConversation(space.scopeId, 'codex');
+    assert.deepEqual(await readdir(folder).catch(() => []), []);
+    await run(first, 'What is in this vault?');
+    const drafted = `Draft the report\n${make('report.md')}`;
+    await run(first, drafted);
+    // A note of the vault changed: what was saved, and where.
+    await run(first, 'Save it\nwrite: note.md');
+    const joined = await service.createTaskConversation(space.scopeId, 'codex', first);
+    await run(joined, 'fail');
+    const { lines, damaged } = await logs.read(first);
+    assert.equal(damaged, 0);
+    assert.deepEqual(
+      lines.map(
+        (line) =>
+          line.type === 'run' && [
+            line.session.id,
+            line.request,
+            line.outcome,
+            line.changes.map((change) => [change.vault, change.path]),
+            line.sandbox,
+          ],
+      ),
+      [
+        // A run that only answered is a line too: what a run changed is not always seen.
+        [first, 'What is in this vault?', 'completed', [], undefined],
+        [first, drafted, 'completed', [], ['report.md']],
+        [first, 'Save it\nwrite: note.md', 'completed', [['KB', 'note.md']], ['report.md']],
+        [joined, 'fail', 'failed', [], ['report.md']],
+      ],
+    );
+    const [line] = lines;
+    assert.ok(line.type === 'run');
+    assert.deepEqual(line.session, {
+      id: first,
+      title: 'What is in this vault?',
+      agent: 'codex',
+      model: null,
+      owner: { kind: 'vault', id: space.scopeId, name: 'KB' },
+    });
+    assert.equal(line.origin, undefined);
+    assert.ok(Date.now() - Date.parse(line.at) < 60000);
+    // A session of a task is logged with the task, under no id of its own.
+    assert.deepEqual(await readdir(folder), [first + '.jsonl']);
+    // Past its time the Sandbox goes, and the log names what went with it.
+    const records = path.join(data, 'session-work');
+    for (const name of await readdir(records)) {
+      const file = path.join(records, name);
+      const record = JSON.parse(await readFile(file, 'utf8'));
+      await writeFile(file, JSON.stringify({ ...record, lastUse: Date.now() - week - 1 }));
+    }
+    const kept = await sandbox(first);
+    serve().startWorkCleanup();
+    await until(async () => !(await stat(kept).catch(() => undefined)));
+    const last = (await logs.read(first)).lines.at(-1)!;
+    assert.ok(last.type === 'deleted');
+    assert.deepEqual(last.files, ['report.md']);
+    assert.equal((await logs.read(first)).lines.length, 5);
   },
 );
 

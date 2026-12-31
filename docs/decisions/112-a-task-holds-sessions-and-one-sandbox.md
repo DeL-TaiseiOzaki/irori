@@ -200,8 +200,23 @@ What follows was settled by whoever built it, where the decisions left it open.
   one task do not work there at the same time: the second is refused until the
   first ends, however it ends. What a session could not send stays on the
   device as unsent, and the task's next session sends it.
+- **Every run leaves a line in the work log** (decision 9), written by irori as
+  the run ends and asked of no CLI: the session, its CLI and whose it is, the
+  request as far as 2,000 characters, how the run ended, the files it is seen
+  to have changed outside the Sandbox, with their vaults, and the files the
+  Sandbox holds then, each list as far as 200. A run that only answered leaves
+  a line too, since what a run changed is not always seen. The log of a task is
+  one file, `~/irori/logs/<task id>.jsonl`, a line a fact; a session with no
+  task is logged by its own id, which is its task's once it has one, and a task
+  handed to a vault's agent with the session that handed it. A vault on an SSH
+  host logs its own agent's runs in its host's data. Deleting a conversation
+  leaves the log.
+- **What goes with a Sandbox is named in the log first**: as a folder past its
+  time is deleted, its files are listed in a line of their own. A folder whose
+  line cannot be written stays.
 - **Seven days are unchanged** in this part (ADR 097 decision 5). Decisions 4
-  and 6 to 9 are not built.
+  and 6 to 8, the closing summary of decision 9 and the setting of the log's
+  place are not built, and irori shows no log yet.
 
 ## Consequences
 

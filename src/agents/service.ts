@@ -2,6 +2,14 @@ import { checkoutWork } from './remote-work';
 import { inspectWorkReport } from './work-report';
 import { SessionWork, sandboxUsed, sessionWorkNamespace, type KeptWork } from './session-work';
 import { TaskStore } from './tasks';
+import {
+  WorkLog,
+  listedFiles,
+  loggedFileLimit,
+  loggedName,
+  loggedRequest,
+  logsFolder,
+} from './work-log';
 import { taskSummaries, type TaskSession, type TaskSummary } from '../domain/task';
 import { KnowledgeStore } from '../knowledge/store';
 import { within } from '../domain/scopes';
@@ -26,7 +34,7 @@ import type {
 } from '../domain/types';
 import { changeDiffs, changedFiles, codexStepName, stepView } from '../domain/agent-steps';
 import { pictureFile, takePictures } from '../domain/tool-pictures';
-import { stepEdits, type EditedFile, type RunSide } from '../domain/run-changes';
+import { stepEdits, type EditedFile, type RunChange, type RunSide } from '../domain/run-changes';
 import { RunWatch, type WatchedFolder } from './run-changes';
 import { RunCopies } from './run-copies';
 import { askedTarget } from '../domain/event-target';
@@ -880,12 +888,24 @@ export class AgentService {
    * copy a Sandbox, so a second session of the task waits its turn there.
    */
   private readonly lent = new Map<string, string>();
+  /** What was done for each task, a line a run (ADR 112 decision 9). */
+  private readonly workLog: WorkLog;
 
   /** Called once by each long-lived host. Only folders this device created can expire. */
   startWorkCleanup() {
     const clean = () =>
       void this.scratch
-        .cleanup()
+        // What goes with a Sandbox is named in its task's log first (ADR 112 decision 9).
+        .cleanup(async (item) => {
+          const { files: named, more } = await listedFiles(this.filesOf(item));
+          if (named.length)
+            await this.workLog.append(item.id, {
+              type: 'deleted',
+              at: new Date().toISOString(),
+              files: named,
+              ...(more && { more }),
+            });
+        })
         .then(async (gone) => {
           // A task goes with its Sandbox, unless another work folder still keeps one of it.
           for (const id of new Set(gone))
@@ -942,6 +962,10 @@ export class AgentService {
   ) {
     this.scratch = new SessionWork(files.dataDir);
     this.tasks = new TaskStore(files.dataDir);
+    // Beside the irori agent's folder on the person's device; in a vault host's own data.
+    this.workLog = new WorkLog(
+      you ? logsFolder(you.defaultFolderNow()) : path.join(files.dataDir, 'logs'),
+    );
     this.device = new DeviceIdentity(files.dataDir);
     this.accounts = new CliAccounts(files.dataDir);
     this.attachments = new AttachmentStore(files.dataDir);
@@ -1442,6 +1466,70 @@ export class AgentService {
     else await this.beginTask(run);
     const place = this.isYou(input.scopeId) ? (input.centerId ?? input.scopeId) : input.scopeId;
     this.tasksChanged?.(place);
+  }
+  /**
+   * A run's line in the work log (ADR 112 decision 9): who was asked what, how it
+   * ended, what it is seen to have changed outside its work folder, and what that
+   * folder holds. A task handed to a vault's agent is logged with the session that
+   * handed it.
+   */
+  private async logRun(
+    run: Run,
+    input: StartRun,
+    outcome: NonNullable<AgentEvent['outcome']>,
+    changes: RunChange[],
+  ) {
+    const outside = changes.filter(
+      (change) => !change.path.split('/').includes(sessionWorkNamespace),
+    );
+    const held = run.scratch ? await listedFiles(run.scratch.path) : { files: [] };
+    const meta = await this.conversations.meta(run.conversationId!);
+    const parent = meta.handedBy?.conversationId;
+    const task = parent
+      ? ((await this.conversations.taskOf(parent).catch(() => undefined)) ?? parent)
+      : (run.sandbox ?? meta.id);
+    const report = run.reported ? reportParts(input.prompt) : undefined;
+    const asked =
+      report?.report ?? (report ? undefined : handedParts(input.prompt)?.task) ?? input.prompt;
+    const origin = run.step
+      ? ('routine' as const)
+      : run.reported
+        ? ('report' as const)
+        : handed(run)
+          ? ('hand-off' as const)
+          : undefined;
+    const names = new Map(this.files.list().map((space) => [space.scopeId, space.name]));
+    const more = {
+      ...(outside.length > loggedFileLimit && { changes: outside.length - loggedFileLimit }),
+      ...(held.more && { sandbox: held.more }),
+    };
+    await this.workLog.append(task, {
+      type: 'run',
+      at: new Date().toISOString(),
+      runId: run.id,
+      session: {
+        id: meta.id,
+        title: loggedName(meta.title),
+        agent: meta.agent,
+        model: meta.model,
+        owner: {
+          kind: meta.owner.kind,
+          id: meta.owner.id,
+          name: loggedName(meta.owner.name),
+        },
+      },
+      ...(origin && { origin }),
+      ...loggedRequest(asked),
+      outcome,
+      changes: outside.slice(0, loggedFileLimit).map((change) => ({
+        scopeId: change.scopeId,
+        ...(names.has(change.scopeId) && { vault: loggedName(names.get(change.scopeId)!) }),
+        path: change.path,
+        kind: change.kind,
+      })),
+      ...(held.files.length && { sandbox: held.files }),
+      ...(Object.keys(more).length && { more }),
+    });
   }
   renameConversation(id: string, title: string) {
     return this.conversations.rename(id, title);
@@ -3877,6 +3965,11 @@ export class AgentService {
           );
         }
       }
+      // A run that had a conversation is logged; one refused ends as soon as before.
+      if (run.recorded)
+        await this.logRun(run, input, done.outcome ?? outcome, changes ?? []).catch((error) =>
+          console.warn('The work log could not be written', String(error)),
+        );
       this.runs.delete(run.id);
       if (run.conversationId) {
         if (done.outcome === 'completed') this.completed.add(run.conversationId);
