@@ -13,6 +13,7 @@ import { commandLaunchers, loopbackServer, ReportedError } from '../src/agents/c
 import { vaultOf, type Delegation } from '../src/agents/delegation';
 import { brainsCommandPreamble, handedTask } from '../prompts';
 import { handOffCalls, handOffRun } from '../src/agents/hand-off-model';
+import { ownAccount } from '../src/domain/providers';
 import type { AgentModels } from '../src/domain/types';
 import { FileService } from '../src/host/files';
 import { YourAiService } from '../src/host/you';
@@ -348,7 +349,7 @@ async function handOffs(t: TestContext) {
   const run = async (
     prompt: string,
     handed = [brains[0]],
-    on: Pick<StartRun, 'agent' | 'model' | 'effort'> = { agent: 'antigravity' },
+    on: Pick<StartRun, 'agent' | 'model' | 'effort' | 'account'> = { agent: 'antigravity' },
     attended = false,
     conversationId?: string,
   ) => {
@@ -823,6 +824,35 @@ test(
 );
 
 test(
+  'a report waits while its session’s account is being signed out of, and starts no turn meanwhile (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { id, service, events, conversationId, turn, ended, reports } = await session(t);
+    // Held from the moment the person's turn has ended: the report finds its account held.
+    let held = true;
+    service.accountHeld = (agent) => held && agent === 'antigravity' && ended().length > 0;
+    const first = await turn('Hand over.\nrun: irori call vault-product "Tidy the notes."');
+    await first.done;
+    await until(() => service.reportsWaiting);
+    // Looked at several times since, no turn was started for it and refused.
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+    assert.equal(service.reportsWaiting, true);
+    assert.equal(ended().length, 1);
+    assert.deepEqual(reports(), []);
+    assert.ok(
+      !events.some((event) => event.scopeId === id && event.type === 'error'),
+      'nothing was said of a turn that could not start',
+    );
+    // Let go, the account takes the report in a turn of its own.
+    held = false;
+    await until(() => ended().length === 2);
+    assert.equal(ended()[1].outcome, 'completed');
+    assert.equal(reports()[0]?.conversationId, conversationId);
+    assert.equal(service.reportsWaiting, false);
+  },
+);
+
+test(
   'a sub-session takes one task of its conversation at a time, is stopped alone, and stops with its conversation (protocol fixture)',
   posixOnly,
   async (t) => {
@@ -1093,5 +1123,112 @@ test(
       /gpt-other takes the effort levels low, medium, high, xhigh, not "max"\./,
     );
     assert.equal((await prompts(product.root)).length, 1);
+  },
+);
+
+test(
+  'a hand-off runs with the account of the run that hands it (protocol fixture)',
+  { ...posixOnly, timeout: 60000 },
+  async (t) => {
+    // The CLI's own account is the one with no folder named, whatever this shell names.
+    const named = process.env.CODEX_HOME;
+    delete process.env.CODEX_HOME;
+    t.after(() => {
+      if (named !== undefined) process.env.CODEX_HOME = named;
+    });
+    const { brains, root, service, events, run, log } = await handOffs(t);
+    const [product] = brains;
+    const work = await service.accounts.add('codex', 'Work');
+    const folder = service.accounts.folder(work.id);
+    const homes = async (place: string) =>
+      (await log(place))
+        .filter((entry) => entry.type === 'prompt')
+        .map((entry) => entry.home ?? '');
+    const first = await run("run: irori call Product 'run: echo there'", [product], {
+      agent: 'codex',
+      account: work.id,
+    });
+    await first.done;
+    const mine = events.filter((event) => event.runId === first.runId);
+    assert.equal(mine.at(-1)?.outcome, 'completed', JSON.stringify(mine));
+    // The irori agent's own run, and the vault agent's it handed the task to.
+    assert.deepEqual(await homes(root), [folder]);
+    assert.deepEqual(await homes(product.root), [folder]);
+    // Handed by a run on the CLI's own account, the vault's agent takes the CLI's own.
+    const conversationId = mine.find((event) => event.conversationId)!.conversationId!;
+    const second = await run(
+      "run: irori call Product 'run: echo again'",
+      [product],
+      { agent: 'codex', account: ownAccount },
+      false,
+      conversationId,
+    );
+    await second.done;
+    assert.equal(
+      events.filter((event) => event.runId === second.runId).at(-1)?.outcome,
+      'completed',
+    );
+    assert.deepEqual(await homes(product.root), [folder, '']);
+  },
+);
+
+test(
+  'a report’s turn and a hand-off are not what the person last used a place with (protocol fixture)',
+  { ...posixOnly, timeout: 60000 },
+  async (t) => {
+    const named = process.env.CODEX_HOME;
+    delete process.env.CODEX_HOME;
+    t.after(() => {
+      if (named !== undefined) process.env.CODEX_HOME = named;
+    });
+    const { brains, id, root, service, events, run, log } = await handOffs(t);
+    const [product] = brains;
+    const work = await service.accounts.add('codex', 'Work');
+    const folder = service.accounts.folder(work.id);
+    const ended = () => events.filter((event) => event.scopeId === id && event.type === 'done');
+    const starts = async () => {
+      const next = service.createConversation(id, 'codex');
+      return (await service.conversation(id, 'codex', next)).account;
+    };
+    // The report of the first conversation's sub-session waits: its account is held
+    // from the moment the person's turn has ended.
+    let held = true;
+    service.accountHeld = (agent, account) =>
+      held && agent === 'codex' && account === work.id && ended().length > 0;
+    const first = service.createConversation(id, 'codex');
+    const handing = await run(
+      "run: irori call Product 'run: echo there'",
+      [product],
+      { agent: 'codex', account: work.id },
+      true,
+      first,
+    );
+    await handing.done;
+    await until(() => service.reportsWaiting);
+    // The person's turn made the account the place's last; the vault it handed work to,
+    // which ran with it too, was not used by the person.
+    assert.equal(await starts(), work.id);
+    assert.equal(await service.accounts.lastIn(product.scopeId, 'codex'), undefined);
+    // Meanwhile the person begins another conversation with the CLI's own.
+    const second = service.createConversation(id, 'codex');
+    const own = await run(
+      'run: echo here',
+      [],
+      { agent: 'codex', account: ownAccount },
+      true,
+      second,
+    );
+    await own.done;
+    assert.equal(await starts(), undefined);
+    // The report then comes to the first, in a turn irori starts with its account.
+    held = false;
+    await until(() => ended().length === 3);
+    assert.equal(ended()[2].outcome, 'completed');
+    const homes = (await log(root))
+      .filter((entry) => entry.type === 'prompt')
+      .map((entry) => entry.home ?? '');
+    assert.deepEqual(homes, [folder, '', folder]);
+    // That turn was not the person's: a new conversation still starts with the CLI's own.
+    assert.equal(await starts(), undefined);
   },
 );

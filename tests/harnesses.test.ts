@@ -748,6 +748,37 @@ test('Model lists are read from each installed CLI once per version', fixtureOpt
   await counted.models('antigravity');
   await counted.models('antigravity');
   assert.equal(reads, 1, 'kept for the same CLI version');
+  // A further account of a CLI is asked for its own list, with its folder named (ADR 115).
+  const asked: (string | undefined)[] = [];
+  const perAccount = new ModelCatalog(async (_agent, env) => {
+    asked.push(env?.CODEX_HOME);
+    return [{ id: env?.CODEX_HOME ? 'work-model' : 'own-model', label: 'M' }];
+  });
+  const work = {
+    id: '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11',
+    env: { CODEX_HOME: '/accounts/work' },
+  };
+  assert.equal((await perAccount.models('antigravity')).models[0].id, 'own-model');
+  assert.equal((await perAccount.models('antigravity', work)).models[0].id, 'work-model');
+  await perAccount.models('antigravity', work);
+  assert.deepEqual(asked, [undefined, '/accounts/work']);
+  assert.equal(perAccount.known('antigravity')?.models[0].id, 'own-model');
+  assert.equal(perAccount.known('antigravity', work.id)?.models[0].id, 'work-model');
+  // Signed in to or out of, an account's list is asked for again; the others' are kept.
+  // Its last list is not known meanwhile: it may be another person's by now.
+  perAccount.forget('antigravity', work.id);
+  assert.equal(perAccount.known('antigravity', work.id), undefined);
+  assert.equal(perAccount.known('antigravity')?.models[0].id, 'own-model');
+  await perAccount.models('antigravity', work);
+  assert.equal(perAccount.known('antigravity', work.id)?.models[0].id, 'work-model');
+  await perAccount.models('antigravity');
+  assert.deepEqual(asked, [undefined, '/accounts/work', '/accounts/work']);
+  perAccount.forget('antigravity');
+  await perAccount.models('antigravity');
+  await perAccount.models('antigravity', work);
+  assert.deepEqual(asked, [undefined, '/accounts/work', '/accounts/work', undefined]);
+  assert.equal(hostArguments.agentModels.safeParse(['codex', work.id]).success, true);
+  assert.equal(hostArguments.agentModels.safeParse(['codex', 'work']).success, false);
   // A stand-in answers `claude --version`, so the check does not depend on Claude Code being installed.
   const bin = process.env.PATH!.split(path.delimiter)[0];
   await writeFile(

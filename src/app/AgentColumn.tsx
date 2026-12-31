@@ -45,6 +45,15 @@ import {
   type SubSession,
 } from '../domain/conversation';
 import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../domain/agent-access';
+import { ownAccount, takesAccounts } from '../domain/providers';
+import {
+  accountStarted,
+  chooseAccount,
+  settleAccountChoice,
+  startWithAccount,
+  useAccountChoice,
+  useCliAccounts,
+} from './cli-accounts';
 import { conversationRun } from '../domain/agent-effort';
 import { retirementNotice, type SkillProblem, type SkillSummary } from '../domain/skills';
 import { htmlPreviewPattern } from '../domain/viewers';
@@ -88,6 +97,8 @@ import {
 } from './Attachments';
 
 const host = window.irori;
+/** A vault on an SSH host: none of this device's accounts are its CLI's. */
+const noAccounts: ReturnType<typeof useCliAccounts> = [];
 /** The keys that scroll what was last clicked, when nothing has the focus. */
 const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 /**
@@ -365,6 +376,22 @@ export function AgentColumn({
   const change = (of: string, update: ReadingChange) =>
     setReading((all) => changeReading(all, of, update));
   const { events, queued, omitted, access: savedAccess, run: savedRun } = reading;
+  // The account is the conversation's own too (ADR 115): the one chosen here, else the
+  // one its last run took on this device, which the host keeps for a send that names none.
+  // A vault on an SSH host runs its host's CLI, which has its own account alone: this
+  // device's accounts are not offered there, and none is sent.
+  const deviceAccounts = useCliAccounts(agent);
+  const accounts = remote ? noAccounts : deviceAccounts;
+  const accountKey = target?.id ?? of;
+  const chosenAccount = useAccountChoice(accountKey);
+  const accountChoice = remote ? undefined : chosenAccount;
+  const account = remote
+    ? ''
+    : accountChoice === undefined
+      ? (reading.account ?? '')
+      : accountChoice === ownAccount
+        ? ''
+        : accountChoice;
   // Every send keeps the conversation's own access, unless the person changes it;
   // the irori agent's is always full access (ADR 050 decision 2, amended).
   const access = conversationAccess(agent, accessChoice, savedAccess, preferredAccess, irori);
@@ -465,6 +492,7 @@ export function AgentColumn({
     scopeId,
     agentFolder: irori ? you?.root : undefined,
     agent,
+    account: accounts.some((entry) => entry.id === account) ? account : '',
     prompt,
     setPrompt,
     field: textarea,
@@ -476,6 +504,17 @@ export function AgentColumn({
   );
   // The list refreshes on the first run, even when the column showing it never changed tabs.
   const row = irori && target ? rows.data?.find((item) => item.id === target.id) : undefined;
+  // A run started elsewhere, as in another window, may have changed the conversation's
+  // account: the list of conversations says so before this column reads it again.
+  const listed = target ? rows.data?.find((item) => item.id === target.id) : undefined;
+  const listedAccount = listed && !isDamaged(listed) ? (listed.account ?? '') : undefined;
+  useEffect(() => {
+    if (listedAccount === undefined || !target || latest.of !== of || !reading.ready) return;
+    change(of, { account: listedAccount || undefined });
+    // Only a conversation that is made is listed.
+    accountStarted(target.id);
+    settleAccountChoice(target.id, listedAccount || undefined, queued.length > 0);
+  }, [listedAccount]);
   const started = row && !isDamaged(row) ? row : savedRun?.id === target?.id ? savedRun : undefined;
   const centerId = started
     ? started.centerId
@@ -703,12 +742,15 @@ export function AgentColumn({
           mergeHeldEvents(withRequests(value), arrived),
         );
         const ended = arrived.filter((event) => event.type === 'done').at(-1);
+        if (value.summary) accountStarted(target.id);
+        settleAccountChoice(target.id, value.account, value.queued.length > 0);
         change(of, {
           ready: true,
           events: next,
           omitted: { earlier: value.earlier + dropped, damaged: value.damaged },
           queued: value.queued,
           access: value.access,
+          account: value.account,
           run: value.summary ?? null,
           // Work queued behind the conversation's run goes on when it ends; a queue left
           // without one (after a failure or a restart) waits for the person to resume it.
@@ -720,7 +762,12 @@ export function AgentColumn({
         });
         setSubSessions({ of, list: told ?? value.subSessions ?? [] });
         // One not begun keeps what it starts with now, whatever is chosen elsewhere later.
-        if (!value.summary) onUnbegun(target.id);
+        if (!value.summary) {
+          onUnbegun(target.id);
+          // Its account too, where its CLI takes several, until it is made. They are this
+          // device's: a vault on an SSH host sends none.
+          if (!remote && takesAccounts(target.agent)) startWithAccount(target.id, value.account);
+        }
         // Only the conversation holding the run knows the requests it waits on.
         if (value.activeRunId) {
           shared.addRun(value.activeRunId, scopeId, target.id);
@@ -767,7 +814,10 @@ export function AgentColumn({
   async function refreshQueue() {
     if (!scopeId || !target) return;
     const value = await host.agentConversation(scopeId, target.agent, target.id, workspaceId);
-    change(of, { queued: value.queued });
+    // A queued instruction that named an account has made it the conversation's.
+    change(of, { queued: value.queued, account: value.account });
+    if (value.summary) accountStarted(target.id);
+    settleAccountChoice(target.id, value.account, value.queued.length > 0);
     return value;
   }
   // The Overview changed this owner's queues.
@@ -802,6 +852,7 @@ export function AgentColumn({
       access,
       model,
       effort,
+      ...(accountChoice !== undefined && { account: accountChoice }),
       prompt: message,
       ...(attachments.refs.length && { attachments: attachments.refs }),
     };
@@ -895,6 +946,13 @@ export function AgentColumn({
             change(of, { held: true });
             throw error;
           });
+        // The run took the account chosen here: it is the conversation's now.
+        accountStarted(accountKey);
+        if (accountChoice !== undefined) {
+          const taken = accountChoice === ownAccount ? undefined : accountChoice;
+          change(of, { account: taken });
+          settleAccountChoice(accountKey, taken);
+        }
       }
       if ('skill' in input && input.skill) setSkill('');
       attachments.clear();
@@ -985,7 +1043,11 @@ export function AgentColumn({
         return sent.runId;
       });
       // The stop it took has paused the queue; a send lets the queue go on (ADR 034).
-      if (!steered) change(of, { held: false });
+      if (!steered) {
+        change(of, { held: false });
+        // Its run took the account the instruction named: the column shows it.
+        await refreshQueue().catch(() => {});
+      }
     } catch (error) {
       report(error);
     } finally {
@@ -1707,9 +1769,14 @@ export function AgentColumn({
                       )
                     : undefined
                 }
+                accounts={accounts}
+                account={account}
+                // Chosen for the conversation on show, as the access is.
+                accountDisabled={!reading.ready}
                 onModel={onModel}
                 onEffort={onEffort}
                 onAccess={onAccess}
+                onAccount={(next) => chooseAccount(accountKey, next)}
               />
               {/* A session stops with its sub-sessions, also after its own turn has ended (ADR 114). */}
               {(shownRunning || (subSessionsAtWork && !!target)) && (

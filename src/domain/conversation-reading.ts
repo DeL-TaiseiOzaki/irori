@@ -19,6 +19,8 @@ export interface Reading {
   queued: QueuedMessage[];
   /** The access its last run used, as the host keeps it. */
   access?: AgentAccess;
+  /** The further account of the CLI its last run used on this device; absent for the CLI's own. */
+  account?: string;
   /** Its last run as the host keeps it: null before its first instruction, undefined while it is read. */
   run?: ConversationSummary | null;
   /** Its last run was stopped or failed, or none has run since irori started (ADR 020 D2). */

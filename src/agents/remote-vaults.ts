@@ -30,6 +30,11 @@ export interface HandedTask {
   /** `irori call` chose `model` for this task: it stands over the vault's own definition's (ADR 093). */
   chosen?: boolean;
   access: AgentAccess;
+  /**
+   * The account of the CLI the hand-off takes, on this device: the one of the run
+   * that hands it (ADR 115). A vault on an SSH host is not told: accounts are a device's own.
+   */
+  account?: string;
   task: string;
   /** Handed by a run nobody is with, such as a routine's step: this one reads no web page (ADR 101). */
   unattended?: boolean;
