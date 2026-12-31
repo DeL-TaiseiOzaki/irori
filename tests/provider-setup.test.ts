@@ -940,7 +940,7 @@ case "$*" in
     [ -e "$HOME/${name}.unknown" ] && exit 3
     [ -e "$account" ] ;;
   "${signIn.join(' ')}") echo "Paste this code: secret-code-123"; echo $$ > "$HOME/${name}.pid"
-    (cat > /dev/null; touch "$HOME/${name}.eof") <&0 &
+    exec 3<&0; (cat <&3 > /dev/null; touch "$HOME/${name}.eof") &
     [ -e "$HOME/refuse" ] && { echo "Port 1455 is in use" >&2; exit 7; }
     while [ -e "$HOME/wait" ]; do sleep 0.05; done
     if [ -e "$HOME/${name}.eof" ]; then echo closed; else echo open; fi > "$HOME/${name}.input"

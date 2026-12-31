@@ -271,11 +271,14 @@ try {
   await settings.click();
   await nav.getByRole('button', { name: '共通' }).click();
   await sheet.getByRole('radio', { name: 'フルアクセス', exact: true }).check();
-  // Each CLI is listed here with its version, or as not found on this device.
+  // Each CLI is listed here with its version, or as not found on this device. One that is
+  // found says whether an account is signed in.
   await expect(sheet.getByRole('heading', { name: 'この端末の CLI', exact: true })).toBeVisible();
   for (const name of ['Codex', 'Claude Code', 'Antigravity CLI'])
     await expect(sheet.getByText(name, { exact: true })).toBeVisible();
-  await expect(sheet.getByText(/^(使えます|未検出|起動できません)$/)).toHaveCount(agentIds.length);
+  await expect(sheet.getByText(/^(使えます|未ログイン|未検出|起動できません)$/)).toHaveCount(
+    agentIds.length,
+  );
   await close();
   await run.access('full-access');
   await expect(run.button).toContainText('フルアクセス');

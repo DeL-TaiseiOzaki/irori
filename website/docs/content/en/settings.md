@@ -76,7 +76,9 @@ Open **Shared Schema** for the instructions, skills, rules and hooks available t
 
 Hold the pointer over a button to see the command it runs. While it works the button says so, and the other CLIs' buttons stay available. When an update ends, the row says whether the version changed. If the installer or the update fails, its own message is under **Details** below the row. A CLI that is installed but does not start reads **Does not start** and is offered **Update**. Quitting irori while an installer or an update runs asks first.
 
-A CLI that WinGet or the system's package manager (apt, dnf, apk) keeps, or that is in a folder your account may not change, has no **Update** button. Update it the way it was installed. Signing in to a CLI is still done in a terminal.
+A CLI that WinGet or the system's package manager (apt, dnf, apk) keeps, or that is in a folder your account may not change, has no **Update** button. Update it the way it was installed.
+
+A CLI that says whether an account is signed in has a second button. **Sign in**, on a CLI that reads **Not signed in**, starts the CLI's own sign-in: your browser opens its vendor's page, and the row changes when you have signed in there. irori takes no part in it and reads nothing the CLI prints. While it waits you can **Stop** it; after five minutes it stops by itself. **Sign out** runs the CLI's own sign-out, once no conversation is running that CLI. If a sign-in fails, **Details** shows the command to run in a terminal, where the CLI says why. Signing in with a pasted code, with a key or by the CLI's other ways, and signing in on an SSH host, are done in a terminal.
 
 Choose an **irori agent Schema folder** for each workspace. New agent terminals also open there. Choose where to keep temporary files with **Work in** in [irori mode](irori-mode.md).
 
