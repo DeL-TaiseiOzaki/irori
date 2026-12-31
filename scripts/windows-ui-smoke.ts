@@ -3,24 +3,26 @@ import { execFileSync } from 'node:child_process';
 import { access, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { SettingsService } from '../src/host/settings';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { YourAiService } from '../src/host/you';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // Several windows over one irori (ADR 051): each has its own tabs, what one has
 // open the others leave alone, and closing one leaves the rest running. A tab
 // dragged out of its window opens in a window of its own (ADR 063), or joins the
 // tabs of another window it is let go on (ADR 064); along its strip it is reordered
 // (ADR 065). Closing one window, or all of them, saves what was typed there and asks before
-// it stops what runs (ADR 051 D4, D5).
+// it stops what runs (ADR 051 D4, D5). `codex` is a protocol fixture; no model runs.
 const base = await mkdtemp(path.join(tmpdir(), 'irori windows UI 日本語 '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
 const settings = new SettingsService(files.dataDir);
-await settings.save({ windowItems: { version: false, branch: false } });
+await settings.save({ vaultAgent: true, windowItems: { version: false, branch: false } });
 const kb = path.join(base, 'KB one');
 const other = path.join(base, 'KB two');
 await mkdir(kb);
@@ -31,9 +33,23 @@ const memos = { 一つ目のKB: path.join(kb, 'memo.md'), 二つ目のKB: path.j
 for (const memo of Object.values(memos)) await writeFile(memo, 'Saved.\n');
 const first = await files.register(kb, '一つ目のKB', 'personal');
 const second = await files.register(other, '二つ目のKB', 'personal');
+// A third vault, whose workspace has the second one too, and in it a routine that goes on
+// until it is stopped, or this smoke ends.
+const alone = path.join(base, 'KB three');
+const routineGoesOn = path.join(base, 'routine goes on');
+const waiting = path.join(alone, '.irori', 'routines', 'wait');
+await mkdir(waiting, { recursive: true });
+await writeFile(path.join(waiting, 'routine.yaml'), 'name: Wait\nsteps:\n  - run: wait.sh\n');
+await writeFile(
+  path.join(waiting, 'wait.sh'),
+  `#!/bin/sh\nwhile [ ! -e '${routineGoesOn}' ]; do sleep 0.05; done\n`,
+  { mode: 0o755 },
+);
+const third = await files.register(alone, '三つ目のKB', 'personal');
 const workspaces = new WorkspaceService(files);
 const firstProfile = await workspaces.save('最初の作業', [first.scopeId]);
 const secondProfile = await workspaces.save('次の作業', [second.scopeId]);
+const bothProfile = await workspaces.save('両方の作業', [third.scopeId, second.scopeId]);
 await chooseJapanese(files.dataDir);
 const home = path.join(base, 'home');
 await mkdir(home);
@@ -66,14 +82,50 @@ exec git "$@"
 `,
   { mode: 0o755 },
 );
+await writeFile(
+  path.join(bin, 'codex'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
+  { mode: 0o755 },
+);
+const answerGoesOn = path.join(base, 'answer goes on');
 env.PATH = [bin, env.PATH].join(path.delimiter);
 const app = await electron.launch({
-  args: [...(process.getuid?.() === 0 ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), '.'],
+  args: [
+    ...(process.getuid?.() === 0 ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
+    ...holdingRequests,
+    '.',
+  ],
   env,
 });
+const requests = windowRequests(() => app);
 const errors: string[] = [];
 let left = false;
 const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+const widen = async (where: Page) =>
+  (await app.browserWindow(where)).evaluate((window) => window.setContentSize(1440, 960));
+const closeWindow = async (where: Page) =>
+  (await app.browserWindow(where)).evaluate((window) => window.close());
+/** From now on irori's questions get this answer, and are kept. */
+const answer = (response: number) =>
+  app.evaluate(({ dialog }, response) => {
+    const state = globalThis as unknown as { questions: string[] };
+    state.questions = [];
+    dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
+      state.questions.push(options.message);
+      return { response, checkboxChecked: false };
+    }) as never;
+  }, response);
+const questions = () =>
+  app.evaluate(() => (globalThis as unknown as { questions: string[] }).questions);
+const askToQuit = () => app.evaluate(({ app }) => app.quit());
+const quitQuestion = '実行中のエージェント・ルーティン・ターミナルを停止して閉じますか？';
+/** An agent's run in a vault, started from one window. */
+const start = (where: Page, scopeId: string, prompt = 'hold') =>
+  where.evaluate((run) => window.irori.start({ ...run, agent: 'codex' }), { scopeId, prompt });
+const conversation = (where: Page, scopeId: string) =>
+  where.evaluate((id) => window.irori.agentConversation(id, 'codex'), scopeId);
+const works = async (where: Page, scopeId: string) =>
+  !!(await conversation(where, scopeId)).activeRunId;
 try {
   const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -91,23 +143,6 @@ try {
   next.on('pageerror', (error) => errors.push(String(error)));
   await expect(next.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
   expect(await windowCount()).toBe(2);
-  // A draft saved in one window is announced to the other, whose composer reads it
-  // again instead of refusing its next write (#877).
-  await next.evaluate(() => {
-    const heard: string[] = [];
-    Object.assign(window, { draftsHeard: heard });
-    window.irori.onEvent((event) => {
-      if (event.type === 'draft') heard.push(event.revision);
-    });
-  });
-  const draft = await page.evaluate(
-    (scopeId) =>
-      window.irori.draftWrite({ scopeId, kind: 'git-commit' }, { text: 'first window' }, null),
-    firstProfile.scopeIds[0],
-  );
-  await expect
-    .poll(() => next.evaluate(() => (window as unknown as { draftsHeard: string[] }).draftsHeard))
-    .toContain(draft.revision);
   // The workspace open in the first window cannot be removed from the second, and says why.
   const inUse = next.getByRole('button', { name: '最初の作業 の登録を削除' });
   await expect(inUse).toBeDisabled();
@@ -137,6 +172,25 @@ try {
   await next.locator('.workspace-card').filter({ hasText: '最初の作業' }).click();
   const nextTabs = next.getByRole('navigation', { name: 'ワークスペース' });
   await expect(nextTabs).toContainText('最初の作業');
+  // Two windows on one instruction: what either has typed is in the other's box, which
+  // writes on from it instead of being refused (#877).
+  const instruction = (where: Page) => where.getByLabel('エージェントへの指示');
+  await widen(next);
+  for (const where of [page, next]) {
+    await where.getByRole('button', { name: 'エージェント', exact: true }).click();
+    await expect(instruction(where)).toBeVisible();
+  }
+  await instruction(page).fill('From the first');
+  await expect(instruction(next)).toHaveValue('From the first');
+  await instruction(next).press('End');
+  await next.keyboard.insertText(', and the second');
+  await expect(instruction(page)).toHaveValue('From the first, and the second');
+  await instruction(page).fill('');
+  await expect(instruction(next)).toHaveValue('');
+  for (const where of [page, next]) {
+    await where.getByRole('button', { name: 'エージェント', exact: true }).click();
+    await expect(instruction(where)).toHaveCount(0);
+  }
   // Each window can search and refresh its backlinks in the same vault (#508). One round is
   // over in a few milliseconds: many in a row make the two windows' searches overlap.
   const rounds = 40;
@@ -329,11 +383,11 @@ try {
 
   // A tab dragged along the strip takes the place it is let go at (ADR 065): a mark shows
   // the gap while it moves, and the tab on show and the windows stay as they were.
-  const first = (await tabOf(strip, '最初の作業').boundingBox())!;
+  const firstAt = (await tabOf(strip, '最初の作業').boundingBox())!;
   const along = (await tabOf(strip, '次の作業').boundingBox())!;
   await page.mouse.move(along.x + along.width / 2, along.y + along.height / 2);
   await page.mouse.down();
-  await page.mouse.move(first.x + 4, along.y + along.height / 2 + 6, { steps: 8 });
+  await page.mouse.move(firstAt.x + 4, along.y + along.height / 2 + 6, { steps: 8 });
   await expect(strip.locator('.workspace-tab-slot')).toBeVisible();
   await expect(page.locator('.workspace-tab-drag')).not.toContainText('新しいウィンドウで開く');
   await page.mouse.up();
@@ -377,8 +431,8 @@ try {
   empty.on('pageerror', (error) => errors.push(String(error)));
   await expect(empty.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
   await place(empty);
-  const second = (await tabOf(strip, '次の作業').boundingBox())!;
-  await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2);
+  const secondAt = (await tabOf(strip, '次の作業').boundingBox())!;
+  await page.mouse.move(secondAt.x + secondAt.width / 2, secondAt.y + secondAt.height / 2);
   await page.mouse.down();
   // Its title bar where it covers the first window: the window in front is the one joined.
   const bar = (await empty.locator('.titlebar').boundingBox())!;
@@ -393,16 +447,14 @@ try {
   await expect(tabOf(strip, '最初の作業')).toHaveAttribute('aria-current', 'page');
   expect(await windowCount()).toBe(2);
 
-  // A terminal's output goes to its own window alone (ADR 051 D6).
-  const widen = async (where: Page) =>
-    (await app.browserWindow(where)).evaluate((window) => window.setContentSize(1440, 960));
   const shell = async (where: Page, vault: string) => {
     await where.evaluate(() => {
-      const heard = { text: '' };
+      const heard = { id: '', text: '' };
       Object.assign(window, { heard });
       window.irori.onEvent((event) => {
-        if (event.type === 'terminal' && event.event.type === 'data')
-          heard.text += event.event.data;
+        if (event.type !== 'terminal' || event.event.type !== 'data') return;
+        heard.id = event.event.id;
+        heard.text += event.event.data;
       });
     });
     await where.getByRole('button', { name: `${vault} のターミナル`, exact: true }).click();
@@ -429,33 +481,188 @@ try {
       return false;
     }
   };
+  /** The tab of a workspace, whose name says too when an agent works or waits there. */
+  const tabNamed = (where: Page, name: string) =>
+    where
+      .getByRole('navigation', { name: 'ワークスペース' })
+      .getByRole('button', { name: new RegExp(`^${name}(・|$)`) });
+  const working = (where: Page, vault: string) =>
+    where
+      .getByRole('navigation', { name: 'vault' })
+      .getByRole('button', { name: `${vault}・AI 実行中`, exact: true });
+  const openBoth = async () => {
+    await page.getByRole('button', { name: 'ワークスペースを開く' }).click();
+    await page.locator('.workspace-card').filter({ hasText: '両方の作業' }).click();
+    await expect(tabNamed(page, '両方の作業')).toHaveAttribute('aria-current', 'page');
+    // The vault left on show in the other tab is the one shown here, when this one has it.
+    const rail = page.getByRole('navigation', { name: 'vault' });
+    await rail.getByRole('button', { name: /^三つ目のKB/ }).click();
+    await expect(page.getByRole('heading', { name: '三つ目のKB' }).first()).toBeVisible();
+  };
   for (const where of [page, empty]) await widen(where);
-  const otherShell = await shell(empty, '二つ目のKB');
+
+  // Closing a tab whose agents work asks first, and then stops those of the vaults no other
+  // tab has: the vault open in the other window too works on (ADR 037 D4, 051 D3).
+  await openBoth();
+  await start(page, third.scopeId);
+  await start(empty, second.scopeId);
+  for (const vault of ['三つ目のKB', '二つ目のKB'])
+    await expect(working(page, vault)).toBeVisible();
+  await page.getByRole('button', { name: '両方の作業 を閉じる' }).click();
+  await page
+    .getByRole('dialog', { name: '両方の作業 を閉じる' })
+    .getByRole('button', { name: '停止して閉じる', exact: true })
+    .click();
+  await expect(tabNamed(page, '両方の作業')).toHaveCount(0);
+  await expect.poll(() => works(page, third.scopeId)).toBe(false);
+  expect(await works(empty, second.scopeId)).toBe(true);
+  await empty.evaluate((id) => window.irori.cancel(id), second.scopeId);
+  await expect.poll(() => works(empty, second.scopeId)).toBe(false);
+
+  // Moving out the tab on show closes its terminal, so it asks first: going back leaves the
+  // shell and the tab (ADR 063 D4).
+  await openBoth();
+  const leftShell = await shell(page, '三つ目のKB');
+  await start(
+    page,
+    third.scopeId,
+    `run: while [ ! -e '${answerGoesOn}' ]; do sleep 0.05; done; echo finished`,
+  );
+  await expect(working(page, '三つ目のKB')).toBeVisible();
+  const moveOut = async () => {
+    await tabNamed(page, '両方の作業').click({ button: 'right' });
+    await page
+      .getByRole('menu', { name: '両方の作業 のタブ' })
+      .getByRole('menuitem', { name: '新しいウィンドウに移動', exact: true })
+      .click();
+  };
+  const moving = page.getByRole('dialog', { name: '両方の作業 を別のウィンドウに移す' });
+  await moveOut();
+  await moving.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await expect(moving).toHaveCount(0);
+  await expect(tabNamed(page, '両方の作業')).toHaveAttribute('aria-current', 'page');
+  expect(running(leftShell)).toBe(true);
+  expect(await windowCount()).toBe(2);
+  // Agreed, but the window it goes to closes before it shows the tab: the tab is where it
+  // was, with what runs there, and the failure is said (ADR 063 D5).
+  await requests.hold('movedTab');
+  await moveOut();
+  const [unshown] = await Promise.all([
+    app.waitForEvent('window'),
+    moving.getByRole('button', { name: '閉じて移す', exact: true }).click(),
+  ]);
+  await requests.waiting(1);
+  await expect.poll(() => running(leftShell)).toBe(false);
+  await closeWindow(unshown);
+  const failed = page
+    .locator('.error[role="alert"]')
+    .filter({ hasText: '両方の作業 を別のウィンドウで開けませんでした。' });
+  await expect(failed).toBeVisible();
+  await requests.release();
+  expect(await windowCount()).toBe(2);
+  await tabNamed(page, '両方の作業').click();
+  await expect(tabNamed(page, '両方の作業')).toHaveAttribute('aria-current', 'page');
+  await expect(working(page, '三つ目のKB')).toBeVisible();
+  await failed.getByRole('button', { name: '閉じる', exact: true }).click();
+  // Moved, its agent works on, and is heard in the window the tab is in now (ADR 063 D4).
+  const [taken] = await Promise.all([app.waitForEvent('window'), moveOut()]);
+  taken.on('pageerror', (error) => errors.push(String(error)));
+  await expect(tabNamed(taken, '両方の作業')).toHaveAttribute('aria-current', 'page');
+  await expect(tabNamed(page, '両方の作業')).toHaveCount(0);
+  await expect(working(taken, '三つ目のKB')).toBeVisible();
+  await writeFile(answerGoesOn, '');
+  await expect(working(taken, '三つ目のKB')).toHaveCount(0);
+  expect((await conversation(taken, third.scopeId)).events.map(({ text }) => text)).toContain(
+    'finished\n',
+  );
+  await closeWindow(taken);
+  await expect.poll(windowCount).toBe(2);
+
+  // Quitting asks also when an agent alone or a routine alone runs, and going back leaves it.
+  await answer(0);
+  await start(page, first.scopeId);
+  await expect.poll(() => works(page, first.scopeId)).toBe(true);
+  await askToQuit();
+  await expect.poll(questions).toEqual([quitQuestion]);
+  expect(await works(page, first.scopeId)).toBe(true);
+  await page.evaluate((id) => window.irori.cancel(id), first.scopeId);
+  await expect.poll(() => works(page, first.scopeId)).toBe(false);
+  await answer(0);
+  const routine = { owner: third.scopeId, folder: 'wait' };
+  await page.evaluate(
+    async ({ routine, workspaceId }) => {
+      const { digest } = await window.irori.reviewRoutine(routine);
+      await window.irori.runRoutine(routine, { workspaceId, digest, agents: {} });
+    },
+    { routine, workspaceId: bothProfile.id },
+  );
+  const routineState = () =>
+    page.evaluate(async (ref) => (await window.irori.routineRuns(ref))[0]?.state, routine);
+  await expect.poll(routineState).toBe('running');
+  await askToQuit();
+  await expect.poll(questions).toEqual([quitQuestion]);
+  expect(await routineState()).toBe('running');
+  await page.evaluate((ref) => window.irori.stopRoutine(ref), routine);
+  await expect.poll(routineState).not.toBe('running');
+
+  // A terminal's output goes to its own window alone (ADR 051 D6).
+  let otherShell = await shell(empty, '二つ目のKB');
   const firstShell = await shell(page, '一つ目のKB');
   await empty.keyboard.press('Enter');
   await empty.keyboard.insertText('echo "shell $$."');
   await empty.keyboard.press('Enter');
   await expect.poll(async () => (await shellsHeard(empty)).length).toBeGreaterThan(1);
   expect(await shellsHeard(empty)).toEqual([String(otherShell), String(otherShell)]);
+  // Nor can another window type into it, size it or close it.
+  const firstTerminal = await page.evaluate(
+    () => (window as unknown as { heard: { id: string } }).heard.id,
+  );
+  const refused = await empty.evaluate(async (id) => {
+    const api = window.irori;
+    const answers = [];
+    for (const act of [
+      () => api.writeTerminal(id, 'exit\r'),
+      () => api.resizeTerminal(id, 20, 5),
+      () => api.acknowledgeTerminal(id, 1),
+      () => api.closeTerminal(id),
+    ])
+      answers.push(await act().then(() => 'done', String));
+    return answers;
+  }, firstTerminal);
+  for (const said of refused) expect(said).toContain('このウィンドウのターミナルではありません。');
+  await page.keyboard.insertText('echo "shell $$."');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => shellsHeard(page)).toEqual([String(firstShell), String(firstShell)]);
+
+  // A window that loads again beside another leaves nothing of its own running that nobody
+  // can reach, and stops nothing of the other's (ADR 051 D7).
+  await start(page, first.scopeId);
+  await start(empty, second.scopeId);
+  for (const [where, vault] of [
+    [page, '一つ目のKB'],
+    [empty, '二つ目のKB'],
+  ] as const)
+    await expect(working(where, vault)).toBeVisible();
+  await empty.reload();
+  await expect.poll(() => running(otherShell)).toBe(false);
+  await expect.poll(() => works(empty, second.scopeId)).toBe(false);
+  expect(running(firstShell)).toBe(true);
+  expect(await works(page, first.scopeId)).toBe(true);
+  await page.evaluate((id) => window.irori.cancel(id), first.scopeId);
+  await expect.poll(() => works(page, first.scopeId)).toBe(false);
+  await empty.locator('.workspace-card').filter({ hasText: '次の作業' }).click();
+  otherShell = await shell(empty, '二つ目のKB');
 
   // Closing one of two windows saves what was typed there, asks once about what it alone
   // runs, and stops only that (ADR 051 D4).
-  const answer = (response: number) =>
-    app.evaluate(({ dialog }, response) => {
-      const state = globalThis as unknown as { questions: string[] };
-      state.questions = [];
-      dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
-        state.questions.push(options.message);
-        return { response, checkboxChecked: false };
-      }) as never;
-    }, response);
-  const questions = () =>
-    app.evaluate(() => (globalThis as unknown as { questions: string[] }).questions);
   /**
    * Opens the vault's memo. From here on the window's own timers for a draft (250 ms) and
    * a save (1 s) do not run: what is typed is kept only if irori asks for it on the way out.
    */
   const openMemo = async (where: Page) => {
+    // A narrow window folded the tree of what it showed.
+    const tree = where.getByRole('button', { name: 'ツリー', exact: true });
+    if ((await tree.getAttribute('aria-pressed')) !== 'true') await tree.click();
     await where.locator('.brain-panel').getByRole('button', { name: 'memo', exact: true }).click();
     await expect(where.locator('.ProseMirror')).toContainText('Saved.');
     await where.evaluate(() => {
@@ -471,8 +678,6 @@ try {
     await expect(where.locator('.ProseMirror')).toContainText(words.trim());
   };
   const memo = (vault: keyof typeof memos) => readFile(memos[vault], 'utf8');
-  const closeWindow = async (where: Page) =>
-    (await app.browserWindow(where)).evaluate((window) => window.close());
   const closeQuestion =
     'このウィンドウだけで開いているエージェント・ターミナルを停止して閉じますか？';
   await openMemo(empty);
@@ -507,7 +712,6 @@ try {
   await type(last, ' Last.');
   await openMemo(page);
   await type(page, ' Typed.');
-  const askToQuit = () => app.evaluate(({ app }) => app.quit());
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: kb, encoding: 'utf8', env: { ...process.env, HOME: home } });
   git('init', '--quiet');
@@ -533,7 +737,6 @@ try {
   await commit;
   expect(git('log', '--format=%s')).toBe('Kept whole\n');
   expect(await windowCount()).toBe(2);
-  const quitQuestion = '実行中のエージェント・ルーティン・ターミナルを停止して閉じますか？';
   await answer(0);
   await askToQuit();
   await expect.poll(questions).toEqual([quitQuestion]);
@@ -568,12 +771,13 @@ try {
   expect(await memo('二つ目のKB')).toBe('Saved. Typed. More. Last. At the end.\n');
   await expect.poll(() => running(firstShell)).toBe(false);
   console.log(
-    'Windows UI passed: new window from the menu, separate tabs, protection of what another window has open, terminal kept when another window closes, a tab dragged out to a window of its own, dropped on the tabs of another window to join them, and reordered along its strip; a terminal heard by its own window alone; closing a window and quitting save what was typed and ask before stopping what runs, quitting keeps a setting still being written, and it is refused while Git works. No model inference.',
+    'Windows UI passed: new window from the menu, separate tabs, protection of what another window has open, terminal kept when another window closes, a tab dragged out to a window of its own, dropped on the tabs of another window to join them, and reordered along its strip; a tab closed or moved out, a window loaded again and a quit, each with agents, a routine or a terminal at work; one instruction typed in two windows; a terminal heard and driven by its own window alone; closing a window and quitting save what was typed and ask before stopping what runs, quitting keeps a setting still being written, and it is refused while Git works. No model inference.',
   );
 } finally {
   if (!left) {
-    // A commit still held would keep irori from quitting.
-    await writeFile(commitGoesOn, '');
+    // A commit still held would keep irori from quitting; an agent's command or a routine
+    // that outlives irori would keep this smoke from ending.
+    for (const held of [commitGoesOn, answerGoesOn, routineGoesOn]) await writeFile(held, '');
     await quit(app);
   }
   await rm(base, { recursive: true, force: true });

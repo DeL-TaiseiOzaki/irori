@@ -142,6 +142,8 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
       page.getByRole('navigation', { name: 'vault' }).getByRole('button', { name: /^マイノート/ }),
     ).toHaveAttribute('aria-current', 'true');
     await expect(page.getByText('このワークスペースに vault がありません。')).toHaveCount(0);
+    // It is the ordinary folder that was asked for, though this device has Git.
+    expect(await readdir(folder)).not.toContain('.git');
     await shot(page, 'opened');
   } finally {
     await quit(app);
