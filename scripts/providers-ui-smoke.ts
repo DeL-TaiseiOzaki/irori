@@ -1,6 +1,6 @@
-import { _electron as electron } from '@playwright/test';
+import { _electron as electron, type Locator } from '@playwright/test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -41,11 +41,16 @@ case "$*" in
 ${account}  *) exit 64 ;;
 esac
 `;
-/** Codex's commands for its account: signed in while a file is there. */
-const codexAccount = `  "login status") [ -e "$HOME/codex-account" ] ;;
+/**
+ * Codex's commands for its account: signed in while a file is there, in the folder
+ * `CODEX_HOME` names when it names one. Started as the server a conversation talks to, it
+ * notes where and with which folder, and ends.
+ */
+const codexAccount = `  "login status") [ -e "\${CODEX_HOME:-$HOME}/codex-account" ] ;;
   login) [ -e "$HOME/codex-refuse" ] && exit 7
-    ${work}; touch "$HOME/codex-account" ;;
-  logout) ${work}; rm "$HOME/codex-account" ;;
+    ${work}; touch "\${CODEX_HOME:-$HOME}/codex-account" ;;
+  logout) ${work}; rm "\${CODEX_HOME:-$HOME}/codex-account" ;;
+  app-server*) echo "$PWD|\${CODEX_HOME:-}" >> "$HOME/codex-started"; exit 64 ;;
 `;
 const installer = (name: string, body: string) => `#!/bin/sh
 set -e
@@ -213,33 +218,198 @@ try {
   expect(await requests.asked('stopProviderSignIn')).toBe(0);
   // The account's button takes no press just after it has turned into another, and shows no
   // sign of that: it is pressed until irori is asked.
-  const press = async (label: string, method: string) => {
+  const press = async (target: Locator, method: string) => {
     const before = await requests.asked(method);
     await expect
       .poll(async () => {
-        if (await button('Codex', label).isVisible()) await button('Codex', label).click();
+        if (await target.isVisible()) await target.click();
         return requests.asked(method);
       })
       .toBeGreaterThan(before);
   };
   await hold();
-  await press('ログアウト', 'signOutProvider');
+  await press(button('Codex', 'ログアウト'), 'signOutProvider');
   await expect(button('Codex', 'ログアウト中…')).toBeDisabled();
   await letGo();
   await expect(status).toHaveText('未ログイン');
   // One given up has not failed.
   await hold();
-  await press('ログイン', 'signInProvider');
-  await press('中止', 'stopProviderSignIn');
+  await press(button('Codex', 'ログイン'), 'signInProvider');
+  await press(button('Codex', '中止'), 'stopProviderSignIn');
   await expect(status).toHaveText('未ログイン');
   await expect(button('Codex', '更新')).toBeEnabled();
   await expect(failure).toHaveCount(0);
   await letGo();
   // One that fails says so, with the command to see why in place of the CLI's own words.
   await writeFile(path.join(home, 'codex-refuse'), '');
-  await press('ログイン', 'signInProvider');
+  await press(button('Codex', 'ログイン'), 'signInProvider');
   await expect(failure).toContainText('Codex にログインできませんでした（終了コード 7）。');
   await expect(failure.locator('pre')).toHaveText('codex login');
+
+  // A further account of a CLI that takes several is added from the row's menu under a name
+  // the person gives. The field takes the keys: Escape closes it, not the settings.
+  const add = async () => {
+    await sheet.getByRole('button', { name: 'Codex の操作', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'アカウントを追加', exact: true }).click();
+  };
+  const naming = sheet.getByRole('textbox', { name: 'Codex: アカウントの名前' });
+  await add();
+  await expect(naming).toBeFocused();
+  await expect(sheet.getByRole('button', { name: '追加', exact: true })).toBeDisabled();
+  await naming.press('Escape');
+  await expect(naming).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await add();
+  await naming.fill('仕事用');
+  await naming.press('Enter');
+  const account = (name: string) =>
+    row('Codex')
+      .locator('.cli-account')
+      .filter({ has: page.getByText(name, { exact: true }) });
+  const accountButton = (name: string, label: string) =>
+    sheet.getByRole('button', { name: `Codex（${name}）: ${label}`, exact: true });
+  const own = row('Codex').locator('.settings-row').first().getByRole('status');
+  await expect(account('仕事用').getByRole('status')).toHaveText('未ログイン');
+  // It is signed in to on its own row, where that can be given up, and the CLI's own account
+  // stays as it was.
+  await rm(path.join(home, 'codex-refuse'));
+  await hold();
+  await accountButton('仕事用', 'ログイン').click();
+  await expect(account('仕事用').getByRole('status')).toHaveText('ログイン中…');
+  await expect(own).toHaveText('未ログイン');
+  await expect(button('Codex', 'ログイン')).toBeDisabled();
+  await page.screenshot({ path: 'test-results/irori-providers-account-signing-in.png' });
+  await press(accountButton('仕事用', '中止'), 'stopProviderSignIn');
+  await expect(account('仕事用').getByRole('status')).toHaveText('未ログイン');
+  await letGo();
+  await press(accountButton('仕事用', 'ログイン'), 'signInProvider');
+  await expect(accountButton('仕事用', 'ログアウト')).toBeEnabled();
+  await expect(account('仕事用').getByRole('status')).toHaveText('使えます');
+  await expect(own).toHaveText('未ログイン');
+  // A name that is not taken is said under the field, and stays in it to be mended.
+  await add();
+  await naming.fill('仕事用');
+  await naming.press('Enter');
+  await expect(failure).toContainText('「仕事用」という名前のアカウントはすでにあります。');
+  await expect(naming).toHaveValue('仕事用');
+  await naming.fill('個人');
+  await naming.press('Enter');
+  await expect(failure).toHaveCount(0);
+  await expect(account('個人').getByRole('status')).toHaveText('未ログイン');
+  // Named again in the place of its row.
+  const onAccount = async (name: string, action: string) => {
+    await sheet.getByRole('button', { name: `Codex（${name}） の操作`, exact: true }).click();
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
+  };
+  await onAccount('個人', '名前を変更');
+  await expect(naming).toHaveValue('個人');
+  await naming.fill('検証');
+  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(account('検証')).toBeVisible();
+  await expect(account('個人')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/irori-providers-accounts.png' });
+
+  // A conversation chooses its account in its own menu, and its button names a further one.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  const panel = page.locator('.agent-panel');
+  const settings = panel.getByRole('button', { name: /^会話の設定（/ });
+  const shown = settings.locator('.composer-settings-account');
+  const choice = page.getByRole('group', { name: 'アカウント', exact: true });
+  const choose = async (name: string) => {
+    await settings.click();
+    await choice.getByRole('menuitemradio', { name, exact: true }).click();
+    await expect(choice.getByRole('menuitemradio', { name, exact: true })).toBeChecked();
+  };
+  await expect(settings).toHaveAccessibleName(/アカウント: 既定/);
+  await settings.click();
+  await expect(choice.getByRole('menuitemradio')).toHaveText(['既定', '仕事用', '検証']);
+  await expect(choice.getByRole('menuitemradio', { name: '既定' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await choose('仕事用');
+  await page.screenshot({ path: 'test-results/irori-providers-conversation-account.png' });
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveAccessibleName(/アカウント: 仕事用/);
+  await expect(shown).toHaveText('仕事用');
+  // An instruction starts the CLI in the vault with the account's folder named. The stand-in
+  // is no server: it notes how it was started and ends, and the run with it.
+  const started = async () =>
+    (await readFile(path.join(home, 'codex-started'), 'utf8').catch(() => ''))
+      .split('\n')
+      .map((line) => line.split('|'))
+      .filter(([cwd]) => path.basename(cwd) === 'KB')
+      .map(([, folder]) => folder);
+  const send = async (prompt: string, runs: number) => {
+    await panel.getByRole('textbox', { name: 'エージェントへの指示' }).fill(prompt);
+    await panel.getByRole('button', { name: '送信', exact: true }).click();
+    await expect(panel.locator('.message.user').filter({ hasText: prompt })).toBeVisible();
+    await expect.poll(async () => (await started()).length).toBe(runs);
+    await expect(panel.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  };
+  await send('アカウントで実行', 1);
+  const [folder] = await started();
+  expect(folder).toMatch(/[\\/]cli-accounts[\\/][0-9a-f-]{36}$/);
+  await expect(shown).toHaveText('仕事用');
+  // The vault's next conversation shows the account the vault was last used with, and keeps
+  // it while the first one takes another.
+  const tabs = panel.getByRole('tablist', { name: '開いている会話' });
+  const fresh = tabs.getByRole('tab', { name: '新しい会話', exact: true });
+  await panel.getByRole('button', { name: '新しい会話', exact: true }).click();
+  await expect(fresh).toHaveAttribute('aria-selected', 'true');
+  await expect(shown).toHaveText('仕事用');
+  await tabs.getByRole('tab', { name: 'アカウントで実行' }).click();
+  await expect(panel.locator('.message.user')).toHaveText(['アカウントで実行']);
+  await choose('検証');
+  await page.keyboard.press('Escape');
+  await expect(shown).toHaveText('検証');
+  await send('別のアカウントで実行', 2);
+  await fresh.click();
+  await expect(panel.locator('.message.user')).toHaveCount(0);
+  await expect(shown).toHaveText('仕事用');
+  await send('新しい会話で実行', 3);
+  const [, other, third] = await started();
+  expect(other).toMatch(/[\\/]cli-accounts[\\/][0-9a-f-]{36}$/);
+  expect(other).not.toBe(folder);
+  expect(third).toBe(folder);
+
+  // Removing an account asks once, in the place of its row. Escape turns back from the
+  // question, not from the settings, and the account and its folder stay.
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await onAccount('仕事用', '削除');
+  const asking = (name: string) =>
+    sheet.getByRole('group', { name: `Codex（${name}） の削除の確認`, exact: true });
+  await expect(asking('仕事用')).toContainText(
+    '「仕事用」を削除しますか？ログインと CLI のセッションも消えます。',
+  );
+  await expect(asking('仕事用').getByRole('button', { name: '戻る', exact: true })).toBeFocused();
+  await page.screenshot({ path: 'test-results/irori-providers-account-removing.png' });
+  await page.keyboard.press('Escape');
+  await expect(asking('仕事用')).toHaveCount(0);
+  await expect(account('仕事用')).toBeVisible();
+  await expect(
+    sheet.getByRole('button', { name: 'Codex（仕事用） の操作', exact: true }),
+  ).toBeFocused();
+  expect(existsSync(folder)).toBe(true);
+  // Confirmed, it goes with its folder, and its conversation is on the CLI's own again.
+  const remove = async (name: string) => {
+    await onAccount(name, '削除');
+    await asking(name).getByRole('button', { name: '削除する', exact: true }).click();
+    await expect(account(name)).toHaveCount(0);
+  };
+  await remove('仕事用');
+  await expect.poll(() => existsSync(folder)).toBe(false);
+  await expect(account('検証')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(settings).toHaveAccessibleName(/アカウント: 既定/);
+  await expect(shown).toHaveCount(0);
+  // With the last one gone, a conversation is offered no account.
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await remove('検証');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(settings).not.toHaveAccessibleName(/アカウント/);
+  await page.getByRole('button', { name: /^設定（/ }).click();
 
   // An update that leaves another version says so, and shows it.
   await hold();
@@ -311,7 +481,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Providers UI passed: three CLIs not found, installed by stand-in installers, a failed installer shown after another part was on show and tried again, a CLI nobody is signed in to, an update of it that changes nothing, a double click that signs in, a sign-out, a sign-in given up and one that fails, an update that changes the version, closing the window during an installer asking first, the column offering the CLI at once, a sign-in made elsewhere shown on opening, a CLI that does not start offered its update, a failure after the settings closed said by the window and then by its row. Nothing real installed or signed in to; no model inference.',
+    'Providers UI passed: three CLIs not found, installed by stand-in installers, a failed installer shown after another part was on show and tried again, a CLI nobody is signed in to, an update of it that changes nothing, a double click that signs in, a sign-out, a sign-in given up and one that fails, a further account added under a name, a sign-in to it given up and one that ends apart from the CLI’s own, a name already there refused, another account named again, an account chosen in the menu of a conversation, taken by the vault’s next conversation and kept by it while the first took another, and removed after a question turned back from once, an update that changes the version, closing the window during an installer asking first, the column offering the CLI at once, a sign-in made elsewhere shown on opening, a CLI that does not start offered its update, a failure after the settings closed said by the window and then by its row. Nothing real installed or signed in to; no model inference.',
   );
 } finally {
   // A stand-in still held would have irori ask before it closes.

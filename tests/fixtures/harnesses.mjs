@@ -1,5 +1,6 @@
 // Explicit native-protocol stand-ins. Never invoke a model or real provider account.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { exec } from 'node:child_process';
 /** Calls `on` with each LF-terminated line of `stream`. */
@@ -139,7 +140,10 @@ export function run(kind) {
   }
   // Test controls and logs stay together across sessions. Shell commands still
   // run in the CLI's actual working directory.
+  // What is asked from the person's home folder, as a list of models is, is no test's
+  // to read, and nothing is written there.
   const log = (value) =>
+    (process.env.IRORI_SCHEMA_ROOT || process.cwd() !== os.homedir()) &&
     fs.appendFileSync(
       fixturePath('fixture-requests.jsonl'),
       JSON.stringify({ kind, ...value }) + '\n',
@@ -149,7 +153,12 @@ export function run(kind) {
 }
 
 const fixturePath = (name) => path.join(process.env.IRORI_SCHEMA_ROOT ?? process.cwd(), name);
-const location = () => ({ cwd: process.cwd(), work: process.env.IRORI_SESSION_WORK });
+const location = () => ({
+  cwd: process.cwd(),
+  work: process.env.IRORI_SESSION_WORK,
+  // The configuration folder the CLI was started with, when one was named (a further account's).
+  ...(process.env.CODEX_HOME && { home: process.env.CODEX_HOME }),
+});
 
 // `codex app-server --listen stdio://`: JSON-RPC, one message per line. A thread
 // is the session; a turn takes the request as a `text` item and ends with
