@@ -543,6 +543,25 @@ test('Queue count and byte limits refuse additions without dropping accepted ins
   assert.equal((await open().read(another)).queued.length, 5);
 });
 
+test('An instruction a run did not take goes back to the front of its queue, whatever became of the queue meanwhile', async (t) => {
+  const { open, store, placement, input } = await fixture(t);
+  for (const [says, waiting, meanwhile] of [
+    ['nothing else waits and no run goes on', 0, 0],
+    ['others wait', 2, 0],
+    ['the queue was filled again', 19, 1],
+  ] as const) {
+    const id = randomUUID();
+    const [item] = await store.enqueue(id, placement, input('the one sent now'));
+    for (let i = 0; i < waiting; i++) await store.enqueue(id, placement, input(`waits ${i}`));
+    await store.removeQueued(id, item.id);
+    for (let i = 0; i < meanwhile; i++) await store.enqueue(id, placement, input(`new ${i}`));
+    const others = await store.queuedItems(id);
+    await store.returnQueued(id, item);
+    for (const of of [store, open()])
+      assert.deepEqual(await of.queuedItems(id), [item, ...others], says);
+  }
+});
+
 test('Rename, pin, archive and delete change only irori’s copy', async (t) => {
   const { dataDir, open, store, owner, placement, input, file } = await fixture(t);
   const ids: string[] = [];

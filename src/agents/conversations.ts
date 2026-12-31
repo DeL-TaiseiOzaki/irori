@@ -47,6 +47,8 @@ const lineText = MiB;
 const lineLimit = 8 * MiB;
 const metaLimit = 64 * 1024;
 const queueLimit = MiB;
+/** How many instructions a conversation's queue takes in. */
+const queueCount = 20;
 /** The newest events a view is sent; the file keeps all of them. */
 const viewEvents = 1000;
 const viewBytes = 8 * MiB;
@@ -122,7 +124,8 @@ export const deviceState = z
     conversationId: z.uuid(),
     owner: z.uuid(),
     agent: z.enum(agentIds),
-    queued: z.array(queuedMessage).max(20),
+    // One more than a queue takes in: an instruction handed back joins a queue filled meanwhile.
+    queued: z.array(queuedMessage).max(queueCount + 1),
     active: z
       .object({
         runId: z.uuid(),
@@ -1183,7 +1186,7 @@ export class ConversationStore {
       this.usable(id);
       const message = queuedMessage.parse({ ...input, id: randomUUID(), queuedAt: this.now() });
       const queued = [...(this.states.get(id)?.queued ?? []), message];
-      if (queued.length > 20)
+      if (queued.length > queueCount)
         throw Error(t('送信待ちは 20 件までです。', 'The queue holds up to 20 instructions.'));
       // Refused before anything is written, so accepted instructions stay as they were.
       if (Buffer.byteLength(JSON.stringify(queued)) > queueLimit)
@@ -1255,8 +1258,8 @@ export class ConversationStore {
     return this.queued(id, async () => {
       await this.init();
       this.usable(id);
-      const state = this.states.get(id);
-      if (!state) throw Error(noConversation());
+      // Taken as the only one waiting, it left no state once the run ended.
+      const state = this.states.get(id) ?? this.stateOf(await this.meta(id));
       const message = queuedMessage.parse(item);
       await this.writeState({
         ...state,

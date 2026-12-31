@@ -9,7 +9,8 @@ import { FileService } from '../src/host/files';
 import type { AgentEvent, AgentId } from '../src/domain/types';
 
 // Protocol stand-ins only: no model, no provider account. A turn whose words hold
-// "quick" ends at once; any other works until words reach it or it is stopped.
+// "quick" ends at once; any other works until words reach it or it is stopped, Codex's
+// also until a file "finish" is there.
 const codexFixture = `#!/usr/bin/env node
 const fs = require('node:fs');
 let turns = 0;
@@ -36,8 +37,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   send({id:m.id,result});
   if (m.method !== 'turn/start') return;
   send({method:'item/agentMessage/delta',params:{delta:'working'}});
-  if (m.params.input.at(-1).text.includes('quick'))
-    send({method:'turn/completed',params:{turn:{status:'completed'}}});
+  const complete = () => send({method:'turn/completed',params:{turn:{status:'completed'}}});
+  if (m.params.input.at(-1).text.includes('quick')) return complete();
+  const poll = setInterval(() => {
+    if (!fs.existsSync('finish')) return;
+    clearInterval(poll);
+    complete();
+  }, 10);
+  poll.unref();
 });
 `;
 
@@ -264,6 +271,41 @@ test(
     assert.deepEqual(
       saved.events.filter((event) => event.role === 'user').map((event) => event.text),
       ['Back to work', 'quick follow-up'],
+    );
+  },
+);
+
+test(
+  'An instruction sent now as the run ends is still waiting or said, never gone',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const { root, files, space, service, end, working, queue } = await setup(t);
+    const { runId, conversationId } = await working('codex');
+    const prompt = 'quick, the words the person sent now';
+    const [item] = await queue('codex', conversationId, prompt, {
+      notePath: 'Knowledge_Base/other.md',
+    });
+    // The run ends while irori looks up the note named before the person's words.
+    const resolve = files.resolve.bind(files);
+    t.mock.method(
+      files,
+      'resolve',
+      async (...args: Parameters<typeof resolve>) => {
+        await writeFile(path.join(root, 'finish'), '');
+        await end(runId);
+        return resolve(...args);
+      },
+      { times: 1 },
+    );
+    const refused = await service.sendNow(space.scopeId, conversationId, item.id).then(
+      () => undefined,
+      (error) => String(error),
+    );
+    const { queued, events } = await service.conversation(space.scopeId, 'codex', conversationId);
+    assert.ok(
+      queued.some((entry) => entry.prompt === prompt) ||
+        events.some((event) => event.role === 'user' && event.text === prompt),
+      `in neither the queue nor the conversation; sending it said: ${refused}`,
     );
   },
 );
