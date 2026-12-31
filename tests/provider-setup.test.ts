@@ -962,6 +962,7 @@ account="$HOME/${name}.account"
 case "$*" in
   --version) echo 1.0.0 ;;
   "${status.join(' ')}") echo x >> "$HOME/${name}.asked"; echo "someone@example.test"
+    [ -e "$HOME/${name}.hang" ] && sleep 30
     [ -e "$HOME/${name}.unknown" ] && exit 3
     [ -e "$account" ] ;;
   "${signIn.join(' ')}")
@@ -1019,6 +1020,18 @@ test('each CLI says whether an account is signed in, by how its status ends', po
   assert.equal(one(await setup.list(), 'claude').signedIn, true);
   assert.equal(one(await setup.list(true), 'claude').signedIn, false);
   assert.equal(await asked('claude'), 2);
+  // One that was waited for to the end is not waited for with every list, only when
+  // the settings open.
+  await writeFile(path.join(home, 'codex.hang'), '');
+  const hurried = new ProviderSetup({ agents, env, statusTimeout: 400 });
+  const before = await asked('codex');
+  assert.equal('signedIn' in one(await hurried.list(), 'codex'), false);
+  const began = Date.now();
+  assert.equal('signedIn' in one(await hurried.list(), 'codex'), false);
+  assert.ok(Date.now() - began < 300);
+  assert.equal(await asked('codex'), before + 1);
+  await hurried.list(true);
+  assert.equal(await asked('codex'), before + 2);
 });
 
 test(

@@ -272,9 +272,20 @@ Program Files, and a proxy, which are covered by tests of the plan alone.
   has no part of the link, of a code, or of what the vendor hands the CLI. When
   the CLI ends, irori asks its status; a sign-in that ends well with nobody
   signed in is said as not completed.
-- While it waits the row reads ログイン中… and offers **中止**, which stops the
-  CLI's sign-in with what it started. One left alone is stopped after five
-  minutes. A sign-in in progress is no reason to ask before quitting.
+- While it waits the row reads ログイン中… and offers **中止**. One left alone
+  is stopped after five minutes, and one that waits when irori quits is
+  stopped without a question.
+- **Stopping a sign-in ends the CLI and leaves what it opened** (`endCommand`
+  in `src/agents/process.ts`). irori stops a CLI's run with everything it
+  started, by its process tree and group. A browser the CLI started for the
+  person is in both when none was running, and would be closed with them. A
+  sign-in is ended as its own process and those under it that were started
+  with the same arguments, which is the program an npm launcher runs; anything
+  else it started is left.
+- **The account's button takes no press for 0.6 seconds after what it does has
+  changed.** ログイン becomes 中止 in place, and 中止 ログアウト when the sign-in
+  ends: the second press of a double click, or one meant for 中止 as the
+  sign-in ended, would otherwise stop the sign-in or sign the person out.
 - **A failure** says irori's sentence with how the CLI ended and, under 詳細,
   the command to run in a terminal, since the CLI's own words were not read.
 - **Signing out** (`ProviderSetup.signOut`) runs `claude auth logout`,
@@ -294,3 +305,13 @@ and stopping it ended it within a second and left no process. Signing out with
 nobody signed in ended well, except the Antigravity CLI's on Linux (exit 1).
 **No sign-in was completed**: that needs an account, and is the owner's to try
 in the preview (decision 3).
+
+A second run the same day, with no browser running beforehand, asked what
+stopping does to the browser. On Linux (Firefox) every CLI's browser was under
+the CLI and in its process group, and on Windows (Edge) Codex's was under it;
+ending the tree, as irori first did, ended every browser process there. Ended
+as above, every browser process stayed (10 of 10 and 11 of 11 on Linux, 6 of 6
+on Windows), no process of the sign-in was left, and stopping took 44 to
+1,177 ms. On macOS (Safari), and for Claude Code and the Antigravity CLI on
+Windows, the browser was not under the CLI either way. Left behind on Linux is
+`xdg-open`, which waits for the browser it started.

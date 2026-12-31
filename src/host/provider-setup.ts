@@ -129,6 +129,8 @@ export interface ProviderSetupOptions {
   timeout?: number;
   /** How long a sign-in waits for the person. */
   signInTimeout?: number;
+  /** How long a CLI may take to say whether an account is signed in. */
+  statusTimeout?: number;
   /** Whether a conversation or a routine is using the CLI now. */
   running?: (id: AgentId) => boolean;
 }
@@ -367,7 +369,7 @@ export class ProviderSetup {
         slow = true;
         resolve(undefined);
         void killTree(child);
-      }, statusTimeout);
+      }, this.options.statusTimeout ?? statusTimeout);
       child.on('error', () => answer(undefined));
       child.on('exit', (code) => answer(code === 0 ? true : code === 1 ? false : undefined));
       child.stdin?.end();
