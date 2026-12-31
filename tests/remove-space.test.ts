@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
@@ -142,15 +142,18 @@ test('a folder holding another vault or irori’s own folders does not go to the
   await mkdir(inner, { recursive: true });
   await files.register(inner, 'Inner', 'personal');
   await assert.rejects(removeSpace(host(), product.scopeId, true), /Inner/);
-  // irori's data, or the irori agent's folder, inside a vault.
-  await assert.rejects(
-    removeSpace(
-      host({ keep: async () => [path.join(base, 'Research', 'you')] }),
-      files.list()[1].scopeId,
-      true,
-    ),
-    /you/,
-  );
+  // irori's data, or the irori agent's folder, inside a vault: named as it is, or through a link.
+  await mkdir(path.join(roots.research, 'you'));
+  await symlink(base, path.join(base, 'link'), 'junction');
+  for (const folder of ['Research', path.join('link', 'Research')])
+    await assert.rejects(
+      removeSpace(
+        host({ keep: async () => [path.join(base, folder, 'you')] }),
+        files.list()[1].scopeId,
+        true,
+      ),
+      /you/,
+    );
   assert.deepEqual(events, []);
   assert.equal(files.list().length, 3);
   // Without the trash, the vault still leaves; its folder stays.

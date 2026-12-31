@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import type { FileService } from './files';
 import type { WorkspaceService } from './workspaces';
 import type { Space } from '../domain/types';
@@ -40,7 +41,12 @@ export async function removeSpace(host: RemoveSpaceHost, scopeId: string, trash:
         ),
       );
     }
-    const kept = (await host.keep()).find((folder) => within(space.root, folder));
+    // A folder to keep may be named through a link, which a vault's root never is; one that is
+    // not there holds nothing to keep.
+    const real = (folder: string) => fs.realpath(folder).catch(() => folder);
+    const kept = (await Promise.all((await host.keep()).map(real))).find((folder) =>
+      within(space.root, folder),
+    );
     if (kept)
       throw Error(
         t(
