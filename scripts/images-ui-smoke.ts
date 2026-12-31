@@ -132,6 +132,24 @@ try {
       '# Plan\n\n![[figure.svg]]\n\n![[kept.png|80]]\n\n![[missing.png]]\n\n![a blue block](figure.svg)\n\nAfter edited\n',
     );
 
+  // A `!` typed right before a wiki link makes it an embed at once, between two links too.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('[[figure.svg]][[Notes]]');
+  await expect(editor.locator('.wiki-link:not(.wiki-embed)')).toHaveText(['figure.svg', 'Notes']);
+  // The arrow chooses the link first, then stands before it.
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('!');
+  const typed = editor.locator('p', { has: page.locator('.wiki-embed', { hasText: 'Notes' }) });
+  await expect(typed).toHaveText('figure.svgNotes');
+  await page.keyboard.press('Home');
+  await page.keyboard.type('!');
+  await expect.poll(() => shown(typed.locator('.wiki-embed-image img'))).toEqual([30]);
+  await expect(typed).toHaveText('Notes');
+  await expect
+    .poll(() => readFile(path.join(projects, 'plan.md'), 'utf8'))
+    .toMatch(/\n\nAfter edited\n\n!\[\[figure\.svg\]\]!\[\[Notes\]\]\n$/);
+
   // An image pasted into a note whose folder has no `_assets/` makes one there and
   // shows where it was pasted.
   await page.getByRole('button', { name: 'ideas', exact: true }).click();
@@ -194,7 +212,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Images UI smoke passed: embeds shown beside the note and from _assets at a width, a missing one as text, an image shown whole on a click and closed again, alt text kept through an edit, a pasted image saved in a new _assets/ beside its note and shown where it was pasted, and page files drawn in a note, a pasted one kept in _assets/.',
+    'Images UI smoke passed: embeds shown beside the note and from _assets at a width, a missing one as text, an image shown whole on a click and closed again, alt text kept through an edit, a link made an embed by the ! typed before it, a pasted image saved in a new _assets/ beside its note and shown where it was pasted, and page files drawn in a note, a pasted one kept in _assets/.',
   );
 } finally {
   await quit(app);

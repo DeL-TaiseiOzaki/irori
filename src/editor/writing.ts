@@ -154,8 +154,8 @@ export function writeText(definitions: boolean) {
     const trailing = /[ \t]+$/.exec(value)?.[0] ?? '';
     value = value.slice(0, value.length - trailing.length);
     const kept = /^[\r\n]/.test(info.after) ? '' : trailing;
-    // A `[` right against a wiki link would be read into it; `writePiece` hides the link's own.
-    const next = value.endsWith('[') && parent.children?.[parent.children.indexOf(node) + 1];
+    // A `[` or `!` against a wiki link would be read into it; `writePiece` hides the link's own.
+    const next = /[![]$/.test(value) && parent.children?.[parent.children.indexOf(node) + 1];
     const linked = next && next.type === 'iroriInline' && next.value!.startsWith('[[');
     const after = kept ? kept[0] : linked ? '[' : info.after;
     const unsafe = state.unsafe;

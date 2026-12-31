@@ -1,3 +1,5 @@
+import { closeHistory } from '@milkdown/kit/prose/history';
+import { InputRule } from '@milkdown/kit/prose/inputrules';
 import {
   Plugin,
   PluginKey,
@@ -8,8 +10,9 @@ import {
 } from '@milkdown/kit/prose/state';
 import { AddMarkStep, Mapping, RemoveMarkStep, ReplaceStep } from '@milkdown/kit/prose/transform';
 import type { Node } from '@milkdown/kit/prose/model';
-import { $prose } from '@milkdown/kit/utils';
+import { $inputRule, $prose } from '@milkdown/kit/utils';
 import { formulaOf } from '../domain/formula';
+import { flushSelection } from './flush-selection';
 import { undoOf } from './own-undo';
 import { readPiece, typedPieces } from './pieces';
 import { pieceText } from './preservation';
@@ -134,6 +137,29 @@ export function linesCoded(
   );
 }
 
+/**
+ * `!` typed right before a wiki link makes the link the embed the note would be read as,
+ * with the cursor still before it. Undo gives the link back; Backspace right after it, the
+ * `!` as a character, which is written `\!` (writing.ts). So is one that comes to stand
+ * there in any other way.
+ */
+export const embedTyped = new InputRule(
+  /(?<!\\)!$/,
+  (state, _match, start, end) => {
+    const { doc, selection } = state;
+    // The `!` alone was typed, or an input method has just put it there.
+    if (start !== selection.from && doc.textBetween(start, end) !== '!') return null;
+    const link = doc.resolve(end).nodeAfter;
+    const value = String(link?.attrs.value ?? '');
+    if (link?.type.name !== 'irori_inline' || !value.startsWith('[[')) return null;
+    const embed = link.type.create({ value: `!${value}` }, null, link.marks);
+    // An undo step of its own: the words typed just before stay.
+    return closeHistory(state.tr.replaceWith(end, end + link.nodeSize, embed).delete(start, end));
+  },
+  { inCodeMark: false },
+);
+export const embedTyping = $inputRule(() => embedTyped);
+
 const typingKey = new PluginKey('irori-piece-typing');
 export const pieceTyping = $prose(
   () =>
@@ -159,6 +185,16 @@ export const pieceTyping = $prose(
         return piecesTyped(state, lines);
       },
       props: {
+        // Between two pieces Milkdown writes what is typed itself, past the rules for typing.
+        handleKeyPress: (view, { key }) => {
+          if (key !== '!') return false;
+          flushSelection(view);
+          const { $cursor } = view.state.selection as TextSelection;
+          if (!$cursor) return false;
+          const { pos } = $cursor;
+          const write = () => view.state.tr.insertText(key, pos);
+          return !!view.someProp('handleTextInput', (typed) => typed(view, pos, pos, key, write));
+        },
         handleDoubleClickOn: (view, _pos, node, nodePos, _event, direct) => {
           if (!direct || node.type.name !== 'irori_inline') return false;
           const value = String(node.attrs.value);
