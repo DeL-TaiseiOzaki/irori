@@ -1289,12 +1289,29 @@
   color: var(--attn-tx);
   font-weight: 600;
 }
-.composer-settings-access + .composer-settings-model::before {
+/* A further account in use, by the name the person gave it: one line, before the model. */
+.composer-settings-account {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx-2);
+}
+.composer-settings-access + .composer-settings-model::before,
+.composer-settings-access + .composer-settings-account::before,
+.composer-settings-account + .composer-settings-model::before {
   content: '';
   flex: none;
   width: 1px;
   height: 12px;
   background: var(--hair-2);
+}
+.composer-settings-access + .composer-settings-account::before {
+  display: inline-block;
+  margin-right: var(--spacing-1-5);
+  vertical-align: -1px;
 }
 .agent-panel .composer-settings.full {
   background: var(--attn-soft);

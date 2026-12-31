@@ -29,6 +29,7 @@ import { newComment } from './comments';
 import { attachmentByteLimit } from './attachments';
 import { broughtChunkBytes } from './connections';
 import { passphraseLength } from './environment';
+import { accountId, accountName } from './providers';
 import { externalConnectionInput } from './external-access';
 import { remoteControlInput } from './remote-control';
 import { pageReader, webCaptures } from './web-pages';
@@ -416,11 +417,15 @@ export const hostArguments = {
   providers: z.tuple([]),
   installProvider: z.tuple([z.enum(agentIds)]),
   updateProvider: z.tuple([z.enum(agentIds)]),
-  signInProvider: z.tuple([z.enum(agentIds)]),
+  signInProvider: z.tuple([z.enum(agentIds), accountId.optional()]),
   stopProviderSignIn: z.tuple([z.enum(agentIds)]),
-  signOutProvider: z.tuple([z.enum(agentIds)]),
-  agentModels: z.tuple([z.enum(agentIds)]),
-  agentCommands: z.tuple([id, z.enum(agentIds)]),
+  signOutProvider: z.tuple([z.enum(agentIds), accountId.optional()]),
+  providerAccounts: z.tuple([]),
+  addProviderAccount: z.tuple([z.enum(agentIds), accountName]),
+  renameProviderAccount: z.tuple([z.enum(agentIds), accountId, accountName]),
+  removeProviderAccount: z.tuple([z.enum(agentIds), accountId]),
+  agentModels: z.tuple([z.enum(agentIds), accountId.optional()]),
+  agentCommands: z.tuple([id, z.enum(agentIds), accountId.optional()]),
   agentConversations: z.tuple([id, id.optional()]),
   agentConversation: z.tuple([id, z.enum(agentIds), id.optional(), id.optional()]),
   createConversation: z.tuple([id, z.enum(agentIds), id.optional()]),

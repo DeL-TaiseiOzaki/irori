@@ -74,7 +74,8 @@ requests are on GitHub and are not listed here.
   ([ADR 115](decisions/115-the-clis-are-kept-from-the-settings.md)), installing
   and updating are out in 0.3.105 and signing in and out in 0.3.106, where no
   real sign-in was completed: the owner tries one in the preview. Several
-  accounts of Claude Code and Codex, chosen per conversation, are next. Step 6
+  accounts of Claude Code and Codex, chosen per conversation, are out in
+  0.3.107, also with no real sign-in completed; step 1 is then built. Step 6
   has no decision record yet and needs one before it is built.
 
 ## Follow-ups to take up when asked
