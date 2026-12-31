@@ -19,6 +19,8 @@ Rename, pin, or archive conversations. **By note** groups them by linked note, a
 
 Deleting a conversation removes irori's saved copy with its attached files and pictures; stop a running conversation first. The CLI's own history stays, and so do the copies of notes and materials its runs used, in irori's data folder. Conversations live in `~/irori/sessions` on this computer. Choosing a storage folder and searching conversation text are not available yet.
 
+irori also keeps a log of what each run did, in `~/irori/logs` on this computer: one file per conversation, one line per run. A line holds the conversation and its CLI, the beginning of what was asked, how the run ended, the files it changed in your vaults and the files then in the conversation's work folder. Work the irori agent hands to a vault's agent is logged with the conversation that handed it. When a work folder is removed at its time, a line names the files that went with it. irori writes the log itself, so it uses no CLI allowance, and deleting a conversation leaves its lines. No screen shows the log yet.
+
 Attached files, and pictures an agent viewed or made, stay on this computer too. irori keeps up to 200 of an agent's pictures per conversation, 200 MiB in total, and removes the oldest beyond that.
 
 ## Edit and branch

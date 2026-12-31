@@ -900,26 +900,20 @@ export class AgentService {
             const files = this.filesIn(item, await this.placeOf(item));
             const { files: named, more } = await listedFiles(files);
             if (!named.length) return;
-            // In the log its runs are in: a handed task's is that of the session that handed it.
-            const meta = await this.conversations.meta(item.id).catch(() => undefined);
-            const task = await this.logOf(item.id, meta);
-            const line = {
-              files: named,
-              ...(more && { more }),
-              ...(task !== item.id && { session: item.id }),
-            };
-            // What could not be removed the last time is not said to have gone twice.
-            const last = (await this.workLog.read(task)).lines.at(-1);
-            if (
-              last?.type === 'deleted' &&
-              last.session === line.session &&
-              named.every((file) => last.files.includes(file))
-            )
-              return;
+            // In the log its runs are in: a handed task's is that of the session that handed
+            // it, which its folder says; one from before says none, and its conversation does.
+            const task =
+              item.log ??
+              (await this.logOf(
+                item.id,
+                await this.conversations.meta(item.id).catch(() => undefined),
+              ));
             await this.workLog.append(task, {
               type: 'deleted',
               at: new Date().toISOString(),
-              ...line,
+              files: named,
+              ...(more && { more }),
+              ...(task !== item.id && { session: item.id }),
             });
           },
           // A task goes with its Sandbox, once no work folder keeps one of it.
@@ -1251,10 +1245,11 @@ export class AgentService {
    * What kind of work a kept folder is (ADR 112 decision 5): what its record says.
    * A folder from before kinds were kept is read from what is known of it. On a
    * vault's host, one that no conversation there began and that holds nothing but
-   * what a copy is laid out as is the copy kept for a device. On the person's device, one in a vault's work
-   * folder is work done here; one in a workspace's work is the copy of the vault its
-   * conversation was centred on, or work done here when it had no centre. With that
-   * conversation gone, nobody knows.
+   * what a copy is laid out as is the copy kept for a device. On the person's
+   * device, one in a workspace's work is the copy of the vault its conversation was
+   * centred on, or work done here when it had no centre, and with that conversation
+   * gone nobody knows; one anywhere else, in a vault's work folder of now or of
+   * before, is work done here.
    */
   private async placeOf(item: KeptWork): Promise<string | undefined> {
     if (item.place) return item.place;
@@ -1272,6 +1267,12 @@ export class AgentService {
       if (folder && (await fs.realpath(folder).catch(() => undefined)) === item.base)
         return 'local';
     }
+    // Only a workspace's work place ever held the copy of a vault on a host: a folder
+    // anywhere else, as in a work folder a vault had before, is work done here.
+    const workspaces = await fs
+      .realpath(path.dirname(path.dirname(await this.you.workspaceWorkPath())))
+      .catch(() => undefined);
+    if (!workspaces || !item.base.startsWith(workspaces + path.sep)) return 'local';
     if (!meta) return undefined;
     return meta.centerId ? `remote:${meta.centerId}` : 'local';
   }
@@ -1525,7 +1526,7 @@ export class AgentService {
    * The log the facts of a conversation's work folder are in: its task's, or for a
    * task handed to a vault's agent that of the session that handed it.
    */
-  private async logOf(sandbox: string, meta?: ConversationMeta) {
+  private async logOf(sandbox: string, meta?: Pick<ConversationMeta, 'handedBy'>) {
     const parent = meta?.handedBy?.conversationId;
     if (!parent) return sandbox;
     return (await this.conversations.taskOf(parent).catch(() => undefined)) ?? parent;
@@ -3333,6 +3334,8 @@ export class AgentService {
           holder: placed.id,
           place: remoteCenter ? `remote:${remoteCenter.scopeId}` : 'local',
           legacy: (item) => this.placeOf(item),
+          // Kept with the folder: what goes with it is said in the log its runs are in.
+          log: await this.logOf(run.sandbox, placed.placement),
         });
         if (!remoteCenter) await this.readWork(run, input);
         const sessions = await this.conversations.sessionsOf(new Set([run.scratch.id]));

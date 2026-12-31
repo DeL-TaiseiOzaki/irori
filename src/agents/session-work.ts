@@ -30,6 +30,14 @@ const record = z.object({
    * work done here is not: no session takes a folder as another kind.
    */
   place: z.string().min(1).max(200).optional(),
+  /**
+   * The task whose log the folder's facts are in, when it is not the folder's own id:
+   * the folder of a task handed to a vault's agent is logged with the session that
+   * handed it, also once that agent's conversation is deleted (ADR 112 decision 9).
+   */
+  log: z.uuid().optional(),
+  /** Cleanup has said what goes with the folder: it says so once for one going. */
+  told: z.literal(true).optional(),
 });
 type WorkRecord = z.infer<typeof record>;
 
@@ -129,6 +137,8 @@ export interface KeptWork {
   lastUse: number;
   /** What kind of work it is; unknown yet for a folder from before kinds were kept. */
   place?: string;
+  /** The task whose log its facts are in, when that is not its own id. */
+  log?: string;
 }
 const keptOf = (item: WorkRecord): KeptWork => ({
   id: item.id,
@@ -138,6 +148,7 @@ const keptOf = (item: WorkRecord): KeptWork => ({
   ...((item.place ?? pendingPlace(item.pending)) && {
     place: item.place ?? pendingPlace(item.pending),
   }),
+  ...(item.log && { log: item.log }),
 });
 
 /**
@@ -227,6 +238,7 @@ export class SessionWork {
    * it holds, and a new one is of this kind for good. A folder from before kinds
    * were kept is of the kind its unsent state names; holding nothing, of the kind
    * asked for; otherwise of the kind `legacy` knows, and refused when nobody does.
+   * `log` is the task whose log the folder's facts are in, when not its own id.
    */
   acquire(
     base: string,
@@ -235,6 +247,7 @@ export class SessionWork {
       holder?: string;
       place?: string;
       legacy?: (item: KeptWork) => Promise<string | undefined>;
+      log?: string;
     } = {},
   ) {
     return queue.run(async () => {
@@ -268,8 +281,11 @@ export class SessionWork {
           if (known !== options.place) throw Error(workElsewhere());
         }
         item.lastUse = this.now();
+        // Used again: what goes with it at a later time is said then.
+        delete item.told;
       }
       if (options.place) item.place = options.place;
+      if (options.log && options.log.toLowerCase() !== id) item.log = options.log.toLowerCase();
       const write = async (next: WorkRecord) => {
         await writeLocalJson(file, next);
         written.set(file, next);
@@ -339,8 +355,8 @@ export class SessionWork {
   }
   /**
    * Removes the folders past their time, and gives the ids of those that went.
-   * `before` hears of each folder that is there before it goes; one it refuses
-   * stays. `gone` hears of an id once no folder of it is recorded any more, before
+   * `before` hears of each folder that is there before it goes, once for one
+   * going; one it refuses stays. `gone` hears of an id once no folder of it is recorded any more, before
    * any session can take a folder of that id again.
    */
   async cleanup(
@@ -365,13 +381,27 @@ export class SessionWork {
           if (!(await fs.lstat(path.dirname(folder))).isDirectory()) return;
           if (await ifPresent(fs.lstat(folder))) {
             if (!(await owned(item))) return;
-            await hears.before?.(keptOf(item));
-            // The marker goes last: a folder that cannot be removed whole is still known
-            // as this device's own, and the next cleanup removes the rest.
-            for (const name of await fs.readdir(folder))
-              if (name !== '.gitignore')
-                await fs.rm(path.join(folder, name), { recursive: true, force: true });
-            await fs.rm(folder, { recursive: true });
+            if (!item.told) {
+              await hears.before?.(keptOf(item));
+              // Said once: a folder that cannot be removed now is not said to go again.
+              item.told = true;
+              await writeLocalJson(file, item);
+              // What stands there is looked at again after the wait: a link put in the
+              // folder's place meanwhile is not this device's to remove.
+              if (!(await owned(item))) return;
+            }
+            try {
+              await fs.rm(folder, { recursive: true });
+            } catch (error) {
+              // What could not be removed whole is still this device's own. Its marker is
+              // put back where the removal took it, so that a later cleanup knows the
+              // folder and removes the rest.
+              if ((await ifPresent(fs.lstat(folder)))?.isDirectory())
+                await fs
+                  .writeFile(path.join(folder, '.gitignore'), marker(item.token), { flag: 'wx' })
+                  .catch(() => {});
+              throw error;
+            }
           }
           await fs.unlink(file);
           written.delete(file);

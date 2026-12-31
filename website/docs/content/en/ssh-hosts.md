@@ -149,3 +149,4 @@ The terminal of such a vault (``Ctrl+` ``, or **Terminal** in the lane header) r
 - Text you or the irori agent send to a host, in an instruction, a task, an attached file or with `irori send`, stays on that machine and is readable by whoever administers it, as are the conversations and the CLI's records there.
 - Not yet for a vault on a host: **Publish to GitHub…**, choosing its work folder, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
 - On another computer where the environment is restored, such a vault shows as unavailable until its host is added there.
+- The log of what each run did is kept where the conversation is: for the vault's own agent on the host, in irori's data there, and for the irori agent on this computer.

@@ -1,7 +1,9 @@
 # 112 — A task holds sessions and one Sandbox, and its work is logged
 
-Date: 2026-12-29. Status: the owner's answers in an interview of 2026-12-29;
-**a draft, not implemented.** Nothing ships with this record.
+Date: 2026-12-29. Status: the owner's answers in an interview of 2026-12-29.
+**Decisions 2 and 3 and the run entries of decision 9 are built on the host**, as
+"A task and its Sandbox as built" says, on a branch that is not released; the
+other decisions are a draft, and no screen shows any of it yet.
 Would revise decisions 1, 2, 4, 5 and 7 of [ADR 097](097-session-work.md) and
 [ADR 045](045-work-folder-in-contents.md), and adds a log beside the sessions of
 [ADR 081](081-session-files-for-every-agent.md). The screens are
@@ -170,13 +172,18 @@ What follows was settled by whoever built it, where the decisions left it open.
   and can be sent again with the task's centre. When a vault's work folder is
   changed, or the vault is reached another way, its tasks go on in new folders
   there, as conversations did; what an earlier folder holds stays where it is.
+  Two vaults that were given the same work folder share its tasks.
 - **A folder from before kinds were kept is read from what is known of it.** One
   with an unsent state is the copy of the vault that state names. One that
   holds nothing takes the kind of the session that uses it next. Otherwise, on
-  the device, one in a vault's work folder is work done there, and one in a
-  workspace's work place is what its conversation was: the copy of the vault it
-  was centred on, or the workspace's own work. On a host, one that no
-  conversation there began and that is laid out as a copy is a copy for a device.
+  the device, one in a workspace's work place is what its conversation was: the
+  copy of the vault it was centred on, or the workspace's own work. One anywhere
+  else, in a vault's work folder of now or of before, is work done there: only
+  a workspace's work place ever held a copy. On a host, one that no
+  conversation there began and that holds nothing but what a copy is laid out
+  as is a copy for a device. A kind read this way is written down as soon as it
+  is read, when tasks are listed or a session is begun for one: the conversation
+  that says it may be gone the next time.
 - **A used folder nobody is known to have worked in takes no new session.** One
   left in a workspace's work place by a conversation deleted before kinds were
   kept is the workspace's own work or the copy of a vault on an SSH host, and
@@ -186,7 +193,8 @@ What follows was settled by whoever built it, where the decisions left it open.
 - **Deleting a conversation leaves its task**: the Sandbox, its name and its
   other sessions stay until the folder's time is over. Then the task's name
   goes with the last folder kept under its id, before any session can take a
-  folder of that id again.
+  folder of that id again, and no name is written for an id once no folder of
+  it is kept.
 - **An agent is told when other sessions of its task work in its folder**, to
   look at what is there first and to leave what another session made.
 - **Sessions at work in the Sandbox at once each list there only what their
@@ -210,11 +218,16 @@ What follows was settled by whoever built it, where the decisions left it open.
   and no name yet. The vault's own agent does not join such
   a task: its files are the copy's. The host keeps one copy, so two sessions of
   one task do not work there at the same time: the second is refused until the
-  first ends, however it ends. What a session could not send stays on the
-  device as unsent, and the task's next session sends it.
+  first ends, however it ends, and before anything of its turn is taken. An
+  instruction that waited stays in its queue, and a report for it waits for the
+  copy and is given then. What a session could not send stays on the device as
+  unsent, and the task's next session sends it. On a device whose own copy went
+  with its time, a task that goes on in the host's copy is named as its
+  conversation is.
 - **Every run leaves a line in the work log** (decision 9), written by irori as
   the run ends and asked of no CLI: the session, its CLI, whose it is and for
-  the irori agent its workspace, the request as far as 2,000 characters, how the run ended, the files it is seen
+  the irori agent its workspace, the request as far as 2,000 characters as
+  a line counts them, how the run ended, the files it is seen
   to have changed outside the Sandbox, with their vaults, and the files the
   Sandbox holds then, each list as far as 200. A run that only answered leaves
   a line too, since what a run changed is not always seen. The log of a task is
@@ -224,8 +237,14 @@ What follows was settled by whoever built it, where the decisions left it open.
   host logs its own agent's runs in its host's data. Deleting a conversation
   leaves the log.
 - **What goes with a Sandbox is named in the log first**: as a folder past its
-  time is deleted, its files are listed in a line of their own. A folder whose
-  line cannot be written stays.
+  time is deleted, its files are listed in a line of their own, in the log its
+  runs are in, which for the folder of a handed task is that of the session
+  that handed it; the folder's record says which, so it holds once the vault
+  agent's conversation is deleted, and the line then says whose folder it was.
+  A folder whose line cannot be written stays. One that cannot be removed
+  whole gets irori's marker back, is removed by a later cleanup, and is said to
+  have gone once: its record says that the line is written, until a session
+  uses the folder again.
 - **Seven days are unchanged** in this part (ADR 097 decision 5). Decisions 4
   and 6 to 8, the closing summary of decision 9 and the setting of the log's
   place are not built, and irori shows no log yet.

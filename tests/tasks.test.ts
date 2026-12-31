@@ -328,8 +328,40 @@ test('a work folder is one kind of work for as long as it is there', async (t) =
     },
   });
   assert.ok((await stat(kept.path)).isDirectory());
+  // What goes with a folder is said once, also when the folder cannot be removed at the
+  // first try: it keeps its marker, and a later cleanup removes the rest.
+  const stuck = randomUUID();
+  const hard = await work.acquire(base, stuck);
+  await mkdir(path.join(hard.path, 'locked'));
+  await writeFile(path.join(hard.path, 'locked', 'x.md'), 'x');
+  await writeFile(path.join(hard.path, 'a.md'), 'a');
+  await hard.release();
+  await chmod(path.join(hard.path, 'locked'), 0o500);
+  t.after(() => chmod(path.join(hard.path, 'locked'), 0o700).catch(() => {}));
+  const told: string[] = [];
+  const said = { before: async (item: { id: string }) => void told.push(item.id) };
+  const heard = () => told.filter((id) => id === stuck).length;
+  now += 2 * week;
+  await work.cleanup(said);
+  await work.cleanup(said);
+  assert.equal(heard(), 1);
+  // As root nothing is locked, and the folder went at the first try.
+  if (await stat(hard.path).catch(() => undefined)) {
+    assert.ok((await readdir(hard.path)).includes('.gitignore'));
+    // Used again, it is a folder like any other, and what goes with it later is said then.
+    await (await work.acquire(base, stuck)).release();
+    now += 2 * week;
+    await work.cleanup(said);
+    assert.equal(heard(), 2);
+    await chmod(path.join(hard.path, 'locked'), 0o700);
+    await work.cleanup(said);
+    assert.equal(heard(), 2);
+    await assert.rejects(stat(hard.path), { code: 'ENOENT' });
+  }
   // What is written of an id is written while a folder of it is kept, and not after.
-  assert.equal(await work.whileKept(stays, async () => 'written'), 'written');
+  const fresh = randomUUID();
+  await (await work.acquire(base, fresh)).release();
+  assert.equal(await work.whileKept(fresh, async () => 'written'), 'written');
   assert.equal(await work.whileKept(randomUUID(), async () => 'written'), undefined);
 });
 
@@ -772,7 +804,7 @@ test(
     // An earlier version left files there, and kept no task and no kind of work.
     await writeFile(path.join(await sandbox(old), 'plan.md'), 'kept');
     await asBefore(data, old);
-    await run(old, 'continue');
+    assert.equal(outcome(await run(old, 'continue')), 'completed');
     const [task] = await service.taskList(space.scopeId);
     assert.equal(task.title, 'Plan the offsite');
     assert.equal(task.named, false);
@@ -933,6 +965,8 @@ test(
       stored.map((file) => file.path),
       ['draft.md'],
     );
+    // The folder says from when it is made that it is that vault's copy.
+    assert.equal((await new SessionWork(data).find(first))[0].place, `remote:${far}`);
     const folder = path.join(
       home,
       'irori',
@@ -1027,6 +1061,9 @@ test(
     // With the copy back, the instruction starts from the queue, and the report follows it.
     await service.cancel(you.id, first);
     await until(() => events.some((event) => event.type === 'done' && event.runId === busy));
+    // An instruction sent past the queue is refused once the copy was taken for it, and
+    // gives the copy up.
+    assert.equal(outcome(await run(joined, 'Past the queue', centred)), 'failed');
     await service.startNextQueued(you.id, joined, undefined, workspace);
     await until(() => turns() === turned + 2);
     assert.equal(service.reportsWaiting, false);
@@ -1050,6 +1087,8 @@ test(
     await asBefore(data, first);
     const before = await service.createTaskConversation(you.id, 'codex', first, workspace);
     assert.equal(outcome(await run(before, 'Join in', { scopeId: you.id, workspace })), 'failed');
+    // Asked of its own conversation alone, as when nothing listed it first.
+    await asBefore(data, first);
     assert.equal(outcome(await run(first, 'Read on\nrun: cat late.md', centred)), 'completed');
     assert.equal(outcome(await run(before, 'Join in\nrun: cat more.md', centred)), 'completed');
     // Emptied on both sides, the folder is still the host's copy: a session with no centre
@@ -1078,6 +1117,7 @@ test(
       outcome(await run(began, 'Start here\nrun: echo near > near.md', near)),
       'completed',
     );
+    assert.equal((await new SessionWork(data).find(began))[0].place, 'local');
     assert.equal((await service.taskList(space.scopeId))[0].id, began);
     const early = await service.createTaskConversation(you.id, 'codex', began, workspace);
     assert.equal(outcome(await run(early, 'Join in\nrun: cat near.md', near)), 'completed');
@@ -1418,7 +1458,7 @@ test(
   'when a vault’s work folder is changed, its tasks go on in new folders there',
   fixtureOptions,
   async (t) => {
-    const { base, space, work, service, run, sandbox } = await desk(t);
+    const { base, data, space, you, work, service, run, sandbox } = await desk(t);
     const first = service.createConversation(space.scopeId, 'codex');
     await run(first, `Draft\n${make('report.md')}`);
     const joined = await service.createTaskConversation(space.scopeId, 'codex', first);
@@ -1446,6 +1486,29 @@ test(
       outcome(await run(third, 'Join\nrun: cat "$IRORI_SESSION_WORK/next.md"')),
       'completed',
     );
+    // The irori agent's work centred on the vault follows it the same way. What an earlier
+    // version left in the work folder the vault had before is work done here, not the copy
+    // of a host's, whoever asks of it: with the folder set back, it is used again.
+    const workspace = randomUUID();
+    const centred = {
+      scopeId: you.id,
+      workspace,
+      centerId: space.scopeId,
+      brains: [space.scopeId],
+    };
+    await work.choose(space.scopeId, null);
+    const mine = service.createConversation(you.id, 'codex', workspace);
+    assert.equal(outcome(await run(mine, 'Plan\nrun: echo plan > plan.md', centred)), 'completed');
+    await asBefore(data, mine);
+    await work.choose(space.scopeId, chosen);
+    assert.equal(outcome(await run(mine, 'Go on\nrun: echo more > more.md', centred)), 'completed');
+    await service.createTaskConversation(you.id, 'codex', mine, workspace);
+    assert.deepEqual(
+      (await new SessionWork(data).find(mine)).map((item) => item.place),
+      ['local', 'local'],
+    );
+    await work.choose(space.scopeId, null);
+    assert.equal(outcome(await run(mine, 'Back\nrun: cat plan.md', centred)), 'completed');
   },
 );
 
@@ -1487,6 +1550,9 @@ test(
     // Its own folder goes at its time. A folder that cannot be removed at once is said to
     // have gone once, in the log its runs are in, and not in one of its own.
     const [kept] = await new SessionWork(data).find(theirs);
+    assert.equal(kept.log, asking);
+    // The vault's own conversation of it is deleted meanwhile: the folder still says.
+    await service.deleteConversation(theirs);
     const locked = path.join(kept.path, 'locked');
     await mkdir(locked);
     await writeFile(path.join(locked, 'x.md'), 'x');
@@ -1559,6 +1625,21 @@ test(
     await mkdir(path.join(made.path, 'center'));
     await writeFile(path.join(made.path, 'center', 'draft.md'), 'x');
     await made.release();
+    // The host's own keeper of copies goes on with one an earlier version made, before
+    // anything listed it, and says from then on that it is one.
+    const copies = new HostedWork(data, work);
+    const unlisted = randomUUID();
+    const before = await kept.acquire(base, unlisted);
+    await mkdir(path.join(before.path, 'center'));
+    await writeFile(path.join(before.path, 'center', 'draft.md'), 'x');
+    await before.release();
+    const lease = await copies.open(space.scopeId, unlisted);
+    assert.deepEqual(
+      lease.files.map((file) => file.path),
+      ['draft.md'],
+    );
+    await copies.close(space.scopeId, lease.token);
+    assert.equal((await kept.find(unlisted))[0].place, 'hosted');
     // A folder of the host's own agent, its conversation gone, may hold a directory of
     // such a name beside its files: it is the host's own work.
     const own = randomUUID();
@@ -1576,6 +1657,7 @@ test(
       [
         [earlier, true],
         [own, undefined],
+        [unlisted, true],
         [used, true],
       ].sort(),
     );
@@ -1583,15 +1665,6 @@ test(
       host.createTaskConversation(space.scopeId, 'codex', earlier),
       /of the irori agent’s sessions|of the irori agent's sessions|irori agent のセッションのもの/,
     );
-    // The host goes on keeping such a copy for the device, and says from then that it is one.
-    const copies = new HostedWork(data, work);
-    const lease = await copies.open(space.scopeId, earlier);
-    assert.deepEqual(
-      lease.files.map((file) => file.path),
-      ['draft.md'],
-    );
-    await copies.close(space.scopeId, lease.token);
-    assert.equal((await kept.find(earlier))[0].place, 'hosted');
     // Past its time a copy goes with its files named in the host's log, as the device saw them.
     const records = path.join(data, 'session-work');
     for (const name of await readdir(records)) {
