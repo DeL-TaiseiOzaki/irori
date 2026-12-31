@@ -337,6 +337,18 @@ export function CliSettings() {
   const [saving, setSaving] = useState<Naming>();
   const shown = useRef(naming);
   shown.current = naming;
+  // The account whose removal is asked about once, in the place of its row.
+  const [removing, setRemoving] = useState<{ cli: AgentId; account: string }>();
+  // The row a removal was asked about: its ⋯ takes the focus again, while the row is there.
+  const back = useRef<string>(undefined);
+  useEffect(() => {
+    if (removing || !back.current) return;
+    const row = [...document.querySelectorAll<HTMLElement>('[data-cli-account]')].find(
+      (element) => element.dataset.cliAccount === back.current,
+    );
+    back.current = undefined;
+    row?.querySelector<HTMLElement>('.cli-more')?.focus();
+  }, [removing]);
   useEffect(() => {
     store.mounted++;
     let live = true;
@@ -515,8 +527,56 @@ export function CliSettings() {
             return <div key={account.id}>{form}</div>;
           const its = button(account.signedIn, account.id);
           const said = `${agentNames[cli.id]}（${account.name}）`;
+          if (removing?.cli === cli.id && removing.account === account.id) {
+            const cancel = () => {
+              back.current = account.id;
+              setRemoving(undefined);
+            };
+            return (
+              <div
+                key={account.id}
+                className="cli-account-confirm"
+                role="group"
+                aria-label={t(`${said} の削除の確認`, `Confirm removing ${said}`)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+                  // The question closes, not the settings.
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancel();
+                }}
+              >
+                <span>
+                  {t(
+                    `「${account.name}」を削除しますか？ログインと CLI のセッションも消えます。`,
+                    `Remove "${account.name}"? Its sign-in and its CLI sessions go with it.`,
+                  )}
+                </span>
+                <Button
+                  className="danger"
+                  variant="ghost"
+                  label={t('削除する', 'Remove')}
+                  disabled={!!busy}
+                  onClick={() => {
+                    back.current = account.id;
+                    setRemoving(undefined);
+                    void change(
+                      cli.id,
+                      () => host.removeProviderAccount(cli.id, account.id),
+                      account.id,
+                    );
+                  }}
+                />
+                <Button autoFocus label={t('戻る', 'Back')} onClick={cancel} />
+              </div>
+            );
+          }
           return (
-            <div key={account.id} className="settings-row settings-row-flat cli-account">
+            <div
+              key={account.id}
+              className="settings-row settings-row-flat cli-account"
+              data-cli-account={account.id}
+            >
               <div className="settings-row-text">
                 <span className="cli-account-name">{account.name}</span>
               </div>
@@ -554,13 +614,7 @@ export function CliSettings() {
                   label={t('削除', 'Remove')}
                   variant="destructive"
                   isDisabled={!!busy}
-                  onClick={() =>
-                    void change(
-                      cli.id,
-                      () => host.removeProviderAccount(cli.id, account.id),
-                      account.id,
-                    )
-                  }
+                  onClick={() => setRemoving({ cli: cli.id, account: account.id })}
                 />
               </MoreMenu>
             </div>

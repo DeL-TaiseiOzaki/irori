@@ -349,13 +349,66 @@ try {
   await expect(panel.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   await expect(settings).toHaveAccessibleName(/アカウント: 仕事用/);
   await expect(settings.locator('.composer-settings-account')).toHaveText('仕事用');
+  // The vault's next conversation starts with the account the vault was last used with:
+  // its menu names it before anything is sent.
+  const tabs = panel.getByRole('tablist', { name: '開いている会話' });
+  await panel.getByRole('button', { name: '新しい会話', exact: true }).click();
+  await expect(tabs.getByRole('tab', { name: '新しい会話', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(settings).toHaveAccessibleName(/アカウント: 仕事用/);
+  await expect(settings.locator('.composer-settings-account')).toHaveText('仕事用');
+  // It keeps what it showed. The first conversation is given another account meanwhile,
+  // which is then the one the vault was last used with.
+  await tabs.getByRole('tab', { name: 'アカウントで実行' }).click();
+  await expect(panel.locator('.message.user')).toHaveText(['アカウントで実行']);
+  await settings.click();
+  await choice.getByRole('menuitemradio', { name: '検証' }).click();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveAccessibleName(/アカウント: 検証/);
+  await panel.getByRole('textbox', { name: 'エージェントへの指示' }).fill('別のアカウントで実行');
+  await panel.getByRole('button', { name: '送信', exact: true }).click();
+  await expect.poll(async () => (await started()).length).toBe(2);
+  await expect(panel.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await tabs.getByRole('tab', { name: '新しい会話', exact: true }).click();
+  await expect(panel.locator('.message.user')).toHaveCount(0);
+  await expect(settings).toHaveAccessibleName(/アカウント: 仕事用/);
+  await panel.getByRole('textbox', { name: 'エージェントへの指示' }).fill('新しい会話で実行');
+  await panel.getByRole('button', { name: '送信', exact: true }).click();
+  await expect.poll(async () => (await started()).length).toBe(3);
+  const [folder, other, third] = await started();
+  expect(other).not.toBe(folder);
+  expect(third).toBe(folder);
+  await expect(panel.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await expect(settings).toHaveAccessibleName(/アカウント: 仕事用/);
 
-  // Removed from its row's menu, with its folder: the conversation is on the CLI's own
-  // again, and the last one gone leaves no choice to offer.
+  // Removed from its row's menu after being asked once, in the row's place. Turned back
+  // from, the account and its folder stay, and so do the settings.
   await page.getByRole('button', { name: /^設定（/ }).click();
   await sheet.getByRole('button', { name: 'Codex（仕事用） の操作', exact: true }).click();
   await page.getByRole('menuitem', { name: '削除', exact: true }).click();
+  const asking = sheet.getByRole('group', { name: 'Codex（仕事用） の削除の確認', exact: true });
+  await expect(asking).toContainText(
+    '「仕事用」を削除しますか？ログインと CLI のセッションも消えます。',
+  );
+  await expect(asking.getByRole('button', { name: '戻る', exact: true })).toBeFocused();
+  await page.screenshot({ path: 'test-results/irori-providers-account-removing.png' });
+  await page.keyboard.press('Escape');
+  await expect(asking).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await expect(further('仕事用')).toBeVisible();
+  await expect(
+    sheet.getByRole('button', { name: 'Codex（仕事用） の操作', exact: true }),
+  ).toBeFocused();
+  expect(existsSync(folder)).toBe(true);
+  // Confirmed, it goes with its folder: the conversation is on the CLI's own again, and
+  // the last one gone leaves no choice to offer.
+  await sheet.getByRole('button', { name: 'Codex（仕事用） の操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '削除', exact: true }).click();
+  await asking.getByRole('button', { name: '削除する', exact: true }).click();
   await expect(further('仕事用')).toHaveCount(0);
+  await expect.poll(() => existsSync(folder)).toBe(false);
   await expect(further('検証')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
@@ -364,6 +417,10 @@ try {
   await page.getByRole('button', { name: /^設定（/ }).click();
   await sheet.getByRole('button', { name: 'Codex（検証） の操作', exact: true }).click();
   await page.getByRole('menuitem', { name: '削除', exact: true }).click();
+  await sheet
+    .getByRole('group', { name: 'Codex（検証） の削除の確認', exact: true })
+    .getByRole('button', { name: '削除する', exact: true })
+    .click();
   await expect(row('Codex').locator('.cli-account')).toHaveCount(0);
   await expect(own).toHaveText('使えます');
   await page.keyboard.press('Escape');
@@ -487,7 +544,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Providers UI passed: three CLIs not found, installed by stand-in installers, a failed installer shown after another part was on show and tried again, a sign-in given up, one that signs in, a sign-out and a sign-in that fails with none of the CLI output, a sign-out made elsewhere shown on opening, a further account added under a name, signed in to apart from the first, named again, chosen in the menu of a conversation and removed, an update that changes the version and one that does not, a CLI that does not start offered its update, closing the window during an installer asking first, a failure after the settings closed said by the window and then by its row, the column offering the CLI at once. Nothing real installed; no model inference.',
+    'Providers UI passed: three CLIs not found, installed by stand-in installers, a failed installer shown after another part was on show and tried again, a sign-in given up, one that signs in, a sign-out and a sign-in that fails with none of the CLI output, a sign-out made elsewhere shown on opening, a further account added under a name, signed in to apart from the first, named again, chosen in the menu of a conversation, taken by the next conversation of the vault and kept by it while another conversation changed accounts, and removed after a question turned back from once, an update that changes the version and one that does not, a CLI that does not start offered its update, closing the window during an installer asking first, a failure after the settings closed said by the window and then by its row, the column offering the CLI at once. Nothing real installed; no model inference.',
   );
 } finally {
   await app.close();

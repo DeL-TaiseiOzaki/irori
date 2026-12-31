@@ -18,6 +18,8 @@ const store = {
   told: 0,
   /** By conversation: a further account's id, or `own` for the CLI's own. */
   chosen: new Map<string, string>(),
+  /** The conversations not made yet: each keeps the account it is shown with until it is. */
+  starting: new Set<string>(),
   revision: 0,
   listeners: new Set<() => void>(),
 };
@@ -31,7 +33,9 @@ const subscribe = (listener: () => void) => {
 };
 /**
  * Takes the accounts as the host now has them. A choice of one that is gone is no
- * choice any more: its conversation goes on with the account it last ran with.
+ * choice any more: its conversation goes on with the account it last ran with. One
+ * that has not begun ran with none: it is shown the CLI's own from then, and starts
+ * with that, whatever its vault is used with meanwhile.
  */
 function take(names: AccountNames) {
   store.names = names;
@@ -39,7 +43,10 @@ function take(names: AccountNames) {
     Object.values(names).flatMap((list) => list?.map((account) => account.id) ?? []),
   );
   for (const [conversation, account] of store.chosen)
-    if (account !== ownAccount && !here.has(account)) store.chosen.delete(conversation);
+    if (account !== ownAccount && !here.has(account)) {
+      if (store.starting.has(conversation)) store.chosen.set(conversation, ownAccount);
+      else store.chosen.delete(conversation);
+    }
   changed();
 }
 hostEvents.onEvent((event) => {
@@ -79,12 +86,29 @@ export function useCliAccounts(agent: AgentId) {
  */
 export function useAccountChoice(conversation: string | undefined) {
   useSyncExternalStore(subscribe, () => store.revision);
-  return conversation === undefined ? undefined : store.chosen.get(conversation);
+  return conversation === undefined ? undefined : accountChoiceOf(conversation);
 }
+/** The choice as it is now, for what is no component. */
+export const accountChoiceOf = (conversation: string) => store.chosen.get(conversation);
 /** Chooses a conversation's account: a further one by its id, the CLI's own by ''. */
 export function chooseAccount(conversation: string, account: string) {
   store.chosen.set(conversation, account || ownAccount);
   changed();
+}
+/**
+ * A conversation that is not made yet keeps the account it is shown with: the one last
+ * used in its vault when it opened, whatever is used there before its first
+ * instruction is sent (ADR 115 decision 12). What the person chose for it stays.
+ */
+export function startWithAccount(conversation: string, account: string | undefined) {
+  store.starting.add(conversation);
+  if (store.chosen.has(conversation)) return;
+  store.chosen.set(conversation, account ?? ownAccount);
+  changed();
+}
+/** The conversation is made: from now its choice ends as any other's does. */
+export function accountStarted(conversation: string) {
+  store.starting.delete(conversation);
 }
 /**
  * The host says which account the conversation has now. A choice it has taken is
@@ -98,7 +122,8 @@ export function settleAccountChoice(
   waiting = false,
 ) {
   const chosen = store.chosen.get(conversation);
-  if (waiting || chosen === undefined) return;
+  // One not made yet has taken nothing: what the host says of it is where it would start.
+  if (waiting || chosen === undefined || store.starting.has(conversation)) return;
   if ((chosen === ownAccount ? undefined : chosen) !== has) return;
   store.chosen.delete(conversation);
   changed();

@@ -178,6 +178,44 @@ test('removing an account removes its folder, and a list that cannot be read is 
   assert.equal(existsSync(path.join(none, 'cli-accounts.json')), false);
 });
 
+test('the account a place was last used with is kept by place and CLI, and goes with the account', async (t) => {
+  const { base, accounts } = await store(t);
+  const work = await accounts.add('codex', 'Work');
+  const side = await accounts.add('claude', 'Side');
+  const file = path.join(base, 'cli-account-uses.json');
+  const kept = async () => JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(await accounts.lastIn('vault', 'codex'), undefined);
+  // The CLI's own is what a place starts with: nothing is written for it.
+  await accounts.usedIn('vault', 'codex', undefined);
+  assert.equal(existsSync(file), false);
+  await accounts.usedIn('vault', 'codex', work.id);
+  await accounts.usedIn('vault', 'claude', side.id);
+  await accounts.usedIn('agent\nworkspace', 'codex', work.id);
+  assert.equal(await accounts.lastIn('vault', 'codex'), work.id);
+  assert.equal(await accounts.lastIn('vault', 'claude'), side.id);
+  assert.equal(await accounts.lastIn('agent\nworkspace', 'codex'), work.id);
+  assert.equal(await accounts.lastIn('agent', 'codex'), undefined);
+  assert.deepEqual(await kept(), {
+    schemaVersion: 1,
+    last: { vault: { codex: work.id, claude: side.id }, 'agent\nworkspace': { codex: work.id } },
+  });
+  // Used with the CLI's own again, the place names none for it.
+  await accounts.usedIn('vault', 'claude', undefined);
+  assert.equal(await accounts.lastIn('vault', 'claude'), undefined);
+  assert.equal(await accounts.lastIn('vault', 'codex'), work.id);
+  // An account that is removed is no place's last.
+  await accounts.usedIn('vault', 'claude', side.id);
+  await accounts.remove('codex', work.id);
+  assert.deepEqual(await kept(), { schemaVersion: 1, last: { vault: { claude: side.id } } });
+  // What cannot be read of it is as none, keeps nothing from being read of the
+  // accounts, and is written over by the next use.
+  await writeFile(file, 'not a record');
+  assert.equal(await accounts.lastIn('vault', 'claude'), undefined);
+  assert.equal(await accounts.has('claude', side.id), true);
+  await accounts.usedIn('vault', 'claude', side.id);
+  assert.deepEqual(await kept(), { schemaVersion: 1, last: { vault: { claude: side.id } } });
+});
+
 test('a window names an account by irori’s id for it, or the CLI’s own', () => {
   const id = '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11';
   for (const method of ['signInProvider', 'signOutProvider'] as const) {
@@ -410,6 +448,169 @@ test(
         ['turn/start', ''],
       ],
     );
+  },
+);
+
+test(
+  'a new conversation starts with the account its vault was last used with',
+  { ...posix, timeout: 60000 },
+  async (t) => {
+    const { files, space, vault, service, events, run, asked } = await codex(t);
+    const work = await service.accounts.add('codex', 'Work');
+    const folder = service.accounts.folder(work.id);
+    const begin = () => service.createConversation(space.scopeId, 'codex');
+    const view = (id?: string, scopeId = space.scopeId) =>
+      service.conversation(scopeId, 'codex', id);
+    const home = async (root?: string) => (await asked(root)).at(-1)?.home;
+    // Nothing was used here yet: one not begun shows no account, and takes the CLI's own.
+    const first = begin();
+    assert.equal('account' in (await view(first)), false);
+    await run({ prompt: 'First', conversationId: first });
+    assert.equal(await home(), '');
+    // Changed in the middle of it: the vault was last used with that account.
+    await run({ prompt: 'Second', conversationId: first, account: work.id });
+    // The next one shows it before its first instruction, and takes it with none named.
+    const second = begin();
+    assert.equal((await view(second)).account, work.id);
+    await run({ prompt: 'In a new one', conversationId: second });
+    assert.equal(await home(), folder);
+    assert.equal((await view(second)).account, work.id);
+    // Another vault was not used with it.
+    const other = await vault('Other');
+    assert.equal('account' in (await view(undefined, other.scopeId)), false);
+    await run({ scopeId: other.scopeId, prompt: 'Elsewhere' });
+    assert.equal(await home(other.root), '');
+    // One that names the CLI's own for its first instruction takes that, and the
+    // vault was last used with the CLI's own.
+    const third = begin();
+    await run({ prompt: 'With its own', conversationId: third, account: ownAccount });
+    assert.equal(await home(), '');
+    assert.equal('account' in (await view(begin())), false);
+    // A conversation that has begun keeps its own, whatever its vault was used with since.
+    await run({ prompt: 'Again', conversationId: second });
+    assert.equal((await view(begin())).account, work.id);
+    await run({ prompt: 'Still its own', conversationId: third });
+    assert.equal(await home(), '');
+    assert.equal('account' in (await view(third)), false);
+    assert.equal('account' in (await view(begin())), false);
+
+    // An instruction that names no conversation where there is none yet, as one sent
+    // from a phone: the conversation irori makes for it starts the same way.
+    const fresh = await vault('Fresh');
+    await service.accounts.usedIn(fresh.scopeId, 'codex', work.id);
+    assert.equal((await view(undefined, fresh.scopeId)).account, work.id);
+    await run({ scopeId: fresh.scopeId, prompt: 'From elsewhere' });
+    assert.equal(await home(fresh.root), folder);
+    // A routine's step in a vault takes the CLI's own, and is not the person's use of it.
+    const step = service.startStep(
+      { scopeId: fresh.scopeId, agent: 'codex', prompt: 'Routine step' },
+      { preamble: 'A routine step.', directories: [], notice: 'Routine', env: {} },
+    );
+    await step.done;
+    assert.equal(await home(fresh.root), '');
+    assert.equal(await service.accounts.lastIn(fresh.scopeId, 'codex'), work.id);
+    // A conversation made to hold its first instruction in its queue is made: it shows
+    // the CLI's own, and an instruction of it that names no account takes that.
+    const waiting = await vault('Waiting');
+    await service.accounts.usedIn(waiting.scopeId, 'codex', work.id);
+    await service.queueMessage({ scopeId: waiting.scopeId, agent: 'codex', prompt: 'Queued' });
+    assert.equal('account' in (await view(undefined, waiting.scopeId)), false);
+    const from = events.length;
+    await service.startNextQueued(waiting.scopeId);
+    for (let tries = 0; !events.slice(from).some((event) => event.type === 'done'); tries++) {
+      assert.ok(tries < 400, 'the queued instruction did not run');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(await home(waiting.root), '');
+    assert.equal('account' in (await view(undefined, waiting.scopeId)), false);
+
+    // An account this device does not have is not shown, and is the CLI's own.
+    await service.accounts.usedIn(space.scopeId, 'codex', '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11');
+    const fourth = begin();
+    assert.equal('account' in (await view(fourth)), false);
+    await run({ prompt: 'With one that is not here', conversationId: fourth });
+    assert.equal(await home(), '');
+    // With a list of accounts that cannot be read, a new conversation shows none and
+    // starts with the CLI's own, as it did before a vault had a last account. One that
+    // is made and kept with a further account does not start: a broken file moves none.
+    await run({ prompt: 'Once more', conversationId: second });
+    const list = path.join(files.dataDir, 'cli-accounts.json');
+    const listed = await readFile(list, 'utf8');
+    await writeFile(list, '{"schemaVersion":2}');
+    const unread = begin();
+    assert.equal('account' in (await view(unread)), false);
+    await run({ prompt: 'While the list is broken', conversationId: unread });
+    assert.equal(await home(), '');
+    await assert.rejects(
+      service.startAccepted({
+        scopeId: space.scopeId,
+        agent: 'codex',
+        prompt: 'Kept with the account',
+        conversationId: second,
+      }),
+      /cli-accounts\.json/,
+    );
+    await writeFile(list, listed);
+    // Nor is one that was removed: the vault it was last used in starts with the CLI's own.
+    await run({ prompt: 'Once more', conversationId: second });
+    await service.accounts.remove('codex', work.id);
+    const fifth = begin();
+    assert.equal('account' in (await view(fifth)), false);
+    await run({ prompt: 'After it went', conversationId: fifth });
+    assert.equal(await home(), '');
+  },
+);
+
+test(
+  'a conversation that is made keeps its own account, whatever its first line holds',
+  { ...posix, timeout: 30000 },
+  async (t) => {
+    const { files, space, service, events, run, asked, restarted } = await codex(t);
+    const work = await service.accounts.add('codex', 'Work');
+    await run({ prompt: 'Long ago' });
+    const old = events.find((event) => event.conversationId)!.conversationId!;
+    // The vault has been used with a further account since, in another conversation.
+    await run({
+      prompt: 'Since',
+      conversationId: service.createConversation(space.scopeId, 'codex'),
+      account: work.id,
+    });
+    // The first as an older version kept it, and as one whose run saved no session:
+    // nothing on its first line says a request was ever taken.
+    const file = conversationFile(sessionsOf(files.dataDir), old);
+    const [head, ...rest] = await conversationLines(file);
+    assert.ok(rest.length > 0);
+    const { access: _access, request: _request, ...header } = JSON.parse(head);
+    await writeFile(file, [JSON.stringify({ ...header, native: {} }), ...rest].join('\n') + '\n');
+    const again = restarted();
+    assert.equal(
+      'account' in (await again.service.conversation(space.scopeId, 'codex', old)),
+      false,
+    );
+    await again.run({ prompt: 'Now', conversationId: old });
+    assert.equal((await asked()).at(-1)?.home, '');
+    // Its first message written again leaves no line on show, and it is still made.
+    const first = (await again.service.conversation(space.scopeId, 'codex', old)).events.find(
+      (event) => event.role === 'user' && event.text === 'Long ago',
+    )!;
+    await again.service.rewind(space.scopeId, old, first.id!);
+    const rewound = (await conversationLines(file))[0];
+    const { access: _a, request: _r, ...bare } = JSON.parse(rewound);
+    await writeFile(
+      file,
+      [JSON.stringify(bare), ...(await conversationLines(file)).slice(1)].join('\n') + '\n',
+    );
+    const later = restarted();
+    assert.deepEqual(
+      (await later.service.conversation(space.scopeId, 'codex', old)).events.filter(
+        (event) => event.role === 'user',
+      ),
+      [],
+    );
+    // Its vault was last used with the further account once more: it still keeps its own.
+    await service.accounts.usedIn(space.scopeId, 'codex', work.id);
+    await later.run({ prompt: 'Long ago, again', conversationId: old });
+    assert.equal((await asked()).at(-1)?.home, '');
   },
 );
 
@@ -783,6 +984,11 @@ test(
       ],
     );
     assert.equal(service.runningWith('codex', work.id), false);
+    // What was handed over is not what the person used the vault with: a new
+    // conversation there starts with the CLI's own.
+    assert.equal(await service.accounts.lastIn(other.scopeId, 'codex'), undefined);
+    const next = service.createConversation(other.scopeId, 'codex');
+    assert.equal('account' in (await service.conversation(other.scopeId, 'codex', next)), false);
     // One handed by a run on the CLI's own account takes the CLI's own.
     const again = await service.startHanded(
       {

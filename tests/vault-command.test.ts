@@ -1171,3 +1171,64 @@ test(
     assert.deepEqual(await homes(product.root), [folder, '']);
   },
 );
+
+test(
+  'a report’s turn and a hand-off are not what the person last used a place with (protocol fixture)',
+  { ...posixOnly, timeout: 60000 },
+  async (t) => {
+    const named = process.env.CODEX_HOME;
+    delete process.env.CODEX_HOME;
+    t.after(() => {
+      if (named !== undefined) process.env.CODEX_HOME = named;
+    });
+    const { brains, id, root, service, events, run, log } = await handOffs(t);
+    const [product] = brains;
+    const work = await service.accounts.add('codex', 'Work');
+    const folder = service.accounts.folder(work.id);
+    const ended = () => events.filter((event) => event.scopeId === id && event.type === 'done');
+    const starts = async () => {
+      const next = service.createConversation(id, 'codex');
+      return (await service.conversation(id, 'codex', next)).account;
+    };
+    // The report of the first conversation's sub-session waits: its account is held
+    // from the moment the person's turn has ended.
+    let held = true;
+    service.accountHeld = (agent, account) =>
+      held && agent === 'codex' && account === work.id && ended().length > 0;
+    const first = service.createConversation(id, 'codex');
+    const handing = await run(
+      "run: irori call Product 'run: echo there'",
+      [product],
+      { agent: 'codex', account: work.id },
+      true,
+      first,
+    );
+    await handing.done;
+    await until(() => service.reportsWaiting);
+    // The person's turn made the account the place's last; the vault it handed work to,
+    // which ran with it too, was not used by the person.
+    assert.equal(await starts(), work.id);
+    assert.equal(await service.accounts.lastIn(product.scopeId, 'codex'), undefined);
+    // Meanwhile the person begins another conversation with the CLI's own.
+    const second = service.createConversation(id, 'codex');
+    const own = await run(
+      'run: echo here',
+      [],
+      { agent: 'codex', account: ownAccount },
+      true,
+      second,
+    );
+    await own.done;
+    assert.equal(await starts(), undefined);
+    // The report then comes to the first, in a turn irori starts with its account.
+    held = false;
+    await until(() => ended().length === 3);
+    assert.equal(ended()[2].outcome, 'completed');
+    const homes = (await log(root))
+      .filter((entry) => entry.type === 'prompt')
+      .map((entry) => entry.home ?? '');
+    assert.deepEqual(homes, [folder, '', folder]);
+    // That turn was not the person's: a new conversation still starts with the CLI's own.
+    assert.equal(await starts(), undefined);
+  },
+);
