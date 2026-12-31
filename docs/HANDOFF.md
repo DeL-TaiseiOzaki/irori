@@ -123,14 +123,12 @@ requests are on GitHub and are not listed here.
 - **macOS and Windows.** The release notes of the 0.3 series were verified on
   Linux, and most list macOS and Windows as not run. CI builds and launches the
   packages on both; no trial of those changes on the owner's devices is recorded.
-- **Tests that fail on some machines without any change.** Each is reported in
-  release notes and not yet fixed:
-  - `scripts/vault-split-ui-smoke.ts`, at closing the third lane: another lane
-    covers its button (0.3.45's machine and a Linux cloud container; it passes
-    in CI).
-  - `tests/ssh-config.test.ts`, "what is shown of each host is what ssh itself
-    resolves (ssh -G)": "Bad owner or permissions" (0.3.42 and 0.3.43).
-  - `scripts/explorer-ui-smoke.ts`, at the system trash (0.3.43).
+- **A smoke that failed on two machines, on those machines.**
+  `scripts/vault-split-ui-smoke.ts` failed at closing the third lane, whose button
+  another lane covered (0.3.45's machine and a Linux cloud container). Since then
+  three lane headers fit the narrowest window, and every smoke opens its window at
+  one width whatever the screen ([TESTING](TESTING.md)). The failure did not come
+  back on screens from 640 x 480 up, but it was not tried on those two machines.
 - **A folder's existing Schema on real CLIs** (0.3.47,
   [ADR 090](decisions/090-the-schema-a-folder-already-has.md)): skills in
   `.claude/skills` and `.codex/skills`, `CLAUDE.md`, `GEMINI.md` and

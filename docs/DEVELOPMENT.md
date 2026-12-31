@@ -58,7 +58,9 @@ IRORI_UI_REAL_AGENTS=1 xvfb-run -a npm run test:ui
 four-core Linux machine). While working on a renderer change, run the smokes of its area
 by name; the pull request's CI runs all of them in three groups (`npm run test:ui -- 2`
 runs the second). A failure stops the run unless `--keep-going` is given, and the run
-ends with each smoke's result and time; a name that is not a smoke lists them all.
+ends with each smoke's result and time; a name that is not a smoke lists them all. A smoke
+that can check nothing on the machine shows as skipped, and one that passes ten minutes is
+ended. [TESTING](TESTING.md) has the rules for a test and a smoke.
 
 `npm test` runs test files side by side but the tests of one file one after another, so
 a file whose tests mostly wait (on processes, timers or a reconnection) sets how long the
@@ -95,6 +97,7 @@ Design decisions are recorded in [ADR 001 (host)](decisions/001-initial-host.md)
 | Git and cloud | [GIT](GIT.md) / [CLOUD-SETUP](CLOUD-SETUP.md) / [WORKSPACE-DRIVE](WORKSPACE-DRIVE.md) / [DISTRIBUTOR-GOOGLE](DISTRIBUTOR-GOOGLE.md) |
 | UI and knowledge views | [UI-DESIGN](UI-DESIGN.md) (the rules; `npm run check:design`) / [UI-DESIGN-HISTORY](UI-DESIGN-HISTORY.md) / [ADR 014 (v5)](decisions/014-ui-v5.md) / [LAYERED-EXPLORER](LAYERED-EXPLORER.md) / [ONTOLOGY](ONTOLOGY.md) / [KB-SEARCH](KB-SEARCH.md) / [NOTE-LINKS](NOTE-LINKS.md) / [KNOWLEDGE-NAVIGATION](KNOWLEDGE-NAVIGATION.md) / [TERMINAL](TERMINAL.md) |
 | File viewers | [file viewer libraries](libraries/file-viewers.md) |
+| Tests | [TESTING](TESTING.md) (the rules; `tests/test-rules.test.ts`) |
 | Development environment | [VM-PREVIEW](VM-PREVIEW.md) / [compatibility matrix](compatibility/MATRIX.md) / [measurements](measurements/2026-09-12.md) |
 
 To continue development, start from [HANDOFF](HANDOFF.md) and the newest [release notes](releases/); [STATUS](STATUS.md) says where each kind of record is kept. The contributor contract is [AGENTS.md](../AGENTS.md).
