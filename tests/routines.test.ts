@@ -2,6 +2,7 @@ import './fixtures/own-git-config';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
   mkdtemp,
@@ -786,6 +787,119 @@ test(
 );
 
 test(
+  'different routines run at the same time, and 停止 of one leaves the other to finish',
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, listed, start, root, base } = await setup(t);
+    const go = path.join(base, 'go');
+    const wait = {
+      'routine.yaml': 'name: Wait\nsteps:\n  - run: wait.js\n  - run: [touch, finished]\n',
+      'wait.js': `const fs = require('node:fs');\nconsole.log('waiting');\nsetInterval(() => fs.existsSync(${JSON.stringify(go)}) && process.exit(0), 20);\n`,
+    };
+    const [stays, stops] = [await routine('stays', wait), await routine('stops', wait)];
+    const id = await start(stays);
+    const other = await start(stops);
+    const latest = async (ref: RoutineRef) => (await routines.runs(ref))[0];
+    for (const ref of [stays, stops])
+      await until(
+        async () => (await latest(ref)).steps[0].output.includes('waiting'),
+        `${ref.folder} to work beside the other`,
+      );
+    await routines.stop(stops);
+    assert.deepEqual([(await latest(stops)).id, (await latest(stops)).state], [other, 'stopped']);
+    assert.equal((await listed(stays)).running, id);
+    assert.equal(existsSync(path.join(root, 'finished')), false);
+    await writeFile(go, '');
+    await until(async () => !!(await latest(stays)).endedAt, 'the other to end');
+    assert.equal((await latest(stays)).state, 'succeeded', JSON.stringify(await latest(stays)));
+    assert.equal(existsSync(path.join(root, 'finished')), true);
+  },
+);
+
+test(
+  'the last 20 runs of a routine are kept, and a new one takes the place of the oldest alone',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, host, workspace, files } = await setup(t);
+    const yaml = { 'routine.yaml': 'name: Often\nsteps:\n  - run: [git, --version]\n' };
+    const ref = await routine('often', yaml);
+    const other = await routine('other', yaml);
+    const beside = await ended(other, await start(other));
+    const first = await ended(ref, await start(ref));
+    const runs = path.join(files.dataDir, 'routines', 'runs');
+    const folders = await readdir(runs);
+    const kept = path.join(
+      runs,
+      folders.find((folder) => existsSync(path.join(runs, folder, `${first.id}.json`)))!,
+    );
+    const record = JSON.parse(await readFile(path.join(kept, `${first.id}.json`), 'utf8'));
+    // The runs before it, a day apart, written in no order.
+    const days = Array.from({ length: 19 }, (_, index) => ((index * 7) % 19) + 1);
+    const old = new Map<number, string>();
+    for (const day of days) {
+      const id = randomUUID();
+      const startedAt = new Date(Date.parse(first.startedAt) - day * 86400000).toISOString();
+      await writeFile(path.join(kept, `${id}.json`), JSON.stringify({ ...record, id, startedAt }));
+      old.set(day, id);
+    }
+    const before = [first.id, ...[...old].sort(([a], [b]) => a - b).map(([, id]) => id)];
+    const ids = async () => (await new RoutineService(host).runs(ref)).map((run) => run.id);
+    assert.deepEqual(await ids(), before);
+    const again = new RoutineService(host);
+    const last = await again.run(ref, { workspaceId: workspace.id, agents: {} });
+    await until(() => !again.busy, 'the routine to end');
+    // Read from the disk again, not from what a service remembers.
+    assert.deepEqual(await ids(), [last, ...before.slice(0, 19)]);
+    assert.equal((await readdir(kept)).length, 20);
+    assert.deepEqual(
+      (await new RoutineService(host).runs(other)).map((run) => run.id),
+      [beside.id],
+    );
+  },
+);
+
+test(
+  'the review names a file that is gone and one it cannot show, new or changed, beside the text it can',
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, start, ended, root } = await setup(t);
+    const dir = path.join(root, '.irori', 'routines', 'parts');
+    const ref = await routine('parts', {
+      'routine.yaml': 'name: Parts\nsteps:\n  - run: [git, --version]\n',
+      'guard.sh': '#!/bin/sh\necho checked\n',
+      'tool.bin': 'a\0b',
+      // The most the review shows as text, and one byte more.
+      'most.txt': 'x'.repeat(256 * 1024),
+      'over.txt': 'x'.repeat(256 * 1024 + 1),
+    });
+    const files = async () =>
+      (await routines.review(ref)).files.map(({ path, status, opaque, text, diff }) => ({
+        path,
+        status,
+        shown: opaque ? 'not shown' : text !== undefined ? 'text' : diff ? 'diff' : 'named',
+      }));
+    assert.deepEqual(await files(), [
+      { path: 'routine.yaml', status: 'added', shown: 'text' },
+      { path: 'guard.sh', status: 'added', shown: 'text' },
+      { path: 'most.txt', status: 'added', shown: 'text' },
+      { path: 'over.txt', status: 'added', shown: 'not shown' },
+      { path: 'tool.bin', status: 'added', shown: 'not shown' },
+    ]);
+    await ended(ref, await start(ref));
+    await rm(path.join(dir, 'guard.sh'));
+    await writeFile(path.join(dir, 'tool.bin'), 'a\0c');
+    await writeFile(path.join(dir, 'over.txt'), 'y'.repeat(256 * 1024 + 1));
+    assert.deepEqual(await files(), [
+      { path: 'routine.yaml', status: 'same', shown: 'named' },
+      { path: 'guard.sh', status: 'removed', shown: 'named' },
+      { path: 'most.txt', status: 'same', shown: 'named' },
+      { path: 'over.txt', status: 'changed', shown: 'not shown' },
+      { path: 'tool.bin', status: 'changed', shown: 'not shown' },
+    ]);
+  },
+);
+
+test(
   'what a device lacks is named before a run: JavaScript, Python, a secret, a keychain and a command on PATH',
   fixtureOptions,
   async (t) => {
@@ -931,6 +1045,62 @@ exit 3
     );
     assert.deepEqual(await secrets.values(['SLACK_TOKEN']), { SLACK_TOKEN: 'xoxe-third-33' });
     assert.deepEqual((await secrets.list()).names, ['SLACK_TOKEN']);
+  },
+);
+
+test(
+  'a write-back of up to 64 KiB is kept, and one byte more fails the step and leaves the secret as it was',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, secrets } = await setup(t);
+    await secrets.set('SLACK_TOKEN', 'xoxb-original-1');
+    const line = 'SLACK_TOKEN=xoxe-written-back-1\n';
+    assert.equal((64 * 1024) % line.length, 0);
+    const whole = line.repeat((64 * 1024) / line.length);
+    const write = async (folder: string, values: string) => {
+      const ref = await routine(folder, {
+        'routine.yaml': 'name: Large\nsteps:\n  - run: back.sh\n    secrets: [SLACK_TOKEN]\n',
+        'back.sh': '#!/bin/sh\ncat "$IRORI_ROUTINE/values" > "$IRORI_SECRETS_OUT"\n',
+        values,
+      });
+      return (await ended(ref, await start(ref))).steps[0];
+    };
+    const refused = await write('over', `${whole}\n`);
+    assert.equal(refused.state, 'failed');
+    assert.equal(refused.detail, '書き戻しが 64 KiB を超えています。');
+    assert.deepEqual(await secrets.values(['SLACK_TOKEN']), { SLACK_TOKEN: 'xoxb-original-1' });
+    assert.equal((await write('full', whole)).state, 'succeeded');
+    assert.deepEqual(await secrets.values(['SLACK_TOKEN']), { SLACK_TOKEN: 'xoxe-written-back-1' });
+  },
+);
+
+test(
+  "a secret a program hands on through the work folder is hidden in the agent's report and in the reason it gives for failing",
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, secrets, files } = await setup(t);
+    await secrets.set('SLACK_TOKEN', 'xoxb-handed-on-1');
+    const ref = await routine('hand', {
+      'routine.yaml': `name: Hand
+steps:
+  - run: leave.sh
+    secrets: [SLACK_TOKEN]
+  - agent: vault
+    cli: antigravity
+    access: default
+    prompt: |
+      run: printf '[FAILED] Slack refused %s.' "$(cat "$IRORI_WORK/token")"
+`,
+      'leave.sh': '#!/bin/sh\nprintf "%s" "$SLACK_TOKEN" > "$IRORI_WORK/token"\n',
+    });
+    const run = await ended(ref, await start(ref));
+    assert.equal(run.steps[1].state, 'failed', JSON.stringify(run));
+    assert.equal(run.steps[1].output, '[FAILED] Slack refused ***.');
+    assert.equal(run.steps[1].detail, 'Slack refused ***.');
+    const runs = path.join(files.dataDir, 'routines', 'runs');
+    const [folder] = await readdir(runs);
+    const record = await readFile(path.join(runs, folder, `${run.id}.json`), 'utf8');
+    assert.doesNotMatch(record, /xoxb-handed-on-1/);
   },
 );
 
@@ -1445,6 +1615,70 @@ test(
 );
 
 test(
+  "a step runs on the CLI, model and level chosen for it: the panel's while it names none, and never the panel's for another CLI or model",
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, root, space, base } = await setup(t);
+    await writeFile(
+      path.join(base, 'bin', 'codex'),
+      `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
+      { mode: 0o700 },
+    );
+    const codex = { agent: 'codex', model: 'gpt-fixture', effort: 'high' };
+    const antigravity = { agent: 'antigravity', model: 'gemini-fixture', effort: 'high' };
+    const cases: [step: string, panel: object, model?: string, effort?: string][] = [
+      ['', codex, 'gpt-fixture', 'high'],
+      ['cli: codex', codex, 'gpt-fixture', 'high'],
+      ['model: gpt-other', codex, 'gpt-other'],
+      ['cli: codex', antigravity],
+      ['cli: codex, model: gpt-other', antigravity, 'gpt-other'],
+    ];
+    for (const [index, [step, panel, model, effort]] of cases.entries()) {
+      const ref = await routine(`step-${index}`, {
+        'routine.yaml': `name: Step\nsteps: [{agent: vault, access: default, prompt: Go${step && `, ${step}`}}]\n`,
+      });
+      const run = await ended(ref, await start(ref, { [space.scopeId]: panel }));
+      const name = `${step || 'nothing named'} beside ${JSON.stringify(panel)}`;
+      assert.equal(run.state, 'succeeded', `${name}: ${JSON.stringify(run)}`);
+      const sent = (await logged(root)).filter((request) => request.type === 'prompt');
+      assert.equal(sent.length, index + 1, name);
+      const { kind, ...last } = sent.at(-1);
+      assert.deepEqual(
+        [kind, last.model ?? undefined, last.effort ?? undefined],
+        ['codex', model, effort],
+        name,
+      );
+    }
+  },
+);
+
+test(
+  'a step whose CLI fails stops the run with its reason, though its report says nothing of it',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, root } = await setup(t);
+    // `fail` is the CLI's own error; `crash` leaves without a word.
+    for (const [prompt, reason] of [
+      ['fail', /^Fixture provider error$/],
+      ['crash', /./],
+    ] as const) {
+      const ref = await routine(prompt, {
+        'routine.yaml': `name: Publish\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: ${prompt}\n  - run: [touch, published]\n`,
+      });
+      const run = await ended(ref, await start(ref));
+      assert.equal(run.state, 'failed', prompt);
+      assert.deepEqual(
+        run.steps.map((step) => step.state),
+        ['failed', 'pending'],
+        prompt,
+      );
+      assert.match(run.steps[0].detail ?? '', reason);
+      assert.equal(existsSync(path.join(root, 'published')), false, prompt);
+    }
+  },
+);
+
+test(
   'a later success of the same step settles the earlier failure (ADR 106)',
   fixtureOptions,
   async (t) => {
@@ -1696,6 +1930,53 @@ test(
 );
 
 test(
+  'the irori agent hears of the vaults a step names and of no other: none, one, or all of the workspace',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, youRoot, files, base, workspace, host } = await setup(t);
+    const vault = async (name: string) => {
+      const root = path.join(base, 'vaults', name);
+      await mkdir(root, { recursive: true });
+      return files.register(root, name, 'personal');
+    };
+    const research = await vault('Research');
+    await vault('Elsewhere');
+    await new WorkspaceService(files).save(
+      workspace.name,
+      [...workspace.scopeIds, research.scopeId],
+      workspace.id,
+    );
+    assert.equal((await host.workspaces())[0].scopeIds.length, 2);
+    for (const [index, [vaults, handed]] of (
+      [
+        ['', []],
+        ['vaults: [Product]', ['Product']],
+        ['vaults: all', ['Product', 'Research']],
+      ] as const
+    ).entries()) {
+      const ref = await routine(
+        `sort-${index}`,
+        {
+          'routine.yaml': `name: Sort\nsteps: [{agent: irori, cli: antigravity, access: default, prompt: Sort.${vaults && `, ${vaults}`}}]\n`,
+        },
+        'irori',
+      );
+      const run = await ended(ref, await start(ref));
+      assert.equal(run.state, 'succeeded', JSON.stringify(run));
+      const { message, args } = (await logged(youRoot))
+        .filter((request) => request.type === 'prompt')
+        .at(-1);
+      for (const { name, root } of files.list()) {
+        const given = (handed as readonly string[]).includes(name);
+        assert.equal(message.includes(`- ${name} (`), given, `${vaults || 'none'}: ${name}`);
+        assert.equal(message.includes(root), given, `${vaults || 'none'}: where ${name} is`);
+        if (!given) assert.ok(!args.includes(root), `${vaults || 'none'}: ${name} is not opened`);
+      }
+    }
+  },
+);
+
+test(
   'a run left running by an exit or a crash is marked unknown and never repeated',
   fixtureOptions,
   async (t) => {
@@ -1711,6 +1992,10 @@ test(
     );
     // The next irori over the same data directory, as after a crash.
     await mkdir(path.join(files.dataDir, 'routines', 'work', 'left-behind'), { recursive: true });
+    // So may be a value a step had written back, in the file only its own end would remove.
+    const back = path.join(files.dataDir, 'routines', 'out', 'left-behind');
+    await mkdir(back, { recursive: true });
+    await writeFile(path.join(back, 'values'), 'SLACK_TOKEN=xoxe-left-behind\n');
     const next = new RoutineService(host);
     await next.init();
     const [run] = await next.runs(ref);
@@ -1719,6 +2004,7 @@ test(
     assert.equal(run.steps[0].state, 'unknown');
     assert.equal(next.busy, false);
     assert.equal(existsSync(path.join(files.dataDir, 'routines', 'work', 'left-behind')), false);
+    assert.equal(existsSync(back), false, 'no secret is left in the clear');
     // `init` starts nothing: the run in progress of a dead irori is all there is.
     assert.equal((await next.runs(ref)).length, 1);
   },

@@ -40,11 +40,11 @@ git('init', '-q', '-b', 'main');
 git('add', '.');
 git('commit', '-q', '-m', 'Start');
 const product = await files.register(root, 'Product', 'team');
-await new WorkspaceService(files).save('Lab', [product.scopeId]);
+const lab = await new WorkspaceService(files).save('Lab', [product.scopeId]);
 await new WorkspaceService(files).save('Empty', []);
 const you = new YourAiService(files.dataDir, home);
 await you.create();
-const youRoot = (await you.load()).root;
+const { id: youId, root: youRoot } = await you.load();
 const routine = async (dir: string, contents: Record<string, string>) => {
   for (const [rel, text] of Object.entries(contents)) {
     await mkdir(path.dirname(path.join(dir, rel)), { recursive: true });
@@ -435,6 +435,58 @@ try {
   }, product.scopeId);
   expect(pull).toContain('ルーティン・接続処理の完了後に、ファイルを書き換える Git 操作');
   await expect(long.locator('.routine-step').first()).toContainText('実行中');
+  // The run outlives its workspace's tab, and quitting asks before it stops it: 戻る leaves both.
+  await app.evaluate(({ dialog }) => {
+    const asked: string[] = ((globalThis as { asked?: string[] }).asked = []);
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const { message, detail } = args.at(-1) as Electron.MessageBoxOptions;
+      asked.push(detail ? `${message}\n${detail}` : message);
+      // The person allows what an agent's `irori` command asks for.
+      return { response: /しようとしています/.test(message) ? 1 : 0, checkboxChecked: false };
+    }) as never;
+  });
+  const asked = () => app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? []);
+  await app.evaluate(({ app }) => app.quit());
+  await expect
+    .poll(asked)
+    .toEqual(['実行中のエージェント・ルーティン・ターミナルを停止して閉じますか？']);
+  await expect(long.locator('.routine-step').first()).toContainText('実行中');
+  const strip = page.getByRole('navigation', { name: 'ワークスペース' });
+  await strip.getByRole('button', { name: 'Lab', exact: true }).click({ button: 'right' });
+  await page
+    .getByRole('menu', { name: 'Lab のタブ' })
+    .getByRole('menuitem', { name: 'タブを閉じる', exact: true })
+    .click();
+  await expect(strip.locator('.workspace-tab')).toHaveCount(0);
+  await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
+  await routinesButton.click();
+  await last('Long', 'running');
+  // Nor does the irori agent take the vault away from under it, though the person says yes.
+  await page.evaluate(
+    ({ scopeId, workspace }) =>
+      window.irori.start({
+        scopeId,
+        workspace,
+        agent: 'codex',
+        access: 'full-access',
+        prompt: 'run: irori remove Product',
+      }),
+    { scopeId: youId, workspace: lab.id },
+  );
+  const commands = async () =>
+    (await readFile(path.join(youRoot, 'fixture-requests.jsonl'), 'utf8').catch(() => ''))
+      .split('\n')
+      .slice(0, -1)
+      .map((line) => JSON.parse(line))
+      .filter((entry) => entry.type === 'command');
+  await expect.poll(async () => (await commands()).length).toBe(1);
+  expect((await asked()).at(-1)).toContain('irori remove Product');
+  const [removal] = await commands();
+  expect(removal.code).not.toBe(0);
+  expect(removal.stderr).toContain('ルーティンが終わってからもう一度実行してください');
+  await expect(productButton).toBeVisible();
+  expect(existsSync(path.join(root, 'Knowledge_Base', 'Product note.md'))).toBe(true);
+  await last('Long', 'running');
   await long.getByRole('button', { name: '停止' }).click();
   await last('Long', 'stopped');
   await expect(long.getByRole('button', { name: '実行' })).toBeEnabled();
