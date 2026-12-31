@@ -53,6 +53,11 @@ observed versions in private device-local `git-recovery/` files before replaceme
 Delete/modify conflicts offer an explicit deletion choice. Finishing the merge
 requires a reviewed commit.
 
+Before a Pull or a merge irori looks for files Git does not track, ignored ones
+among them, where the incoming content would go. If there are any it changes
+nothing and names them. Git's `--no-overwrite-ignore` alone does not do this: a
+merge that is not a fast-forward does not heed it.
+
 **Push** opens a confirmation naming the space, branch, remote and exact commit
 to push. Push uses one explicit source OID and destination branch; it disables
 force, recursive submodule publication and follow-tags, and refuses

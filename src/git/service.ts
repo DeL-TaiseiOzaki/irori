@@ -43,6 +43,7 @@ import {
 } from '../domain/git';
 import { authorMissing, GitError, GitMissingError, GitProcess } from './process';
 import { GitHubCli } from './github';
+import { keepUntracked } from './untracked';
 import { t } from '../domain/i18n';
 import {
   formatNote,
@@ -1176,6 +1177,11 @@ export class GitService {
     const base = (await this.git(s, ['merge-base', head, target])).trim();
     const declaration = await this.checkPaths(s, base, target);
     if (declaration) await this.checkIncomingDeclaration(s, base, head, target);
+    await keepUntracked((args, options) => this.git(s, args, options), s.root, {
+      base,
+      head,
+      target,
+    });
     return declaration;
   }
   /**
