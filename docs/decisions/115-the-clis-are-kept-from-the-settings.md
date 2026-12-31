@@ -306,12 +306,14 @@ nobody signed in ended well, except the Antigravity CLI's on Linux (exit 1).
 **No sign-in was completed**: that needs an account, and is the owner's to try
 in the preview (decision 3).
 
-A second run the same day, with no browser running beforehand, asked what
-stopping does to the browser. On Linux (Firefox) every CLI's browser was under
-the CLI and in its process group, and on Windows (Edge) Codex's was under it;
-ending the tree, as irori first did, ended every browser process there. Ended
-as above, every browser process stayed (10 of 10 and 11 of 11 on Linux, 6 of 6
-on Windows), no process of the sign-in was left, and stopping took 44 to
-1,177 ms. On macOS (Safari), and for Claude Code and the Antigravity CLI on
-Windows, the browser was not under the CLI either way. Left behind on Linux is
-`xdg-open`, which waits for the browser it started.
+Two more runs the same day, with no browser running beforehand, asked what
+stopping does to the browser; the second was of the code as merged. On Linux
+(Firefox) every CLI's browser was under the CLI and in its process group, and
+on Windows (Edge) Codex's was under it; ending the tree, as irori first did,
+ended every browser process there. Ended as above, every browser process
+stayed (11 of 11 on Linux with each CLI, 6 of 6 with Codex on Windows) and no
+process of the sign-in was left. Stopping took 33 to 303 ms on Linux and
+macOS, and about 1.5 seconds on Windows, where the processes are listed
+through PowerShell. On macOS (Safari), and for Claude Code and the Antigravity
+CLI on Windows, the browser was not under the CLI either way. Left behind on
+Linux is `xdg-open`, which waits for the browser it started.
