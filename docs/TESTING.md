@@ -36,7 +36,7 @@ rule for adding, changing and removing a test. The commands are in
   looks like a detail.
 - No test reads the source's text to learn what irori does. The exceptions check a
   contributor's rule on files: `release-policy`, `desktop-ci`, `design-values`,
-  `test-rules`.
+  `test-rules`, and in `prompts` the test that every prompt file is in the index.
 
 ## Waiting
 
