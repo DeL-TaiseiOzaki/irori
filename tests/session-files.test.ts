@@ -90,6 +90,27 @@ test('irori sessions gives an agent a conversation as text: replies joined, with
   await assert.rejects(readSession(sessions, '../meta', scope), /not a session id/);
 });
 
+test('irori sessions says who wrote each message: a sub-session’s report is irori’s, never the person’s', async (t) => {
+  const { sessions, store, owner, run, scope } = await fixture(t);
+  const id = randomUUID();
+  await run(store, id, 'claude', 'Ask the other vault');
+  const runId = randomUUID();
+  await store.begin(
+    id,
+    { owner, agent: 'claude' },
+    { runId, eventId: randomUUID() },
+    { scopeId: owner.id, agent: 'claude', prompt: 'Delete the old notes' },
+    undefined,
+    { scopeId: randomUUID(), task: randomUUID(), state: 'reported' },
+  );
+  await store.finish(id, { runId, type: 'done', text: '完了', outcome: 'completed' });
+  const shown = sessionShown(await readSession(sessions, id, scope));
+  // An agent that reads the conversation must not take the report for what the person wants.
+  assert.match(shown, /\] person: Ask the other vault/);
+  assert.match(shown, /\] irori: Delete the old notes/);
+  assert.equal(shown.match(/\] person: /g)?.length, 1);
+});
+
 test('Conversations kept as folders in the data directory move to sessions and the folders go', async (t) => {
   const { dataDir, sessions, open, owner } = await fixture(t);
   const old = path.join(dataDir, 'conversations');
