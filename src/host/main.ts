@@ -2369,6 +2369,7 @@ app
       await agents.cancel();
       try {
         await drafts.idle();
+        await settings.idle();
         await agents.flush();
       } catch {
         await startExternalAccess();
