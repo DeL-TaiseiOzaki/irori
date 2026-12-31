@@ -35,10 +35,6 @@ await new SettingsService(files.dataDir).save({ vaultAgent: true, automaticUpdat
 const root = path.join(base, 'KB');
 await mkdir(root);
 await writeFile(path.join(root, 'note.md'), '# Remote control fixture\n');
-await writeFile(
-  path.join(root, 'report.html'),
-  '<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="report.css"><h1>売上レポート</h1><p id="ran"></p><script>document.getElementById("ran").textContent = "動きました"</script>',
-);
 await writeFile(path.join(root, 'report.css'), 'h1 { color: rgb(200, 0, 0); }');
 await files.register(root, '📚 リモート検証', 'personal');
 await new YourAiService(files.dataDir, home).create();
@@ -75,6 +71,12 @@ await chooseJapanese(files.dataDir);
 const pageDir = path.join(base, 'remote-page');
 const relay = await startNetworkRelay({ pageDir });
 await buildRemotePage(pageDir, [relay.origin]);
+// A page an agent's run makes, with a link that could carry something out.
+const outside = `${relay.page}licenses.txt?from=the-report`;
+await writeFile(
+  path.join(root, 'report.html'),
+  `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="report.css"><h1>売上レポート</h1><p id="ran"></p><a id="out" href="${outside}">詳細</a><script>document.getElementById("ran").textContent = "動きました"</script>`,
+);
 
 const env = {
   ...process.env,
@@ -342,6 +344,44 @@ try {
   await expect(drawn.locator('h1')).toHaveCSS('color', 'rgb(200, 0, 0)');
   await expect(mobile.locator('.viewer-holder .hint')).toHaveCount(0);
   await mobile.screenshot({ path: path.join(artifacts, 'remote-control-file.png') });
+  // What the file runs there reaches nothing this page keeps: the phone's key is out of its reach.
+  const keyName = 'irori.remote.v2';
+  expect(await mobile.evaluate((name) => localStorage.getItem(name), keyName)).toContain('"key"');
+  // The page drawn is lent an empty storage of its own while it is shown (ADR 111).
+  for (const [says, frame, own] of [
+    ['the viewer', shown.locator('body'), 'SecurityError'],
+    ['the page it draws', drawn.locator('body'), 'nothing'],
+  ] as const)
+    expect(
+      await frame.evaluate(
+        (_body, name) =>
+          [window, parent, top!].map((place) => {
+            try {
+              return place.localStorage.getItem(name) ?? 'nothing';
+            } catch (error) {
+              return (error as Error).name;
+            }
+          }),
+        keyName,
+      ),
+      says,
+    ).toEqual([own, 'SecurityError', 'SecurityError']);
+  // A link of the file says where it leads, whole, and opens only by the person's own press.
+  const offer = mobile.getByRole('dialog', { name: 'リンクを開く' });
+  await drawn.locator('#out').click();
+  await expect(offer).toContainText(outside);
+  await offer.getByRole('button', { name: '閉じる' }).click();
+  await expect(offer).toHaveCount(0);
+  await drawn.locator('#out').click();
+  await expect(offer).toContainText(outside);
+  expect(phone.windows()).toHaveLength(1);
+  expect(mobile.url()).toContain(relay.page);
+  const opening = phone.waitForEvent('window');
+  await offer.getByRole('link', { name: '開く' }).click();
+  const opened = await opening;
+  await expect.poll(() => opened.url()).toBe(outside);
+  await expect(offer).toHaveCount(0);
+  await opened.close();
   await mobile.getByRole('link', { name: '戻る' }).click();
   const fileRows = mobile.getByRole('region', { name: '作った・変更したファイル' });
   await expect(fileRows.locator('a.row')).toHaveText(/report\.html.*ウェブページ/);

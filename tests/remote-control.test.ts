@@ -288,6 +288,36 @@ test('a pairing code pairs one device once, and the relay never sees a key', asy
   assert.equal(lab.service.status().pairing, undefined);
 });
 
+test('a pairing code pairs nobody once it is cancelled, replaced by another or remote control is off', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const cases: [says: string, end: () => unknown][] = [
+    ['cancelled', () => lab.service.cancelPairing()],
+    ['replaced', () => lab.code()],
+    [
+      'turned off, and on again',
+      async () => {
+        await lab.service.configure({ enabled: false });
+        await lab.enable();
+      },
+    ],
+  ];
+  for (const [says, end] of cases) {
+    // Someone kept a copy of its link.
+    const copied = lab.code();
+    await end();
+    await assert.rejects(
+      pairDevice(copied, 'Someone else', lab.client),
+      code('PAIRING_EXPIRED'),
+      says,
+    );
+    assert.deepEqual(lab.service.status().devices, [], says);
+  }
+  // Nothing but the code ended: the next one pairs.
+  (await lab.paired()).close();
+  assert.equal(lab.service.status().devices.length, 1);
+});
+
 test('a pairing request the desktop cannot open five times ends the code', async (t) => {
   const lab = await fixture(t);
   await lab.enable();
@@ -417,6 +447,26 @@ test('a call sent again after irori restarted acts no further, answered before o
     client.close();
     again.close();
   }
+});
+
+test('a call sent again after five hundred others still acts once', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const client = await lab.paired();
+  const call = client.sealCall('send', {
+    scopeId: lab.vault,
+    agent: 'codex',
+    prompt: 'Start from the phone',
+  });
+  const first = await client.send<'send'>(call);
+  for (let sent = 0; sent < 500; sent++) {
+    // As fast as the relay lets a device call.
+    lab.clock.set(lab.clock.get() + 50);
+    await client.call('conversations', { scopeId: lab.vault });
+  }
+  assert.deepEqual(await client.send<'send'>(call), first);
+  assert.equal(lab.calls.start.length, 1);
+  client.close();
 });
 
 test('a damaged record of the calls a device made leaves it paired', async (t) => {
@@ -979,6 +1029,43 @@ test('a captured subscription to the events cannot be used again', async (t) => 
   assert.equal(refusal.error.code, 'CONFLICT');
   socket.close();
   client.close();
+});
+
+test('a subscription to the events is taken only within five minutes of its writing', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const { base, credential } = await lab.paired();
+  const minutes = 60_000;
+  const cases: [says: string, skew: number, taken: boolean][] = [
+    ['five minutes old', -5 * minutes, true],
+    ['older', -5 * minutes - 1, false],
+    ['five minutes ahead', 5 * minutes, true],
+    ['further ahead', 5 * minutes + 1, false],
+  ];
+  for (const [says, skew, taken] of cases) {
+    const client = new RemoteClient(base, credential, {
+      ...lab.client,
+      now: () => lab.clock.get() + skew,
+    });
+    const received: RemoteEvent[] = [];
+    const stop = new AbortController();
+    const ended = client
+      .events((event) => {
+        received.push(event);
+        stop.abort();
+      }, stop.signal)
+      .then(
+        () => 'ended',
+        (error: RemoteCallError) => error.code,
+      );
+    assert.equal(await ended, taken ? 'ABORTED' : 'INVALID_REQUEST', says);
+    assert.deepEqual(
+      received.map((event) => event.type),
+      taken ? ['ready'] : [],
+      says,
+    );
+    client.close();
+  }
 });
 
 test('remote control comes back on at startup with its devices', async (t) => {

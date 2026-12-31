@@ -179,6 +179,48 @@ try {
   });
   expect(revised.status).toBe(200);
   expect(await readFile(path.join(vaults[0].root, note.path), 'utf8')).toBe(revisedText);
+
+  // Work of an agent is granted with the CLI and the access chosen in the form, no more.
+  const grants = [
+    { name: 'worker', agent: 'claude', access: 'default', shown: 'Claude Code · 標準' },
+    {
+      name: 'free',
+      agent: 'antigravity',
+      access: 'full-access',
+      shown: 'Antigravity CLI · フルアクセス',
+    },
+  ] as const;
+  for (const { name, agent, access, shown } of grants) {
+    await settings.getByRole('button', { name: '接続を作成', exact: true }).click();
+    await form.getByRole('textbox', { name: '接続の名前', exact: true }).fill(`Jobs ${name}`);
+    await form.getByRole('textbox', { name: '接続 ID', exact: true }).fill(name);
+    await form
+      .getByRole('combobox', { name: 'ワークスペース', exact: true })
+      .selectOption(workspace.id);
+    await form.getByRole('checkbox', { name: 'Selected vault', exact: true }).check();
+    await allowJobs.check();
+    await form.getByRole('combobox', { name: '仕事を実行する CLI' }).selectOption(agent);
+    await form.getByRole('combobox', { name: '仕事のアクセス' }).selectOption(access);
+    await form.getByRole('button', { name: '接続を作成', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    await expect(settings.locator(`[data-connection-id="${name}"]`)).toContainText(shown);
+    const granted = JSON.parse(
+      await readFile(path.join(connectionsDir, `${name}.json`), 'utf8'),
+    ) as ExternalDesktopConnectionFile;
+    const answer = await fetch(`${granted.address}/v1/info`, {
+      headers: { Authorization: `Bearer ${granted.token}` },
+    });
+    const { info } = (await answer.json()) as { info: ExternalInfo };
+    expect({ ...info.connection, id: '' }).toEqual({
+      id: '',
+      label: `Jobs ${name}`,
+      workspaceId: workspace.id,
+      agent,
+      access,
+      allowJobs: true,
+      fileAccess: 'none',
+    });
+  }
   expect(errors).toEqual([]);
   await writeFile(
     path.join(artifacts, 'result.json'),
@@ -189,6 +231,7 @@ try {
           'vault scope, file access and native jobs require explicit choices',
           'UI creates a real metadata-only connection with one selected vault',
           'UI creates a separate file connection without native job permission',
+          'the CLI and the access chosen for jobs are the ones granted',
           'Knowledge note create, read and hash-checked update use the running desktop',
           'the credential stays out of the renderer',
           'UI revocation removes the descriptor and rejects the old credential',

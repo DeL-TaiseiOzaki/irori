@@ -380,6 +380,61 @@ test('job ownership, cancellation before the run id, and revocation remain indep
   );
 });
 
+test('revoking a connection stops the jobs it has under way, and no other connection’s', async (t) => {
+  const f = await fixture(t);
+  const revoked = await f.create();
+  const kept = await f.create({ name: 'kept' });
+  const running = async ({ connection, descriptor }: typeof kept, requestKey: string) => {
+    const { body } = await request(descriptor, '/v1/jobs', {
+      method: 'POST',
+      body: { scopeId: f.first, task: 'Work on.', requestKey },
+    });
+    const job = () => f.service.jobs().find((item) => item.id === body.job.id)!;
+    assert.equal(body.job.connectionId, connection.id);
+    return (await until(job, ({ state }) => state === 'running')).runId!;
+  };
+  const stopped = [await running(revoked, 'one'), await running(revoked, 'two')];
+  const goesOn = await running(kept, 'one');
+  await f.service.revokeConnection(revoked.connection.id);
+  assert.deepEqual([...f.cancelled].sort(), stopped.sort());
+  assert.deepEqual(
+    f.service
+      .jobs()
+      .filter((job) => job.state === 'running')
+      .map((job) => job.runId),
+    [goesOn],
+  );
+});
+
+test("a connection file another program put in place of irori's is neither written nor deleted", async (t) => {
+  const others = {
+    'the command line’s own': '{"version":1,"legacy":true}',
+    'another irori’s': JSON.stringify({ version: 2, kind: 'desktop', id: randomUUID() }),
+  };
+  for (const [says, text] of Object.entries(others)) {
+    const f = await fixture(t);
+    const { connection } = await f.create();
+    const replace = () => writeFile(connection.connectionPath, text, { mode: 0o600 });
+    const stands = async (when: string) =>
+      assert.equal(await readFile(connection.connectionPath, 'utf8'), text, `${says}, ${when}`);
+    await replace();
+    await f.service.close();
+    await stands('closed');
+    // It does not open over it, and says whose name is taken.
+    await assert.rejects(f.service.init(), /"default" belongs to another local connection file/);
+    await stands('opened again');
+    await rm(connection.connectionPath);
+    await f.service.init();
+    await replace();
+    await f.service.revokeConnection(connection.id);
+    await stands('revoked');
+    // A revoked connection's leftover file is tidied up as the service opens: not this one.
+    await f.service.close();
+    await f.service.init();
+    await stands('opened once revoked');
+  }
+});
+
 test('completed results, request ownership and interrupted work survive closing and reopening the same service', async (t) => {
   const f = await fixture(t);
   const owner = await f.create();
