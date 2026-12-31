@@ -426,9 +426,18 @@ try {
     .toContain('Daily fixture note.改名のあいだの言葉と続き\n');
   for (const former of ['作業.md', '仮の名.md'])
     expect(await exists(path.join(root, former))).toBe(false);
-  const device = await readdir(files.dataDir);
-  for (const name of device.filter((name) => name.startsWith('draft-')))
-    expect(await readFile(path.join(files.dataDir, name), 'utf8')).not.toContain('改名の');
+  // The note's file has the words first and its draft goes after: no draft keeps them.
+  await expect
+    .poll(async () => {
+      const kept: string[] = [];
+      for (const name of await readdir(files.dataDir)) {
+        if (!name.startsWith('draft-')) continue;
+        const draft = await readFile(path.join(files.dataDir, name), 'utf8').catch(() => '');
+        if (draft.includes('改名の')) kept.push(name);
+      }
+      return kept;
+    })
+    .toEqual([]);
   // Left alone after Enter, the open note's row has the focus under its new name.
   await requests.hold('moveEntry', 'done');
   await renameRow('改名後', '作業');
