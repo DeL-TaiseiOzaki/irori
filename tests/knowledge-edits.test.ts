@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { CloudService } from '../src/cloud/service';
@@ -40,26 +40,31 @@ async function fixture(t: TestContext) {
   return { base, root, files, scopeId, knowledge, authorship, edits, comment, comments };
 }
 
-test('A renamed note takes its comments, the marks of the person’s lines and every reference to it along, and no other byte changes', async (t) => {
+test('A note moved under another name takes its comments, the marks of the person’s lines and every reference to it along, and no other byte changes', async (t) => {
   const { root, files, scopeId, authorship, edits, comment, comments } = await fixture(t);
   const note = '# 到着点\n\nAn agent wrote this.\n';
   // One reference in the text, one behind a formatted name, two in frontmatter.
   const referring = {
-    'wiki/deep.md': '# 深いページ\n\n[上の階層へ](../arrival.md)\n\nMine too.\n',
-    'late.md': '# 遅れて書いたページ\r\n\r\n[**到着点**](arrival.md)\r\n',
+    'wiki/deep.md': '# 深いページ\n\n[上の階層へ](../inbox/arrival.md)\n\nMine too.\n',
+    'late.md': '# 遅れて書いたページ\r\n\r\n[**到着点**](inbox/arrival.md)\r\n',
     'metadata.md':
-      '---\nrelations: [{rel: uses, target: arrival.md}]\nsources: [{resource: arrival.md}]\n---\nReference page\n',
+      '---\nrelations: [{rel: uses, target: inbox/arrival.md}]\nsources: [{resource: inbox/arrival.md}]\n---\nReference page\n',
   };
-  for (const [name, text] of Object.entries({ 'arrival.md': note, ...referring }))
+  await mkdir(path.join(root, 'inbox'));
+  for (const [name, text] of Object.entries({ 'inbox/arrival.md': note, ...referring }))
     await writeFile(path.join(root, name), text);
   const deep = { scopeId, path: 'wiki/deep.md' };
-  await authorship.observe({ scopeId, path: 'arrival.md' }, note, note.replace('# 到着点', ''));
+  await authorship.observe(
+    { scopeId, path: 'inbox/arrival.md' },
+    note,
+    note.replace('# 到着点', ''),
+  );
   await authorship.observe(deep, referring['wiki/deep.md'], '# 深いページ\n');
-  await comment('arrival.md', 'Cite a source here.');
+  await comment('inbox/arrival.md', 'Cite a source here.');
 
-  const { hash } = await files.read(scopeId, 'arrival.md');
+  const { hash } = await files.read(scopeId, 'inbox/arrival.md');
   const moved = await edits.moveNoteCarrying(
-    { scopeId, path: 'arrival.md', hash },
+    { scopeId, path: 'inbox/arrival.md', hash },
     '到着.md',
     true,
   );
@@ -73,7 +78,7 @@ test('A renamed note takes its comments, the marks of the person’s lines and e
   for (const [name, text] of Object.entries(referring))
     assert.equal(
       await readFile(path.join(root, name), 'utf8'),
-      text.replaceAll('arrival.md', '到着.md'),
+      text.replaceAll('inbox/arrival.md', '到着.md'),
       name,
     );
   const renamed = { scopeId, path: '到着.md' };
@@ -88,6 +93,10 @@ test('A renamed note takes its comments, the marks of the person’s lines and e
     false,
   ]);
   assert.deepEqual(await comments('到着.md'), ['Cite a source here.']);
+  // Their file names the note's new place, and leaves no empty folder at the old one.
+  const kept = path.join(root, '.irori/comments');
+  assert.equal(JSON.parse(await readFile(path.join(kept, '到着.md.json'), 'utf8')).note, '到着.md');
+  assert.deepEqual(await readdir(kept), ['到着.md.json']);
 });
 
 test('A move whose note cannot take one of its records along says which one, and the others follow', async (t) => {

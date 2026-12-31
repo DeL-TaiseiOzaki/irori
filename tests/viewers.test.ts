@@ -1,9 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, truncate, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  truncate,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService, readDocument, readSettled, readViewerBytes } from '../src/host/files';
+import { vaultReads, type VaultReadServices } from '../src/host/vault-reads';
 import {
   htmlPreviewPattern,
   opensInIrori,
@@ -26,7 +36,9 @@ test('A file opens in the view its name gives it: a viewer, a page, the editor o
     ['text', ['note.md', 'style.css', 'html.txt', 'main.py', 'lib.rs', 'App.tsx', 'run.sh']],
     ['text', ['Makefile', '.gitignore', 'a.ipynb', 'q.sql']],
     ['external', ['old.doc', 'old.ppt', 'movie.avi', 'archive.zip', 'font.woff2', 'app.exe']],
-    ['external', ['data.sqlite', '.DS_Store']],
+    ['external', ['data.sqlite', '.DS_Store', 'talk.mp3', 'memo.m4a']],
+    // A Google document's file holds only its address: edited as text it would lead nowhere.
+    ['external', ['Plan.gdoc', 'Budget.gsheet', 'Deck.gslides']],
   ];
   for (const [view, names] of views)
     for (const name of names) {
@@ -105,17 +117,33 @@ test('A viewer file opens as a view-only document whose version follows the file
   await assert.rejects(readViewerBytes(path.join(root, 'note.md'), 'note.md'), /external/);
 });
 
-test('Viewer bytes stay inside the KB', async (t) => {
+test('A viewer and a drawn page are given the bytes of their own vault’s files only', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-viewers-'));
   t.after(() => rm(base, { recursive: true, force: true }));
   const files = new FileService(path.join(base, 'device'));
   await files.init();
   const root = path.join(base, 'KB');
-  await mkdir(root);
-  const space = await files.register(root, 'Viewers', 'personal');
-  await writeFile(path.join(base, 'outside.pdf'), '%PDF-1.4');
-  await assert.rejects(files.resolve(space.scopeId, '../outside.pdf'));
-  await assert.rejects(files.read(space.scopeId, '../outside.pdf'));
+  const pdf = '%PDF-1.4 ';
+  // A vault inside the vault, and a folder beside it, are not the vault's own.
+  for (const folder of ['KB', 'KB/inner', 'outside']) {
+    await mkdir(path.join(base, folder), { recursive: true });
+    await writeFile(path.join(base, folder, 'plan.pdf'), pdf + folder);
+  }
+  const { scopeId } = await files.register(root, 'Viewers', 'personal');
+  await files.register(path.join(root, 'inner'), 'Inner', 'team');
+  await symlink(path.join(base, 'outside'), path.join(root, 'link'), 'junction');
+  // Only the files are asked; the other services are not reached.
+  const reads = vaultReads({ files } as VaultReadServices);
+  for (const read of [reads.viewerBytes, reads.previewBytes]) {
+    assert.equal(Buffer.from(await read(scopeId, 'plan.pdf')).toString(), `${pdf}KB`);
+    for (const outside of ['../outside/plan.pdf', 'link/plan.pdf', 'inner/plan.pdf'])
+      await assert.rejects(
+        read(scopeId, outside),
+        /扱えるパスではありません|another space|boundary/,
+        outside,
+      );
+    await assert.rejects(read(scopeId, path.join(base, 'outside', 'plan.pdf')));
+  }
 });
 
 test('A file that opened but failed to read is read again; a missing file is not', async () => {

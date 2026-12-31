@@ -123,11 +123,10 @@ try {
   await expect(word.locator('a[href="https://example.com/irori"]')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/irori-viewer-word.png' });
 
-  // PowerPoint: every slide, escaped text, a picture, a table and a chart.
+  // PowerPoint: escaped text, a picture, a table and a chart. That a deck keeps every slide
+  // is in tests/pptx-normalize.test.ts.
   await page.getByRole('button', { name: 'sample.pptx', exact: true }).click();
-  await expect(bar).toContainText('3 枚のスライド');
   const deck = viewer.locator('.slide-deck');
-  await expect(deck.locator('section.frame')).toHaveCount(3);
   await expect(deck.locator('section.frame').first()).toContainText(
     '四半期レビュー <script>alert(1)</script>',
   );
