@@ -984,6 +984,10 @@ export class AgentService {
   get anyBusy() {
     return this.runs.size > 0 || [...this.subSessions.values()].some((sub) => !sub.ended);
   }
+  /** Whether a run of this CLI is in progress here: signing it out waits for it (ADR 115). */
+  runningWith(agent: AgentId) {
+    return [...this.runs.values()].some((run) => run.binding.agent === agent);
+  }
   /** Whether a sub-session's report waits to be given to its session. */
   get reportsWaiting() {
     return this.reports.length > 0;

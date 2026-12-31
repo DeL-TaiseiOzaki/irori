@@ -221,7 +221,18 @@ export function cannotStartIn(file: string, cwd: string, platform = process.plat
   );
 }
 
-export function launch(command: string, args: string[], cwd: string, env = agentEnv()) {
+/**
+ * Starts a program found on the search path. `unread` leaves what it prints unread and
+ * unkept, with its input open and nothing written to it: a CLI's sign-in is the
+ * person's with its vendor, and none of it is irori's to see (ADR 115).
+ */
+export function launch(
+  command: string,
+  args: string[],
+  cwd: string,
+  env = agentEnv(),
+  output: 'read' | 'unread' = 'read',
+) {
   // Resolved here from the search path alone: `cwd` is often a vault. A command not
   // on it is given a place that cannot exist, so Windows reports it missing (as an
   // `error` event, like any spawn) instead of finding one in `cwd`.
@@ -235,7 +246,7 @@ export function launch(command: string, args: string[], cwd: string, env = agent
   const child = spawn(resolved, args, {
     cwd,
     env,
-    stdio: 'pipe',
+    stdio: output === 'unread' ? ['pipe', 'ignore', 'ignore'] : 'pipe',
     windowsHide: true,
     detached: process.platform !== 'win32',
   });
@@ -355,6 +366,140 @@ export async function killTree(child: ChildProcess): Promise<void> {
   const after = await listProcesses();
   for (const target of others)
     if (after.get(target)?.start === before.get(target)!.start) signal(target, 'SIGKILL');
+}
+
+/**
+ * The environment without another PowerShell's module path. Started from PowerShell 7,
+ * irori carries its path, and Windows PowerShell given it loads modules it cannot use:
+ * a script's `Get-FileHash` is then not found. Given none, it sets its own.
+ */
+export const withOwnModules = (env: NodeJS.ProcessEnv) =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'));
+/** Windows PowerShell by its full path: a vault's folder never stands in for it. */
+export const powershell = () =>
+  path.join(
+    process.env.SystemRoot ?? 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+
+/** One running process with its parent and the command line it was started with. */
+export interface Running {
+  pid: number;
+  ppid: number;
+  command: string;
+}
+/** A listing of `pid ppid command line` lines, as `ps -A -o pid=,ppid=,args=` prints. */
+export function parseCommands(text: string): Running[] {
+  const running: Running[] = [];
+  for (const line of text.split('\n')) {
+    // A process the system shows no command line of still has its place in the tree.
+    const match = /^\s*(\d+)\s+(\d+)(?:\s+(.*?))?\s*$/.exec(line);
+    if (match)
+      running.push({ pid: Number(match[1]), ppid: Number(match[2]), command: match[3] ?? '' });
+  }
+  return running;
+}
+/** Every process with its command line; undefined when the system does not answer. */
+async function listCommands(): Promise<Running[] | undefined> {
+  const windows = process.platform === 'win32';
+  const listing =
+    "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }";
+  // Windows is asked twice. `ps` is asked for lines as wide as the commands are, then
+  // as it prints them: not every `ps` takes the option.
+  const ways = windows
+    ? Array<string[]>(2).fill(['-NoProfile', '-NonInteractive', '-Command', listing])
+    : [
+        ['-A', '-ww', '-o', 'pid=,ppid=,args='],
+        ['-A', '-o', 'pid=,ppid=,args='],
+      ];
+  for (const way of ways)
+    try {
+      const { stdout } = await promisify(execFile)(windows ? powershell() : 'ps', way, {
+        timeout: windows ? 8000 : 2000,
+        maxBuffer: 32 * 1024 * 1024,
+        windowsHide: true,
+        ...(windows && { env: withOwnModules(process.env) }),
+      });
+      const running = parseCommands(stdout);
+      if (running.length) return running;
+    } catch {
+      // Asked the next way.
+    }
+  return undefined;
+}
+/**
+ * The processes under `pid` that were started with the same arguments: a launcher's
+ * CLI, as an npm package's script starts its program. Anything else under it, as a
+ * browser it opened, is not among them.
+ */
+export function sameCommandUnder(pid: number, args: string[], running: Running[]) {
+  const under = new Set(
+    descendantsOf(pid, new Map(running.map((one) => [one.pid, { ppid: one.ppid, start: '' }]))),
+  );
+  const tail = ` ${args.join(' ')}`;
+  return running
+    .filter((one) => under.has(one.pid) && one.command.replace(/"/g, '').trimEnd().endsWith(tail))
+    .map((one) => one.pid);
+}
+/**
+ * Stops a command that waits for the person elsewhere, as a sign-in waits for their
+ * browser, and leaves what it opened: a browser started for it is its descendant, and
+ * in its process group, when none was running. The child is ended, and those of its
+ * descendants that were started with the same arguments. On POSIX each is asked with
+ * SIGTERM and killed if still there after the grace period, told from a later process
+ * given its pid by its command line; Windows has only the kill, and is listed once
+ * more for a process started meanwhile. A helper the CLI started under another command
+ * line is left to end by itself, and so is a launcher's CLI when the system lists no
+ * processes.
+ */
+export async function endCommand(child: ChildProcess, args: string[]): Promise<void> {
+  if (!child.pid) return;
+  const pid = child.pid;
+  const windows = process.platform === 'win32';
+  const first = (await listCommands()) ?? [];
+  const commands = new Map(first.map((one) => [one.pid, one.command]));
+  const targets = new Set([pid, ...sameCommandUnder(pid, args, first)]);
+  const end = async (pids: number[], name: 'SIGTERM' | 'SIGKILL') => {
+    if (!pids.length) return;
+    if (!windows) return pids.forEach((target) => signal(target, name));
+    await promisify(execFile)(
+      'taskkill',
+      ['/F', ...pids.flatMap((target) => ['/PID', String(target)])],
+      { timeout: 8000, windowsHide: true },
+    ).catch(() => {
+      // One of them had ended already; the others were still killed.
+    });
+  };
+  /** Those of them that still run: the child by its own word, the others as listed. */
+  const left = async () => {
+    const now = (await listCommands()) ?? [];
+    const running = new Map(now.map((one) => [one.pid, one.command]));
+    // Windows keeps a process under the id of a parent that has ended.
+    if (windows)
+      for (const more of sameCommandUnder(pid, args, now))
+        if (!targets.has(more)) {
+          targets.add(more);
+          commands.set(more, running.get(more)!);
+        }
+    return [...targets].filter((target) =>
+      target === pid
+        ? child.exitCode === null && child.signalCode === null
+        : running.has(target) && running.get(target) === commands.get(target),
+    );
+  };
+  const deadline = Date.now() + grace;
+  await end([...targets], 'SIGTERM');
+  await exited(child, grace);
+  let still = await left();
+  // A launcher may end at once and leave its CLI to take its time.
+  while (!windows && still.length && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    still = await left();
+  }
+  await end(still, 'SIGKILL');
 }
 
 /** A `--version` answer is kept while the executable it came from stays the same, and this long at most. */

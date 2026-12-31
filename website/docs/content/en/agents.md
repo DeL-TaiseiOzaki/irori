@@ -5,7 +5,7 @@ description: Ask local CLIs to read and revise notes, and see what agents reach 
 
 ## Choose a CLI
 
-irori runs Claude Code, Codex, or the Antigravity CLI (`agy`) using the CLI and authentication on your computer. Install the CLI first, in a terminal or with **Install** under **CLIs on this device** in the [settings](settings.md#section-4), and sign in to it in a terminal.
+irori runs Claude Code, Codex, or the Antigravity CLI (`agy`) using the CLI and authentication on your computer. Install the CLI first, in a terminal or with **Install** under **CLIs on this device** in the [settings](settings.md#section-4), and sign in to it, in a terminal or with **Sign in** in the same place.
 
 Choose a CLI at the top of the AI panel. The button under the instruction box shows the model in use. Open it to choose a model and effort for that conversation. Model options come from the installed CLI. Each CLI's version is under **CLIs on this device** in **Shared** of the settings, where it can also be installed and updated.
 

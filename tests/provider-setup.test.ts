@@ -16,9 +16,21 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import spawn from 'cross-spawn';
-import { agentCommand, onSearchPath, version } from '../src/agents/process';
+import {
+  agentCommand,
+  launch,
+  onSearchPath,
+  parseCommands,
+  sameCommandUnder,
+  version,
+} from '../src/agents/process';
 import { hostArguments } from '../src/domain/host-requests';
-import { updateOutcome, type Provider } from '../src/domain/providers';
+import {
+  accountCommandLine,
+  accountCommands,
+  updateOutcome,
+  type Provider,
+} from '../src/domain/providers';
 import { agentIds, type AgentId, type AgentInfo } from '../src/domain/types';
 import {
   inSystemFolder,
@@ -60,7 +72,16 @@ const standInCmd = (name: string) =>
     '@echo off',
     `if "%~1"=="--version" (type "%USERPROFILE%\\${name}.version" & exit /b 0)`,
     `if "%~1"=="update" (>"%USERPROFILE%\\${name}.version" echo 2.0.0& echo ${name} was updated& exit /b 0)`,
+    // Its account, as Codex names the commands: signed in while a file is there.
+    `if "%~1 %~2"=="login status" (if exist "%USERPROFILE%\\${name}.account" (exit /b 0) else (exit /b 1))`,
+    `if "%~1"=="login" goto login`,
+    `if "%~1"=="logout" (del "%USERPROFILE%\\${name}.account"& exit /b 0)`,
     'exit /b 64',
+    ':login',
+    // Waits for the person while a file is there, with a program of its own running.
+    'if exist "%USERPROFILE%\\wait" ping -n 30 127.0.0.1 >nul',
+    `>"%USERPROFILE%\\${name}.account" echo in`,
+    'exit /b 0',
   ].join('\r\n');
 /** A stand-in installer for Windows, as a vendor's `install.ps1`: the same, in PowerShell. */
 const installerPowerShell = (name: string) =>
@@ -597,9 +618,23 @@ test(
       available: true,
       version: '1.0.0',
       command: 'codex update',
+      signedIn: false,
     });
     assert.equal((await readFile(path.join(home, 'codex.given'), 'utf8')).trim(), '1');
     assert.match((await readFile(path.join(home, 'codex.hash'), 'utf8')).trim(), /^[0-9A-F]{64}$/);
+    // Its account, by how a `.cmd` ends: signed in, and out again.
+    assert.equal(one(await setup.signIn('codex'), 'codex').signedIn, true);
+    assert.equal(one(await setup.signOut('codex'), 'codex').signedIn, false);
+    // A sign-in that waits is stopped by ending its launcher, found by its command line.
+    await writeFile(path.join(home, 'wait'), '');
+    const waiting = setup.signIn('codex');
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    assert.equal(one(await setup.list(), 'codex').task, 'signIn');
+    const stopped = Date.now();
+    await setup.stop('codex');
+    assert.equal(one(await waiting, 'codex').signedIn, false);
+    assert.ok(Date.now() - stopped < 20_000);
+    await rm(path.join(home, 'wait'));
     // The CLI's own update, through a launcher that is a `.cmd` in a folder with a space.
     assert.match(home, / /);
     assert.equal(one(await setup.update('codex'), 'codex').version, '2.0.0');
@@ -879,7 +914,7 @@ test('a CLI slow to start right after its update is asked once more', posix, asy
   await mkdir(path.join(home, '.local', 'bin'), { recursive: true });
   await writeFile(
     path.join(home, '.local', 'bin', 'claude'),
-    `#!/bin/sh\n[ "$1" = update ] && touch "$HOME/updated"\nexit 0\n`,
+    `#!/bin/sh\n[ "$1" = update ] || exit 64\ntouch "$HOME/updated"\n`,
     { mode: 0o755 },
   );
   // After the update it does not answer the two that ask together, and answers the next.
@@ -910,6 +945,348 @@ test('a CLI slow to start right after its update is asked once more', posix, asy
   assert.equal(one(told.at(-1)!, 'claude').version, '2.0.0');
 });
 
+/**
+ * A stand-in CLI with an account, under the commands its vendor names: signed in while
+ * a file is there. Its sign-in prints what a vendor's would, keeps what it is given as
+ * input and notes whether that was closed on it, waits while `wait` is there, fails
+ * when `refuse` is, and ends well having signed nobody in when `forget` is. With `wrap`
+ * it runs itself once more under itself, as an npm launcher runs its program; with
+ * `browser` it leaves a program of another name running, as a browser opened for the
+ * person; with `polite` it ends well when it is asked to stop, and with `stubborn` it
+ * does not end for the asking.
+ */
+const withAccount = (id: AgentId) => {
+  const name = agentCommand(id);
+  const { signIn, signOut, status } = accountCommands[id];
+  return `#!/bin/sh
+account="$HOME/${name}.account"
+case "$*" in
+  --version) echo 1.0.0 ;;
+  "${status.join(' ')}") echo x >> "$HOME/${name}.asked"; echo "someone@example.test"
+    [ -e "$HOME/${name}.hang" ] && sleep 30
+    [ -e "$HOME/${name}.unknown" ] && exit 3
+    [ -e "$account" ] ;;
+  "${signIn.join(' ')}")
+    if [ -e "$HOME/wrap" ] && [ -z "$INNER" ]; then
+      echo $$ > "$HOME/${name}.outer"; INNER=1 "$0" "$@"; exit $?
+    fi
+    echo "Paste this code: secret-code-123"; echo $$ > "$HOME/${name}.pid"
+    exec 3<&0; (cat <&3 > "$HOME/${name}.stdin"; touch "$HOME/${name}.eof") &
+    [ -e "$HOME/browser" ] && { sleep 600 & echo $! > "$HOME/${name}.browser"; }
+    [ -e "$HOME/polite" ] && trap 'exit 0' TERM
+    [ -e "$HOME/stubborn" ] && trap '' TERM
+    [ -e "$HOME/refuse" ] && { echo "Port 1455 is in use" >&2; exit 7; }
+    while [ -e "$HOME/wait" ]; do sleep 0.05; done
+    if [ -e "$HOME/${name}.eof" ]; then echo closed; else echo open; fi > "$HOME/${name}.input"
+    [ -e "$HOME/forget" ] || touch "$account" ;;
+  "${signOut.join(' ')}") rm -f "$account" ;;
+  *) exit 64 ;;
+esac
+`;
+};
+/** A device with the three stand-in CLIs that have an account. */
+async function accounts(t: TestContext) {
+  const made = await device(t);
+  await mkdir(path.join(made.home, '.local', 'bin'), { recursive: true });
+  for (const id of agentIds)
+    await writeFile(path.join(made.home, '.local', 'bin', agentCommand(id)), withAccount(id), {
+      mode: 0o755,
+    });
+  /** How many times a CLI was asked its status. */
+  const asked = async (name: string) =>
+    (await readFile(path.join(made.home, `${name}.asked`), 'utf8').catch(() => ''))
+      .split('\n')
+      .filter(Boolean).length;
+  return { ...made, asked };
+}
+
+test('each CLI says whether an account is signed in, by how its status ends', posix, async (t) => {
+  const { home, env, agents, asked } = await accounts(t);
+  await writeFile(path.join(home, 'claude.account'), '');
+  await writeFile(path.join(home, 'agy.unknown'), '');
+  const setup = new ProviderSetup({ agents, env });
+  const first = await setup.list();
+  assert.equal(one(first, 'claude').signedIn, true);
+  assert.equal(one(first, 'codex').signedIn, false);
+  // An answer that is neither is none: nothing is said of the account.
+  assert.equal('signedIn' in one(first, 'antigravity'), false);
+  // What a status prints names the account, and is no part of what irori keeps.
+  assert.doesNotMatch(JSON.stringify(first), /example\.test/);
+  // The answer is kept for a while, and asked for again when the settings open.
+  await setup.list();
+  assert.equal(await asked('claude'), 1);
+  assert.equal(await asked('codex'), 1);
+  // One that gave none is asked again each time.
+  assert.equal(await asked('agy'), 2);
+  await rm(path.join(home, 'claude.account'));
+  assert.equal(one(await setup.list(), 'claude').signedIn, true);
+  assert.equal(one(await setup.list(true), 'claude').signedIn, false);
+  assert.equal(await asked('claude'), 2);
+  // One that was waited for to the end is not waited for with every list, only when
+  // the settings open.
+  await writeFile(path.join(home, 'codex.hang'), '');
+  const hurried = new ProviderSetup({ agents, env, statusTimeout: 400 });
+  const before = await asked('codex');
+  assert.equal('signedIn' in one(await hurried.list(), 'codex'), false);
+  const began = Date.now();
+  assert.equal('signedIn' in one(await hurried.list(), 'codex'), false);
+  assert.ok(Date.now() - began < 300);
+  assert.equal(await asked('codex'), before + 1);
+  await hurried.list(true);
+  assert.equal(await asked('codex'), before + 2);
+});
+
+test(
+  'signing in starts the CLI’s own sign-in, reads nothing of it and writes nothing to it',
+  posix,
+  async (t) => {
+    const { home, env, agents } = await accounts(t);
+    await writeFile(path.join(home, 'wait'), '');
+    const told: Provider[][] = [];
+    const setup = new ProviderSetup({ agents, env, changed: (list) => told.push(list) });
+    assert.equal(one(await setup.list(), 'codex').signedIn, false);
+    const signing = setup.signIn('codex');
+    // It waits for the person: shown as in progress, and no reason to hold irori open.
+    assert.equal(one(await setup.list(), 'codex').task, 'signIn');
+    assert.equal(setup.busy, false);
+    await assert.rejects(setup.signOut('codex'), /作業中|being worked on/);
+    await until(() => existsSync(path.join(home, 'codex.pid')));
+    // Long enough for a closed input to have been noticed.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await rm(path.join(home, 'wait'));
+    assert.deepEqual(one(await signing, 'codex'), {
+      id: 'codex',
+      found: true,
+      available: true,
+      version: '1.0.0',
+      command: 'codex update',
+      signedIn: true,
+    });
+    // Its input stayed open and unwritten: closed, a CLI may take that as its answer.
+    assert.equal((await readFile(path.join(home, 'codex.input'), 'utf8')).trim(), 'open');
+    assert.equal(await readFile(path.join(home, 'codex.stdin'), 'utf8'), '');
+    // What such a command prints has nowhere in irori to arrive.
+    const unread = launch(
+      path.join(home, '.local', 'bin', 'codex'),
+      ['--version'],
+      home,
+      env(),
+      'unread',
+    );
+    assert.equal(unread.stdout, null);
+    assert.equal(unread.stderr, null);
+    assert.notEqual(unread.stdin, null);
+    unread.stdin!.end();
+    await new Promise((resolve) => unread.once('exit', resolve));
+    await until(() => one(told.at(-1)!, 'codex').signedIn === true);
+    assert.equal(
+      told.some((list) => one(list, 'codex').task === 'signIn'),
+      true,
+    );
+    assert.doesNotMatch(JSON.stringify(told), /secret-code/);
+  },
+);
+
+test('a sign-in that fails says so without what the CLI printed', posix, async (t) => {
+  const { home, env, agents } = await accounts(t);
+  const setup = new ProviderSetup({ agents, env });
+  await writeFile(path.join(home, 'refuse'), '');
+  for (const id of agentIds)
+    await assert.rejects(setup.signIn(id), (error: Error) => {
+      const [advice, detail] = error.message.split('\n\n');
+      assert.match(advice!, /7/);
+      // The command to see it with, in place of the CLI's words.
+      assert.equal(detail, accountCommandLine(id, 'signIn'));
+      assert.doesNotMatch(error.message, /secret-code|1455/);
+      return true;
+    });
+  assert.equal(accountCommandLine('claude', 'signIn'), 'claude auth login');
+  assert.equal(accountCommandLine('antigravity', 'signOut'), 'agy logout');
+  // One that ends well with nobody signed in is not called done.
+  await rm(path.join(home, 'refuse'));
+  await writeFile(path.join(home, 'forget'), '');
+  await assert.rejects(setup.signIn('claude'), /完了しませんでした|was not completed/);
+  assert.equal(one(await setup.list(), 'claude').signedIn, false);
+  assert.equal(one(await setup.list(), 'claude').task, undefined);
+  // Only the CLI's word that nobody is signed in says so: one that gives no answer
+  // afterwards is not called a failure, and nothing is said of its account.
+  await writeFile(path.join(home, 'agy.unknown'), '');
+  assert.equal('signedIn' in one(await setup.signIn('antigravity'), 'antigravity'), false);
+  // A CLI that is not there has nothing to sign in to.
+  await rm(path.join(home, '.local', 'bin', 'codex'));
+  await assert.rejects(setup.signIn('codex'), /見つかりません|is not found/);
+  await assert.rejects(setup.signOut('codex'), /見つかりません|is not found/);
+});
+
+test(
+  'the person stops a sign-in that waits, and one left alone is stopped in time',
+  posix,
+  async (t) => {
+    const { home, env, agents } = await accounts(t);
+    await writeFile(path.join(home, 'wait'), '');
+    const setup = new ProviderSetup({ agents, env });
+    const signing = setup.signIn('antigravity');
+    await until(() => existsSync(path.join(home, 'agy.pid')));
+    const pid = Number(await readFile(path.join(home, 'agy.pid'), 'utf8'));
+    assert.equal(gone(pid), false);
+    // Stopped: nothing failed, nobody is signed in, and the CLI's sign-in is gone.
+    const after = await setup.stop('antigravity');
+    assert.equal(gone(pid), true);
+    assert.equal(one(await signing, 'antigravity').signedIn, false);
+    assert.equal(one(after, 'antigravity').signedIn, false);
+    assert.equal(one(await setup.list(), 'antigravity').task, undefined);
+    // With no sign-in to stop, nothing happens.
+    assert.equal((await setup.stop('claude')).length, agentIds.length);
+    // Left alone, it is stopped when its time is over.
+    const brief = new ProviderSetup({ agents, env, signInTimeout: 1500 });
+    await assert.rejects(brief.signIn('codex'), /時間内|in time/);
+    assert.equal(gone(Number(await readFile(path.join(home, 'codex.pid'), 'utf8'))), true);
+    assert.equal(one(await brief.list(), 'codex').task, undefined);
+  },
+);
+
+/** What a note of the stand-in holds, once it has been written. */
+const noted = async (home: string, name: string) => {
+  const file = path.join(home, name);
+  await until(() => existsSync(file) && readFileSync(file, 'utf8').trim().length > 0);
+  return Number(readFileSync(file, 'utf8'));
+};
+
+test(
+  'a stopped sign-in ends the CLI and the program its launcher runs, and leaves what it opened',
+  posix,
+  async (t) => {
+    const { home, env, agents } = await accounts(t);
+    for (const name of ['wait', 'wrap', 'browser']) await writeFile(path.join(home, name), '');
+    const browsers: number[] = [];
+    t.after(() => {
+      for (const pid of browsers)
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // Ended already.
+        }
+    });
+    const patient = new ProviderSetup({ agents, env });
+    // Given up by the person: the launcher and its CLI end, the browser stays.
+    const signing = patient.signIn('codex');
+    browsers.push(await noted(home, 'codex.browser'));
+    const [outer, inner] = [await noted(home, 'codex.outer'), await noted(home, 'codex.pid')];
+    assert.notEqual(outer, inner);
+    await patient.stop('codex');
+    await signing;
+    assert.equal(gone(outer), true);
+    assert.equal(gone(inner), true);
+    assert.equal(gone(browsers[0]!), false);
+    // Left alone until its time is over: the same.
+    const brief = new ProviderSetup({ agents, env, signInTimeout: 1500 });
+    await assert.rejects(brief.signIn('claude'), /時間内|in time/);
+    browsers.push(await noted(home, 'claude.browser'));
+    assert.equal(gone(await noted(home, 'claude.pid')), true);
+    assert.equal(gone(browsers[1]!), false);
+    // irori quits while one waits: the same.
+    const waiting = patient.signIn('antigravity');
+    browsers.push(await noted(home, 'agy.browser'));
+    const pid = await noted(home, 'agy.pid');
+    await patient.close();
+    await waiting;
+    assert.equal(gone(pid), true);
+    assert.equal(gone(browsers[2]!), false);
+    // A launcher ends at once and its CLI does not end for the asking: it is killed.
+    await rm(path.join(home, 'browser'));
+    await rm(path.join(home, 'claude.pid'));
+    await writeFile(path.join(home, 'stubborn'), '');
+    const stubborn = patient.signIn('claude');
+    const kept = await noted(home, 'claude.pid');
+    // Pressed again, and irori quitting just after, wait for the same stopping.
+    void patient.stop('claude');
+    await patient.close();
+    assert.equal(gone(kept), true);
+    await stubborn;
+    await rm(path.join(home, 'stubborn'));
+    // A CLI that ends well when it is stopped has not failed either.
+    await rm(path.join(home, 'wrap'));
+    await rm(path.join(home, 'codex.pid'));
+    await writeFile(path.join(home, 'polite'), '');
+    const polite = patient.signIn('codex');
+    await noted(home, 'codex.pid');
+    await patient.stop('codex');
+    assert.equal(one(await polite, 'codex').signedIn, false);
+  },
+);
+
+test('the processes of a sign-in are told from what it opened by their arguments', () => {
+  const windows = parseCommands(
+    [
+      '100 4 C:\\Windows\\system32\\cmd.exe /d /s /c "codex.cmd login"',
+      '101 100 "C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\a b\\npm\\node_modules\\@openai\\codex\\bin\\codex.js" login',
+      '102 101 C:\\Users\\a b\\npm\\node_modules\\@openai\\codex\\vendor\\codex.exe login ',
+      '103 102 "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --single-argument https://auth.example/login',
+      '104 103 "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --type=renderer',
+      '105 4 codex.exe login',
+      // Windows shows no command line of some: they keep their place in the tree.
+      '106 100 ',
+      '107 106',
+      '108 107 codex.exe login',
+    ].join('\r\n'),
+  );
+  assert.equal(windows.length, 9);
+  // The launcher's node and the program it runs; not the browser, nor another sign-in.
+  assert.deepEqual(sameCommandUnder(100, ['login'], windows), [101, 102, 108]);
+  const posix = parseCommands(
+    [
+      '  200     1 node /home/a b/.npm/bin/claude auth login',
+      '  201   200 /home/a b/.npm/lib/claude-code/bin/claude.exe auth login',
+      '  202   201 xdg-open https://claude.example/oauth/authorize?next=auth/login',
+      '  203   202 /usr/lib/firefox/firefox https://claude.example/oauth/authorize',
+      '  204   201 /bin/sh -c sleep 1',
+    ].join('\n'),
+  );
+  assert.deepEqual(sameCommandUnder(200, ['auth', 'login'], posix), [201]);
+  assert.deepEqual(sameCommandUnder(200, ['login'], []), []);
+});
+
+test('a list that took longer to make is not told after a later one', posix, async (t) => {
+  const { home, env, agents } = await accounts(t);
+  await writeFile(path.join(home, 'refuse'), '');
+  let release: (() => void) | undefined;
+  let lists = 0;
+  const told: Provider[][] = [];
+  const setup = new ProviderSetup({
+    env,
+    // The first list is slow to make, as while a CLI is slow to answer.
+    agents: async () => {
+      if (lists++ === 0) await new Promise<void>((resolve) => (release = resolve));
+      return agents();
+    },
+    changed: (list) => told.push(list),
+  });
+  // The sign-in fails at once: its end is told before the list that says it began is made.
+  await assert.rejects(setup.signIn('codex'));
+  await until(() => told.length > 0);
+  release!();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(told.length, 1);
+  assert.equal(one(told[0]!, 'codex').task, undefined);
+});
+
+test(
+  'signing out runs the CLI’s own sign-out, and waits for a run of the CLI',
+  posix,
+  async (t) => {
+    const { home, env, agents } = await accounts(t);
+    await writeFile(path.join(home, 'claude.account'), '');
+    let running = true;
+    const setup = new ProviderSetup({ agents, env, running: (id) => id === 'claude' && running });
+    assert.equal(one(await setup.list(), 'claude').signedIn, true);
+    await assert.rejects(setup.signOut('claude'), /実行中|is running/);
+    assert.equal(one(await setup.list(), 'claude').signedIn, true);
+    running = false;
+    assert.equal(one(await setup.signOut('claude'), 'claude').signedIn, false);
+    assert.equal(existsSync(path.join(home, 'claude.account')), false);
+  },
+);
+
 test('stand-in installers are read for a source run, and nothing else is', () => {
   assert.equal(testInstallers(undefined), undefined);
   assert.equal(testInstallers(''), undefined);
@@ -924,7 +1301,13 @@ test('stand-in installers are read for a source run, and nothing else is', () =>
 
 test('a window names only a CLI irori knows', () => {
   assert.equal(hostArguments.providers.safeParse([]).success, true);
-  for (const method of ['installProvider', 'updateProvider'] as const) {
+  for (const method of [
+    'installProvider',
+    'updateProvider',
+    'signInProvider',
+    'stopProviderSignIn',
+    'signOutProvider',
+  ] as const) {
     assert.equal(hostArguments[method].safeParse(['antigravity']).success, true);
     assert.equal(hostArguments[method].safeParse(['gpt']).success, false);
     assert.equal(hostArguments[method].safeParse(['claude', 'extra']).success, false);

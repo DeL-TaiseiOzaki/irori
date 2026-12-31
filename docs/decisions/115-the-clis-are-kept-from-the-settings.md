@@ -1,10 +1,9 @@
 # 115 — The CLIs are installed, updated and signed in to from the settings
 
-Date: 2026-12-31. Status: the owner's request and answers of 2026-12-29 and 30.
-**Installing and updating are implemented in 0.3.105** ("Installing and updating
-as built" below). Signing in, signing out and several accounts are a draft and
-not implemented; signing in to Claude Code waits for the owner's reading of
-Anthropic's terms ("Not decided").
+Date: 2026-12-31. Status: the owner's request and answers of 2026-12-29, 30 and
+31. **Installing and updating are implemented in 0.3.105** ("Installing and
+updating as built" below), **signing in and out in 0.3.106** ("Signing in and
+out as built"). Several accounts of one CLI are a draft and not implemented.
 Revises decision 6 of [ADR 059](059-the-window-shows-the-work.md), which lists
 the CLIs with their versions in the settings of
 [ADR 057](057-settings-by-part.md) and offers nothing to do about them; would
@@ -94,6 +93,18 @@ separates accounts by variables its vendor does not document.
    leaving the owner's own CLIs and sign-ins alone, and by signing in with
    stand-ins; the owner tries a real sign-in in the preview (owner,
    2026-12-30).
+4. **irori may start Claude Code's sign-in, and only by starting the unmodified
+   CLI's own.** The person signs in on Anthropic's own page, and irori never
+   sees or keeps a credential or a code (owner, 2026-12-31, with the passages
+   quoted above put before them).
+5. **The first version of signing in works where the browser is on the same
+   computer as irori.** No field takes a pasted code; where the browser is
+   elsewhere, as for a vault on an SSH host, signing in stays in a terminal
+   (owner, 2026-12-31).
+6. **The Antigravity CLI has one account.** Several accounts side by side are
+   for Claude Code and Codex (owner, 2026-12-31).
+7. **irori does not look up whether a newer version of a CLI exists.** The row
+   says what pressing 更新 did (owner, 2026-12-31).
 
 ## Assumed, to confirm
 
@@ -104,20 +115,23 @@ confirmed it.
   **インストール**, into the vendor's usual place, where a terminal finds the same
   CLI. irori bundles no CLI and keeps no copy of its own.
 - **Updating runs the CLI's own `update`**, or npm or Homebrew for a CLI one
-  of them installed. irori does not look up whether a newer version exists: two
-  of the three update themselves, and the button asks the CLI. A CLI irori
-  cannot update, as one the system's packages keep, is offered no update.
-- **Signing in starts the CLI's own sign-in** on this computer: the CLI opens
-  the vendor's page in the person's browser and receives the answer itself.
-  irori sees no password, token or code. A sign-in that needs a pasted code,
-  as when the browser is on another device, is not offered at first.
+  of them installed. A CLI irori cannot update, as one the system's packages
+  keep, is offered no update.
+- **irori reads nothing the CLI's sign-in prints**, so a sign-in that fails is
+  said with how the CLI ended and the command to run in a terminal, not with
+  the CLI's words. Decision 4 asks only that irori never see a credential or a
+  code; leaving all of it unread is the builder's way of being sure.
+- **Whether an account is signed in is how the CLI's status command ends**,
+  and the account's name is not shown.
 - **Every way of signing in the CLI has stays reachable**: irori's button
-  starts the CLI's default, and removes or hides none.
+  starts the CLI's default, and removes or hides none. The others (the
+  Console, SSO, a key, a device code) are started in a terminal.
+- **A sign-in left waiting is stopped after five minutes**, and the person can
+  stop it before. **Signing out waits for a run of that CLI** to end, and asks
+  no confirmation.
 - **An account is a configuration folder.** The first is the CLI's own, the one
   a terminal uses. Each further account of Claude Code or Codex is a folder in
   irori's data, given to the CLI with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
-- **The Antigravity CLI has one account**: its vendor documents no second, and
-  its terms speak against going around its runtime.
 - **A conversation keeps the account it started with**, chosen where its CLI
   and model are chosen. Changing it starts the CLI's session again with the
   earlier conversation retold, as changing the CLI does.
@@ -127,20 +141,16 @@ confirmed it.
 
 ## Not decided
 
-- **Whether irori may start Claude Code's sign-in for the person**, given the
-  passages quoted above ("does not permit third-party developers to offer
-  Claude.ai login into their own applications"). It is the owner's to judge as
-  the one who publishes irori, and signing in is not built until they have.
+- Whether the passage on "preinstalling or running Claude Code in your products
+  or services" asks anything of irori, which ran the CLI on the person's own
+  computer before this record. It was not put to the owner as a question.
   Installing and updating were built on the reading that Anthropic's unmodified
   installer, run on the person's own computer when they press the button, is
-  the person installing Claude Code. The passage on "preinstalling or running
-  Claude Code in your products" bears on irori running the CLI at all, which it
-  did before this record; that is the owner's to judge too.
+  the person installing Claude Code.
 - Whether a provider can be turned off, so that its CLI is not offered where
   CLIs are chosen.
-- Whether to show that a newer version exists.
 - Whether a CLI kept by WinGet should be updated with `winget upgrade`, which
-  Anthropic's page gives for Claude Code. Nothing here was tried on Windows.
+  Anthropic's page gives for Claude Code.
 
 ## Installing and updating as built (0.3.105)
 
@@ -239,3 +249,71 @@ Windows and a slow first start.
 Not tried: the buttons in a packaged irori on Windows or macOS; a Homebrew
 update that changes the version; a CLI the system's packages keep, one under
 Program Files, and a proxy, which are covered by tests of the plan alone.
+
+## Signing in and out as built (0.3.106)
+
+- **A CLI that says whether an account is signed in has a button for it**,
+  before its 更新: **ログイン** when none is, **ログアウト** when one is. Its row
+  reads 未ログイン while none is. The hint of each is the command it runs. No
+  sentence on the screen says what the buttons are for.
+- **Whether an account is signed in is how the CLI's status command ends**
+  (`claude auth status`, `codex login status`, `agy login --status`: 0 or 1).
+  What the command prints, which names the account, is not connected to irori.
+  A CLI that ends otherwise, as a version without the command does, is offered
+  no button. The answer is kept for a minute, and asked for again when the
+  settings open, after a sign-in or a sign-out, and after an installer or an
+  update.
+- **Signing in** (`ProviderSetup.signIn` in `src/host/provider-setup.ts`)
+  starts `claude auth login`, `codex login` or `agy login` in the person's home
+  folder, with the environment irori's runs of the CLI get, so it signs in the
+  account those runs use. The CLI opens its vendor's page and receives the
+  answer itself. What it prints is not connected to irori
+  (`launch(…, 'unread')`), and its input is left open and never written: irori
+  has no part of the link, of a code, or of what the vendor hands the CLI. When
+  the CLI ends, irori asks its status; a sign-in that ends well with nobody
+  signed in is said as not completed.
+- While it waits the row reads ログイン中… and offers **中止**. One left alone
+  is stopped after five minutes, and one that waits when irori quits is
+  stopped without a question.
+- **Stopping a sign-in ends the CLI and leaves what it opened** (`endCommand`
+  in `src/agents/process.ts`). irori stops a CLI's run with everything it
+  started, by its process tree and group. A browser the CLI started for the
+  person is in both when none was running, and would be closed with them. A
+  sign-in is ended as its own process and those under it that were started
+  with the same arguments, which is the program an npm launcher runs; anything
+  else it started is left.
+- **The account's button takes no press for 0.6 seconds after what it does has
+  changed.** ログイン becomes 中止 in place, and 中止 ログアウト when the sign-in
+  ends: the second press of a double click, or one meant for 中止 as the
+  sign-in ended, would otherwise stop the sign-in or sign the person out.
+- **A failure** says irori's sentence with how the CLI ended and, under 詳細,
+  the command to run in a terminal, since the CLI's own words were not read.
+- **Signing out** (`ProviderSetup.signOut`) runs `claude auth logout`,
+  `codex logout` or `agy logout`. It is refused while a run of that CLI is in
+  progress in this irori.
+- Not offered: a pasted code (decision 5), the CLI's other ways of signing in,
+  and a vault's SSH host.
+
+Tried on 2026-12-31 on GitHub's Linux, Windows and macOS runners, thrown away
+afterwards, with the real CLIs and no account. Each CLI answered that nobody is
+signed in, in 18 to 470 ms. Each sign-in started with no terminal and waited:
+Codex with a local server on port 1455, Claude Code opening the browser and
+offering a pasted code as its fallback, the Antigravity CLI waiting for the
+browser on Windows and macOS and asking for a pasted code on Linux, where the
+runner has no display. Through irori each was in progress after eight seconds,
+and stopping it ended it within a second and left no process. Signing out with
+nobody signed in ended well, except the Antigravity CLI's on Linux (exit 1).
+**No sign-in was completed**: that needs an account, and is the owner's to try
+in the preview (decision 3).
+
+Two more runs the same day, with no browser running beforehand, asked what
+stopping does to the browser; the second was of the code as merged. On Linux
+(Firefox) every CLI's browser was under the CLI and in its process group, and
+on Windows (Edge) Codex's was under it; ending the tree, as irori first did,
+ended every browser process there. Ended as above, every browser process
+stayed (11 of 11 on Linux with each CLI, 6 of 6 with Codex on Windows) and no
+process of the sign-in was left. Stopping took 33 to 303 ms on Linux and
+macOS, and about 1.5 seconds on Windows, where the processes are listed
+through PowerShell. On macOS (Safari), and for Claude Code and the Antigravity
+CLI on Windows, the browser was not under the CLI either way. Left behind on
+Linux is `xdg-open`, which waits for the browser it started.

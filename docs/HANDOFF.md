@@ -72,10 +72,10 @@ requests are on GitHub and are not listed here.
   vaults. Step 2 is done (routines in 0.3.103, sub-sessions in 0.3.104), with
   real CLIs not yet tried. Of step 1
   ([ADR 115](decisions/115-the-clis-are-kept-from-the-settings.md)), installing
-  and updating are out in 0.3.105; signing in and out and several accounts of
-  one CLI are next, and signing in to Claude Code waits for the owner's reading
-  of Anthropic's terms, quoted in that record. Step 6 has no decision record
-  yet and needs one before it is built.
+  and updating are out in 0.3.105 and signing in and out in 0.3.106, where no
+  real sign-in was completed: the owner tries one in the preview. Several
+  accounts of Claude Code and Codex, chosen per conversation, are next. Step 6
+  has no decision record yet and needs one before it is built.
 
 ## Follow-ups to take up when asked
 
