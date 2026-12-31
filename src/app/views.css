@@ -523,6 +523,7 @@ button.home-row:hover {
   background: transparent;
 }
 .react-flow .react-flow__attribution a {
+  display: inline-block;
   color: var(--ink-2);
 }
 .ontology-graph .react-flow__node-default.type {

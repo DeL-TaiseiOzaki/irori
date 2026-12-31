@@ -512,7 +512,11 @@
 }
 /* Panes meet on a hairline, which is also the handle: it takes the pointer a
    few pixels either side and turns into the focus colour when reached, edged so
-   that it is seen beside the paper too. So do the layers of a vault's panel. */
+   that it is seen beside the paper too. So do the layers of a vault's panel.
+   What a press does is the pane library's: it takes one within 10px across the line,
+   whatever is drawn here, so the reach below only shows the cursor over the same room.
+   It is not made wider: a pane's scrollbar stands against the line on one side and the
+   editor's block handle on the other. */
 .island-handle {
   position: relative;
   z-index: 5;
@@ -1757,6 +1761,11 @@ label:focus-within > .file-button {
 
 .settings-switch {
   flex: none;
+}
+/* Astryx's small switch is drawn 20px tall; what takes the press, centred on it, reaches
+   24px. */
+.astryx-switch-field input[role='switch'] {
+  height: calc(100% + var(--spacing-1));
 }
 /* A change that takes a while, such as uv's download, under its row. */
 .settings-body .settings-progress {

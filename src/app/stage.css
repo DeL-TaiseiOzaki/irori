@@ -754,6 +754,16 @@ button.save-state > i {
   cursor: row-resize;
   outline: none;
 }
+/* It takes the press over 24px of height (WCAG 2.2, 2.5.8): its own strip and the top of
+   the terminal's bar below, whose controls stay above it and keep theirs. */
+.drawer-handle::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 calc(var(--spacing-4) * -1);
+}
+.terminal-toolbar > * {
+  position: relative;
+}
 .drawer-handle::after {
   content: '';
   position: absolute;

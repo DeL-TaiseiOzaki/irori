@@ -154,6 +154,8 @@ function Diagram({ report }: { report: OntologyReport }) {
         nodesConnectable={false}
         edgesReconnectable={false}
         elementsSelectable={false}
+        // A relation's line does nothing when chosen, so it is no stop for Tab.
+        edgesFocusable={false}
         deleteKeyCode={null}
         ariaLabelConfig={{
           'controls.zoomIn.ariaLabel': t('拡大', 'Zoom in'),

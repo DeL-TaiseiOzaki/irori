@@ -353,7 +353,9 @@ body {
   .records-view summary,
   .graph-table .ontology-list > summary,
   .request-details > summary,
-  .milkdown-code-block .tools .language-button
+  .milkdown-code-block .tools .language-button,
+  .git-branch .git-branch-switch,
+  .react-flow__attribution a
 ) {
   position: relative;
 }
@@ -367,7 +369,9 @@ body {
   .records-view summary,
   .graph-table .ontology-list > summary,
   .request-details > summary,
-  .milkdown-code-block .tools .language-button
+  .milkdown-code-block .tools .language-button,
+  .git-branch .git-branch-switch,
+  .react-flow__attribution a
 )::after {
   content: '';
   position: absolute;
@@ -489,6 +493,11 @@ body {
   display: inline-block;
   width: auto;
   margin: 0;
+}
+/* Astryx's checkbox draws its own box and lays the real one over all of it: at its own
+   width only the middle of the box took a press. */
+.modal input[type='checkbox']:has(+ span > .astryx-checkbox-indicator) {
+  width: 100%;
 }
 .modal .hint {
   padding: 0;

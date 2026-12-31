@@ -17,11 +17,17 @@
   max-height: calc(var(--outline-height, 100vh) - 120px);
   overflow: hidden;
   margin: 0;
+  min-height: var(--target-min);
   padding: var(--spacing-1) var(--spacing-1-5);
   border: 1px solid transparent;
   border-radius: var(--radius-container);
   list-style: none;
   font-family: var(--font-ui);
+}
+/* Closed, the rail is the one target and opens under the pointer; a dash takes a press
+   once it is a row. */
+.outline ul:not(:hover, :focus-within) button {
+  pointer-events: none;
 }
 .outline button:not(:where(.astryx-button)) {
   display: flex;
