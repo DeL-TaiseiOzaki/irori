@@ -33,6 +33,7 @@ import { SerialQueue } from '../host/serial-queue';
 import type { DeviceIdentity } from '../host/device';
 import { t } from '../domain/i18n';
 import { clipStart } from '../domain/clip-text';
+import { accountId } from '../domain/providers';
 import { attachmentLimit, attachmentRef, type AttachmentRef } from '../domain/attachments';
 import { changedFiles, runChange, runChangeLimit } from '../domain/run-changes';
 
@@ -65,6 +66,8 @@ const nativePoint = z.object({
   device: z.uuid(),
   root: z.string().regex(/^[0-9a-f]{64}$/),
   access: z.enum(agentAccessModes),
+  /** The further account whose folder holds the session (ADR 115). */
+  account: accountId.optional(),
   handle: z.string().min(1).max(4096),
   at: z.string().min(1).max(400),
 });
@@ -234,6 +237,7 @@ const branchFrom = (point: NativePoint): NativeSession => ({
   handle: point.handle,
   access: point.access,
   root: point.root,
+  ...(point.account && { account: point.account }),
   branch: { at: point.at },
 });
 /** A copy's title: the original's, marked. */
@@ -1273,7 +1277,8 @@ export class ConversationStore {
   begin(
     id: string,
     placement: Placement,
-    run: { runId: string; eventId: string },
+    /** With the further account of the CLI the run takes on this device, none for the CLI's own. */
+    run: { runId: string; eventId: string; account?: string },
     input: StartRun,
     queuedId?: string,
     /** The message is a sub-session's report that irori gives the agent (ADR 114), not the person's. */
@@ -1325,9 +1330,14 @@ export class ConversationStore {
         await this.unmark(id);
         // The run's model and level are the conversation's own from now on, the
         // CLI's default included: the next run keeps them (ADR 059 D2).
-        const { effort: _, ...rest } = meta;
+        const { effort: _, accounts: kept, ...rest } = meta;
+        // So is its account, on this device: other devices' stay as they are (ADR 115).
+        const device = await this.device.id();
+        const { [device]: _before, ...accounts } = kept ?? {};
+        if (run.account) accounts[device] = run.account;
         return await this.writeMeta({
           ...rest,
+          ...(Object.keys(accounts).length > 0 && { accounts }),
           updatedAt: at,
           archived: false,
           ...noted(meta, messageAbout(input)),
@@ -1590,8 +1600,9 @@ export class ConversationStore {
           vaults: meta.vaults,
           ...(meta.centerId && { centerId: meta.centerId }),
           ...(meta.workspace !== undefined && { workspace: meta.workspace }),
-          // A copy keeps the access the conversation had (ADR 009).
+          // A copy keeps the access the conversation had (ADR 009), and its accounts.
           ...(meta.access && { access: meta.access }),
+          ...(meta.accounts && { accounts: meta.accounts }),
           forkedFrom: { conversationId: id, eventId: lines[end].id },
           native: point?.device === deviceId ? { [deviceId]: branchFrom(point) } : {},
         }),
@@ -1655,6 +1666,15 @@ export class ConversationStore {
     });
   }
 
+  /**
+   * The further account of the CLI the conversation last ran with on this device, if
+   * any; none too for a conversation that has not begun.
+   */
+  async account(id: string) {
+    const deviceId = await this.device.id();
+    const meta = await this.meta(id).catch(() => undefined);
+    return meta?.accounts?.[deviceId];
+  }
   /** This device's native session for the conversation, and whether other devices have one. */
   async native(id: string) {
     const deviceId = await this.device.id();

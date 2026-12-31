@@ -44,16 +44,16 @@ ${account}  *) exit 64 ;;
 esac
 `;
 /**
- * Codex's commands for its account: signed in while a file is there. Its sign-in
- * prints what a vendor's would, waits while `codex-wait` is there and fails while
- * `codex-refuse` is.
+ * Codex's commands for its account: signed in while a file is there, in the folder
+ * `CODEX_HOME` names when it names one. Its sign-in prints what a vendor's would,
+ * waits while `codex-wait` is there and fails while `codex-refuse` is.
  */
-const codexAccount = `  "login status") [ -e "$HOME/codex-account" ] ;;
+const codexAccount = `  "login status") [ -e "\${CODEX_HOME:-$HOME}/codex-account" ] ;;
   login) echo "Paste this code: secret-code-123"
     [ -e "$HOME/codex-refuse" ] && exit 7
     while [ -e "$HOME/codex-wait" ]; do sleep 0.1; done
-    touch "$HOME/codex-account" ;;
-  logout) rm -f "$HOME/codex-account" ;;
+    touch "\${CODEX_HOME:-$HOME}/codex-account" ;;
+  logout) rm -f "\${CODEX_HOME:-$HOME}/codex-account" ;;
 `;
 const installer = (name: string, body: string) => `#!/bin/sh
 set -e
@@ -242,6 +242,117 @@ try {
   await expect(button('Codex', 'ログアウト')).toBeEnabled();
   await expect(refused).toHaveCount(0);
 
+  // A further account of a CLI that takes several: added from the row's menu under a
+  // name the person gives, and shown under the CLI by that name. The Antigravity CLI
+  // has one account, and a CLI that says nothing of its account is offered none.
+  const more = (name: string) => sheet.getByRole('button', { name: `${name} の操作`, exact: true });
+  await expect(more('Claude Code')).toHaveCount(0);
+  await more('Codex').click();
+  await page.getByRole('menuitem', { name: 'アカウントを追加', exact: true }).click();
+  const naming = sheet.getByRole('textbox', { name: 'Codex: アカウントの名前' });
+  await expect(naming).toBeFocused();
+  await expect(sheet.getByRole('button', { name: '追加', exact: true })).toBeDisabled();
+  // Escape closes the field, not the settings.
+  await naming.press('Escape');
+  await expect(naming).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await more('Codex').click();
+  await page.getByRole('menuitem', { name: 'アカウントを追加', exact: true }).click();
+  await naming.fill('仕事用');
+  await naming.press('Enter');
+  const further = (name: string) =>
+    row('Codex')
+      .locator('.cli-account')
+      .filter({ has: page.getByText(name, { exact: true }) });
+  const own = row('Codex').locator('.settings-row').first().getByRole('status');
+  // Nobody is signed in to it: the CLI's own account is as it was.
+  await expect(further('仕事用').getByRole('status')).toHaveText('未ログイン');
+  await expect(own).toHaveText('使えます');
+  // No sentence explains the rows: each is its name, its state and its buttons.
+  await expect(row('Codex').locator('p:not(.settings-description)')).toHaveCount(0);
+  const its = (name: string, label: string) =>
+    sheet.getByRole('button', { name: `Codex（${name}）: ${label}`, exact: true });
+  await expect(its('仕事用', 'ログイン')).toHaveAttribute('title', 'codex login');
+  // Its sign-in is the CLI's own, in its own folder: it waits, can be given up, and
+  // leaves the CLI's own account signed in.
+  await writeFile(path.join(home, 'codex-wait'), '');
+  await its('仕事用', 'ログイン').click();
+  await expect(further('仕事用').getByRole('status')).toHaveText('ログイン中…');
+  await expect(own).toHaveText('使えます');
+  await expect(button('Codex', 'ログアウト')).toBeDisabled();
+  await page.screenshot({ path: 'test-results/irori-providers-account-signing-in.png' });
+  await page.waitForTimeout(800);
+  await its('仕事用', '中止').click();
+  await expect(further('仕事用').getByRole('status')).toHaveText('未ログイン');
+  await unlink(path.join(home, 'codex-wait'));
+  await expect(its('仕事用', 'ログイン')).toBeEnabled();
+  await page.waitForTimeout(800);
+  await its('仕事用', 'ログイン').click();
+  await expect(further('仕事用').getByRole('status')).toHaveText('使えます');
+  await expect(its('仕事用', 'ログアウト')).toBeEnabled();
+  expect(existsSync(path.join(home, 'codex-account'))).toBe(true);
+  // A second name that is the first's is refused under the rows, and stays in the field.
+  await more('Codex').click();
+  await page.getByRole('menuitem', { name: 'アカウントを追加', exact: true }).click();
+  await naming.fill('仕事用');
+  await naming.press('Enter');
+  await expect(row('Codex').getByRole('alert')).toContainText(
+    '「仕事用」という名前のアカウントはすでにあります。',
+  );
+  await expect(naming).toHaveValue('仕事用');
+  await naming.fill('個人');
+  await naming.press('Enter');
+  await expect(row('Codex').getByRole('alert')).toHaveCount(0);
+  await expect(further('個人').getByRole('status')).toHaveText('未ログイン');
+  // Named again in the place of its row.
+  await sheet.getByRole('button', { name: 'Codex（個人） の操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '名前を変更', exact: true }).click();
+  await expect(naming).toHaveValue('個人');
+  await naming.fill('検証');
+  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(further('検証')).toBeVisible();
+  await expect(further('個人')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/irori-providers-accounts.png' });
+
+  // A conversation of that CLI chooses its account in its own menu, and its button names
+  // a further one in use. A CLI with its own account alone offers no such choice.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  const panel = page.locator('.agent-panel');
+  const settings = panel.getByRole('button', { name: /^会話の設定（/ });
+  await expect(settings).toHaveAccessibleName(/アカウント: 既定/);
+  await settings.click();
+  const choice = page.getByRole('group', { name: 'アカウント', exact: true });
+  await expect(choice.getByRole('menuitemradio')).toHaveText(['既定', '仕事用', '検証']);
+  await expect(choice.getByRole('menuitemradio', { name: '既定' })).toBeChecked();
+  await choice.getByRole('menuitemradio', { name: '仕事用' }).click();
+  await expect(choice.getByRole('menuitemradio', { name: '仕事用' })).toBeChecked();
+  await page.screenshot({ path: 'test-results/irori-providers-conversation-account.png' });
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveAccessibleName(/アカウント: 仕事用/);
+  await expect(settings.locator('.composer-settings-account')).toHaveText('仕事用');
+
+  // Removed from its row's menu, with its folder: the conversation is on the CLI's own
+  // again, and the last one gone leaves no choice to offer.
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await sheet.getByRole('button', { name: 'Codex（仕事用） の操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '削除', exact: true }).click();
+  await expect(further('仕事用')).toHaveCount(0);
+  await expect(further('検証')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(settings).toHaveAccessibleName(/アカウント: 既定/);
+  await expect(settings.locator('.composer-settings-account')).toHaveCount(0);
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await sheet.getByRole('button', { name: 'Codex（検証） の操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '削除', exact: true }).click();
+  await expect(row('Codex').locator('.cli-account')).toHaveCount(0);
+  await expect(own).toHaveText('使えます');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(settings).not.toHaveAccessibleName(/アカウント/);
+  await page.getByRole('button', { name: /^設定（/ }).click();
+
   // An update that leaves another version says so, and shows it.
   await button('Claude Code', '更新').click();
   await expect(button('Claude Code', '更新中…')).toBeDisabled();
@@ -358,7 +469,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Providers UI passed: three CLIs not found, installed by stand-in installers, a failed installer shown after another part was on show and tried again, a sign-in given up, one that signs in, a sign-out and a sign-in that fails with none of the CLI output, a sign-out made elsewhere shown on opening, an update that changes the version and one that does not, a CLI that does not start offered its update, closing the window during an installer asking first, a failure after the settings closed said by the window and then by its row, the column offering the CLI at once. Nothing real installed; no model inference.',
+    'Providers UI passed: three CLIs not found, installed by stand-in installers, a failed installer shown after another part was on show and tried again, a sign-in given up, one that signs in, a sign-out and a sign-in that fails with none of the CLI output, a sign-out made elsewhere shown on opening, a further account added under a name, signed in to apart from the first, named again, chosen in the menu of a conversation and removed, an update that changes the version and one that does not, a CLI that does not start offered its update, closing the window during an installer asking first, a failure after the settings closed said by the window and then by its row, the column offering the CLI at once. Nothing real installed; no model inference.',
   );
 } finally {
   await app.close();

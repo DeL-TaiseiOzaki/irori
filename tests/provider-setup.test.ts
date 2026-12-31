@@ -6,6 +6,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
@@ -28,9 +29,12 @@ import { hostArguments } from '../src/domain/host-requests';
 import {
   accountCommandLine,
   accountCommands,
+  accountFolderVariables,
+  takesAccounts,
   updateOutcome,
   type Provider,
 } from '../src/domain/providers';
+import { CliAccounts } from '../src/host/cli-accounts';
 import { agentIds, type AgentId, type AgentInfo } from '../src/domain/types';
 import {
   inSystemFolder,
@@ -953,13 +957,17 @@ test('a CLI slow to start right after its update is asked once more', posix, asy
  * it runs itself once more under itself, as an npm launcher runs its program; with
  * `browser` it leaves a program of another name running, as a browser opened for the
  * person; with `polite` it ends well when it is asked to stop, and with `stubborn` it
- * does not end for the asking.
+ * does not end for the asking. One that takes several accounts keeps each in the folder
+ * its vendor's variable names, which must be there, and notes where it signed out.
  */
 const withAccount = (id: AgentId) => {
   const name = agentCommand(id);
   const { signIn, signOut, status } = accountCommands[id];
+  const folder = takesAccounts(id) ? `$${accountFolderVariables[id]}` : '';
   return `#!/bin/sh
 account="$HOME/${name}.account"
+folder="${folder}"
+if [ -n "$folder" ]; then [ -d "$folder" ] || exit 9; account="$folder/account"; fi
 case "$*" in
   --version) echo 1.0.0 ;;
   "${status.join(' ')}") echo x >> "$HOME/${name}.asked"; echo "someone@example.test"
@@ -979,7 +987,9 @@ case "$*" in
     while [ -e "$HOME/wait" ]; do sleep 0.05; done
     if [ -e "$HOME/${name}.eof" ]; then echo closed; else echo open; fi > "$HOME/${name}.input"
     [ -e "$HOME/forget" ] || touch "$account" ;;
-  "${signOut.join(' ')}") rm -f "$account" ;;
+  "${signOut.join(' ')}") echo "$folder" >> "$HOME/${name}.signedout"
+    [ -e "$HOME/${name}.keeps" ] && exit 5
+    rm -f "$account" ;;
   *) exit 64 ;;
 esac
 `;
@@ -1284,6 +1294,104 @@ test(
     running = false;
     assert.equal(one(await setup.signOut('claude'), 'claude').signedIn, false);
     assert.equal(existsSync(path.join(home, 'claude.account')), false);
+  },
+);
+
+test(
+  'a further account is signed in to and out of in its own folder, apart from the CLI’s own',
+  posix,
+  async (t) => {
+    const { base, home, env, agents } = await accounts(t);
+    const store = new CliAccounts(path.join(base, 'data'));
+    const told: Provider[][] = [];
+    const using = new Set<string>();
+    const setup = new ProviderSetup({
+      agents,
+      env,
+      accounts: store,
+      changed: (list) => told.push(list),
+      running: (id, account) => using.has(`${id}:${account ?? ''}`),
+    });
+    // A CLI with its own account alone says nothing of further ones.
+    assert.equal('accounts' in one(await setup.list(), 'codex'), false);
+    assert.deepEqual(await setup.accountNames(), {});
+    const added = one(await setup.addAccount('codex', 'Work'), 'codex');
+    const work = added.accounts![0].id;
+    const folder = store.folder(work);
+    // Named by the person, and asked its status in its own folder: nobody is signed in there.
+    assert.deepEqual(added.accounts, [{ id: work, name: 'Work', signedIn: false }]);
+    assert.equal('accounts' in one(await setup.list(), 'claude'), false);
+    assert.deepEqual(await setup.accountNames(), { codex: [{ id: work, name: 'Work' }] });
+    await until(() => !!told.at(-1) && !!one(told.at(-1)!, 'codex').accounts);
+
+    // The CLI's own sign-in leaves the further account as it was.
+    const own = one(await setup.signIn('codex'), 'codex');
+    assert.equal(own.signedIn, true);
+    assert.equal(own.accounts![0].signedIn, false);
+    assert.equal(existsSync(path.join(home, 'codex.account')), true);
+    assert.equal(existsSync(path.join(folder, 'account')), false);
+
+    // The further one's is the CLI's own sign-in, started with its folder named.
+    await rm(path.join(home, 'codex.pid'));
+    await writeFile(path.join(home, 'wait'), '');
+    const signing = setup.signIn('codex', work);
+    const during = one(await setup.list(), 'codex');
+    assert.equal(during.task, 'signIn');
+    assert.equal(during.taskAccount, work);
+    // One thing at a time for a CLI, whichever of its accounts it is about.
+    await assert.rejects(setup.signOut('codex'), /作業中|being worked on/);
+    await until(() => existsSync(path.join(home, 'codex.pid')));
+    await rm(path.join(home, 'wait'));
+    const signed = one(await signing, 'codex');
+    assert.equal(signed.signedIn, true);
+    assert.deepEqual(signed.accounts, [{ id: work, name: 'Work', signedIn: true }]);
+    assert.equal('taskAccount' in signed, false);
+    assert.equal(existsSync(path.join(folder, 'account')), true);
+    // irori wrote nothing of its own beside what the CLI keeps there.
+    assert.deepEqual(await readdir(folder), ['account']);
+
+    // Signing out of one leaves the other, and waits for a run with that account alone.
+    using.add(`codex:${work}`);
+    await assert.rejects(setup.signOut('codex', work), /実行中|is running/);
+    const out = one(await setup.signOut('codex'), 'codex');
+    assert.equal(out.signedIn, false);
+    assert.equal(out.accounts![0].signedIn, true);
+    await assert.rejects(setup.removeAccount('codex', work), /実行中|is running/);
+    assert.equal(existsSync(folder), true);
+    using.clear();
+
+    // A name is the person's to change; irori reads none from the CLI.
+    assert.deepEqual(one(await setup.renameAccount('codex', work, '仕事'), 'codex').accounts, [
+      { id: work, name: '仕事', signedIn: true },
+    ]);
+    assert.doesNotMatch(JSON.stringify(told), /example\.test|secret-code/);
+
+    // Removed: the CLI signs it out where it can, and the folder goes with what it kept.
+    const removed = one(await setup.removeAccount('codex', work), 'codex');
+    assert.equal('accounts' in removed, false);
+    assert.equal(existsSync(folder), false);
+    assert.deepEqual(
+      (await readFile(path.join(home, 'codex.signedout'), 'utf8')).split('\n').slice(0, -1),
+      ['', folder],
+    );
+    await assert.rejects(setup.signIn('codex', work), /もうありません|no longer/);
+    await assert.rejects(setup.signOut('codex', work), /もうありません|no longer/);
+    // The Antigravity CLI has one account.
+    await assert.rejects(setup.addAccount('antigravity', 'Work'), /1 つ|one account/);
+    // An account goes with its folder though its CLI would not sign it out, or is gone.
+    const kept = one(await setup.addAccount('claude', 'Kept'), 'claude').accounts![0].id;
+    await writeFile(path.join(home, 'claude.keeps'), '');
+    assert.equal('accounts' in one(await setup.removeAccount('claude', kept), 'claude'), false);
+    assert.equal(existsSync(store.folder(kept)), false);
+    const lone = one(await setup.addAccount('claude', 'Lone'), 'claude').accounts![0].id;
+    await rm(path.join(home, '.local', 'bin', 'claude'));
+    assert.equal('accounts' in one(await setup.removeAccount('claude', lone), 'claude'), false);
+    assert.equal(existsSync(store.folder(lone)), false);
+    // A device that keeps none, as a vault's SSH host, adds none.
+    await assert.rejects(
+      new ProviderSetup({ agents, env }).addAccount('codex', 'Work'),
+      /追加できません|cannot be added/,
+    );
   },
 );
 

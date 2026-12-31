@@ -8,6 +8,7 @@ import {
 } from '@astryxdesign/core/DropdownMenu';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import type { AgentAccess, AgentId, AgentModels } from '../domain/types';
+import type { ProviderAccount } from '../domain/providers';
 import { agentAccessLabel, agentAccessOptions, agentAccessParts } from '../domain/agent-access';
 import { agentModel } from '../domain/conversation';
 import { effortChoices, keptEffort } from '../domain/agent-effort';
@@ -19,10 +20,11 @@ const host = window.irori;
 // The list each CLI last gave this window, shown while the host is asked again. The host
 // keeps each list per CLI version, so asking is cheap and a CLI updated while irori runs
 // gives its new list (#999).
-const known = new Map<AgentId, AgentModels>();
-async function readModels(agent: AgentId) {
-  const value = await host.agentModels(agent);
-  if (!value.error) known.set(agent, value);
+// A further account of the CLI has a list of its own (ADR 115).
+const known = new Map<string, AgentModels>();
+async function readModels(agent: AgentId, account: string) {
+  const value = await (account ? host.agentModels(agent, account) : host.agentModels(agent));
+  if (!value.error) known.set(`${agent}\n${account}`, value);
   return value;
 }
 
@@ -30,13 +32,19 @@ async function readModels(agent: AgentId) {
  * The list `agent`'s CLI offers, asked of the host again on each `refresh`: what this
  * window last read meanwhile, and undefined while nothing has been read.
  */
-export function useModels(agent: AgentId, wanted: boolean, refresh = 0): AgentModels | undefined {
-  const { data, error } = useResource(() => readModels(agent), [agent], {
+export function useModels(
+  agent: AgentId,
+  wanted: boolean,
+  refresh = 0,
+  /** A further account of the CLI by its id; '' for the CLI's own. */
+  account = '',
+): AgentModels | undefined {
+  const { data, error } = useResource(() => readModels(agent, account), [agent, account], {
     enabled: wanted,
     refresh,
   });
   if (error) return { models: [], custom: true, error };
-  return data ?? (wanted ? known.get(agent) : undefined);
+  return data ?? (wanted ? known.get(`${agent}\n${account}`) : undefined);
 }
 
 /** A name typed in where the CLI lists none; Escape keeps the earlier choice. */
@@ -104,7 +112,9 @@ function TypedPill({
  * typed in; left out for a CLI that takes none), and how far it may act without
  * asking. The button names the model and level in use, and says so when the
  * conversation is in full access (ADR 053). The settings can leave either part
- * out (ADR 059).
+ * out (ADR 059). Where the CLI has further accounts on this device, the menu also
+ * chooses the one the conversation runs with, and the button names a further one
+ * in use (ADR 115).
  */
 export function RunSettings({
   agent,
@@ -116,9 +126,12 @@ export function RunSettings({
   accessOptions,
   accessDisabled,
   accessNote,
+  accounts = [],
+  account = '',
   onModel,
   onEffort,
   onAccess,
+  onAccount,
 }: {
   agent: AgentId;
   /** '' for the CLI's default model. */
@@ -135,15 +148,23 @@ export function RunSettings({
   accessDisabled?: boolean;
   /** Why not, under the choices. */
   accessNote?: string;
+  /** The CLI's further accounts on this device; with none the menu offers no account. */
+  accounts?: Pick<ProviderAccount, 'id' | 'name'>[];
+  /** The further account the conversation runs with; '' for the CLI's own. */
+  account?: string;
   onModel: (model: string, effort: string) => void;
   /** A model accompanies an explicit choice. Dropping an obsolete level
    * from an older conversation must not overwrite the most recent choice. */
   onEffort: (effort: string, model?: string) => void;
   onAccess: (access: AgentAccess) => void;
+  /** A further account by its id, '' for the CLI's own. */
+  onAccount?: (account: string) => void;
 }) {
   // Each opening of the menu asks for the list again.
   const [opened, setOpened] = useState(0);
-  const list = useModels(agent, show.model, opened);
+  // One this device no longer has is the CLI's own, as the host takes it.
+  const further = accounts.find((entry) => entry.id === account);
+  const list = useModels(agent, show.model, opened, further?.id);
   const [typing, setTyping] = useState<'model'>();
   useEffect(() => setTyping(undefined), [agent]);
   const button = useRef<HTMLButtonElement>(null);
@@ -170,7 +191,8 @@ export function RunSettings({
   useEffect(() => {
     if (kept !== effort) onEffort(kept);
   }, [kept, effort, onEffort]);
-  if (!show.model && !show.access) return null;
+  const offered = accounts.length > 0 && !!onAccount;
+  if (!show.model && !show.access && !offered) return null;
   // The name being typed takes the button's place. The menu stays mounted beside it:
   // taking it away as it closes would move the focus off the field just shown.
   const typed =
@@ -198,6 +220,8 @@ export function RunSettings({
     ? (chosen?.label ?? model)
     : (own?.label ?? t('既定のモデル', 'Default model'));
   const said = [
+    offered &&
+      t(`アカウント: ${further?.name ?? '既定'}`, `account: ${further?.name ?? 'default'}`),
     show.model &&
       t(
         `モデル: ${model ? modelName : 'CLI の既定'}`,
@@ -236,7 +260,11 @@ export function RunSettings({
             className={`composer-settings ${full ? 'full' : ''}`}
             hidden={!!typed}
             aria-label={label}
-            title={t('モデル・思考量・アクセス', 'Model, effort and access')}
+            title={
+              offered
+                ? t('アカウント・モデル・思考量・アクセス', 'Account, model, effort and access')
+                : t('モデル・思考量・アクセス', 'Model, effort and access')
+            }
           >
             {full && (
               <span className="composer-settings-access">
@@ -244,6 +272,7 @@ export function RunSettings({
                 {t('フルアクセス', 'Full access')}
               </span>
             )}
+            {further && <span className="composer-settings-account">{further.name}</span>}
             {show.model ? (
               <span className="composer-settings-model">
                 <span>{modelName}</span>
@@ -262,6 +291,27 @@ export function RunSettings({
         )}
         footer={show.access && accessNote ? <p className="menu-note">{accessNote}</p> : undefined}
       >
+        {offered && (
+          <DropdownMenuGroup title={t('アカウント', 'Account')}>
+            <DropdownMenuRadioGroup
+              label={t('アカウントの選択', 'Account choice')}
+              value={further?.id ?? ''}
+              hasCloseOnSelect={false}
+              onChange={onAccount}
+            >
+              <DropdownMenuRadioItem value="" label={t('既定', 'Default')} isDisabled={disabled} />
+              {accounts.map((entry) => (
+                <DropdownMenuRadioItem
+                  key={entry.id}
+                  value={entry.id}
+                  aria-label={entry.name}
+                  label={entry.name}
+                  isDisabled={disabled}
+                />
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
+        )}
         {show.model && (
           <DropdownMenuGroup title={t('モデル', 'Model')}>
             <DropdownMenuRadioGroup

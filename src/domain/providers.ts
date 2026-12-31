@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { AgentId } from './types';
 
 /** What irori does to a CLI when the person asks in the settings (ADR 115). */
@@ -25,6 +26,61 @@ export interface Provider {
   signedIn?: boolean;
   /** In progress since the button was pressed, in whichever window. */
   task?: ProviderTask;
+  /** The further account `task` is about; absent when it is about the CLI's own. */
+  taskAccount?: string;
+  /** The further accounts the person added, for a CLI that takes several. */
+  accounts?: ProviderAccount[];
+}
+
+/**
+ * The CLIs that take several accounts side by side, each with the variable that
+ * names a configuration folder to it, as its vendor documents (ADR 115). A further
+ * account is such a folder in irori's data; the first is the CLI's own folder, the
+ * one a terminal uses. The Antigravity CLI has one account.
+ */
+export const accountFolderVariables = {
+  claude: 'CLAUDE_CONFIG_DIR',
+  codex: 'CODEX_HOME',
+} as const satisfies Partial<Record<AgentId, string>>;
+export type AccountAgent = keyof typeof accountFolderVariables;
+export const takesAccounts = (id: AgentId): id is AccountAgent => id in accountFolderVariables;
+/** How many further accounts one CLI may have on a device. */
+export const accountLimit = 8;
+/** The name the person gives an account: one line of their own words. */
+export const accountName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  // eslint-disable-next-line no-control-regex
+  .regex(/^[^\u0000-\u001f\u007f]+$/);
+/** irori's own name for an account's folder; never shown. */
+export const accountId = z.uuid();
+/** Names the CLI's own account where a further one could be named: the folder a terminal uses. */
+export const ownAccount = 'own';
+/**
+ * The account an instruction is sent with: a further one, or the CLI's own. An
+ * instruction that names none keeps the one its conversation last ran with.
+ */
+export const accountChoice = z.union([accountId, z.literal(ownAccount)]);
+/** The further accounts of each CLI by the names the person gave them. */
+export type AccountNames = Partial<Record<AgentId, Pick<ProviderAccount, 'id' | 'name'>[]>>;
+/** The names in a list of the CLIs as the settings keep it. */
+export const accountNamesOf = (list: Provider[]): AccountNames =>
+  Object.fromEntries(
+    list.flatMap((cli) =>
+      cli.accounts?.length
+        ? [[cli.id, cli.accounts.map(({ id, name }) => ({ id, name }))] as const]
+        : [],
+    ),
+  );
+/** A further account of a CLI on this device, as the settings keep it. */
+export interface ProviderAccount {
+  id: string;
+  /** The name the person gave it. irori knows nothing else of the account. */
+  name: string;
+  /** As for the CLI's own account: its answer when asked its status under this folder. */
+  signedIn?: boolean;
 }
 
 /**

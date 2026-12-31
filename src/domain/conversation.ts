@@ -3,6 +3,7 @@ import { sourceRef } from './knowledge';
 import { skillName } from './skills';
 import { t } from './i18n';
 import { attachmentLimit, attachmentRef } from './attachments';
+import { accountChoice, accountId } from './providers';
 import {
   agentIds,
   agentAccessModes,
@@ -38,6 +39,11 @@ export const messageInput = z.object({
   model: agentModel.optional(),
   /** How much the CLI thinks; its own default when absent. */
   effort: agentEffort.optional(),
+  /**
+   * The account of the CLI the instruction runs with (ADR 115): a further one of
+   * this device, or the CLI's own. The one the conversation last ran with here when absent.
+   */
+  account: accountChoice.optional(),
   sources: z.array(sourceRef).max(20).optional(),
   skill: skillName.optional(),
   /** Tell the agent which lines of the note the person wrote or revised. */
@@ -104,6 +110,11 @@ export const conversationMeta = z.looseObject({
   effort: agentEffort.optional(),
   /** The access its last run used; the next one keeps it unless the person changes it. */
   access: z.enum(agentAccessModes).optional(),
+  /**
+   * The further account of the CLI its last run used, per device: accounts are a
+   * device's own (ADR 115). A device with no entry last ran it with the CLI's own.
+   */
+  accounts: z.record(z.uuid(), accountId).optional(),
   title: z.string().min(1).max(200),
   /** What its last run was asked, cut short: the board's second line after a restart. */
   request: z.string().max(400).optional(),
@@ -139,6 +150,8 @@ export const conversationMeta = z.looseObject({
       handle: z.string().min(1).max(4096),
       access: z.enum(agentAccessModes),
       root: z.string().regex(/^[0-9a-f]{64}$/),
+      /** The further account whose folder holds the session; the CLI's own when absent (ADR 115). */
+      account: accountId.optional(),
       /** The digest of the shared Schema the session last heard in full (ADR 027). */
       shared: z
         .string()
@@ -271,6 +284,8 @@ export interface Conversation {
    * native session's); absent before its first run.
    */
   access?: AgentAccess;
+  /** The further account its last run used on this device; absent for the CLI's own (ADR 115). */
+  account?: string;
 }
 
 /** Whether an instruction waits that the person was not shown where they act. */

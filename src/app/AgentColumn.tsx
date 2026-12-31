@@ -45,6 +45,8 @@ import {
   type SubSession,
 } from '../domain/conversation';
 import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../domain/agent-access';
+import { ownAccount } from '../domain/providers';
+import { chooseAccount, useAccountChoice, useCliAccounts } from './cli-accounts';
 import { conversationRun } from '../domain/agent-effort';
 import { retirementNotice, type SkillProblem, type SkillSummary } from '../domain/skills';
 import { htmlPreviewPattern } from '../domain/viewers';
@@ -365,6 +367,17 @@ export function AgentColumn({
   const change = (of: string, update: ReadingChange) =>
     setReading((all) => changeReading(all, of, update));
   const { events, queued, omitted, access: savedAccess, run: savedRun } = reading;
+  // The account is the conversation's own too (ADR 115): the one chosen here, else the
+  // one its last run took on this device, which the host keeps for a send that names none.
+  const accounts = useCliAccounts(agent);
+  const accountKey = target?.id ?? of;
+  const accountChoice = useAccountChoice(accountKey);
+  const account =
+    accountChoice === undefined
+      ? (reading.account ?? '')
+      : accountChoice === ownAccount
+        ? ''
+        : accountChoice;
   // Every send keeps the conversation's own access, unless the person changes it;
   // the irori agent's is always full access (ADR 050 decision 2, amended).
   const access = conversationAccess(agent, accessChoice, savedAccess, preferredAccess, irori);
@@ -709,6 +722,7 @@ export function AgentColumn({
           omitted: { earlier: value.earlier + dropped, damaged: value.damaged },
           queued: value.queued,
           access: value.access,
+          account: value.account,
           run: value.summary ?? null,
           // Work queued behind the conversation's run goes on when it ends; a queue left
           // without one (after a failure or a restart) waits for the person to resume it.
@@ -802,6 +816,7 @@ export function AgentColumn({
       access,
       model,
       effort,
+      ...(accountChoice !== undefined && { account: accountChoice }),
       prompt: message,
       ...(attachments.refs.length && { attachments: attachments.refs }),
     };
@@ -1707,9 +1722,12 @@ export function AgentColumn({
                       )
                     : undefined
                 }
+                accounts={accounts}
+                account={account}
                 onModel={onModel}
                 onEffort={onEffort}
                 onAccess={onAccess}
+                onAccount={(next) => chooseAccount(accountKey, next)}
               />
               {/* A session stops with its sub-sessions, also after its own turn has ended (ADR 114). */}
               {(shownRunning || (subSessionsAtWork && !!target)) && (
