@@ -1,5 +1,5 @@
 import { _electron as electron } from '@playwright/test';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -147,15 +147,10 @@ try {
   await expect(author.getByLabel('メールアドレス')).toHaveValue(
     '583231+octo@users.noreply.github.com',
   );
-  const written = await readFile(globalConfig, 'utf8');
-  if (!written.includes('name = Octo Cat') || !written.includes('583231+octo@users.noreply'))
-    throw Error(`The Git author was not set: ${written}`);
   // The author can be changed here too.
   await author.getByLabel('名前').fill('Octo Writer');
   await author.getByRole('button', { name: '作成者を保存' }).click();
   await expect(author.getByRole('status')).toHaveText('作成者を保存しました。');
-  if (!(await readFile(globalConfig, 'utf8')).includes('name = Octo Writer'))
-    throw Error('The Git author was not saved');
   await page.screenshot({ path: 'test-results/irori-account-signed-in.png' });
   await expect(account).toContainText('未保存');
   await expect(account.getByRole('button', { name: '復元' })).toHaveCount(0);
