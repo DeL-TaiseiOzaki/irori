@@ -47,8 +47,12 @@ const listing = (command: string, args: string[]) =>
   });
 
 /** Codex's app server in `cwd`, asked by `read` and closed after it; nothing runs. */
-export async function askCodex<T>(cwd: string, read: (rpc: Rpc) => Promise<T>): Promise<T> {
-  const child = codexServer(cwd);
+export async function askCodex<T>(
+  cwd: string,
+  read: (rpc: Rpc) => Promise<T>,
+  env?: NodeJS.ProcessEnv,
+): Promise<T> {
+  const child = codexServer(cwd, env);
   const rpc = new Rpc(child, (message) => {
     // Nothing runs, so nothing may be asked; refuse rather than approve.
     if (message.id !== undefined && message.method) refuseCodex(rpc, message, 'Not supported');
@@ -63,35 +67,39 @@ export async function askCodex<T>(cwd: string, read: (rpc: Rpc) => Promise<T>): 
 }
 
 /** Codex's `model/list` through its app server, following each page; hidden models are left out. */
-function codexModels(): Promise<AgentModel[]> {
-  return askCodex(homedir(), async (rpc) => {
-    const models: AgentModel[] = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < 20; page++) {
-      const result = await rpc.request('model/list', cursor ? { cursor } : {});
-      for (const model of result?.data ?? []) {
-        const id = model?.model ?? model?.id;
-        if (model?.hidden || typeof id !== 'string' || !valid(id)) continue;
-        const efforts = Array.isArray(model.supportedReasoningEfforts)
-          ? levels(model.supportedReasoningEfforts.map((option: any) => option?.reasoningEffort))
-          : [];
-        models.push({
-          id,
-          label:
-            typeof model.displayName === 'string' && model.displayName ? model.displayName : id,
-          ...(model.isDefault === true && { default: true }),
-          // A model listing none takes none.
-          efforts,
-          ...(efforts.includes(model.defaultReasoningEffort) && {
-            defaultEffort: model.defaultReasoningEffort,
-          }),
-        });
+function codexModels(env?: NodeJS.ProcessEnv): Promise<AgentModel[]> {
+  return askCodex(
+    homedir(),
+    async (rpc) => {
+      const models: AgentModel[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 20; page++) {
+        const result = await rpc.request('model/list', cursor ? { cursor } : {});
+        for (const model of result?.data ?? []) {
+          const id = model?.model ?? model?.id;
+          if (model?.hidden || typeof id !== 'string' || !valid(id)) continue;
+          const efforts = Array.isArray(model.supportedReasoningEfforts)
+            ? levels(model.supportedReasoningEfforts.map((option: any) => option?.reasoningEffort))
+            : [];
+          models.push({
+            id,
+            label:
+              typeof model.displayName === 'string' && model.displayName ? model.displayName : id,
+            ...(model.isDefault === true && { default: true }),
+            // A model listing none takes none.
+            efforts,
+            ...(efforts.includes(model.defaultReasoningEffort) && {
+              defaultEffort: model.defaultReasoningEffort,
+            }),
+          });
+        }
+        cursor = typeof result?.nextCursor === 'string' ? result.nextCursor : undefined;
+        if (!cursor) break;
       }
-      cursor = typeof result?.nextCursor === 'string' ? result.nextCursor : undefined;
-      if (!cursor) break;
-    }
-    return models;
-  });
+      return models;
+    },
+    env,
+  );
 }
 
 /** Claude Code's aliases, when the installed CLI cannot be asked. */
@@ -108,6 +116,7 @@ export async function askClaude<T>(
   cwd: string,
   settingSources: SettingSource[],
   read: (session: Query) => Promise<T>,
+  env = agentEnv(),
 ): Promise<T> {
   const { query } = await import('@anthropic-ai/claude-agent-sdk');
   let release!: () => void;
@@ -124,7 +133,7 @@ export async function askClaude<T>(
     options: {
       cwd,
       pathToClaudeCodeExecutable: 'claude',
-      env: agentEnv(),
+      env,
       settingSources,
       abortController: abort,
       spawnClaudeCodeProcess: (options) =>
@@ -163,8 +172,8 @@ export async function askClaude<T>(
 }
 
 /** Claude Code's `supportedModels()`, each with the effort levels it takes. */
-async function claudeModels(): Promise<AgentModels> {
-  const list = await askClaude(homedir(), ['user'], (session) => session.supportedModels());
+async function claudeModels(env?: NodeJS.ProcessEnv): Promise<AgentModels> {
+  const list = await askClaude(homedir(), ['user'], (session) => session.supportedModels(), env);
   const effortsOf = (model: (typeof list)[number]) =>
     model.supportsEffort ? levels(model.supportedEffortLevels ?? []) : [];
   // Its "default" row is the CLI's default, offered separately; the row it resolves to is marked.
@@ -191,42 +200,67 @@ function levelsOf(agent: AgentId): Pick<AgentModels, 'efforts'> {
   return {}; // Codex lists them per model; the Antigravity CLI takes none.
 }
 
-async function list(agent: AgentId): Promise<AgentModel[] | AgentModels> {
-  if (agent === 'codex') return codexModels();
-  if (agent === 'claude') return claudeModels();
+async function list(agent: AgentId, env?: NodeJS.ProcessEnv): Promise<AgentModel[] | AgentModels> {
+  if (agent === 'codex') return codexModels(env);
+  if (agent === 'claude') return claudeModels(env);
   return parseAntigravityModels(await listing('agy', ['models']));
 }
 
-/** The models each installed CLI offers, read once per CLI version. */
+/** A further account of a CLI: irori's id for it, and what names its folder to the CLI. */
+export interface ModelAccount {
+  id: string;
+  env: Record<string, string>;
+}
+
+/**
+ * The models each installed CLI offers, read once per CLI version and account: what
+ * an account may use is its vendor's to say, so a further account has its own list
+ * (ADR 115).
+ */
 export class ModelCatalog {
   private lists = new Map<string, Promise<AgentModel[] | AgentModels>>();
-  private last = new Map<AgentId, AgentModels>();
+  private last = new Map<string, AgentModels>();
   constructor(private read = list) {}
   /** The list last read for `agent` without a failure, if any, without asking the CLI. */
-  known(agent: AgentId) {
-    return this.last.get(agent);
+  known(agent: AgentId, account?: string) {
+    return this.last.get(`${agent}\n${account ?? ''}`);
   }
-  async models(agent: AgentId): Promise<AgentModels> {
+  /**
+   * The list of an account is read again when next asked for, and is not known
+   * meanwhile: signing in to it or out of it may change what its vendor offers it.
+   */
+  forget(agent: AgentId, account?: string) {
+    for (const key of this.lists.keys()) {
+      const [cli, , of] = key.split('\n');
+      if (cli === agent && of === (account ?? '')) this.lists.delete(key);
+    }
+    this.last.delete(`${agent}\n${account ?? ''}`);
+  }
+  async models(agent: AgentId, account?: ModelAccount): Promise<AgentModels> {
     let installed: string;
     try {
       installed = await version(agentCommand(agent));
     } catch (error) {
       return { models: [], custom: true, ...levelsOf(agent), error: String(error) };
     }
-    const key = `${agent}\n${installed}`;
+    const key = `${agent}\n${installed}\n${account?.id ?? ''}`;
     let pending = this.lists.get(key);
     if (!pending) {
-      pending = this.read(agent);
+      pending = this.read(agent, account && { ...agentEnv(), ...account.env });
       this.lists.set(key, pending);
       // A failed read is tried again next time.
-      pending.catch(() => this.lists.delete(key));
+      const asked = pending;
+      pending.catch(() => {
+        if (this.lists.get(key) === asked) this.lists.delete(key);
+      });
     }
     try {
       const read = await pending;
       const models = Array.isArray(read)
         ? { models: read, custom: !read.length, ...levelsOf(agent) }
         : read;
-      this.last.set(agent, models);
+      // A list forgotten while it was read is not the one to know.
+      if (this.lists.get(key) === pending) this.last.set(`${agent}\n${account?.id ?? ''}`, models);
       return models;
     } catch (error) {
       return {

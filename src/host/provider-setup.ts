@@ -20,10 +20,12 @@ import { t } from '../domain/i18n';
 import {
   accountCommandLine,
   accountCommands,
+  type AccountNames,
   type Provider,
   type ProviderTask,
 } from '../domain/providers';
 import { agentIds, agentNames, type AgentId, type AgentInfo } from '../domain/types';
+import type { CliAccounts } from './cli-accounts';
 
 /** A sign-in in progress: its process, whether it was stopped, and the stopping under way. */
 interface SignIn {
@@ -138,9 +140,19 @@ export interface ProviderSetupOptions {
   signInTimeout?: number;
   /** How long a CLI may take to say whether an account is signed in. */
   statusTimeout?: number;
-  /** Whether a conversation or a routine is using the CLI now. */
-  running?: (id: AgentId) => boolean;
+  /** Whether a conversation or a routine is using the CLI now, under that account. */
+  running?: (id: AgentId, account?: string) => boolean;
+  /** The further accounts of the CLIs on this device; without them each CLI has its own alone. */
+  accounts?: CliAccounts;
+  /**
+   * An account was signed in to, signed out of or removed: what was read of the CLI
+   * for it, as the models it offers, is read again.
+   */
+  accountChanged?: (id: AgentId, account?: string) => void;
 }
+
+/** An account of a CLI as a key: the CLI's own under its name, a further one under both. */
+const accountKey = (id: AgentId, account?: string) => (account ? `${id}\n${account}` : id);
 
 /** How a found CLI is updated: the program to run and its arguments. */
 export interface UpdatePlan {
@@ -291,9 +303,16 @@ export function lastWords(text: string, home = homedir()) {
  */
 export class ProviderSetup {
   private tasks = new Map<AgentId, ProviderTask>();
-  /** Whether each CLI said an account is signed in, by the file that was asked. */
-  private accounts = new Map<
-    AgentId,
+  /** The further account a CLI's task is about. */
+  private taskAccounts = new Map<AgentId, string>();
+  /** The accounts being signed out of or removed: no run starts with one meanwhile. */
+  private held = new Set<string>();
+  /**
+   * Whether each CLI said an account is signed in, by the file that was asked: its
+   * own account under the CLI's name, a further one under the CLI's and its own.
+   */
+  private answers = new Map<
+    string,
     { file: string; at: number; value: Promise<boolean | undefined> }
   >();
   /** The lists asked for to tell the windows, and the latest of them told. */
@@ -323,24 +342,35 @@ export class ProviderSetup {
   async list(fresh = false): Promise<Provider[]> {
     const env = this.env();
     const infos = await this.options.agents();
-    if (fresh) this.accounts.clear();
+    if (fresh) this.answers.clear();
     // Looked for after the CLIs answered: one that answered is there to be found.
     const rows = await Promise.all(
       infos.map(async (info) => {
         const file = onSearchPath(agentCommand(info.id), env, this.platform);
         const available = info.available && !!file;
+        const { further, unread } = await this.further(info.id);
         // A CLI that is being installed, updated or signed in to is not asked meanwhile.
-        const signedIn =
-          available && !this.tasks.has(info.id)
-            ? await this.signedIn(info.id, file, env)
-            : undefined;
-        return { info, file, available, signedIn };
+        const asked = available && !this.tasks.has(info.id);
+        const [signedIn, ...others] = await Promise.all(
+          [undefined, ...further].map(async (account) =>
+            asked
+              ? this.signedIn(
+                  info.id,
+                  file,
+                  account ? await this.under(info.id, account.id, env) : env,
+                  account?.id,
+                )
+              : undefined,
+          ),
+        );
+        return { info, file, available, signedIn, further, unread, others };
       }),
     );
     // What goes on is read once every CLI has answered: a list says a task only while
     // it goes on, and is never older in that than one made before it.
-    return rows.map(({ info, file, available, signedIn }) => {
+    return rows.map(({ info, file, available, signedIn, further, unread, others }) => {
       const task = this.tasks.get(info.id);
+      const taskAccount = task && this.taskAccounts.get(info.id);
       const command = this.command(info.id, file);
       return {
         id: info.id,
@@ -351,8 +381,63 @@ export class ProviderSetup {
         ...(command && { command }),
         ...(signedIn !== undefined && !task && { signedIn }),
         ...(task && { task }),
+        ...(taskAccount && { taskAccount }),
+        ...(further.length > 0 && {
+          accounts: further.map(({ id, name }, index) => ({
+            id,
+            name,
+            ...(others[index] !== undefined && !task && { signedIn: others[index] }),
+          })),
+        }),
+        ...(unread && { accountsUnread: true as const }),
       };
     });
+  }
+
+  /**
+   * The further accounts of a CLI. A list that cannot be read shows none and says so
+   * (`unread`), and the CLIs are kept as before; adding or changing an account says why
+   * it cannot.
+   */
+  private async further(id: AgentId) {
+    try {
+      return { further: (await this.options.accounts?.of(id)) ?? [] };
+    } catch {
+      return { further: [], unread: true as const };
+    }
+  }
+  /**
+   * Whether an account is being signed out of or removed: a run that would start with
+   * it waits, so none finds its sign-in or its folder gone under it.
+   */
+  holds(id: AgentId, account?: string) {
+    return this.held.has(accountKey(id, account));
+  }
+  /**
+   * Holds an account for a sign-out or a removal, unless a run uses it. Asked and held
+   * in one step: a run that starts after it finds the account held.
+   */
+  private hold(id: AgentId, account: string | undefined, refusal: string) {
+    if (this.options.running?.(id, account)) throw Error(refusal);
+    const key = accountKey(id, account);
+    this.held.add(key);
+    return () => {
+      this.held.delete(key);
+      this.forget(id);
+      this.options.accountChanged?.(id, account);
+    };
+  }
+  /** The environment a CLI uses a further account in: irori's, with the account's folder named. */
+  private async under(id: AgentId, account: string | undefined, env = this.env()) {
+    if (!account) return env;
+    if (!(await this.options.accounts?.has(id, account)))
+      throw Error(t('このアカウントはもうありません。', 'This account is no longer there.'));
+    return { ...env, ...(await this.options.accounts!.env(id, account)) };
+  }
+  /** What a CLI said of its accounts is asked again. */
+  private forget(id: AgentId) {
+    for (const key of this.answers.keys())
+      if (key === id || key.startsWith(`${id}\n`)) this.answers.delete(key);
   }
 
   /**
@@ -360,8 +445,9 @@ export class ProviderSetup {
    * What it prints, which names the account, is not read. Undefined when it gave no
    * such answer, as a version without the command does.
    */
-  private signedIn(id: AgentId, file: string, env: NodeJS.ProcessEnv) {
-    const kept = this.accounts.get(id);
+  private signedIn(id: AgentId, file: string, env: NodeJS.ProcessEnv, account?: string) {
+    const key = accountKey(id, account);
+    const kept = this.answers.get(key);
     if (kept && kept.file === file && Date.now() - kept.at < statusKept) return kept.value;
     let slow = false;
     const value = new Promise<boolean | undefined>((resolve) => {
@@ -384,12 +470,12 @@ export class ProviderSetup {
       child.on('exit', (code) => answer(code === 0 ? true : code === 1 ? false : undefined));
       child.stdin?.end();
     });
-    this.accounts.set(id, { file, at: Date.now(), value });
+    this.answers.set(key, { file, at: Date.now(), value });
     // An answer that did not come is asked for again next time. A CLI that was waited
     // for to the end is not waited for again with every list, only when asked afresh.
     void value.then((answer) => {
-      if (answer === undefined && !slow && this.accounts.get(id)?.value === value)
-        this.accounts.delete(id);
+      if (answer === undefined && !slow && this.answers.get(key)?.value === value)
+        this.answers.delete(key);
     });
     return value;
   }
@@ -420,7 +506,7 @@ export class ProviderSetup {
 
   /** Runs the vendor's installer for a CLI that is not found. One that is found is left as it is. */
   install(id: AgentId) {
-    return this.work(id, 'install', async () => {
+    return this.work(id, 'install', undefined, async () => {
       if (onSearchPath(agentCommand(id), this.env(), this.platform)) return;
       const installer = this.installer(id);
       const script = await this.script(installer.url);
@@ -464,7 +550,7 @@ export class ProviderSetup {
 
   /** Runs the found CLI's update. */
   update(id: AgentId) {
-    return this.work(id, 'update', async () => {
+    return this.work(id, 'update', undefined, async () => {
       const env = this.env();
       const file = onSearchPath(agentCommand(id), env, this.platform);
       if (!file)
@@ -500,10 +586,11 @@ export class ProviderSetup {
    * Starts the CLI's own sign-in, which opens its vendor's page in the person's
    * browser, and waits for it to end (ADR 115). irori gives it nothing and reads
    * nothing of it: the account, and what the vendor hands the CLI, stay between them.
+   * A further account is signed in to in its own folder.
    */
-  signIn(id: AgentId) {
-    return this.work(id, 'signIn', async () => {
-      const env = this.env();
+  signIn(id: AgentId, account?: string) {
+    return this.work(id, 'signIn', account, async () => {
+      const env = await this.under(id, account);
       const file = this.found(id, env);
       const state: SignIn = { stopped: false };
       this.signIns.set(id, state);
@@ -533,12 +620,13 @@ export class ProviderSetup {
         throw error;
       } finally {
         this.signIns.delete(id);
-        this.accounts.delete(id);
+        this.forget(id);
+        this.options.accountChanged?.(id, account);
       }
       // A CLI may end well when it is stopped.
       if (state.stopped) return;
       // Only the CLI's own word that nobody is signed in says so.
-      if ((await this.signedIn(id, file, env)) === false)
+      if ((await this.signedIn(id, file, env, account)) === false)
         throw failed(
           t(
             `${agentNames[id]} のログインが完了しませんでした。`,
@@ -572,18 +660,19 @@ export class ProviderSetup {
     await state.ending;
   }
 
-  /** Runs the CLI's own sign-out. */
-  signOut(id: AgentId) {
-    return this.work(id, 'signOut', async () => {
-      const env = this.env();
+  /** Runs the CLI's own sign-out, of a further account in its folder. */
+  signOut(id: AgentId, account?: string) {
+    return this.work(id, 'signOut', account, async () => {
+      const env = await this.under(id, account);
       const file = this.found(id, env);
-      if (this.options.running?.(id))
-        throw Error(
-          t(
-            `${agentNames[id]} は実行中です。終わってからログアウトしてください。`,
-            `${agentNames[id]} is running. Sign out when it has finished.`,
-          ),
-        );
+      const release = this.hold(
+        id,
+        account,
+        t(
+          `${agentNames[id]} は実行中です。終わってからログアウトしてください。`,
+          `${agentNames[id]} is running. Sign out when it has finished.`,
+        ),
+      );
       try {
         await this.run(
           file,
@@ -600,9 +689,82 @@ export class ProviderSetup {
           { unread: true, timeout: signOutTimeout },
         );
       } finally {
-        this.accounts.delete(id);
+        release();
       }
     });
+  }
+
+  /** A further account of a CLI, named by the person: an empty folder until it is signed in to. */
+  async addAccount(id: AgentId, name: string) {
+    await this.store().add(id, name);
+    return this.changed();
+  }
+
+  async renameAccount(id: AgentId, account: string, name: string) {
+    await this.store().rename(id, account, name);
+    return this.changed();
+  }
+
+  /**
+   * Removes a further account with its folder. The CLI is asked to sign out of it
+   * first, so what the vendor keeps of the sign-in ends too where the CLI does that;
+   * the folder goes whether or not the CLI answered.
+   */
+  removeAccount(id: AgentId, account: string) {
+    return this.work(id, 'signOut', account, async () => {
+      const store = this.store();
+      const env = await this.under(id, account);
+      const release = this.hold(
+        id,
+        account,
+        t(
+          `${agentNames[id]} はこのアカウントで実行中です。終わってから削除してください。`,
+          `${agentNames[id]} is running with this account. Remove it when it has finished.`,
+        ),
+      );
+      try {
+        const file = onSearchPath(agentCommand(id), env, this.platform);
+        try {
+          if (file)
+            await this.run(file, accountCommands[id].signOut, env, () => Error(), {
+              unread: true,
+              timeout: signOutTimeout,
+            });
+        } catch {
+          // Nobody was signed in, or the CLI could not say: the folder is removed all the same.
+        }
+        await store.remove(id, account);
+      } finally {
+        release();
+      }
+    });
+  }
+
+  /** The further accounts of each CLI by name, read from irori's list alone. */
+  async accountNames(): Promise<AccountNames> {
+    const names: AccountNames = {};
+    for (const id of agentIds) {
+      // A list that cannot be read has no names to give: the window keeps what it knew.
+      const accounts = (await this.options.accounts?.of(id)) ?? [];
+      if (accounts.length) names[id] = accounts.map(({ id, name }) => ({ id, name }));
+    }
+    return names;
+  }
+
+  private store() {
+    const store = this.options.accounts;
+    if (!store)
+      throw Error(
+        t('この端末ではアカウントを追加できません。', 'Accounts cannot be added on this device.'),
+      );
+    return store;
+  }
+  /** The list after the accounts changed, told to every window. */
+  private async changed() {
+    const turn = ++this.asked;
+    const list = await this.list();
+    this.say(turn, list);
+    return list;
   }
 
   /** The CLI's file on the search path; its absence is said in irori's words. */
@@ -614,7 +776,12 @@ export class ProviderSetup {
   }
 
   /** One thing at a time for a CLI; answers with every CLI as it is afterwards. */
-  private async work(id: AgentId, task: ProviderTask, action: () => Promise<void>) {
+  private async work(
+    id: AgentId,
+    task: ProviderTask,
+    account: string | undefined,
+    action: () => Promise<void>,
+  ) {
     if (this.tasks.has(id))
       throw Error(
         t(
@@ -623,15 +790,17 @@ export class ProviderSetup {
         ),
       );
     this.tasks.set(id, task);
+    if (account) this.taskAccounts.set(id, account);
     void this.tell();
     try {
       await action();
     } finally {
       this.tasks.delete(id);
+      this.taskAccounts.delete(id);
       // The CLI is asked its version again, whatever file the search path still finds,
-      // and about its account when its files may have changed.
+      // and about its accounts when its files may have changed.
       forgetVersion(agentCommand(id));
-      if (task === 'install' || task === 'update') this.accounts.delete(id);
+      if (task === 'install' || task === 'update') this.forget(id);
       void this.tell();
     }
     const list = await this.list();
@@ -639,26 +808,31 @@ export class ProviderSetup {
     if (!cli?.found || cli.available) return list;
     // A program just written can be slow to start the first time, as while a virus scanner
     // reads it, and its version is not waited for that long: it is asked once more.
+    const turn = ++this.asked;
     const again = await this.list();
-    void this.tell(again);
+    this.say(turn, again);
     return again;
   }
 
-  /**
-   * Every window learns of it, so one that did not ask shows the same. A list that
-   * took longer to make than a later one is not told after it.
-   */
-  private async tell(list?: Provider[]) {
+  /** Every window learns of it, so one that did not ask shows the same. */
+  private async tell() {
     if (!this.options.changed) return;
     const turn = ++this.asked;
     try {
-      list ??= await this.list();
-      if (turn < this.told) return;
-      this.told = turn;
-      this.options.changed(list);
+      this.say(turn, await this.list());
     } catch {
       // A window reads the list again when its settings open.
     }
+  }
+  /**
+   * Tells a list its turn was taken for before it was made. One that took longer to
+   * make than a list asked for after it is not told: it may be from before a change
+   * the later one has.
+   */
+  private say(turn: number, list: Provider[]) {
+    if (turn < this.told) return;
+    this.told = turn;
+    this.options.changed?.(list);
   }
 
   /**
