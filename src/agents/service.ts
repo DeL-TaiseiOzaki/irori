@@ -1269,8 +1269,9 @@ export class AgentService {
     }
     // Only a workspace's work place ever held the copy of a vault on a host: a folder
     // anywhere else, as in a work folder a vault had before, is work done here.
-    const workspaces = await fs
-      .realpath(path.dirname(path.dirname(await this.you.workspaceWorkPath())))
+    const workspaces = await this.you
+      .workspaceWorkPath()
+      .then((work) => fs.realpath(path.dirname(path.dirname(work))))
       .catch(() => undefined);
     if (!workspaces || !item.base.startsWith(workspaces + path.sep)) return 'local';
     if (!meta) return undefined;
@@ -1523,8 +1524,9 @@ export class AgentService {
     this.tasksChanged?.(place);
   }
   /**
-   * The log the facts of a conversation's work folder are in: its task's, or for a
-   * task handed to a vault's agent that of the session that handed it.
+   * The log the facts of a work folder are in: its task's, or for a task handed to a
+   * vault's agent that of the session that handed it. `meta` is of the conversation
+   * the folder began with, which says so for every session that works there.
    */
   private async logOf(sandbox: string, meta?: Pick<ConversationMeta, 'handedBy'>) {
     const parent = meta?.handedBy?.conversationId;
@@ -1548,7 +1550,8 @@ export class AgentService {
     );
     const held = run.scratch ? await listedFiles(run.scratch.path) : { files: [] };
     const meta = await this.conversations.meta(run.conversationId!);
-    const task = await this.logOf(run.sandbox ?? meta.id, meta);
+    // Where its folder says: a session that joined a handed task is logged with it.
+    const task = run.scratch?.log ?? (await this.logOf(run.sandbox ?? meta.id, meta));
     const report = run.reported ? reportParts(input.prompt) : undefined;
     const asked =
       report?.report ?? (report ? undefined : handedParts(input.prompt)?.task) ?? input.prompt;
@@ -3334,8 +3337,12 @@ export class AgentService {
           holder: placed.id,
           place: remoteCenter ? `remote:${remoteCenter.scopeId}` : 'local',
           legacy: (item) => this.placeOf(item),
-          // Kept with the folder: what goes with it is said in the log its runs are in.
-          log: await this.logOf(run.sandbox, placed.placement),
+          // Kept with the folder: its runs and what goes with it are said in one log,
+          // the one the conversation it began with names.
+          log: await this.logOf(
+            run.sandbox,
+            task ? await this.conversations.meta(task).catch(() => undefined) : placed.placement,
+          ),
         });
         if (!remoteCenter) await this.readWork(run, input);
         const sessions = await this.conversations.sessionsOf(new Set([run.scratch.id]));

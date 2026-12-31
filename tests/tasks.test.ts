@@ -8,6 +8,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   stat,
   writeFile,
@@ -358,6 +359,36 @@ test('a work folder is one kind of work for as long as it is there', async (t) =
     assert.equal(heard(), 2);
     await assert.rejects(stat(hard.path), { code: 'ENOENT' });
   }
+  // A removal that was cut short, as when irori is quit, took the marker and left files:
+  // the folder is still the directory made here, and the next cleanup removes the rest
+  // without saying again what goes.
+  const half = async (halted: boolean) => {
+    const id = randomUUID();
+    const made = await work.acquire(base, id);
+    await writeFile(path.join(made.path, 'left.md'), 'left');
+    await made.release();
+    if (halted) await before(id, (record) => ({ ...record, told: true }));
+    await rm(path.join(made.path, '.gitignore'));
+    return { id, path: made.path };
+  };
+  const cut = await half(true);
+  // One whose marker went otherwise is not known again, and stays.
+  const unmarked = await half(false);
+  // Nor is a directory put in the place of one that was being removed.
+  const swapped = await half(true);
+  await rename(swapped.path, path.join(root, 'moved away'));
+  await mkdir(path.join(swapped.path, 'theirs'), { recursive: true });
+  // A session that comes for a folder whose removal was cut short works in what is left.
+  const resumed = await half(true);
+  await (await work.acquire(base, resumed.id)).release();
+  assert.deepEqual((await readdir(resumed.path)).sort(), ['.gitignore', 'left.md']);
+  await assert.rejects(work.acquire(base, unmarked.id));
+  now += 2 * week;
+  await work.cleanup(said);
+  await assert.rejects(stat(cut.path), { code: 'ENOENT' });
+  assert.ok(!told.includes(cut.id));
+  assert.deepEqual(await readdir(unmarked.path), ['left.md']);
+  assert.deepEqual(await readdir(swapped.path), ['theirs']);
   // What is written of an id is written while a folder of it is kept, and not after.
   const fresh = randomUUID();
   await (await work.acquire(base, fresh)).release();
@@ -1063,7 +1094,9 @@ test(
     await until(() => events.some((event) => event.type === 'done' && event.runId === busy));
     // An instruction sent past the queue is refused once the copy was taken for it, and
     // gives the copy up.
-    assert.equal(outcome(await run(joined, 'Past the queue', centred)), 'failed');
+    const past = await run(joined, 'Past the queue', centred);
+    assert.equal(outcome(past), 'failed');
+    assert.match(words(past), /There are queued instructions|送信待ちがあります/);
     await service.startNextQueued(you.id, joined, undefined, workspace);
     await until(() => turns() === turned + 2);
     assert.equal(service.reportsWaiting, false);
@@ -1458,7 +1491,7 @@ test(
   'when a vault’s work folder is changed, its tasks go on in new folders there',
   fixtureOptions,
   async (t) => {
-    const { base, data, space, you, work, service, run, sandbox } = await desk(t);
+    const { base, data, home, space, you, work, service, run, sandbox } = await desk(t);
     const first = service.createConversation(space.scopeId, 'codex');
     await run(first, `Draft\n${make('report.md')}`);
     const joined = await service.createTaskConversation(space.scopeId, 'codex', first);
@@ -1509,6 +1542,17 @@ test(
     );
     await work.choose(space.scopeId, null);
     assert.equal(outcome(await run(mine, 'Back\nrun: cat plan.md', centred)), 'completed');
+    // So is what a vault's work folder of now holds, also one chosen among the irori
+    // agent's workspaces, where the copies of hosts' Sandboxes are.
+    const among = path.join(home, 'irori', 'workspaces', 'kept');
+    await mkdir(among, { recursive: true });
+    await work.choose(space.scopeId, among);
+    const near = service.createConversation(you.id, 'codex', workspace);
+    assert.equal(outcome(await run(near, `Note\n${make('note.md')}`, centred)), 'completed');
+    const noted = path.join(await realpath(among), '.irori-sessions', near, 'note.md');
+    assert.equal(await readFile(noted, 'utf8'), 'made\n');
+    await asBefore(data, near);
+    assert.equal(outcome(await run(near, `Read\nrun: cat "${noted}"`, centred)), 'completed');
   },
 );
 
@@ -1547,36 +1591,67 @@ test(
     assert.ok(made?.type === 'run');
     assert.deepEqual(made.sandbox, ['h.md']);
     const theirs = made.session.id;
-    // Its own folder goes at its time. A folder that cannot be removed at once is said to
-    // have gone once, in the log its runs are in, and not in one of its own.
-    const [kept] = await new SessionWork(data).find(theirs);
-    assert.equal(kept.log, asking);
-    // The vault's own conversation of it is deleted meanwhile: the folder still says.
-    await service.deleteConversation(theirs);
-    const locked = path.join(kept.path, 'locked');
+    // Its folder says which log its facts are in.
+    const kept = async () => (await new SessionWork(data).find(theirs))[0];
+    const { path: held, log } = await kept();
+    assert.equal(log, asking);
+    const records = path.join(data, 'session-work');
+    /** Rewrites what is kept of the folder: left unused past its time, or naming no log. */
+    const left = async (change: (record: Record<string, unknown>) => object) => {
+      for (const name of await readdir(records)) {
+        const file = path.join(records, name);
+        const record = JSON.parse(await readFile(file, 'utf8'));
+        if (record.id === theirs) await writeFile(file, JSON.stringify(change(record)));
+      }
+    };
+    const old = (record: object) => ({ ...record, lastUse: Date.now() - week - 1 });
+    const runs = async (session: string) =>
+      (await logs.read(asking)).lines.filter(
+        (line) => line.type === 'run' && line.session.id === session,
+      ).length;
+    // A folder that names none yet is logged as the conversation it began with says, for
+    // a session the person adds to the handed task too.
+    await left(({ log: _log, ...record }) => record);
+    const added = await service.createTaskConversation(space.scopeId, 'codex', theirs);
+    assert.equal(outcome(await run(added, `Add\n${make('j.md')}`)), 'completed');
+    assert.equal(await runs(added), 1);
+    assert.equal((await kept()).log, asking);
+    // The folder goes at its time. One that cannot be removed at once is said to have
+    // gone once, in the log its runs are in, and not in one of its own.
+    const locked = path.join(held, 'locked');
     await mkdir(locked);
     await writeFile(path.join(locked, 'x.md'), 'x');
     await chmod(locked, 0o500);
     t.after(() => chmod(locked, 0o700).catch(() => {}));
-    const records = path.join(data, 'session-work');
-    for (const name of await readdir(records)) {
-      const file = path.join(records, name);
-      const record = JSON.parse(await readFile(file, 'utf8'));
-      if (record.id === theirs)
-        await writeFile(file, JSON.stringify({ ...record, lastUse: Date.now() - week - 1 }));
-    }
     const gone = async () =>
       (await logs.read(asking)).lines.filter((line) => line.type === 'deleted');
+    await left(({ log: _log, ...record }) => old(record));
     serve().startWorkCleanup();
     await until(async () => (await gone()).length > 0);
+    // Used again, it is said to go again at its later time. The vault's own conversation
+    // of it is deleted meanwhile: the folder still says where.
+    assert.equal(outcome(await run(added, `Go on\n${make('k.md')}`)), 'completed');
+    await service.deleteConversation(theirs);
+    assert.equal(
+      outcome(await run(added, 'Read\nrun: cat "$IRORI_SESSION_WORK/k.md"')),
+      'completed',
+    );
+    assert.equal(await runs(added), 3);
+    await left(old);
+    serve().startWorkCleanup();
+    await until(async () => (await gone()).length > 1);
     serve().startWorkCleanup();
     await chmod(locked, 0o700);
     serve().startWorkCleanup();
-    await until(async () => !(await stat(kept.path).catch(() => 0)));
-    const said = await gone();
-    assert.equal(said.length, 1);
-    assert.ok(said[0].type === 'deleted');
-    assert.deepEqual([said[0].files, said[0].session], [['h.md', 'locked/x.md'], theirs]);
+    await until(async () => !(await stat(held).catch(() => 0)));
+    // What the first try could remove it did: the second line names what was there then.
+    const said = (await gone()).map((line) => (line.type === 'deleted' ? line : undefined));
+    assert.deepEqual(
+      said.map((line) => line?.session),
+      [theirs, theirs],
+    );
+    assert.deepEqual(said[0]?.files, ['h.md', 'j.md', 'locked/x.md']);
+    for (const name of ['k.md', 'locked/x.md']) assert.ok(said[1]?.files.includes(name));
     assert.deepEqual(await readdir(folder), [asking + '.jsonl']);
   },
 );

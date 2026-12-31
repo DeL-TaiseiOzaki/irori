@@ -241,10 +241,14 @@ What follows was settled by whoever built it, where the decisions left it open.
   runs are in, which for the folder of a handed task is that of the session
   that handed it; the folder's record says which, so it holds once the vault
   agent's conversation is deleted, and the line then says whose folder it was.
-  A folder whose line cannot be written stays. One that cannot be removed
-  whole gets irori's marker back, is removed by a later cleanup, and is said to
-  have gone once: its record says that the line is written, until a session
-  uses the folder again.
+  The record is written from the conversation the folder began with, and a
+  session that joins the task is logged where the record says. A folder whose
+  line cannot be written stays. One that cannot be removed whole, or whose
+  removal was cut short as irori was quit, gets irori's marker back while it
+  is still the directory irori made, is removed by a later cleanup, and is
+  said to have gone once: its record says that the line is written, until a
+  session uses the folder again. A session that comes for such a folder works
+  in what is left of it.
 - **Seven days are unchanged** in this part (ADR 097 decision 5). Decisions 4
   and 6 to 8, the closing summary of decision 9 and the setting of the log's
   place are not built, and irori shows no log yet.

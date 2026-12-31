@@ -101,6 +101,19 @@ async function owned(item: WorkRecord) {
   );
 }
 
+/**
+ * Puts the marker back in a folder that is still the directory this device made. A
+ * removal of its own took the marker with the first files it removed: one that was
+ * refused or cut short leaves a folder that `owned` would not know again.
+ */
+async function remark(item: WorkRecord) {
+  const folder = directory(item);
+  if ((await identity(folder).catch(() => undefined)) !== item.identity) return;
+  await fs
+    .writeFile(path.join(folder, '.gitignore'), marker(item.token), { flag: 'wx' })
+    .catch(() => {});
+}
+
 // Host services sharing a data directory must agree on which sessions are running.
 const queue = new SerialQueue();
 const active = new Map<string, number>();
@@ -271,6 +284,8 @@ export class SessionWork {
         await fs.writeFile(path.join(folder, '.gitignore'), marker(item.token), { flag: 'wx' });
       } else {
         item = await this.read(file);
+        // A removal that was cut short is taken back by the session that comes for it.
+        if (item.told) await remark(item);
         if (!(await owned(item))) throw unsafe();
         if (options.place) {
           const known =
@@ -321,6 +336,10 @@ export class SessionWork {
         },
         get pending() {
           return now().pending;
+        },
+        /** The task whose log the folder's facts are in. */
+        get log() {
+          return now().log ?? id;
         },
         setPending: (pending?: string) => update((latest) => ({ ...latest, pending })),
         protect: () => hold(true),
@@ -380,6 +399,8 @@ export class SessionWork {
           // record until the drive is present, even when a mount point remains.
           if (!(await fs.lstat(path.dirname(folder))).isDirectory()) return;
           if (await ifPresent(fs.lstat(folder))) {
+            // A removal begun here and cut short, as when irori was quit, is gone on with.
+            if (item.told) await remark(item);
             if (!(await owned(item))) return;
             if (!item.told) {
               await hears.before?.(keptOf(item));
@@ -396,10 +417,7 @@ export class SessionWork {
               // What could not be removed whole is still this device's own. Its marker is
               // put back where the removal took it, so that a later cleanup knows the
               // folder and removes the rest.
-              if ((await ifPresent(fs.lstat(folder)))?.isDirectory())
-                await fs
-                  .writeFile(path.join(folder, '.gitignore'), marker(item.token), { flag: 'wx' })
-                  .catch(() => {});
+              await remark(item);
               throw error;
             }
           }
