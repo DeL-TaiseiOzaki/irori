@@ -1,4 +1,4 @@
-import { _electron as electron, type Page } from '@playwright/test';
+import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import {
   chmod,
   copyFile,
@@ -7,6 +7,7 @@ import {
   readFile,
   readdir,
   rm,
+  stat,
   writeFile,
 } from 'node:fs/promises';
 import http from 'node:http';
@@ -175,6 +176,25 @@ const tile = (page: Page, name: string) =>
   rail(page).getByRole('button', { name: new RegExp(`^${name}・AI`) });
 // A red banner on the stage or over the window.
 const banner = (page: Page) => page.locator('.error[role="alert"]');
+type Asked = { asked: { message: string; detail: string }[]; answer: number };
+/**
+ * Answers irori's own message boxes in place of the person, with the button at `answer`, and
+ * gives those asked since the last call.
+ */
+const answering = (app: ElectronApplication, answer: number) =>
+  app.evaluate(({ dialog }, answer) => {
+    const boxes = globalThis as unknown as { boxes?: Asked };
+    if (!boxes.boxes) {
+      boxes.boxes = { asked: [], answer };
+      dialog.showMessageBox = (async (...args: { message: string; detail: string }[]) => {
+        const { message, detail } = args.at(-1)!;
+        boxes.boxes!.asked.push({ message, detail });
+        return { response: boxes.boxes!.answer, checkboxChecked: false };
+      }) as unknown as typeof dialog.showMessageBox;
+    }
+    boxes.boxes.answer = answer;
+    return boxes.boxes.asked.splice(0);
+  }, answer);
 async function openLab(page: Page) {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
@@ -380,9 +400,6 @@ try {
   await menuItem('コピー').click();
   await tile(page, 'Remote notes').click();
   await expect(panel).toHaveAttribute('aria-label', 'Remote notes');
-  // The right arrow opens the folder, and never closes one that is open already.
-  await row('contents/datasets').press('ArrowRight');
-  await expect(row('contents/datasets/labels.md')).toBeVisible();
   await row('contents/datasets/results').click({ button: 'right' });
   await menuItem('貼り付け').click();
   await expect
@@ -420,6 +437,26 @@ try {
     .poll(() => readFile(path.join(downloads, 'results', 'here.md'), 'utf8').catch(() => ''))
     .toBe('# Here\n');
 
+  // Opened in an application of this computer, it is a copy that takes no edit: nothing would
+  // bring one back to the host.
+  await app.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Object.assign(globalThis, { opened });
+    shell.openPath = async (file) => (opened.push(file), '');
+  });
+  await page.evaluate(async () => {
+    const vault = (await window.irori.spaces()).find(({ name }) => name === 'Remote notes')!;
+    await window.irori.openExternal(vault.scopeId, 'contents/datasets/labels.md', true);
+  });
+  const [copied] = await app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
+  expect(path.basename(copied)).toBe('labels.md');
+  expect(copied.startsWith(datasets)).toBe(false);
+  expect(await readFile(copied, 'utf8')).toBe(
+    await readFile(path.join(datasets, 'labels.md'), 'utf8'),
+  );
+  expect((await stat(copied)).mode & 0o222).toBe(0);
+  await rm(path.dirname(copied), { recursive: true, force: true });
+
   // Its note opens with its text from the host, and takes the stage from the file.
   await welcome.click();
   await expect(editor).toContainText('This note lives on the SSH host.');
@@ -453,6 +490,29 @@ try {
   await expect(seen.nth(1)).toHaveJSProperty('naturalWidth', 2);
   await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/remote-hosts-vault.png' });
+
+  // What the vault there would run unasked is asked about on this computer first, naming the
+  // host (ADR 061 D9): refused, the run does not go on; allowed, it does.
+  const hooks = path.join(notes, '.agents', 'hooks.json');
+  await mkdir(path.dirname(hooks), { recursive: true });
+  await writeFile(hooks, '{"hooks":{}}');
+  const after = path.join(notes, 'after-the-hooks.txt');
+  for (const allow of [false, true]) {
+    await answering(app, allow ? 1 : 0);
+    await column.getByLabel('エージェントへの指示').fill('run: echo ran > after-the-hooks.txt');
+    await column.getByRole('button', { name: '送信', exact: true }).click();
+    if (allow) await expect.poll(() => readFile(after, 'utf8').catch(() => '')).toBe('ran\n');
+    else await expect(column).toContainText('許可しなかったため、実行しませんでした');
+    await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+    expect(await readFile(after, 'utf8').catch(() => 'nothing ran')).toBe(
+      allow ? 'ran\n' : 'nothing ran',
+    );
+    const [box, ...more] = await answering(app, 0);
+    expect(more).toEqual([]);
+    expect(box.message).toContain('確認なしで動く部分があります');
+    expect(box.detail).toContain('SSH ホスト「Lab server」');
+    expect(box.detail).toContain(hooks);
+  }
 
   // It reads a web page open in this window once the person lets it (ADR 101).
   const web = rail(page).getByRole('button', { name: 'Web ページ', exact: true });
@@ -698,6 +758,10 @@ try {
   expect(gitThere(notes, 'log', '-1', '--format=%an <%ae> %s')).toBe(
     'Device Person <device@example.invalid> Notes from the window',
   );
+  // With a commit and no remote, a vault of this computer is offered to GitHub here; one there
+  // is not, since it would be published with this computer's account (ADR 087 D6).
+  await expect(source.locator('.git-remote')).toBeVisible();
+  await expect(source.getByRole('button', { name: /^GitHub に公開/ })).toHaveCount(0);
   // Pushed with the host's own access to its remote.
   const bare = path.join(base, 'notes.git');
   gitThere(base, 'init', '-q', '--bare', bare);
@@ -737,6 +801,25 @@ try {
   await expect(panel).toHaveAttribute('aria-label', 'Remote bench');
   await expect(tile(page, 'Remote bench')).toBeVisible();
   await page.screenshot({ path: 'test-results/remote-hosts-git.png' });
+  // The programs its repository names are asked about here before its Git runs them.
+  const hook = path.join(notes, '.git', 'hooks', 'pre-commit');
+  for (const allow of [true, false]) {
+    await answering(app, allow ? 1 : 0);
+    await writeFile(hook, `#!/bin/sh\n# ${allow}\n`);
+    // The window reads Git again by itself too: whichever is first asks, and the other waits.
+    const status = await page.evaluate(async () => {
+      const vault = (await window.irori.spaces()).find(({ name }) => name === 'Remote bench')!;
+      return window.irori.gitStatus(vault.scopeId);
+    });
+    expect(status.available).toBe(allow);
+    if (!allow) expect(status.detail).toContain('許可されていないため、Git を実行しませんでした');
+    const [box, ...more] = await answering(app, 0);
+    expect(more).toEqual([]);
+    expect(box.message).toContain('Git リポジトリの設定はプログラムを実行します');
+    expect(box.detail).toContain(`SSH ホスト「Lab server」\n${path.join(notes, '.git')}`);
+    expect(box.detail).toContain('hooks/pre-commit');
+  }
+  await rm(hook);
   await panel
     .getByRole('radiogroup', { name: 'vault の表示' })
     .getByRole('radio', { name: 'ファイル', exact: true })
