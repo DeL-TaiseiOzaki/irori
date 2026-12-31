@@ -10,18 +10,24 @@ const scratch = (folder: string) =>
 const deliverables =
   'Deliverables and their dependencies belong outside work, in a writable Knowledge or Contents location. If none is suitable, ask for a destination. Before reporting completion, verify that the saved files work without the scratch files. Give the person only the permanent paths.';
 
-/** The vault agent receives its own session directory. */
-export function workFolder(folder: string) {
-  return `${scratch(folder)} ${deliverables}`;
+/** A session of a task that has others: the folder is the task's, not this session's alone (ADR 112). */
+const shared =
+  'Other sessions of the same task work in this folder too. Look at what is there before you start, build on it, and leave what another session made in place.';
+
+/** The vault agent receives its own session directory, or its task's when it joined one. */
+export function workFolder(folder: string, withOthers = false) {
+  return [scratch(folder), ...(withOthers ? [shared] : []), deliverables].join(' ');
 }
 
 /** The irori agent keeps its own Schema even when the work folder is inside a vault. */
 export function sessionWork(
   folder: string,
   center?: { name: string; root: string; host?: { name: string } },
+  withOthers = false,
 ) {
   return [
     scratch(folder),
+    ...(withOthers ? [shared] : []),
     'Use this session folder (IRORI_SESSION_WORK) as your working directory, including for notes and plans, even if earlier instructions say otherwise. Resolve paths to your Schema, skills and routines from IRORI_SCHEMA_ROOT. Never create a vault or a persistent connection inside session work.',
     ...(center?.host
       ? [

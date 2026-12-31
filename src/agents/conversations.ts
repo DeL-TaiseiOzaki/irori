@@ -470,7 +470,10 @@ export class ConversationStore {
   /** How each conversation's last run failed, read from the end of its file once. */
   private failures = new Map<string, ConversationSummary['failed'] | null>();
   /** Ids given to new conversations that have not had an instruction yet. */
-  private reserved = new Map<string, { owner: string; agent: AgentId; workspace?: string }>();
+  private reserved = new Map<
+    string,
+    { owner: string; agent: AgentId; workspace?: string; task?: string }
+  >();
   private buffers = new Map<string, StoredEvent[]>();
   /** Ignore late output while the run whose history disappeared is stopping. */
   private lost = new Set<string>();
@@ -867,6 +870,8 @@ export class ConversationStore {
           placement.owner.kind === 'irori-agent' && { workspace: placement.workspace }),
         ...(input.centerId && { centerId: input.centerId }),
         ...(placement.handedBy && { handedBy: placement.handedBy }),
+        // A conversation begun in a task works in that task's Sandbox (ADR 112).
+        ...(reserved?.task && { task: reserved.task }),
       }),
       '',
     );
@@ -1005,6 +1010,7 @@ export class ConversationStore {
         : meta.handedBy
           ? { origin: 'hand-off' as const, handedBy: meta.handedBy.conversationId }
           : {}),
+      ...(meta.task && { task: meta.task }),
       running: !!state?.active,
       ...(state?.active && { activeRunId: state.active.runId }),
       ...(meta.owner.kind === 'irori-agent' &&
@@ -1092,10 +1098,41 @@ export class ConversationStore {
         meta.owner.id === owner && meta.agent === agent && meta.handedBy?.conversationId === from,
     )?.id;
   }
-  reserve(owner: string, agent: AgentId, workspace?: string) {
+  /** A conversation to be made by its first instruction; `task` begins it in that task. */
+  reserve(owner: string, agent: AgentId, workspace?: string, task?: string) {
     const id = randomUUID();
-    this.reserved.set(id, { owner, agent, ...(workspace && { workspace }) });
+    this.reserved.set(id, {
+      owner,
+      agent,
+      ...(workspace && { workspace }),
+      ...(task && { task }),
+    });
     return id;
+  }
+  /** The task a conversation, made or reserved, joined: none when it works in its own folder. */
+  async taskOf(id: string) {
+    return (await this.loadMeta(id))?.task ?? this.reserved.get(id)?.task;
+  }
+  /**
+   * The conversations that work in each of these tasks' Sandboxes, newest first: the
+   * one that began the task, while it is kept, and those that joined it.
+   */
+  async sessionsOf(tasks: ReadonlySet<string>) {
+    await this.init();
+    await this.scan();
+    const out = new Map<string, ConversationMeta[]>();
+    for (const meta of this.metas.values()) {
+      const task = meta.task ?? meta.id;
+      if (!tasks.has(task)) continue;
+      out.set(task, [...(out.get(task) ?? []), meta]);
+    }
+    for (const sessions of out.values())
+      sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return out;
+  }
+  /** Whether a run of the conversation is going on. */
+  running(id: string) {
+    return !!this.states.get(id)?.active;
   }
   /** The workspace a conversation, made or reserved, is kept in. */
   workspaceOf(id: string) {

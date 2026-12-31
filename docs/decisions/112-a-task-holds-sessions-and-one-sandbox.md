@@ -118,11 +118,56 @@ The owner has not confirmed these. Numbers are those of the prototype's notes
   `irori` command, or reading the reply.
 - How the closing skill reaches every CLI's agent: as one of the standard
   skills, or through the shared Schema.
-- How irori knows an agent has started to use a work place, so that a session
-  that only answers makes no task: the folder made on first write, not at the
-  run's start as `SessionWork.acquire` does now.
-- What happens to the conversations' folders that exist when this is built.
 - Whether one device-wide log needs a size limit or an archive of its own.
+
+## A task and its Sandbox as built
+
+The first part to be built is decisions 2 and 3 and the owner's later answer on
+where a Sandbox is (2026-12-31): it stays under the vault's work folder, one
+folder per task, no vault is migrated, and irori shows it as a part of its own.
+What follows was settled by whoever built it, where the decisions left it open.
+
+- **A task's id is the id of the conversation that began it, and its Sandbox is
+  that conversation's work folder**, `<work folder>/.irori-sessions/<id>`. So no
+  folder moves: every folder from before tasks is its conversation's task, and a
+  saved CLI session that was started in one still finds it.
+- **A conversation that joins a task keeps the task's id** (`task` in its
+  metadata) and works in that folder from its first request. The window asks for
+  such a conversation with `createTaskConversation`. A conversation already
+  begun does not join a task yet.
+- **A task begins when its folder first holds something whose name does not
+  start with a dot.** The folder is still made as a run starts, since a CLI needs
+  a place to start in, and irori's marker and a CLI's own settings folder there
+  do not count. This is read as a run ends and when tasks are listed, so a
+  session that only answers has no task, and nothing is asked of the agent.
+- **The task is named from the request of the run that first used the folder**,
+  once; a folder from before tasks is named as its conversation is. The person
+  renames it (`renameTask`). The name is all irori keeps of a task besides its
+  Sandbox and its sessions, in `tasks/<id>.json` of the device's data: the
+  Sandbox is the work folder's own record (ADR 097), and the sessions are the
+  conversations that name the task.
+- **A vault's tasks are the used folders in its work folder now** (`agentTasks`),
+  latest first, each with its sessions and its path inside the vault. For the
+  irori agent with `Workspace` as its centre they are those of the workspace's
+  work place, which no vault shows.
+- **The Sandbox is opened only where it is.** A session of a task whose folder
+  is kept in another work folder is refused, with a sentence that says so,
+  rather than given a second, empty folder of the same task.
+- **A copy of a conversation is not a session of its task**: it gets a folder
+  of its own, as it did before (ADR 097).
+- **Deleting a conversation leaves its task**: the Sandbox, its name and its
+  other sessions stay until the folder's time is over. Then the task's record
+  goes with the folder.
+- **An agent is told when other sessions of its task work in its folder**, to
+  look at what is there first and to leave what another session made.
+- **A vault on an SSH host keeps its tasks on its host**, as it keeps its
+  conversations; the three operations are answered there. For the irori agent's
+  sessions centred on such a vault, whose conversations are on the person's
+  device, the device adds the sessions and the name to what the host lists. The
+  host keeps one copy of a Sandbox's files, so two sessions of one task do not
+  work there at the same time: the second is refused until the first ends.
+- **Seven days and the protection of a folder are unchanged** in this part
+  (ADR 097 decisions 5 and 7). Decisions 4 and 6 to 9 are not built.
 
 ## Consequences
 

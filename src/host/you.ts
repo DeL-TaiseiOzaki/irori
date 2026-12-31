@@ -136,6 +136,15 @@ export class YourAiService {
   rootOf(scopeId: string, workspaceId?: string) {
     return this.value?.id === scopeId ? this.folderOf(workspaceId).path : undefined;
   }
+  /** Where a workspace's scratch is, made or not. */
+  async workspaceWorkPath(workspaceId?: string) {
+    return path.join(
+      path.dirname(await this.defaultFolder()),
+      'workspaces',
+      workspaceId ? z.uuid().parse(workspaceId) : 'setup',
+      'work',
+    );
+  }
   /** Workspace scratch is independent of the selected Schema and of other workspaces. */
   async workspaceWork(workspaceId?: string) {
     const root = path.dirname(await this.defaultFolder());

@@ -1239,6 +1239,21 @@ export interface HostAPI {
   ): Promise<import('./conversation').Conversation>;
   /** An id for a new conversation; nothing is written before its first instruction. */
   createConversation(scopeId: string, agent: AgentId, workspaceId?: string): Promise<string>;
+  /**
+   * The tasks of a vault, latest first: each has one Sandbox and the sessions that
+   * work in it (ADR 112). For the irori agent, those of `workspaceId`'s work place,
+   * which is in no vault.
+   */
+  agentTasks(scopeId: string, workspaceId?: string): Promise<import('./task').TaskSummary[]>;
+  /** An id for a new conversation that works in a task's Sandbox, as one more session of it. */
+  createTaskConversation(
+    scopeId: string,
+    agent: AgentId,
+    taskId: string,
+    workspaceId?: string,
+  ): Promise<string>;
+  /** The name the person gives a task; until then it is named from the request it began with. */
+  renameTask(scopeId: string, taskId: string, title: string, workspaceId?: string): Promise<void>;
   /** Desktop-owned grants and jobs for local external tools; credentials are never returned here. */
   externalConnections(): Promise<import('./external-access').ExternalConnection[]>;
   createExternalConnection(

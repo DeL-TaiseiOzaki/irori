@@ -66,7 +66,27 @@ const queue = new SerialQueue();
 const active = new Map<string, number>();
 
 /**
- * One temporary folder per conversation, including in user-chosen work folders.
+ * Whether a work folder has been used: it holds something besides what irori and a
+ * CLI keep there by themselves, whose names start with a dot. A task and its Sandbox
+ * begin with the first such file (ADR 112 decision 3).
+ */
+export async function sandboxUsed(folder: string) {
+  const names = await fs.readdir(folder).catch(() => [] as string[]);
+  return names.some((name) => !name.startsWith('.'));
+}
+
+/** A work folder this device keeps: a task's Sandbox once it is used. */
+export interface KeptWork {
+  id: string;
+  base: string;
+  path: string;
+  lastUse: number;
+}
+
+/**
+ * One temporary folder per task, including in user-chosen work folders: its id is
+ * the conversation's that began it, and a conversation that joined a task works in
+ * that task's folder (ADR 112 decision 2).
  * Only the device's own records enumerate deletion candidates. Never scan work.
  */
 export class SessionWork {
@@ -90,9 +110,38 @@ export class SessionWork {
     return item;
   }
 
-  acquire(base: string, conversationId: string) {
+  /** The folders this device keeps that `accept` takes, each still the one it made. */
+  private async kept(accept: (item: WorkRecord) => boolean) {
+    const out: KeptWork[] = [];
+    if (!(await ifPresent(fs.lstat(this.records)))?.isDirectory()) return out;
+    for (const name of await fs.readdir(this.records)) {
+      if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+      const file = path.join(this.records, name);
+      await queue.run(async () => {
+        try {
+          const item = await this.read(file);
+          if (!accept(item) || !(await owned(item))) return;
+          out.push({ id: item.id, base: item.base, path: directory(item), lastUse: item.lastUse });
+        } catch {
+          // A folder that is away, replaced or damaged is not listed; cleanup decides on it.
+        }
+      });
+    }
+    return out;
+  }
+  /** The folders kept in one work folder. */
+  async under(base: string): Promise<KeptWork[]> {
+    const real = await ifPresent(fs.realpath(base));
+    return real ? this.kept((item) => item.base === real) : [];
+  }
+  /** The folders kept by one id, whichever work folder holds each. */
+  find(id: string) {
+    const wanted = id.toLowerCase();
+    return this.kept((item) => item.id === wanted);
+  }
+  acquire(base: string, workId: string) {
     return queue.run(async () => {
-      const id = z.uuid().parse(conversationId).toLowerCase();
+      const id = z.uuid().parse(workId).toLowerCase();
       if (!path.isAbsolute(base) || !(await fs.lstat(base)).isDirectory()) throw unsafe();
       base = await fs.realpath(base);
       const folder = directory({ base, id });
@@ -127,6 +176,7 @@ export class SessionWork {
           Object.assign(item, changes);
         });
       return {
+        id,
         path: folder,
         get protected() {
           return !!item.protected;
@@ -154,8 +204,10 @@ export class SessionWork {
     });
   }
 
+  /** Removes the folders past their time, and gives the ids of those that went. */
   async cleanup() {
-    if (!(await ifPresent(fs.lstat(this.records)))?.isDirectory()) return;
+    const gone: string[] = [];
+    if (!(await ifPresent(fs.lstat(this.records)))?.isDirectory()) return gone;
     for (const name of await fs.readdir(this.records)) {
       if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
       const file = path.join(this.records, name);
@@ -173,11 +225,13 @@ export class SessionWork {
             await fs.rm(folder, { recursive: true });
           }
           await fs.unlink(file);
+          gone.push(item.id);
         } catch (error) {
           // A disconnected drive or damaged record must not stop the other cleanups.
           if (!isMissing(error)) console.warn('Could not clean up session work', String(error));
         }
       });
     }
+    return gone;
   }
 }

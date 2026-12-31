@@ -143,6 +143,12 @@ export const conversationMeta = z.looseObject({
   centerId: z.uuid().optional(),
   /** Work the irori agent handed to this vault from one of its conversations. */
   handedBy: z.object({ conversationId: z.uuid() }).optional(),
+  /**
+   * The task whose Sandbox the conversation works in, when it joined one: the id of
+   * the conversation that began the task. Absent, it works in a folder of its own,
+   * which is its task's Sandbox once it is used (ADR 112).
+   */
+  task: z.uuid().optional(),
   /** The native session per device: a handle, its access mode and the checkout's digest. */
   native: z.record(
     z.uuid(),
@@ -222,6 +228,8 @@ export interface ConversationSummary {
   origin?: 'routine' | 'hand-off';
   /** For a hand-off: the irori agent's conversation that handed it (ADR 069). */
   handedBy?: string;
+  /** The task it joined, when its work folder is another conversation's (ADR 112). */
+  task?: string;
   running: boolean;
   /**
    * How many sub-sessions of it work or have a report on its way (ADR 114): with one, the
