@@ -402,31 +402,33 @@ export function parseCommands(text: string): Running[] {
   }
   return running;
 }
-/** Every process with its command line; none when the system does not answer. */
-async function listCommands(): Promise<Running[]> {
+/** Every process with its command line; undefined when the system does not answer. */
+async function listCommands(): Promise<Running[] | undefined> {
   const windows = process.platform === 'win32';
-  try {
-    const { stdout } = await promisify(execFile)(
-      windows ? powershell() : 'ps',
-      windows
-        ? [
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }",
-          ]
-        : ['-A', '-o', 'pid=,ppid=,args='],
-      {
+  const listing =
+    "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }";
+  // Windows is asked twice. `ps` is asked for lines as wide as the commands are, then
+  // as it prints them: not every `ps` takes the option.
+  const ways = windows
+    ? Array<string[]>(2).fill(['-NoProfile', '-NonInteractive', '-Command', listing])
+    : [
+        ['-A', '-ww', '-o', 'pid=,ppid=,args='],
+        ['-A', '-o', 'pid=,ppid=,args='],
+      ];
+  for (const way of ways)
+    try {
+      const { stdout } = await promisify(execFile)(windows ? powershell() : 'ps', way, {
         timeout: windows ? 8000 : 2000,
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true,
         ...(windows && { env: withOwnModules(process.env) }),
-      },
-    );
-    return parseCommands(stdout);
-  } catch {
-    return [];
-  }
+      });
+      const running = parseCommands(stdout);
+      if (running.length) return running;
+    } catch {
+      // Asked the next way.
+    }
+  return undefined;
 }
 /**
  * The processes under `pid` that were started with the same arguments: a launcher's
@@ -447,31 +449,57 @@ export function sameCommandUnder(pid: number, args: string[], running: Running[]
  * browser, and leaves what it opened: a browser started for it is its descendant, and
  * in its process group, when none was running. The child is ended, and those of its
  * descendants that were started with the same arguments. On POSIX each is asked with
- * SIGTERM and killed if still there after the grace period; Windows has only the kill.
- * A helper the CLI started under another command line is left to end by itself.
+ * SIGTERM and killed if still there after the grace period, told from a later process
+ * given its pid by its command line; Windows has only the kill, and is listed once
+ * more for a process started meanwhile. A helper the CLI started under another command
+ * line is left to end by itself, and so is a launcher's CLI when the system lists no
+ * processes.
  */
 export async function endCommand(child: ChildProcess, args: string[]): Promise<void> {
   if (!child.pid) return;
   const pid = child.pid;
-  const own = async () => [pid, ...sameCommandUnder(pid, args, await listCommands())];
-  if (process.platform === 'win32') {
-    const targets = await own();
+  const windows = process.platform === 'win32';
+  const first = (await listCommands()) ?? [];
+  const commands = new Map(first.map((one) => [one.pid, one.command]));
+  const targets = new Set([pid, ...sameCommandUnder(pid, args, first)]);
+  const end = async (pids: number[], name: 'SIGTERM' | 'SIGKILL') => {
+    if (!pids.length) return;
+    if (!windows) return pids.forEach((target) => signal(target, name));
     await promisify(execFile)(
       'taskkill',
-      ['/F', ...targets.flatMap((target) => ['/PID', String(target)])],
+      ['/F', ...pids.flatMap((target) => ['/PID', String(target)])],
       { timeout: 8000, windowsHide: true },
     ).catch(() => {
       // One of them had ended already; the others were still killed.
     });
-    await exited(child, grace);
-    return;
-  }
-  for (const target of await own()) signal(target, 'SIGTERM');
+  };
+  /** Those of them that still run: the child by its own word, the others as listed. */
+  const left = async () => {
+    const now = (await listCommands()) ?? [];
+    const running = new Map(now.map((one) => [one.pid, one.command]));
+    // Windows keeps a process under the id of a parent that has ended.
+    if (windows)
+      for (const more of sameCommandUnder(pid, args, now))
+        if (!targets.has(more)) {
+          targets.add(more);
+          commands.set(more, running.get(more)!);
+        }
+    return [...targets].filter((target) =>
+      target === pid
+        ? child.exitCode === null && child.signalCode === null
+        : running.has(target) && running.get(target) === commands.get(target),
+    );
+  };
+  const deadline = Date.now() + grace;
+  await end([...targets], 'SIGTERM');
   await exited(child, grace);
-  // Listed again: a pid that ended may be another process by now.
-  const left = await own();
-  for (const target of left) if (target !== pid) signal(target, 'SIGKILL');
-  if (child.exitCode === null && child.signalCode === null) signal(pid, 'SIGKILL');
+  let still = await left();
+  // A launcher may end at once and leave its CLI to take its time.
+  while (!windows && still.length && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    still = await left();
+  }
+  await end(still, 'SIGKILL');
 }
 
 /** A `--version` answer is kept while the executable it came from stays the same, and this long at most. */

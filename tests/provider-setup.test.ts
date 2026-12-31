@@ -952,7 +952,8 @@ test('a CLI slow to start right after its update is asked once more', posix, asy
  * when `refuse` is, and ends well having signed nobody in when `forget` is. With `wrap`
  * it runs itself once more under itself, as an npm launcher runs its program; with
  * `browser` it leaves a program of another name running, as a browser opened for the
- * person; with `polite` it ends well when it is asked to stop.
+ * person; with `polite` it ends well when it is asked to stop, and with `stubborn` it
+ * does not end for the asking.
  */
 const withAccount = (id: AgentId) => {
   const name = agentCommand(id);
@@ -973,6 +974,7 @@ case "$*" in
     exec 3<&0; (cat <&3 > "$HOME/${name}.stdin"; touch "$HOME/${name}.eof") &
     [ -e "$HOME/browser" ] && { sleep 600 & echo $! > "$HOME/${name}.browser"; }
     [ -e "$HOME/polite" ] && trap 'exit 0' TERM
+    [ -e "$HOME/stubborn" ] && trap '' TERM
     [ -e "$HOME/refuse" ] && { echo "Port 1455 is in use" >&2; exit 7; }
     while [ -e "$HOME/wait" ]; do sleep 0.05; done
     if [ -e "$HOME/${name}.eof" ]; then echo closed; else echo open; fi > "$HOME/${name}.input"
@@ -1190,9 +1192,20 @@ test(
     await waiting;
     assert.equal(gone(pid), true);
     assert.equal(gone(browsers[2]!), false);
+    // A launcher ends at once and its CLI does not end for the asking: it is killed.
+    await rm(path.join(home, 'browser'));
+    await rm(path.join(home, 'claude.pid'));
+    await writeFile(path.join(home, 'stubborn'), '');
+    const stubborn = patient.signIn('claude');
+    const kept = await noted(home, 'claude.pid');
+    // Pressed again, and irori quitting just after, wait for the same stopping.
+    void patient.stop('claude');
+    await patient.close();
+    assert.equal(gone(kept), true);
+    await stubborn;
+    await rm(path.join(home, 'stubborn'));
     // A CLI that ends well when it is stopped has not failed either.
     await rm(path.join(home, 'wrap'));
-    await rm(path.join(home, 'browser'));
     await rm(path.join(home, 'codex.pid'));
     await writeFile(path.join(home, 'polite'), '');
     const polite = patient.signIn('codex');

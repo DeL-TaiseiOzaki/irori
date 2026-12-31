@@ -179,6 +179,10 @@ function AccountButton({
       onClick={() => {
         if (performance.now() - turned.current >= settle) onPress();
       }}
+      // A key held down presses once.
+      onKeyDown={(event) => {
+        if (event.repeat) event.preventDefault();
+      }}
     />
   );
 }

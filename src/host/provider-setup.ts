@@ -25,6 +25,13 @@ import {
 } from '../domain/providers';
 import { agentIds, agentNames, type AgentId, type AgentInfo } from '../domain/types';
 
+/** A sign-in in progress: its process, whether it was stopped, and the stopping under way. */
+interface SignIn {
+  child?: ChildProcess;
+  stopped: boolean;
+  ending?: Promise<void>;
+}
+
 /** A vendor's installer script: where it is fetched, and what it is run with. */
 export interface Installer {
   url: string;
@@ -293,7 +300,7 @@ export class ProviderSetup {
   private asked = 0;
   private told = 0;
   /** The sign-in in progress for a CLI, and whether the person stopped it. */
-  private signIns = new Map<AgentId, { child?: ChildProcess; stopped: boolean }>();
+  private signIns = new Map<AgentId, SignIn>();
   /**
    * An installer or an update is running: quitting irori would stop it halfway. A
    * sign-in that is stopped leaves nothing behind.
@@ -318,31 +325,34 @@ export class ProviderSetup {
     const infos = await this.options.agents();
     if (fresh) this.accounts.clear();
     // Looked for after the CLIs answered: one that answered is there to be found.
-    return Promise.all(
+    const rows = await Promise.all(
       infos.map(async (info) => {
         const file = onSearchPath(agentCommand(info.id), env, this.platform);
-        const command = this.command(info.id, file);
         const available = info.available && !!file;
         // A CLI that is being installed, updated or signed in to is not asked meanwhile.
         const signedIn =
           available && !this.tasks.has(info.id)
             ? await this.signedIn(info.id, file, env)
             : undefined;
-        // Read after the CLIs answered: a list that says a task goes on is never older
-        // than the task's end.
-        const task = this.tasks.get(info.id);
-        return {
-          id: info.id,
-          // A program that is there but does not answer is found, and not available.
-          found: !!file,
-          available,
-          version: file ? info.version : '',
-          ...(command && { command }),
-          ...(signedIn !== undefined && !task && { signedIn }),
-          ...(task && { task }),
-        };
+        return { info, file, available, signedIn };
       }),
     );
+    // What goes on is read once every CLI has answered: a list says a task only while
+    // it goes on, and is never older in that than one made before it.
+    return rows.map(({ info, file, available, signedIn }) => {
+      const task = this.tasks.get(info.id);
+      const command = this.command(info.id, file);
+      return {
+        id: info.id,
+        // A program that is there but does not answer is found, and not available.
+        found: !!file,
+        available,
+        version: file ? info.version : '',
+        ...(command && { command }),
+        ...(signedIn !== undefined && !task && { signedIn }),
+        ...(task && { task }),
+      };
+    });
   }
 
   /**
@@ -495,7 +505,7 @@ export class ProviderSetup {
     return this.work(id, 'signIn', async () => {
       const env = this.env();
       const file = this.found(id, env);
-      const state: { child?: ChildProcess; stopped: boolean } = { stopped: false };
+      const state: SignIn = { stopped: false };
       this.signIns.set(id, state);
       try {
         await this.run(
@@ -553,9 +563,13 @@ export class ProviderSetup {
   /** Ends the CLI's sign-in alone: the browser it opened may be among what it started. */
   private async end(id: AgentId) {
     const state = this.signIns.get(id);
-    if (!state || state.stopped) return;
+    if (!state) return;
     state.stopped = true;
-    if (state.child) await endCommand(state.child, accountCommands[id].signIn);
+    // Stopped once, and waited for by whoever asks again: irori quitting just after.
+    state.ending ??= state.child
+      ? endCommand(state.child, accountCommands[id].signIn)
+      : Promise.resolve();
+    await state.ending;
   }
 
   /** Runs the CLI's own sign-out. */
