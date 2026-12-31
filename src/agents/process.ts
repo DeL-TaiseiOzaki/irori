@@ -368,6 +368,112 @@ export async function killTree(child: ChildProcess): Promise<void> {
     if (after.get(target)?.start === before.get(target)!.start) signal(target, 'SIGKILL');
 }
 
+/**
+ * The environment without another PowerShell's module path. Started from PowerShell 7,
+ * irori carries its path, and Windows PowerShell given it loads modules it cannot use:
+ * a script's `Get-FileHash` is then not found. Given none, it sets its own.
+ */
+export const withOwnModules = (env: NodeJS.ProcessEnv) =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'));
+/** Windows PowerShell by its full path: a vault's folder never stands in for it. */
+export const powershell = () =>
+  path.join(
+    process.env.SystemRoot ?? 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+
+/** One running process with its parent and the command line it was started with. */
+export interface Running {
+  pid: number;
+  ppid: number;
+  command: string;
+}
+/** A listing of `pid ppid command line` lines, as `ps -A -o pid=,ppid=,args=` prints. */
+export function parseCommands(text: string): Running[] {
+  const running: Running[] = [];
+  for (const line of text.split('\n')) {
+    // A process the system shows no command line of still has its place in the tree.
+    const match = /^\s*(\d+)\s+(\d+)(?:\s+(.*?))?\s*$/.exec(line);
+    if (match)
+      running.push({ pid: Number(match[1]), ppid: Number(match[2]), command: match[3] ?? '' });
+  }
+  return running;
+}
+/** Every process with its command line; none when the system does not answer. */
+async function listCommands(): Promise<Running[]> {
+  const windows = process.platform === 'win32';
+  try {
+    const { stdout } = await promisify(execFile)(
+      windows ? powershell() : 'ps',
+      windows
+        ? [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }",
+          ]
+        : ['-A', '-o', 'pid=,ppid=,args='],
+      {
+        timeout: windows ? 8000 : 2000,
+        maxBuffer: 32 * 1024 * 1024,
+        windowsHide: true,
+        ...(windows && { env: withOwnModules(process.env) }),
+      },
+    );
+    return parseCommands(stdout);
+  } catch {
+    return [];
+  }
+}
+/**
+ * The processes under `pid` that were started with the same arguments: a launcher's
+ * CLI, as an npm package's script starts its program. Anything else under it, as a
+ * browser it opened, is not among them.
+ */
+export function sameCommandUnder(pid: number, args: string[], running: Running[]) {
+  const under = new Set(
+    descendantsOf(pid, new Map(running.map((one) => [one.pid, { ppid: one.ppid, start: '' }]))),
+  );
+  const tail = ` ${args.join(' ')}`;
+  return running
+    .filter((one) => under.has(one.pid) && one.command.replace(/"/g, '').trimEnd().endsWith(tail))
+    .map((one) => one.pid);
+}
+/**
+ * Stops a command that waits for the person elsewhere, as a sign-in waits for their
+ * browser, and leaves what it opened: a browser started for it is its descendant, and
+ * in its process group, when none was running. The child is ended, and those of its
+ * descendants that were started with the same arguments. On POSIX each is asked with
+ * SIGTERM and killed if still there after the grace period; Windows has only the kill.
+ * A helper the CLI started under another command line is left to end by itself.
+ */
+export async function endCommand(child: ChildProcess, args: string[]): Promise<void> {
+  if (!child.pid) return;
+  const pid = child.pid;
+  const own = async () => [pid, ...sameCommandUnder(pid, args, await listCommands())];
+  if (process.platform === 'win32') {
+    const targets = await own();
+    await promisify(execFile)(
+      'taskkill',
+      ['/F', ...targets.flatMap((target) => ['/PID', String(target)])],
+      { timeout: 8000, windowsHide: true },
+    ).catch(() => {
+      // One of them had ended already; the others were still killed.
+    });
+    await exited(child, grace);
+    return;
+  }
+  for (const target of await own()) signal(target, 'SIGTERM');
+  await exited(child, grace);
+  // Listed again: a pid that ended may be another process by now.
+  const left = await own();
+  for (const target of left) if (target !== pid) signal(target, 'SIGKILL');
+  if (child.exitCode === null && child.signalCode === null) signal(pid, 'SIGKILL');
+}
+
 /** A `--version` answer is kept while the executable it came from stays the same, and this long at most. */
 const versionTtl = 5 * 60 * 1000;
 const versions = new Map<

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from './controls';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
@@ -147,6 +147,42 @@ function stop(id: AgentId) {
   );
 }
 
+/** How long the account's button takes no press after what it does has changed. */
+const settle = 600;
+/**
+ * The button for a CLI's account. What it does changes in place: ログイン becomes 中止,
+ * and 中止 becomes ログアウト when the sign-in ends. A press that lands just after such
+ * a change was meant for what the button was, as the second of a double click is, and
+ * is not taken.
+ */
+function AccountButton({
+  does,
+  onPress,
+  ...shown
+}: {
+  does: string;
+  onPress: () => void;
+  label: string;
+  'aria-label': string;
+  title?: string;
+  disabled: boolean;
+}) {
+  const turned = useRef(0);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) first.current = false;
+    else turned.current = performance.now();
+  }, [does]);
+  return (
+    <Button
+      {...shown}
+      onClick={() => {
+        if (performance.now() - turned.current >= settle) onPress();
+      }}
+    />
+  );
+}
+
 /**
  * The CLIs of this device, each with its version, a button for its account once it
  * says whether one is signed in, and a button for the program: its vendor's
@@ -229,21 +265,23 @@ export function CliSettings() {
                 ? t('起動できません', 'Does not start')
                 : signingIn
                   ? taskLabels.signIn.busy()
-                  : cli.signedIn === false
-                    ? t('未ログイン', 'Not signed in')
-                    : result?.outcome === 'updated'
-                      ? t('更新しました', 'Updated')
-                      : result?.outcome === 'same'
-                        ? t('変更なし', 'No change')
+                  : // What an update came to is said first: the button still says ログイン.
+                    result?.outcome === 'updated'
+                    ? t('更新しました', 'Updated')
+                    : result?.outcome === 'same'
+                      ? t('変更なし', 'No change')
+                      : cli.signedIn === false
+                        ? t('未ログイン', 'Not signed in')
                         : t('使えます', 'Ready')}
           </span>
           {asked && (
-            <Button
+            <AccountButton
+              does={signingIn ? 'stop' : (account ?? '')}
               label={asked}
               aria-label={`${agentNames[cli.id]}: ${asked}`}
               title={signingIn || !account ? undefined : accountCommandLine(cli.id, account)}
               disabled={!!busy && !signingIn}
-              onClick={() => (signingIn ? stop(cli.id) : account && work(now, account))}
+              onPress={() => (signingIn ? stop(cli.id) : account && work(now, account))}
             />
           )}
           {/* A CLI a package manager or an administrator keeps has no update to offer. */}

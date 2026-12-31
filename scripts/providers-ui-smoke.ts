@@ -199,33 +199,46 @@ try {
   await expect(row('Codex').getByRole('status')).toHaveText('未ログイン');
   await expect(button('Codex', 'ログイン')).toHaveAttribute('title', 'codex login');
   await expect(row('Claude Code').getByRole('button')).toHaveCount(1);
-  // The sign-in waits for the person in their browser: the row says so, and it can be given up.
+  // The account's button changes what it does in place, and takes no press just after.
+  const account = async (label: string) => {
+    await expect(button('Codex', label)).toBeEnabled();
+    await page.waitForTimeout(800);
+    await button('Codex', label).click();
+  };
+  // An update of a CLI nobody is signed in to still says what it came to.
+  await button('Codex', '更新').click();
+  await expect(row('Codex').getByRole('status')).toHaveText('変更なし');
+  await expect(button('Codex', 'ログイン')).toBeEnabled();
+  // The sign-in waits for the person in their browser: the row says so, and it can be given
+  // up. The second press of a double click is not taken as giving it up.
   await writeFile(path.join(home, 'codex-wait'), '');
-  await button('Codex', 'ログイン').click();
+  await button('Codex', 'ログイン').dblclick();
   await expect(row('Codex').getByRole('status')).toHaveText('ログイン中…');
   await expect(button('Codex', '更新')).toBeDisabled();
   await expect(button('Claude Code', '更新')).toBeEnabled();
   await page.screenshot({ path: 'test-results/irori-providers-signing-in.png' });
+  await page.waitForTimeout(800);
+  await expect(row('Codex').getByRole('status')).toHaveText('ログイン中…');
   await button('Codex', '中止').click();
   await expect(row('Codex').getByRole('status')).toHaveText('未ログイン');
   await expect(row('Codex').getByRole('alert')).toHaveCount(0);
   await expect(button('Codex', '更新')).toBeEnabled();
   // One that ends with an account signed in: the row offers the sign-out.
   await unlink(path.join(home, 'codex-wait'));
-  await button('Codex', 'ログイン').click();
+  await account('ログイン');
   await expect(button('Codex', 'ログアウト')).toHaveAttribute('title', 'codex logout');
   await expect(row('Codex').getByRole('status')).toHaveText('使えます');
-  await button('Codex', 'ログアウト').click();
+  await account('ログアウト');
   await expect(row('Codex').getByRole('status')).toHaveText('未ログイン');
   // One that fails says so with the command to see why: nothing the CLI printed is shown.
   await writeFile(path.join(home, 'codex-refuse'), '');
-  await button('Codex', 'ログイン').click();
+  await account('ログイン');
   const refused = row('Codex').getByRole('alert');
   await expect(refused).toContainText('Codex にログインできませんでした（終了コード 7）。');
   await expect(refused.locator('pre')).toHaveText('codex login');
   await expect(row('Codex')).not.toContainText('secret-code');
   await unlink(path.join(home, 'codex-refuse'));
-  await button('Codex', 'ログイン').click();
+  await account('ログイン');
   await expect(button('Codex', 'ログアウト')).toBeEnabled();
   await expect(refused).toHaveCount(0);
 

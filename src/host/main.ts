@@ -2401,6 +2401,7 @@ app
       remote.close();
       await askpass.close();
       await githubSignIn.cancel();
+      await providers.close();
       await author.close();
       await git.close();
       try {

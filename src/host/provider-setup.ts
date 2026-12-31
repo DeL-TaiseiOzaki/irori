@@ -6,11 +6,14 @@ import { z } from 'zod';
 import {
   agentCommand,
   agentEnv,
+  endCommand,
   forgetVersion,
   killTree,
   launch,
   onSearchPath,
+  powershell,
   refreshSearchPath,
+  withOwnModules,
 } from '../agents/process';
 import { Tail } from '../agents/tail';
 import { t } from '../domain/i18n';
@@ -284,6 +287,9 @@ export class ProviderSetup {
     AgentId,
     { file: string; at: number; value: Promise<boolean | undefined> }
   >();
+  /** The lists asked for to tell the windows, and the latest of them told. */
+  private asked = 0;
+  private told = 0;
   /** The sign-in in progress for a CLI, and whether the person stopped it. */
   private signIns = new Map<AgentId, { child?: ChildProcess; stopped: boolean }>();
   /**
@@ -312,12 +318,17 @@ export class ProviderSetup {
     // Looked for after the CLIs answered: one that answered is there to be found.
     return Promise.all(
       infos.map(async (info) => {
-        const task = this.tasks.get(info.id);
         const file = onSearchPath(agentCommand(info.id), env, this.platform);
         const command = this.command(info.id, file);
         const available = info.available && !!file;
         // A CLI that is being installed, updated or signed in to is not asked meanwhile.
-        const signedIn = available && !task ? await this.signedIn(info.id, file, env) : undefined;
+        const signedIn =
+          available && !this.tasks.has(info.id)
+            ? await this.signedIn(info.id, file, env)
+            : undefined;
+        // Read after the CLIs answered: a list that says a task goes on is never older
+        // than the task's end.
+        const task = this.tasks.get(info.id);
         return {
           id: info.id,
           // A program that is there but does not answer is found, and not available.
@@ -325,7 +336,7 @@ export class ProviderSetup {
           available,
           version: file ? info.version : '',
           ...(command && { command }),
-          ...(signedIn !== undefined && { signedIn }),
+          ...(signedIn !== undefined && !task && { signedIn }),
           ...(task && { task }),
         };
       }),
@@ -340,6 +351,7 @@ export class ProviderSetup {
   private signedIn(id: AgentId, file: string, env: NodeJS.ProcessEnv) {
     const kept = this.accounts.get(id);
     if (kept && kept.file === file && Date.now() - kept.at < statusKept) return kept.value;
+    let slow = false;
     const value = new Promise<boolean | undefined>((resolve) => {
       let child: ChildProcess;
       try {
@@ -352,6 +364,7 @@ export class ProviderSetup {
         resolve(signedIn);
       };
       const timer = setTimeout(() => {
+        slow = true;
         resolve(undefined);
         void killTree(child);
       }, statusTimeout);
@@ -360,9 +373,11 @@ export class ProviderSetup {
       child.stdin?.end();
     });
     this.accounts.set(id, { file, at: Date.now(), value });
-    // An answer that did not come is asked for again next time.
+    // An answer that did not come is asked for again next time. A CLI that was waited
+    // for to the end is not waited for again with every list, only when asked afresh.
     void value.then((answer) => {
-      if (answer === undefined && this.accounts.get(id)?.value === value) this.accounts.delete(id);
+      if (answer === undefined && !slow && this.accounts.get(id)?.value === value)
+        this.accounts.delete(id);
     });
     return value;
   }
@@ -508,7 +523,10 @@ export class ProviderSetup {
         this.signIns.delete(id);
         this.accounts.delete(id);
       }
-      if (!(await this.signedIn(id, file, env)))
+      // A CLI may end well when it is stopped.
+      if (state.stopped) return;
+      // Only the CLI's own word that nobody is signed in says so.
+      if ((await this.signedIn(id, file, env)) === false)
         throw failed(
           t(
             `${agentNames[id]} のログインが完了しませんでした。`,
@@ -521,12 +539,21 @@ export class ProviderSetup {
 
   /** Stops a sign-in that waits for the person. Anything else is left to end. */
   async stop(id: AgentId) {
-    const state = this.signIns.get(id);
-    if (state && !state.stopped) {
-      state.stopped = true;
-      if (state.child) await killTree(state.child);
-    }
+    await this.end(id);
     return this.list();
+  }
+
+  /** irori is quitting: a sign-in that waits is ended, and the browser it opened stays. */
+  async close() {
+    await Promise.all([...this.signIns.keys()].map((id) => this.end(id)));
+  }
+
+  /** Ends the CLI's sign-in alone: the browser it opened may be among what it started. */
+  private async end(id: AgentId) {
+    const state = this.signIns.get(id);
+    if (!state || state.stopped) return;
+    state.stopped = true;
+    if (state.child) await endCommand(state.child, accountCommands[id].signIn);
   }
 
   /** Runs the CLI's own sign-out. */
@@ -601,11 +628,18 @@ export class ProviderSetup {
     return again;
   }
 
-  /** Every window learns of it, so one that did not ask shows the same. */
+  /**
+   * Every window learns of it, so one that did not ask shows the same. A list that
+   * took longer to make than a later one is not told after it.
+   */
   private async tell(list?: Provider[]) {
     if (!this.options.changed) return;
+    const turn = ++this.asked;
     try {
-      this.options.changed(list ?? (await this.list()));
+      list ??= await this.list();
+      if (turn < this.told) return;
+      this.told = turn;
+      this.options.changed(list);
     } catch {
       // A window reads the list again when its settings open.
     }
@@ -709,7 +743,8 @@ export class ProviderSetup {
           over = true;
           clearTimeout(drain);
           // Not over until the program is: a second press must not run beside the first.
-          void killTree(child).finally(() =>
+          // A command for the person's account is ended alone, with what it opened left.
+          void (how.unread ? endCommand(child, args) : killTree(child)).finally(() =>
             reject(Error(t('時間内に終わりませんでした。', 'It did not finish in time.'))),
           );
         },
@@ -746,19 +781,3 @@ const fetchedScript = 'IRORI_CLI_INSTALLER';
  * to it any more than to theirs.
  */
 const runFetched = `Invoke-Expression (Get-Content -Raw -Encoding UTF8 -LiteralPath $env:${fetchedScript})`;
-/**
- * The environment without another PowerShell's module path. Started from PowerShell 7,
- * irori carries its path, and Windows PowerShell given it loads modules it cannot use:
- * a script's `Get-FileHash` is then not found. Given none, it sets its own.
- */
-const withOwnModules = (env: NodeJS.ProcessEnv) =>
-  Object.fromEntries(Object.entries(env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'));
-/** Windows PowerShell by its full path: a vault's folder never stands in for it. */
-const powershell = () =>
-  path.join(
-    process.env.SystemRoot ?? 'C:\\Windows',
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe',
-  );
