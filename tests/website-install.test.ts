@@ -138,6 +138,16 @@ const refusals: [string, Record<string, string>, RegExp][] = [
     { mv: 'case "$1" in */.irori-install/irori.app) exit 1 ;; *) exec /bin/mv "$@" ;; esac' },
     /Could not write/,
   ],
+  // The terminal closed, Ctrl+C, or a shutdown, right after the installed copy was moved aside.
+  // The script then has nothing to say.
+  ...['HUP', 'INT', 'TERM'].map((signal): (typeof refusals)[number] => [
+    `an interruption between its two moves (${signal})`,
+    {
+      mv: `/bin/mv "$@" || exit 1
+case "$2" in */previous.app) kill -${signal} "$PPID" ;; esac`,
+    },
+    /^$/,
+  ]),
 ];
 test('The Mac script changes nothing when it cannot install safely', linuxOnly, async (t) => {
   for (const [name, overrides, message] of refusals)
