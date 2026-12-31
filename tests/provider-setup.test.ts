@@ -31,7 +31,6 @@ import {
   inSystemFolder,
   lastWords,
   ProviderSetup,
-  testInstallers,
   updatePlan,
   vendorInstallers,
   type Installer,
@@ -196,18 +195,31 @@ const stop = (pid: number) => {
 };
 
 test('the installers are the vendors’ own, over HTTPS, for every CLI and system', () => {
+  // The script each vendor's page says to run, and the shell it names (ADR 115). irori runs
+  // what it fetches there, so another address or shell is a decision, not a detail.
+  const approved = {
+    claude: ['https://claude.ai/install.sh bash', 'https://claude.ai/install.ps1 powershell'],
+    codex: [
+      'https://chatgpt.com/codex/install.sh sh',
+      'https://chatgpt.com/codex/install.ps1 powershell',
+    ],
+    antigravity: [
+      'https://antigravity.google/cli/install.sh bash',
+      'https://antigravity.google/cli/install.ps1 powershell',
+    ],
+  };
   for (const id of agentIds)
-    for (const system of ['unix', 'windows'] as const) {
-      const { url, shell } = vendorInstallers[id][system];
-      assert.equal(new URL(url).protocol, 'https:');
-      assert.equal(shell === 'powershell', system === 'windows');
-    }
+    assert.deepEqual(
+      (['unix', 'windows'] as const).map((system) => {
+        const { url, shell } = vendorInstallers[id][system];
+        return `${url} ${shell}`;
+      }),
+      approved[id],
+      id,
+    );
   // Without it Codex's installer asks questions nobody is there to answer.
   for (const system of ['unix', 'windows'] as const)
     assert.equal(vendorInstallers.codex[system].env?.CODEX_NON_INTERACTIVE, '1', system);
-  assert.equal(new URL(vendorInstallers.claude.unix.url).host, 'claude.ai');
-  assert.equal(new URL(vendorInstallers.codex.unix.url).host, 'chatgpt.com');
-  assert.equal(new URL(vendorInstallers.antigravity.unix.url).host, 'antigravity.google');
 });
 
 test('a CLI is updated by what installed it', () => {
@@ -1400,18 +1412,6 @@ test(
     assert.equal(existsSync(path.join(home, 'claude.account')), false);
   },
 );
-
-test('stand-in installers are read only when each names a CLI irori knows, an address and a shell', () => {
-  assert.equal(testInstallers(undefined), undefined);
-  assert.equal(testInstallers(''), undefined);
-  assert.deepEqual(
-    testInstallers('{"claude":{"url":"http://127.0.0.1:9/claude.sh","shell":"sh"}}'),
-    { claude: { url: 'http://127.0.0.1:9/claude.sh', shell: 'sh' } },
-  );
-  assert.throws(() => testInstallers('{"gpt":{"url":"http://127.0.0.1:9/x","shell":"sh"}}'));
-  assert.throws(() => testInstallers('{"claude":{"url":"http://127.0.0.1:9/x","shell":"zsh"}}'));
-  assert.throws(() => testInstallers('{"claude":{"url":"not an address","shell":"sh"}}'));
-});
 
 test('a window names only a CLI irori knows', () => {
   assert.equal(hostArguments.providers.safeParse([]).success, true);
