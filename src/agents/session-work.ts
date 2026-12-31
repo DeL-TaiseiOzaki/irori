@@ -225,9 +225,10 @@ export class SessionWork {
         });
       // A reported deliverable is not disposable until the destination is verified.
       // Each session keeps the folder for its own: one's good report frees no other's.
-      const hold = (on: boolean) =>
+      // An empty folder keeps nothing for anyone, a session that is gone included.
+      const hold = (on: boolean, all = false) =>
         update((latest) => {
-          const others = holdersOf(latest).filter((value) => value !== holder);
+          const others = all ? [] : holdersOf(latest).filter((value) => value !== holder);
           const holders = on ? [...others, holder] : others;
           const { holders: _before, ...rest } = latest;
           return { ...rest, protected: holders.length > 0, ...(holders.length && { holders }) };
@@ -245,7 +246,8 @@ export class SessionWork {
         },
         setPending: (pending?: string) => update((latest) => ({ ...latest, pending })),
         protect: () => hold(true),
-        unprotect: () => hold(false),
+        /** Ends this session's hold, or every session's when the folder is `empty`. */
+        unprotect: (empty = false) => hold(false, empty),
         release: () =>
           queue.run(async () => {
             if (released) return;

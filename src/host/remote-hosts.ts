@@ -49,6 +49,7 @@ import {
 import type { CopiedTree, CopySource } from './copy-across';
 import type { AttachmentRef } from '../domain/attachments';
 import type { Conversation, ConversationRow } from '../domain/conversation';
+import { taskSummaries } from '../domain/task';
 import { entryName, readableEntries, readRecord, writeLocalJson } from './local-json';
 import { SerialQueue } from './serial-queue';
 import type { NamedLayer } from '../domain/layers';
@@ -777,7 +778,11 @@ export class RemoteHosts implements RemoteVaults {
   private learn(id: string, method: ForwardedAgent, args: unknown[], value: unknown) {
     if (method === 'agentConversations')
       for (const row of value as ConversationRow[]) this.conversations.set(row.id, id);
-    else if (method === 'queueAgentMessage' || method === 'start') {
+    else if (method === 'agentTasks') {
+      // A session seen only in a task's row is renamed and archived on its host as well.
+      for (const task of taskSummaries.safeParse(value).data ?? [])
+        for (const session of task.sessions) this.conversations.set(session.id, id);
+    } else if (method === 'queueAgentMessage' || method === 'start') {
       const { conversationId } = args[0] as StartRun;
       if (conversationId) this.conversations.set(conversationId, id);
     } else if (method === 'agentConversation') {

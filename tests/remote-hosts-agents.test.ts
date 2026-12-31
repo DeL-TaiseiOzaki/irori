@@ -9,6 +9,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Conversation, ConversationSummary } from '../src/domain/conversation';
 import type { RunFile } from '../src/domain/run-changes';
+import type { TaskSummary } from '../src/domain/task';
+import { RemoteHosts } from '../src/host/remote-hosts';
 import { AttachmentStore } from '../src/agents/attachments';
 import { posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
 
@@ -180,6 +182,32 @@ test(
       await readFile(path.join(far.code, 'Knowledge_Base', 'from-your-ai.md'), 'utf8'),
       '# From your AI\n',
     );
+    // Its tasks are listed from there, and a session is added to one and the task named there.
+    const working = await remote.agent<string>('start', [
+      {
+        scopeId: vault.scopeId,
+        agent: 'antigravity',
+        conversationId: copy,
+        prompt: 'run: echo kept > "$IRORI_SESSION_WORK/kept.md"',
+      },
+    ]);
+    assert.equal((await finished(working)).at(-1)?.outcome, 'completed');
+    const task = async (from = remote) =>
+      (await from.agent<TaskSummary[]>('agentTasks', [vault.scopeId])).find(
+        (item) => item.id === copy,
+      );
+    assert.deepEqual(
+      (await task())?.sessions.map((session) => [session.id, session.owner]),
+      [[copy, 'vault']],
+    );
+    const beside = await remote.agent<string>('createTaskConversation', [
+      vault.scopeId,
+      'antigravity',
+      copy,
+    ]);
+    assert.ok(remote.keeps(beside));
+    await remote.agent('renameTask', [vault.scopeId, copy, 'Kept there']);
+    assert.deepEqual([(await task())?.title, (await task())?.named], ['Kept there', true]);
     // Deleted there, the conversation is gone, and nothing here names it any more.
     await remote.agent('deleteConversation', [id]);
     assert.equal(remote.keeps(id), false);
@@ -194,6 +222,22 @@ test(
       ]),
       /Only the irori agent takes vaults/,
     );
+    // After a restart this device has not seen the session: its task's row says whose it is.
+    await remote.close();
+    const later = new RemoteHosts({
+      dataDir,
+      launcher: () => far.launcher,
+      payload: far.payload,
+      language: () => 'en',
+      localScopes: () => [],
+      emit: () => {},
+      ask: async () => true,
+    });
+    await later.init();
+    t.after(() => later.close());
+    assert.equal(later.keeps(copy), false);
+    assert.equal((await task(later))?.title, 'Kept there');
+    assert.ok(later.keeps(copy));
   },
 );
 

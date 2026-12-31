@@ -98,6 +98,10 @@ export class YourAiService {
     this.value = value;
     return value;
   }
+  /** The irori agent's own id, once its record is read. */
+  get id() {
+    return this.value?.id;
+  }
   /** The default folder: the record's once read, `~/irori/you` before. */
   defaultFolderNow() {
     return this.value?.root ?? path.join(this.home, 'irori', 'you');

@@ -142,7 +142,8 @@ What follows was settled by whoever built it, where the decisions left it open.
   ends and when tasks are listed, so a session that only answers has no task,
   and nothing is asked of the agent.
 - **The task is named from the request of the run that left the first file**,
-  once. A folder that held files before tasks is named as its conversation is,
+  once, also when it is listed while that run is still at work. A folder that
+  held files before tasks is named as its conversation is,
   whichever comes first to it, a list or a run. The person renames it
   (`renameTask`). The name, and whose work the task is, are all irori keeps of a
   task besides its Sandbox and its sessions, in `tasks/<id>.json` of the device's
@@ -158,10 +159,21 @@ What follows was settled by whoever built it, where the decisions left it open.
   on it; a workspace's, for the irori agent with `Workspace` as its centre; or a
   workspace's copy of a vault on an SSH host. A session of the irori agent with
   another centre than its task's would have its files replaced by a copy, or
-  replace them. It is refused with a sentence that says so, before its
-  conversation is made, so it can be sent again with the task's centre. When a
-  vault's work folder is changed, its tasks go on in new folders there, as
-  conversations did.
+  replace them. It is refused with a sentence that says so, started or left to
+  wait, before its conversation is made, so it can be sent again with the
+  task's centre. Two sessions at work in one folder at once are of one place,
+  whatever is recorded. When a vault's work folder is changed, its tasks go on
+  in new folders there, as conversations did.
+- **A used folder nobody is known to have worked in takes no new session.** One
+  left in a workspace's work place by a conversation deleted before tasks is the
+  workspace's own work or the copy of a vault on an SSH host, and nothing says
+  which. It is listed, named and kept. In a vault's own work folder such a
+  folder is that vault's work, and is joined.
+- **A task whose Sandbox holds nothing on the device any more has no place to
+  keep.** Emptied, past its time, or away with a vault that is reached another
+  way now, it goes on where its next session works, under its name; so does the
+  task of a conversation that began it in a vault since moved to an SSH host or
+  back. What an earlier folder still holds stays where it is.
 - **A copy of a conversation is not a session of its task**: it gets a folder
   of its own, as it did before (ADR 097).
 - **Deleting a conversation leaves its task**: the Sandbox, its name and its
@@ -169,17 +181,25 @@ What follows was settled by whoever built it, where the decisions left it open.
   goes with the folder.
 - **An agent is told when other sessions of its task work in its folder**, to
   look at what is there first and to leave what another session made.
+- **Sessions at work in the Sandbox at once each list there only what their
+  own steps name** (ADR 105): what a command of one made is not the other's
+  to take back, as in a vault two runs work in.
 - **Each session keeps the folder for its own result.** The protection of ADR
   097 decision 7 is one session's: a reply of another session that names a saved
-  result does not free the folder while the first session's is unsaved.
+  result does not free the folder while the first session's is unsaved. An
+  empty folder is kept for nobody, a deleted session included; one that still
+  holds a deleted session's unsaved result is kept until decision 7 is built.
 - **A vault on an SSH host keeps its tasks on its host**, as it keeps its
   conversations; the three operations are answered there. For the irori agent's
   sessions centred on such a vault, whose conversations are on the person's
   device, the host keeps the copy of the Sandbox's files, marks it as the
-  device's, and lists it once it holds a file; the device adds the sessions and
-  the name. The vault's own agent does not join such a task: its files are the
-  copy's. The host keeps one copy, so two sessions of one task do not work
-  there at the same time: the second is refused until the first ends.
+  device's, and lists it once the copy holds a file, which what was only sent
+  to the vault is not; the device adds the sessions and the name, which is kept
+  on the device wherever it is given. The vault's own agent does not join such
+  a task: its files are the copy's. The host keeps one copy, so two sessions of
+  one task do not work there at the same time: the second is refused until the
+  first ends, however it ends. What a session could not send stays on the
+  device as unsent, and the task's next session sends it.
 - **Seven days are unchanged** in this part (ADR 097 decision 5). Decisions 4
   and 6 to 9 are not built.
 

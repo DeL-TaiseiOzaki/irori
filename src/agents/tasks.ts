@@ -94,6 +94,19 @@ export class TaskStore {
       return next;
     });
   }
+  /**
+   * Whose work a task's Sandbox is, on a record that is there: one that named none,
+   * or a task that goes on in another place once its Sandbox here holds nothing.
+   */
+  setPlace(id: string, place: string) {
+    return this.queue.run(async () => {
+      const existing = await this.read(id);
+      if (!existing || existing.place === place) return existing;
+      const next: TaskRecord = { ...existing, place };
+      await writeLocalJson(this.file(id), next);
+      return next;
+    });
+  }
   /** Forgets a task whose Sandbox is gone. */
   remove(id: string) {
     return this.queue.run(async () => {

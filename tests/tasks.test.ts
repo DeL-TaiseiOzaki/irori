@@ -176,6 +176,16 @@ test('each session keeps the folder for its own result, and a host’s copy is m
   await own.unprotect();
   assert.equal(own.protected, false);
   await own.release();
+  // An empty folder keeps nothing for anyone: every hold ends, a session's that is gone too.
+  const gone = await work.acquire(base, task, { holder: randomUUID() });
+  await gone.protect();
+  await gone.release();
+  const last = await work.acquire(base, task, { holder: joined });
+  await last.unprotect();
+  assert.equal(last.protected, true);
+  await last.unprotect(true);
+  assert.equal(last.protected, false);
+  await last.release();
   // A record from before sessions were named is held by its one conversation.
   const records = path.join(data, 'session-work');
   const [name] = await readdir(records);
@@ -330,6 +340,12 @@ async function desk(t: TestContext) {
   };
 }
 const make = (name: string) => `run: echo made > "$IRORI_SESSION_WORK/${name}"`;
+const until = async (found: () => boolean | Promise<boolean>) => {
+  for (let tries = 0; tries < 800 && !(await found()); tries++)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(await found());
+};
+const words = (events: AgentEvent[]) => events.map((event) => event.text ?? '').join('\n');
 const outcome = (events: AgentEvent[]) =>
   events.filter((event) => event.type === 'done').at(-1)?.outcome;
 
@@ -552,7 +568,7 @@ test(
   'a host’s list of tasks takes the sessions and the name this device keeps',
   fixtureOptions,
   async (t) => {
-    const { space, service, run } = await desk(t);
+    const { data, space, you, service, changed, run } = await desk(t);
     const mine = service.createConversation(space.scopeId, 'codex');
     await run(mine, `Draft the report\n${make('report.md')}`);
     await service.renameTask(space.scopeId, mine, 'Quarterly report');
@@ -574,9 +590,11 @@ test(
       running: false,
       archived: false,
     } as const;
+    // The host keeps a copy for this device's sessions; whatever it calls it, the name is here.
+    const copy = { hosted: true, title: 'Named on the host', named: true };
     const [own, unknown, full] = await service.withOwnSessions([
-      listed(mine),
-      listed(theirs),
+      listed(mine, copy),
+      listed(theirs, { hosted: true }),
       listed(randomUUID(), { sessions: [kept], title: 'On the host' }),
     ]);
     assert.equal(own.title, 'Quarterly report');
@@ -587,9 +605,17 @@ test(
     );
     assert.equal(own.path, `contents/work/.irori-sessions/${mine}`);
     // What the host knows stands: a task with no session here, and one with its own.
-    assert.deepEqual(unknown, listed(theirs));
+    assert.deepEqual(unknown, listed(theirs, { hosted: true }));
     assert.equal(full.title, 'On the host');
     assert.deepEqual(full.sessions, [kept]);
+    // Named from the host's list, a task kept here is named here, and no other is.
+    const far = randomUUID();
+    changed.length = 0;
+    assert.equal(await service.renameKept(far, mine, 'Fourth quarter'), true);
+    assert.deepEqual(changed, [far, you.id]);
+    assert.equal((await service.withOwnSessions([listed(mine, copy)]))[0].title, 'Fourth quarter');
+    assert.equal(await service.renameKept(far, theirs, 'Not here'), false);
+    assert.deepEqual(await readdir(path.join(data, 'tasks')), [mine + '.json']);
   },
 );
 
@@ -648,20 +674,32 @@ test(
     assert.equal(await readFile(path.join(folder, 'plan.md'), 'utf8'), 'plan\n');
     // A session centred on a vault is another's work: it does not join, and nothing is touched.
     const stray = await service.createTaskConversation(you.id, 'codex', plain, workspace);
+    const elsewhere =
+      /Sandbox is not where this conversation works|Sandbox は、この会話の作業場所にありません/;
+    // Left to wait or started, it is refused before the conversation is made.
+    await assert.rejects(
+      service.queueMessage({
+        ...centred,
+        agent: 'codex',
+        conversationId: stray,
+        prompt: 'Join in',
+      }),
+      elsewhere,
+    );
     const refused = await run(stray, 'Join in', centred);
     assert.equal(outcome(refused), 'failed');
-    assert.match(
-      refused.map((event) => event.text ?? '').join('\n'),
-      /Sandbox is not where this conversation works|Sandbox は、この会話の作業場所にありません/,
-    );
+    assert.match(words(refused), elsewhere);
     await assert.rejects(stat(path.join(space.root, 'contents', 'work')), { code: 'ENOENT' });
     assert.equal(await readFile(path.join(folder, 'plan.md'), 'utf8'), 'plan\n');
+    assert.equal((await service.taskList(you.id, workspace))[0].sessions.length, 1);
+    // So the same conversation is sent again as the task's work, and joins.
+    assert.equal(outcome(await run(stray, 'Join in\nrun: cat plan.md', irori)), 'completed');
     // One with no centre does, and reads what is there.
     const beside = await service.createTaskConversation(you.id, 'codex', plain, workspace);
     assert.equal(outcome(await run(beside, 'Go on\nrun: cat plan.md', irori)), 'completed');
     const requests = await asked(you.root);
     assert.equal(requests.at(-1)!.work, await realpath(folder));
-    assert.equal((await service.taskList(you.id, workspace))[0].sessions.length, 2);
+    assert.equal((await service.taskList(you.id, workspace))[0].sessions.length, 3);
     // Centred on a vault, the Sandbox is in that vault's work folder and is listed there.
     changed.length = 0;
     const inVault = service.createConversation(you.id, 'codex', workspace);
@@ -697,32 +735,40 @@ test(
   'sessions of a task centred on an SSH host take its copy in turn',
   fixtureOptions,
   async (t) => {
-    const { home, you, service, events, run } = await desk(t);
+    const { home, space, you, service, events, run, sandbox } = await desk(t);
     const workspace = randomUUID();
     const far = randomUUID();
     // The host as the irori agent meets it: it keeps the one copy of each Sandbox.
     let stored: WorkFile[] = [];
+    let ofOthers: WorkFile[] = [];
     const opened: string[] = [];
     let tokens = 0;
+    let broken = false;
+    const onHost = (scopeId: string, name: string) => ({
+      scopeId,
+      name,
+      root: `/far/${name}`,
+      kind: 'personal',
+      knowledge: ['Knowledge_Base'],
+      contents: ['contents'],
+      host: { id: randomUUID(), name: 'far' },
+    });
+    const reached = [onHost(far, 'Far')];
     service.remote = {
-      list: () => [
-        {
-          scopeId: far,
-          name: 'Far',
-          root: '/far/vault',
-          kind: 'personal',
-          knowledge: ['Knowledge_Base'],
-          contents: ['contents'],
-          host: { id: randomUUID(), name: 'far' },
-        },
-      ],
+      list: () => reached,
       brief: async () => ({}),
-      openWork: async (_scopeId: string, id: string) => {
+      openWork: async (scopeId: string, id: string) => {
         opened.push(id);
-        return { token: `lease-${++tokens}`, path: '/far/work', files: stored };
+        return {
+          token: `lease-${++tokens}`,
+          path: '/far/work',
+          files: scopeId === far ? stored : ofOthers,
+        };
       },
-      closeWork: async (_scopeId: string, _token: string, files?: WorkFile[]) => {
-        if (files) stored = files;
+      closeWork: async (scopeId: string, _token: string, files?: WorkFile[]) => {
+        if (broken) throw Error('The connection was lost');
+        if (files && scopeId === far) stored = files;
+        else if (files) ofOthers = files;
       },
     } as unknown as RemoteVaults;
     const centred = { scopeId: you.id, workspace, centerId: far, brains: [far] };
@@ -753,11 +799,6 @@ test(
       conversationId: first,
       prompt: 'hold',
     });
-    const until = async (found: () => boolean) => {
-      for (let tries = 0; tries < 400 && !found(); tries++)
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      assert.ok(found());
-    };
     await until(() => opened.length === 2);
     const from = events.length;
     service.start({ ...centred, agent: 'codex', conversationId: joined, prompt: 'Join in' });
@@ -789,6 +830,208 @@ test(
     const [task] = await service.taskList(you.id, workspace);
     assert.equal(task.centerId, far);
     assert.equal(task.sessions.length, 2);
+    // A sync that fails leaves the copy free and the unsent files where they are: the
+    // task's next session starts, works on them and sends them.
+    broken = true;
+    const unsent = await run(first, 'More\nrun: echo late > late.md', centred);
+    assert.equal(outcome(unsent), 'failed');
+    assert.match(words(unsent), /Cannot sync to SSH|SSH に同期できません/);
+    broken = false;
+    assert.deepEqual(stored.map((file) => file.path).sort(), ['draft.md', 'more.md']);
+    assert.equal(outcome(await run(joined, 'Read it\nrun: cat late.md', centred)), 'completed');
+    assert.deepEqual(stored.map((file) => file.path).sort(), ['draft.md', 'late.md', 'more.md']);
+    // A vault of this device that is reached over SSH from now on: the conversation that
+    // began a task in it goes on in the workspace's copy, and the task is of that place.
+    const near = { scopeId: you.id, workspace, centerId: space.scopeId, brains: [space.scopeId] };
+    const began = service.createConversation(you.id, 'codex', workspace);
+    assert.equal(
+      outcome(await run(began, 'Start here\nrun: echo near > near.md', near)),
+      'completed',
+    );
+    assert.equal((await service.taskList(space.scopeId))[0].id, began);
+    reached.push(onHost(space.scopeId, 'KB'));
+    assert.equal(outcome(await run(began, 'Go on\nrun: echo copy > copy.md', near)), 'completed');
+    const copies = await service.taskList(you.id, workspace);
+    assert.equal(copies.find((item) => item.id === began)?.centerId, space.scopeId);
+    const beside = await service.createTaskConversation(you.id, 'codex', began, workspace);
+    assert.equal(outcome(await run(beside, 'Join in\nrun: cat copy.md', near)), 'completed');
+    assert.deepEqual(
+      ofOthers.map((file) => file.path),
+      ['copy.md'],
+    );
+    // What the first folder held stays where it was.
+    assert.equal(await readFile(path.join(await sandbox(began), 'near.md'), 'utf8'), 'near\n');
+  },
+);
+
+test(
+  'a task whose Sandbox holds nothing here any more goes on where its next session works',
+  fixtureOptions,
+  async (t) => {
+    const { home, space, you, service, events, run, sandbox } = await desk(t);
+    const workspace = randomUUID();
+    const irori = { scopeId: you.id, workspace };
+    const centred = { ...irori, centerId: space.scopeId, brains: [space.scopeId] };
+    const plain = service.createConversation(you.id, 'codex', workspace);
+    await run(plain, 'Plan the week\nrun: echo plan > plan.md', irori);
+    const late = await service.createTaskConversation(you.id, 'codex', plain, workspace);
+    const other = await service.createTaskConversation(you.id, 'codex', plain, workspace);
+    // Emptied before the reserved session says a word, the Sandbox is no task's place.
+    await rm(
+      path.join(
+        home,
+        'irori',
+        'workspaces',
+        workspace,
+        'work',
+        '.irori-sessions',
+        plain,
+        'plan.md',
+      ),
+    );
+    assert.deepEqual(await service.taskList(you.id, workspace), []);
+    // Even so, two at work at once are of one place: the second, of another, is refused.
+    const from = events.length;
+    const ended = (runId: string) =>
+      events.slice(from).find((event) => event.runId === runId && event.type === 'done');
+    const slow = service.start({
+      ...irori,
+      agent: 'codex',
+      conversationId: other,
+      prompt: 'Look again\nrun: sleep 2',
+    });
+    await until(() => events.slice(from).some((event) => event.runId === slow && !!event.call));
+    const refused = service.start({
+      ...centred,
+      agent: 'codex',
+      conversationId: late,
+      prompt: 'Start over in the vault',
+    });
+    await until(() => !!ended(refused) && !!ended(slow));
+    assert.deepEqual([ended(slow)!.outcome, ended(refused)!.outcome], ['completed', 'failed']);
+    await assert.rejects(stat(path.join(space.root, 'contents', 'work')), { code: 'ENOENT' });
+    // The first left nothing, and the one refused was not made: it is sent again.
+    assert.equal(
+      outcome(await run(late, 'Start over in the vault\nrun: echo again > again.md', centred)),
+      'completed',
+    );
+    // The task, with its name, is the vault's work from then on.
+    const [moved] = await service.taskList(space.scopeId);
+    assert.equal(moved.id, plain);
+    assert.equal(moved.title, 'Plan the week');
+    assert.equal(await readFile(path.join(await sandbox(plain), 'again.md'), 'utf8'), 'again\n');
+    const back = await service.createTaskConversation(you.id, 'codex', plain, workspace);
+    assert.equal(outcome(await run(back, 'Join in', irori)), 'failed');
+  },
+);
+
+test(
+  'a used folder nobody is known to have worked in takes no new session',
+  fixtureOptions,
+  async (t) => {
+    const { data, home, space, you, work, service, run } = await desk(t);
+    const workspace = randomUUID();
+    const kept = new SessionWork(data);
+    const left = async (base: string) => {
+      const session = await kept.acquire(base, randomUUID());
+      await writeFile(path.join(session.path, 'left.md'), 'kept');
+      await session.release();
+      return session;
+    };
+    // What an earlier version left in a workspace's work folder, its conversation deleted
+    // since: the workspace's own work, or the copy of a vault on an SSH host that a new
+    // session would have replaced. Nothing says which.
+    const base = path.join(home, 'irori', 'workspaces', workspace, 'work');
+    await mkdir(base, { recursive: true });
+    const orphan = await left(base);
+    const [task] = await service.taskList(you.id, workspace);
+    assert.equal(task.id, orphan.id);
+    assert.deepEqual(task.sessions, []);
+    const unplaced = /conversation it began with is gone|始めた会話が残っていない/;
+    await assert.rejects(
+      service.createTaskConversation(you.id, 'codex', orphan.id, workspace),
+      unplaced,
+    );
+    // Naming it says no more of whose work it is.
+    await service.renameTask(you.id, orphan.id, 'Left over', workspace);
+    assert.equal((await service.taskList(you.id, workspace))[0].title, 'Left over');
+    await assert.rejects(
+      service.createTaskConversation(you.id, 'codex', orphan.id, workspace),
+      unplaced,
+    );
+    assert.equal(await readFile(path.join(orphan.path, 'left.md'), 'utf8'), 'kept');
+    // In a vault's work folder such a folder is that vault's work, named first or not.
+    const record = async (id: string) =>
+      JSON.parse(await readFile(path.join(data, 'tasks', id + '.json'), 'utf8'));
+    const inVault = await left(await work.prepare(space.scopeId));
+    await service.renameTask(space.scopeId, inVault.id, 'Vault leftovers');
+    assert.equal((await record(inVault.id)).place, `vault:${space.scopeId}`);
+    const named = await left(await work.prepare(space.scopeId));
+    await new TaskStore(data).rename(named.id, 'Named before its place was known');
+    assert.equal((await record(named.id)).place, undefined);
+    const joined = await service.createTaskConversation(space.scopeId, 'codex', named.id);
+    assert.equal((await record(named.id)).place, `vault:${space.scopeId}`);
+    assert.equal(
+      outcome(await run(joined, 'Read it\nrun: cat "$IRORI_SESSION_WORK/left.md"')),
+      'completed',
+    );
+    assert.equal((await record(named.id)).title, 'Named before its place was known');
+  },
+);
+
+test(
+  'a task listed while the run that leaves its first file is at work is named from that run',
+  fixtureOptions,
+  async (t) => {
+    const { space, service, events, run, sandbox } = await desk(t);
+    const id = service.createConversation(space.scopeId, 'codex');
+    await run(id, 'What is in this vault?');
+    const from = events.length;
+    service.start({
+      scopeId: space.scopeId,
+      agent: 'codex',
+      conversationId: id,
+      prompt:
+        'Compare the suppliers\nrun: echo made > "$IRORI_SESSION_WORK/suppliers.md" && sleep 2',
+    });
+    const file = path.join(await sandbox(id), 'suppliers.md');
+    await until(async () => !!(await stat(file).catch(() => undefined)));
+    const [during] = await service.taskList(space.scopeId);
+    assert.equal(during.title, 'Compare the suppliers');
+    assert.equal(during.sessions[0].running, true);
+    await until(() => events.slice(from).some((event) => event.type === 'done'));
+    assert.equal(outcome(events.slice(from)), 'completed');
+    assert.equal((await service.taskList(space.scopeId))[0].title, 'Compare the suppliers');
+  },
+);
+
+test(
+  'sessions of a task at work in its Sandbox at once do not list each other’s files as their own',
+  fixtureOptions,
+  async (t) => {
+    const { space, service, events, run, sandbox } = await desk(t);
+    const first = service.createConversation(space.scopeId, 'codex');
+    await run(first, `Draft the report\n${make('report.md')}`);
+    const joined = await service.createTaskConversation(space.scopeId, 'codex', first);
+    const from = events.length;
+    const start = (conversationId: string, prompt: string) =>
+      service.start({ scopeId: space.scopeId, agent: 'codex', conversationId, prompt });
+    const ended = (runId: string) =>
+      events.slice(from).find((event) => event.runId === runId && event.type === 'done');
+    const slow = start(first, 'Go on\nrun: sleep 3 && echo a > "$IRORI_SESSION_WORK/a.md"');
+    // The first is at its command when the second begins.
+    await until(() => events.slice(from).some((event) => event.runId === slow && !!event.call));
+    const quick = start(joined, 'Add to it\nrun: echo b > "$IRORI_SESSION_WORK/b.md"');
+    await until(() => !!ended(slow) && !!ended(quick));
+    assert.deepEqual([ended(slow)!.outcome, ended(quick)!.outcome], ['completed', 'completed']);
+    const folder = await sandbox(first);
+    assert.deepEqual((await readdir(folder)).sort(), ['.gitignore', 'a.md', 'b.md', 'report.md']);
+    // Neither run's own steps named a file: what one made is not the other's to take back.
+    assert.deepEqual(ended(slow)!.changes ?? [], []);
+    assert.deepEqual(ended(quick)!.changes ?? [], []);
+    assert.deepEqual(await service.runFiles(space.scopeId, slow).catch(() => []), []);
+    await service.putRunFiles(space.scopeId, slow, 'before', () => {}).catch(() => {});
+    assert.equal(await readFile(path.join(folder, 'b.md'), 'utf8'), 'b\n');
   },
 );
 
@@ -802,19 +1045,25 @@ test(
     const base = await work.prepare(space.scopeId);
     const empty = randomUUID();
     const used = randomUUID();
-    for (const id of [empty, used]) {
+    const sent = randomUUID();
+    for (const id of [empty, used, sent]) {
       const session = await kept.acquire(base, id, { hosted: true });
       await mkdir(path.join(session.path, 'center'));
       if (id === used) await writeFile(path.join(session.path, 'center', 'draft.md'), 'x');
+      // What a session centred elsewhere sent to this vault waits beside the copy.
+      if (id === sent) {
+        await mkdir(path.join(session.path, 'incoming'));
+        await writeFile(path.join(session.path, 'incoming', 'sent.md'), 'x');
+      }
       await session.release();
     }
-    // A session that only answered left an empty copy: no task.
+    // A session that only answered left an empty copy, and one that only sent has none: no task.
     const tasks = await service.taskList(space.scopeId);
     assert.deepEqual(
       tasks.map((task) => [task.id, task.hosted, task.sessions.length]),
       [[used, true, 0]],
     );
-    assert.equal(tasks[0].path, `contents/work/.irori-sessions/${used}`);
+    assert.equal(tasks[0].path, `contents/work/.irori-sessions/${used}/center`);
     await assert.rejects(
       service.createTaskConversation(space.scopeId, 'codex', used),
       /of the irori agent’s sessions|of the irori agent's sessions|irori agent のセッションのもの/,
@@ -826,6 +1075,9 @@ test(
     // What a host answers is read as a list of tasks and as nothing else.
     await assert.rejects(service.withOwnSessions({ tasks: [] }));
     await assert.rejects(service.withOwnSessions([{ id: '../x', title: 'x' }]));
+    const shaped = { title: 'x', named: false, lastUse: '2027-01-01T00:00:00.000Z', sessions: [] };
+    await assert.rejects(service.withOwnSessions([{ ...shaped, id: '../x' }]));
+    assert.equal((await service.withOwnSessions([{ ...shaped, id: used }])).length, 1);
     assert.deepEqual(await service.withOwnSessions([]), []);
   },
 );

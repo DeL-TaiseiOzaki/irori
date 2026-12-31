@@ -2108,6 +2108,13 @@ app
           )
             return remote.forward(scopeId, method, args);
           if (isForwardedAgent(method)) {
+            // The name of a task whose sessions are the irori agent's is kept with them.
+            if (method === 'renameTask') {
+              const [vault, task, title] = args as [string, string, string];
+              return agents
+                .renameKept(vault, task, title)
+                .then((kept) => (kept ? undefined : remote.agent(method, args)));
+            }
             const answer = remote.agent(method, args);
             // The irori agent's sessions of a task on an SSH host are kept on this device.
             return method === 'agentTasks'
