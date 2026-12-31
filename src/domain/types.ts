@@ -1077,8 +1077,8 @@ export interface HostAPI {
   /** Every file of a skill package, as a deletion of the package expects them. */
   skillFiles(scopeId: string, name: string): Promise<import('./schema-settings').SkillFiles>;
   /**
-   * Renames a skill package's folder, or with `to` null removes the package while its files
-   * are still exactly the `expected` ones, from `skillFiles`.
+   * Renames a skill package's folder while each `expected` file is as it was read, or with
+   * `to` null removes the package while its files are exactly those, from `skillFiles`.
    */
   moveSkill(
     scopeId: string,

@@ -477,6 +477,28 @@ test('deleting a skill that changed since its form read it is refused, and what 
   assert.equal(existsSync(skill), false);
 });
 
+test('a skill whose SKILL.md changed since its form read it keeps its folder and its name', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori skill renamed '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = path.join(base, 'KB');
+  const skills = path.join(root, '.agents', 'skills');
+  await mkdir(path.join(skills, 'draft'), { recursive: true });
+  await writeFile(path.join(skills, 'draft', 'SKILL.md'), 'Do it.\n');
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const id = (await files.register(root, 'KB', 'personal')).scopeId;
+  const service = new SchemaSettingsService(files, new SearchService(files));
+  const expected = { 'SKILL.md': (await service.read(id, '.agents/skills/draft/SKILL.md')).hash };
+  await writeFile(path.join(skills, 'draft', 'SKILL.md'), 'Rewritten.\n');
+  await assert.rejects(service.moveSkill(id, 'draft', 'final', expected), /CONFLICT/);
+  assert.deepEqual(await readdir(skills), ['draft']);
+  // Any other file of the package moves with it, changed or added.
+  await writeFile(path.join(skills, 'draft', 'SKILL.md'), 'Do it.\n');
+  await writeFile(path.join(skills, 'draft', 'late.md'), 'Late.\n');
+  await service.moveSkill(id, 'draft', 'final', expected);
+  assert.deepEqual((await readdir(path.join(skills, 'final'))).sort(), ['SKILL.md', 'late.md']);
+});
+
 // That it waits for Git there too is in tests/vault-host-guards.test.ts.
 test('a vault on an SSH host takes no change of its Schema while a folder is being connected there', async (t) => {
   if (process.platform === 'win32') return t.skip('vault hosts run on POSIX SSH hosts');

@@ -184,7 +184,8 @@ A replacement or deletion carries the
 hash of the bytes the form read, so a file changed meanwhile is never
 overwritten. Deleting a skill carries every file of its folder as the form read
 them (`skillFiles`), so it is refused when one was added, changed or removed
-elsewhere meanwhile. Changes wait, like note operations, while the brain's AI runs, a
+elsewhere meanwhile. Renaming one carries the hash of its `SKILL.md`, so a
+refused save leaves the folder as it was. Changes wait, like note operations, while the brain's AI runs, a
 Git operation is in progress or a connection is being prepared; the forms are
 disabled then.
 

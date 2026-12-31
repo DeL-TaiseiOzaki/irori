@@ -225,8 +225,9 @@ export class SchemaSettingsService {
   }
 
   /**
-   * Renames a skill package's folder, or with `to` null removes the package and its files:
-   * exactly the `expected` ones, so nothing added or changed since they were read goes too.
+   * Renames a skill package's folder while each `expected` file is as it was read, or with
+   * `to` null removes the package and its files: exactly the `expected` ones, so nothing
+   * added or changed since they were read goes too.
    */
   async moveSkill(scopeId: string, name: string, to: string | null, expected: SkillFiles = {}) {
     return this.queue.run(async () => {
@@ -254,6 +255,10 @@ export class SchemaSettingsService {
         )
       )
         throw Error(skillExists(to));
+      if (Object.keys(expected).length) {
+        const now = await versions(from);
+        for (const file in expected) if (now[file] !== expected[file]) throw changed();
+      }
       await fs.rename(from, destination);
     });
   }

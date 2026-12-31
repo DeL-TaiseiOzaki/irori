@@ -1191,8 +1191,14 @@ function SkillForm({
                 // A renamed package stays in the skill folder it was in.
                 const renamed = `${parentPath(kept)}/${form.name}/${skillFile}`;
                 if (words.base !== doc!.hash) throw changedMeanwhile();
-                await host.moveSkill(scopeId, target.key, form.name);
-                await host.writeSchemaFile(scopeId, renamed, text, doc!.hash);
+                // A refusal leaves the folder where it was: what is typed stays with a listed skill.
+                await host.moveSkill(scopeId, target.key, form.name, { [skillFile]: doc!.hash });
+                await host
+                  .writeSchemaFile(scopeId, renamed, text, doc!.hash)
+                  .catch(async (reason) => {
+                    await host.moveSkill(scopeId, form.name, target.key!).catch(() => {});
+                    throw reason;
+                  });
                 words.forget();
                 return onSelect({ kind: 'skill', key: form.name });
               }
