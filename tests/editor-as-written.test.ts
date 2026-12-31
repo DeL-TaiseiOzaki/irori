@@ -6,7 +6,7 @@ import remarkStringify from 'remark-stringify';
 import remarkGfm from 'remark-gfm';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
 import { readAsWritten, type WrittenNode } from '../src/editor/as-written';
-import { preserveTree, remarkFrontmatter, writingStyle } from '../src/editor/pieces';
+import { preserveTree, readPiece, remarkFrontmatter, writingStyle } from '../src/editor/pieces';
 import { Unchanged, openedBlocks } from '../src/editor/unchanged';
 import {
   joinEmptyLine,
@@ -269,6 +269,34 @@ test('Text that would read as syntax is still escaped', () => {
     .use(remarkStringify, { handlers: { text: writeText(true) } } as never)
     .stringify(tree as never);
   assert.equal(String(withDefinitions).trimEnd(), '\\[docs] here');
+});
+
+test('A link stays the link it is when [ is typed right before it', () => {
+  // `!` typed there is written as an embed's: what it is to mean is not decided.
+  for (const [before, link, after, note = ''] of [
+    ['Look[', '[[Page]]', ' here'],
+    ['Look[', '[[Page]]', '] here'],
+    ['Look[[', '[[Page|its name]]', ']] here'],
+    ['Look\\[', '[[Page]]', ''],
+    ['[', '[[Page]]', ''],
+    // Where the note defines links, every `[` is escaped.
+    ['Look[', '[[Page]]', ' here', '[x]: y\n'],
+  ]) {
+    const text = (value: string) => (value ? [{ type: 'text', value }] : []);
+    const children = [...text(before), { type: 'iroriInline', value: link }, ...text(after)];
+    const written = write([{ type: 'paragraph', children }], note);
+    const [paragraph] = read(written).children!;
+    const shown = (paragraph.children ?? []).map(({ type, value }) =>
+      type === 'iroriInline' && value !== link ? readPiece(value!).label : value,
+    );
+    assert.equal(paragraph.type, 'paragraph', written);
+    assert.ok(pieces(paragraph).includes(link), written);
+    assert.equal(shown.join(''), before + link + after, written);
+    assert.equal(rewrite(written), written);
+  }
+  // A space between them, or a `[` elsewhere, needs no escape.
+  const apart = 'Look [ [[Page]] and [draft [[Page]].\n';
+  assert.equal(rewrite(apart), apart);
 });
 
 test('A reference reads as what its definition says, and one without a definition as text', () => {
