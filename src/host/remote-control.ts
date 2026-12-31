@@ -2,7 +2,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ConversationRow, Conversation } from '../domain/conversation';
-import { isDamaged } from '../domain/conversation';
+import { isDamaged, mayNotHaveArrived } from '../domain/conversation';
 import { t } from '../domain/i18n';
 import { clipStart } from '../domain/clip-text';
 import {
@@ -1195,7 +1195,20 @@ export class RemoteControlService {
       id,
       ...(value.summary && { summary: value.summary }),
       events: [
-        ...events.slice(first),
+        // A phone shows a message's words alone: that it may not have arrived is a line under it.
+        ...events.slice(first).flatMap((event): AgentEvent[] =>
+          event.unconfirmed
+            ? [
+                event,
+                {
+                  id: `${event.id}:unconfirmed`,
+                  runId: event.runId,
+                  type: 'status',
+                  text: mayNotHaveArrived(),
+                },
+              ]
+            : [event],
+        ),
         ...held.flatMap((item): AgentEvent[] => [
           {
             id: item.id,

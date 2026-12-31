@@ -1,6 +1,8 @@
 # 056 — A queued instruction can be sent now
 
-Date: 2026-11-04. Status: owner request; implemented for 0.2.56.
+Date: 2026-11-04. Status: owner request; implemented for 0.2.56. Decision 6
+rewritten on 2026-12-31 (an instruction on its way to a run is kept if irori
+stops).
 Adds to the queue of [ADR 020](020-parallel-conversations.md) D2 and
 [ADR 034](034-irori-mode-threads.md) D3; one run per conversation, the queue
 itself and its pause after a stop or a failure stay as they are.
@@ -63,10 +65,18 @@ The CLIs differ in what they take while a turn works:
    started by the irori agent's `irori call` refuse an instruction sent now;
    their queue waits as before. The host checks that the queue belongs to the
    owner it is asked for, and sends one instruction per conversation at a time.
-6. **Taken from the queue before the CLI is asked.** The instruction leaves
-   the queue in one durable write before the CLI hears it, so nothing else
-   starts it meanwhile; if the CLI refuses it, it goes back to the front and
-   starts as decision 4 says. Claude Code's input stays open only until the
+6. **Taken from the queue before the CLI is asked, and kept until it answers.**
+   The instruction leaves the queue in one durable write before the CLI hears
+   it, so nothing else starts it meanwhile, and the same write keeps it as being
+   handed to that run. It is so no more once the run has it in the
+   conversation; if the CLI refuses it, it goes back to the front and
+   starts as decision 4 says. If irori stops in between, the next start cannot
+   know whether the CLI took it: the words are in the conversation, in that
+   run, marked **届いたか不明** (**May not have arrived**), not in the queue, and
+   irori never starts them. **もう一度送る** (**Send again**) under them puts them
+   in the composer, to be sent and checked as any new instruction is; nothing
+   else runs them again. A CLI that hears the conversation so far in a new
+   session is not told them either. Claude Code's input stays open only until the
    turn's result: words sent before then are all read and answered before the
    CLI ends, and later ones start a run of their own.
 
@@ -78,9 +88,18 @@ The CLIs differ in what they take while a turn works:
   its CLI once the turn is under way, closed when it can take no more) and
   `MessageChannel` (Claude Code's streaming input).
 - `ConversationStore` gains `queuedItems`, `queuedItem`, `promoteQueued` and
-  `returnQueued`.
+  `returnQueued`; from 2026-12-31 also `handOver` and `taken`.
 - Every Claude Code turn now uses the SDK's streaming input instead of a string
   prompt; the request reaches the CLI as the same user message as before.
 - Verified with protocol fixtures (`tests/send-now.test.ts`,
   `scripts/irori-threads-ui-smoke.ts`); not with a real Claude Code or Codex
   turn.
+- 2026-12-31: until then decision 6 kept the instruction nowhere between the
+  queue and the CLI's answer, and irori stopping there lost the person's words.
+  The owner decided that the words are kept in the conversation and shown as not
+  known to have arrived, and that only the person sends them again, so that
+  nothing runs twice by itself. The instruction being handed over stays in the
+  device's record of the queue with the run's id (`handing`), and the event that
+  a start makes of it has `unconfirmed`. An irori from before this drops both
+  keys: it reads the instruction as waiting, in a queue a start leaves paused,
+  and shows the message without its mark.

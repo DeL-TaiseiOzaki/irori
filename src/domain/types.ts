@@ -270,6 +270,11 @@ export interface AgentEvent {
   redone?: boolean;
   /** On the first message of such a run: the files it changed. */
   changed?: string[];
+  /**
+   * On the person's words irori was handing to a run in progress when it stopped: whether the
+   * CLI took them is not known, and irori does not send them again (ADR 056).
+   */
+  unconfirmed?: boolean;
 }
 export interface AgentInfo {
   id: AgentId;

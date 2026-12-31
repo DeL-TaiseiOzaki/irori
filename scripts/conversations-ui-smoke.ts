@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
-import { jsonLine, storedLine } from '../src/agents/conversations';
+import { ConversationStore, jsonLine, storedLine } from '../src/agents/conversations';
+import { DeviceIdentity } from '../src/host/device';
 import type { AgentEvent } from '../src/domain/types';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
@@ -14,8 +15,9 @@ import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
 
 // A vault's conversations (ADR 017 stage 1) in its column: opened from the history, side by
 // side in tabs, renamed, pinned, archived and deleted, and there after a restart; a long log
-// while it slides and scrolls; the model a new one starts with; a run done again; and one
-// that quitting stops. `agy` and `codex` are protocol fixtures. No model runs.
+// while it slides and scrolls; the model a new one starts with; a run done again; words a
+// stop left on their way to the CLI; and one that quitting stops. `agy` and `codex` are
+// protocol fixtures. No model runs.
 if (process.platform === 'win32') skip('Conversation UI executable fixtures are POSIX only.');
 const base = await mkdtemp(path.join(tmpdir(), 'irori conversations UI '));
 const home = path.join(base, 'home');
@@ -353,6 +355,29 @@ try {
 
   // Restarted, the conversations and their names are kept.
   await quit(app);
+  // One more is left as by a stop while an instruction sent now was on its way to the CLI.
+  const handed = randomUUID();
+  const handedTo = randomUUID();
+  const store = new ConversationStore(
+    files.dataDir,
+    new DeviceIdentity(files.dataDir),
+    undefined,
+    path.join(home, 'irori', 'sessions'),
+  );
+  const placement = {
+    owner: { kind: 'vault' as const, id: space.scopeId, name: '会話検証' },
+    agent: 'codex' as const,
+    create: true,
+  };
+  const words = (prompt: string) => ({ scopeId: space.scopeId, agent: 'codex' as const, prompt });
+  await store.begin(
+    handed,
+    placement,
+    { runId: handedTo, eventId: randomUUID() },
+    words('止まる前の仕事'),
+  );
+  const [sentNow] = await store.enqueue(handed, placement, words('今すぐ送った指示'));
+  await store.handOver(handed, sentNow.id, handedTo);
   app = await launch();
   page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -361,6 +386,7 @@ try {
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
   await expect(history(page).locator('.history-title')).toHaveText([
+    '止まる前の仕事',
     '長い会話',
     '名前を変えた話題',
     '以前の会話',
@@ -477,6 +503,33 @@ try {
   await expect(redone.getByRole('button', { name: 'ここから分岐' })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/irori-conversation-redone.png' });
 
+  // Words that were on their way to the CLI when irori stopped are where they were said, marked,
+  // and nothing waits. Sent again from there, through the composer and beside a draft, they run
+  // once (ADR 056).
+  await fresh();
+  await field.fill('まだ送らない');
+  await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
+  await row(page, '止まる前の仕事').locator('.history-open').click();
+  await expect(said.locator('.message.user')).toHaveText(['止まる前の仕事', '今すぐ送った指示']);
+  const doubted = said.locator('.message-unconfirmed');
+  await expect(doubted).toHaveCount(1);
+  await expect(doubted).toContainText('届いたか不明');
+  await expect(panel(page).getByLabel('送信待ち', { exact: true })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/irori-conversation-unconfirmed.png' });
+  await doubted.getByRole('button', { name: 'もう一度送る', exact: true }).click();
+  await expect(field).toHaveValue('今すぐ送った指示');
+  await expect(field).toBeFocused();
+  await panel(page).getByRole('button', { name: '送信', exact: true }).click();
+  await expect(said.locator('.message.user')).toHaveText([
+    '止まる前の仕事',
+    '今すぐ送った指示',
+    '今すぐ送った指示',
+  ]);
+  await expect(said.locator('.message.done')).toHaveCount(1);
+  await expect(doubted).toHaveCount(1);
+  await expect(field).toHaveValue('まだ送らない');
+
   // Quitting during a run asks first, then stops it and writes its end before irori goes:
   // left unwritten, the next start would say that the run's result is not known.
   await send(page, 'hold: 終了するまで');
@@ -497,7 +550,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Conversations UI passed: a paste that fits or leaves the draft, a conversation opened from the history, two running side by side in tabs, one renamed, pinned, archived and deleted by pointer and keyboard, kept over a restart, a long log that keeps its nodes, its opened step and its end, the model a new one starts with, a draft for each CLI, a run that changed a file kept closed and read only once done again, and one stopped by quitting written to its end. Protocol fixtures only.',
+    'Conversations UI passed: a paste that fits or leaves the draft, a conversation opened from the history, two running side by side in tabs, one renamed, pinned, archived and deleted by pointer and keyboard, kept over a restart, a long log that keeps its nodes, its opened step and its end, the model a new one starts with, a draft for each CLI, a run that changed a file kept closed and read only once done again, words that may not have arrived sent again from where they were said, and one stopped by quitting written to its end. Protocol fixtures only.',
   );
 } catch (error) {
   // Said here: a run left under way can keep irori from quitting below, which fails in its place.

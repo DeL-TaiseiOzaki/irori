@@ -218,7 +218,9 @@ absent. With a vault's `scopeId` it is ignored. An older desktop reports neither
 
 `agent` events carry the window's `AgentEvent`, and `workspaceId` beside it for the irori agent's. A request's `text`, here, in a
 conversation and in the activity, ends with what it is about (the command, the
-files of a patch, what it grants), since a client shows the text alone. A client merges them into a
+files of a patch, what it grants), since a client shows the text alone. In a conversation, a message
+with `unconfirmed` (irori stopped while handing it to a run, ADR 056) is followed by a `status` line that says
+so. A client merges them into a
 conversation it loaded with `mergeHeldEvents` and `appendConversationEvents`
 from `src/domain/event-merge.ts`, as the page does.
 

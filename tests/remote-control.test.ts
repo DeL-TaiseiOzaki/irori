@@ -661,6 +661,42 @@ test('a phone is not sent the runs a rewind replaced', async (t) => {
   client.close();
 });
 
+test('a phone is told under a message that it may not have arrived', async (t) => {
+  const said = { runId: 'run', type: 'status' as const, role: 'user' as const };
+  const lab = await fixture(t, {
+    conversation: async (_scopeId, _agent, id) => ({
+      id,
+      summary: summary(id),
+      events: [
+        { ...said, id: 'first', text: 'First' },
+        { ...said, id: 'handed', text: 'Sent now', unconfirmed: true },
+        { ...said, id: 'next', text: 'Next' },
+      ],
+      queued: [],
+      pending: 0,
+      earlier: 0,
+      damaged: 0,
+      session: { state: 'saved' },
+    }),
+  });
+  await lab.enable();
+  const client = await lab.paired();
+  const view = await client.call('conversation', {
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+  });
+  assert.deepEqual(
+    view.events.map((event) => [event.role, event.text]),
+    [
+      ['user', 'First'],
+      ['user', 'Sent now'],
+      [undefined, 'May not have arrived'],
+      ['user', 'Next'],
+    ],
+  );
+  client.close();
+});
+
 test('a long conversation leaves out its oldest events to fit one relay frame', async (t) => {
   const lab = await fixture(t, {
     conversation: async (_scopeId, _agent, id) => ({
