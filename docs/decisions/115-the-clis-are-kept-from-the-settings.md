@@ -151,7 +151,9 @@ confirmed it.
   another conversation ([ADR 017](017-conversation-history.md) D2).
   Changing the account is like changing the access
   ([ADR 009](009-agent-access-and-extension-compatibility.md)): a new native session in the same
-  conversation, which hears what was said so far.
+  conversation, which hears what was said so far, within the 30,000 characters
+  [ADR 017](017-conversation-history.md) gives any new session: of a longer
+  conversation, the newest part.
 - **A new conversation starts with the CLI's own account.** It does not take
   the account another conversation of its vault last used.
 - **A task handed to a vault's agent takes the account of the run that hands
@@ -160,6 +162,12 @@ confirmed it.
 - **Removing an account asks no confirmation.** Its folder goes with the
   sign-in and the CLI's sessions in it; the conversations are irori's and stay,
   and go on with the CLI's own account.
+- **No run starts with an account while it is being signed out of or
+  removed.** The run is refused with a sentence that says so; it is not moved
+  to another account.
+- **A further account is started with irori's environment, as the CLI's own
+  is.** A credential there that the vendor ranks above a folder's sign-in is
+  used by every account.
 - **At most eight further accounts per CLI**, each name one line of up to 40
   characters and one of a kind for its CLI.
 - **This device only.** A vault on an SSH host still needs its CLI installed
@@ -179,6 +187,11 @@ confirmed it.
   used, as it starts with the model last chosen there.
 - Whether a routine's agent step, or a send from the phone, can name an
   account.
+- Whether a further account of Claude Code should be started without the
+  credentials of irori's environment that Anthropic ranks above a folder's
+  sign-in (`ANTHROPIC_API_KEY` and the others named under "Several accounts as
+  built"), so that an account is always the sign-in its folder holds. irori has
+  passed its environment on unchanged since before this record.
 - Whether a CLI kept by WinGet should be updated with `winget upgrade`, which
   Anthropic's page gives for Claude Code.
 
@@ -347,3 +360,147 @@ macOS, and about 1.5 seconds on Windows, where the processes are listed
 through PowerShell. On macOS (Safari), and for Claude Code and the Antigravity
 CLI on Windows, the browser was not under the CLI either way. Left behind on
 Linux is `xdg-open`, which waits for the browser it started.
+
+## Several accounts as built (0.3.107)
+
+- **A further account is a folder in irori's data** (`CliAccounts` in
+  `src/host/cli-accounts.ts`): `<data>/cli-accounts/<id>/`, listed in
+  `<data>/cli-accounts.json` with its CLI and the name the person gave. The id
+  is irori's own. The name is one line of 1 to 40 characters, one of a kind for
+  its CLI whatever its letters' case, and a CLI has eight at most. irori puts
+  nothing in the folder. It reads one file there, Claude Code's
+  `settings.json`, for whether hooks are turned off, as it does in the CLI's own
+  folder.
+- **The CLI is given the folder by its vendor's variable**, `CLAUDE_CONFIG_DIR`
+  or `CODEX_HOME`, in everything irori starts for the account: a conversation's
+  run and what a run starts (`runEnv` in `src/agents/service.ts`), the status
+  command, the sign-in and the sign-out (`ProviderSetup`), the list of models
+  and the list behind `/`. The CLI's own account is started as before: irori
+  names no folder for it, so one named in irori's own environment still reaches
+  it, as it does in a terminal.
+- **In the settings**, the row of a CLI that takes several accounts and says
+  whether one is signed in ends with **⋯**, which has **アカウントを追加**. The
+  name is typed in the row's place. Each account is a row under its CLI: its
+  name, its state, its own **ログイン** / **ログアウト** / **中止**, and **⋯** with
+  **名前を変更** and **削除**. One thing at a time is done to a CLI, whichever
+  of its accounts it is about. A name that is not taken is said under its
+  field, whatever else the CLI is doing.
+- **Removing** asks the CLI to sign the account out, then takes it off the list
+  and writes its id down there as removed (`removed`), then deletes its folder;
+  the folder goes whether or not the CLI answered. A folder a program kept from
+  being deleted, or one the CLI wrote again as its account went, is deleted when
+  irori next starts (`CliAccounts.sweep`), and its id is then dropped. Only what
+  the list names as removed is ever deleted: a folder the list does not know,
+  as after the list was taken away and begun again, may hold a sign-in and
+  stays.
+- **Signing out and removing are refused while a run uses the account, and hold
+  it while they go on** (`ProviderSetup.hold`): a run that would start with the
+  account meanwhile is refused with a sentence that says so, so none finds its
+  sign-in or its folder gone under it. The CLI's other accounts run meanwhile.
+  The account is asked about by the id the instruction names, before its folder
+  is looked for, so one whose folder is already gone is refused too and not
+  moved to the CLI's own. An instruction sent now is refused before the turn in
+  progress is stopped for it, and stays waiting; so is one whose account cannot
+  be learned because the list cannot be read. A report waiting for a session
+  with that account starts no turn meanwhile, and is given once the account is
+  let go.
+- **A list of accounts that cannot be read is never replaced.** The settings
+  then list the CLIs as before, without further accounts, and adding or
+  changing one says why it cannot. A conversation kept with a further account
+  does not start: it is not moved to the CLI's own account by a broken file.
+  The host tells the windows the list was not read (`accountsUnread` on the
+  CLI), and a window keeps the accounts it knew, not none.
+- **The windows are told the lists in the order they were asked for.** A list
+  that took longer to make than one asked for after it, as while a CLI is slow
+  to say whether an account is signed in, is not told over the later one
+  (`ProviderSetup.say`), and the settings ignore an answer that is older than
+  what they were told since they asked: an account removed meanwhile does not
+  come back on the screen.
+- **A conversation chooses its account in the menu of its instruction box**:
+  **アカウント** above **モデル**, with **既定** (the CLI's own) and each account
+  by name, offered only where the CLI has further accounts on this device. The
+  button names a further account in use. The choice goes with the instruction
+  (`StartRun.account`: absent keeps the conversation's, `own` is the CLI's own,
+  else an id), and the conversation keeps, per device, the account its last run
+  took (`accounts` in its metadata). An id this device does not have is the
+  CLI's own. A window's choice ends once the host has taken it, so a choice
+  made later in another window is not undone from the first: it ends when
+  nothing of that window waits to be sent, and the list of conversations
+  carries each one's account on this device (`ConversationSummary.account`), so
+  a window shows what another window or the phone last ran it with.
+- **Changing the account starts a new native session that hears the
+  conversation so far**, in the same conversation, and the conversation says
+  so. The account is part of where a session is (the `root` digest of the
+  native entry), beside the `account` the entry names. A version of irori that
+  knows no accounts drops the name when it rewrites the conversation, and the
+  digest still keeps it from taking the session for the CLI's own: it starts a
+  new session there, and so does this version when the account is changed back.
+- **A session that has not been shown to have heard the conversation is told
+  it with the next request** (`untold` in the native entry). A CLI's own
+  command, as `/review`, goes alone, so a session it begins has heard nothing;
+  and a request that told a new session the conversation may never reach the
+  CLI. Before this the next request went on in that session with nothing
+  retold, after a change of access as well. The mark is kept with each point
+  of the conversation, so going back to one, or a copy made there, is told as
+  well. A conversation's first request counts as heard only once the CLI
+  showed something of the turn or ended it well; a turn the person stopped
+  ended nothing, so what it did not show is told again. Claude Code's commands that
+  empty its session (`/clear`, `/reset`, `/new`) leave nothing to tell; Codex
+  is given no such exception.
+- **The models and the `/` list are the account's.** Each is asked of the CLI
+  with the account's folder named and kept per account; the models are asked
+  for again after the account is signed in to, signed out of or removed.
+- **An instruction sent now joins the turn in progress only when it is of the
+  turn's account**; another account's stops the turn and starts its own
+  request, as another access does (ADR 056).
+- **A hand-off takes the account of the run that hands it** where its CLI is
+  the same, and the CLI's own otherwise. A routine's agent step takes the CLI's
+  own. A conversation of a vault on an SSH host offers no account and sends
+  none: its CLI runs on the host, which keeps none.
+- Not built: an account for a CLI on an SSH host, a routine's step or a send
+  from the phone naming an account, and the first-run guide.
+
+What the vendors say, read on 2026-12-31. Claude Code
+(`code.claude.com/docs/en/env-vars`, `/authentication`): `CLAUDE_CONFIG_DIR`
+names another configuration directory, "Useful for running multiple accounts
+side by side"; "Each directory has its own settings, session history, and
+claude.ai login or API key". The sign-in is kept in `.credentials.json`
+under that directory on Linux and Windows, and on macOS in a Keychain entry
+keyed to the directory. Two things follow that irori does not change:
+
+- **Separate directories do not keep two Claude Console sign-ins apart**, since
+  that kind of sign-in is stored outside the configuration directory. irori's
+  ログイン starts the CLI's default sign-in, with a Claude subscription.
+- **A credential in the environment ranks above a directory's sign-in**:
+  cloud provider credentials (`CLAUDE_CODE_USE_BEDROCK`, `_VERTEX`,
+  `_FOUNDRY`), `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, an `apiKeyHelper`,
+  and `CLAUDE_CODE_OAUTH_TOKEN` all come before "Subscription OAuth credentials
+  from `/login`", and in non-interactive mode, which is how irori runs it, "the
+  key is always used when present". irori starts the CLIs with its own environment, unchanged, as it always has
+  (`agentEnv`). Where irori was started with one of these, every account of
+  Claude Code uses it, as in a terminal.
+
+Codex's pages do not mention several accounts. They say the sign-in is kept in
+`auth.json` under `CODEX_HOME` or in the system's credential store; in the
+source (`codex-rs/login/src/auth/storage.rs`) the store's entry is keyed by the
+path of `CODEX_HOME`, so it is separate per folder as well. The pages read did
+not say whether Codex takes a key from the environment by itself.
+
+Tried on 2026-12-31 on GitHub's Linux, Windows and macOS runners, thrown away
+afterwards, with the real Codex 0.180.0 and Claude Code 2.1.358 and no
+account. A new account read as signed out. Codex given a `CODEX_HOME` that
+names no folder ended with an error and made none, so irori makes the folder;
+Claude Code made its own. Through irori the account's sign-in was in progress
+after eight seconds, with the account named beside the task, and stopping it
+left no process. The CLIs wrote in the account's folder (`auth.json.lock`,
+`auth.lock` and `log/` for Codex, `.claude.json` and `backups/` for Claude
+Code). Asked for the account, Codex listed 12 models and Claude Code 4. After
+three status commands of the account alone, nothing in the CLI's own places had
+changed; over the whole check only Codex's per-start folders under
+`~/.codex/tmp/` did, which irori's status command of the CLI's own account
+makes. Removing the account deleted its folder. **No sign-in was completed, and
+no two accounts were signed in side by side**: that needs accounts, and is the
+owner's to try in the preview (decision 3). The check ran before the account
+was held during a sign-out, before the session's place took its account in and
+before the `/` list was the account's; those are covered by tests with
+stand-in CLIs.
