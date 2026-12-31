@@ -447,3 +447,47 @@ test(
     assert.equal(await text('second.md'), '# Other note\nrun\nmine\n');
   },
 );
+
+test(
+  'of two runs at work in a vault each lists and takes back what it names, and leaves what the other wrote',
+  posixOnly,
+  async (t) => {
+    const { root, base, scopeId, service, start, text } = await agent(t);
+    // The first run writes by a command, which names no file, once the second is at work.
+    const [begun, both, go] = ['begun', 'both', 'go'].map((name) => path.join(base, name));
+    const wait = (file: string) => `until [ -e "${file}" ]; do sleep 0.02; done`;
+    const until = async (there: () => Promise<unknown>) => {
+      const end = Date.now() + 20_000;
+      while (!(await there())) {
+        assert.ok(Date.now() < end, 'the first run did not get there');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    const conversation = () => ({ conversationId: service.createConversation(scopeId, 'codex') });
+    const first = start(
+      `run: : > "${begun}"; ${wait(both)}; echo first > by-command.md; ${wait(go)}`,
+      conversation(),
+    );
+    await until(() => fs.stat(begun).catch(() => false));
+    const { open } = RunWatch;
+    t.mock.method(RunWatch, 'open', async (...input: Parameters<typeof open>) => {
+      const watch = await open.apply(RunWatch, input);
+      // The second run knows what it found: from here on the first one's words are new to it.
+      await fs.writeFile(both, '');
+      await until(async () => (await text('by-command.md')) === 'first\n');
+      return watch;
+    });
+    const second = start('write: named.md', conversation());
+    const own = (await second.ended).changes;
+    await fs.writeFile(go, '');
+    const { changes } = await first.ended;
+    assert.deepEqual(summary(own!), [['named.md', 'added', 1, 0]]);
+    // Whose a file no run names is cannot be told while both work: it is neither's.
+    assert.deepEqual(changes ?? [], []);
+    assert.deepEqual(await service.runFiles(scopeId, first.runId), []);
+
+    await service.putRunFiles(scopeId, second.runId, 'before', () => {});
+    assert.equal(await text('named.md'), undefined);
+    assert.equal(await fs.readFile(path.join(root, 'by-command.md'), 'utf8'), 'first\n');
+  },
+);

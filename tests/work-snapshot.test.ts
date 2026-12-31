@@ -7,6 +7,7 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -153,5 +154,13 @@ test("A host keeps each session's work apart and takes it back once, unless it c
   await writeFile(meanwhile, 'from a different process');
   await assert.rejects(work.close(scopeId, last.token, []), /changed on the SSH host/);
   assert.equal(await readFile(meanwhile, 'utf8'), 'from a different process');
-  assert.equal((await work.open(scopeId, session)).files.length, 2);
+
+  // A folder that took its place is someone else's, though it holds the same files.
+  const replaced = await work.open(scopeId, session);
+  assert.equal(replaced.files.length, 2);
+  await rename(replaced.path, path.join(base, 'moved away'));
+  await mkdir(replaced.path);
+  await writeWorkSnapshot(replaced.path, replaced.files);
+  await assert.rejects(work.close(scopeId, replaced.token, []), /Session work moved/);
+  assert.deepEqual((await work.open(scopeId, session)).files, replaced.files);
 });
