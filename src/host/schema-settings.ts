@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { SerialQueue } from './serial-queue';
 import { editableText, hash, utf8Text, type FileService } from './files';
 import type { SearchService } from './search';
@@ -17,6 +18,7 @@ import {
   settingKind,
   skillExists,
   type SchemaSettings,
+  type SkillFiles,
 } from '../domain/schema-settings';
 import { ownHookFiles, ruleRoots, skillRootOf, skillRoots } from '../domain/schema-sources';
 import type { Document } from '../domain/types';
@@ -32,6 +34,8 @@ const refused = () =>
       'This location cannot be changed as a Schema setting.',
     ),
   );
+const changed = () =>
+  Error(t('CONFLICT: ファイルが変更されています。', 'CONFLICT: The file has changed.'));
 const linkedSkill = (folder: string) =>
   Error(
     t(
@@ -39,6 +43,28 @@ const linkedSkill = (folder: string) =>
       `${folder} is a link. Rename or delete it in the folder it leads to.`,
     ),
   );
+
+/** Every file under a folder with its version; a link is a file here, not what it leads to. */
+async function versions(root: string): Promise<SkillFiles> {
+  const found: [string, string][] = [];
+  const version = async (file: string) => {
+    const stat = await fs.lstat(file);
+    if (stat.isSymbolicLink()) return hash(await fs.readlink(file));
+    // Past what the forms can write, its size and time stand for the bytes.
+    return stat.isFile() && stat.size <= textFileByteLimit
+      ? hash(await fs.readFile(file))
+      : hash(`${stat.size} ${stat.mtimeMs}`);
+  };
+  const visit = async (relative: string) => {
+    for (const entry of await fs.readdir(path.join(root, relative), { withFileTypes: true })) {
+      const inside = path.posix.join(relative, entry.name);
+      if (entry.isDirectory()) await visit(inside);
+      else found.push([inside, await version(path.join(root, inside))]);
+    }
+  };
+  await visit('');
+  return Object.fromEntries(found);
+}
 
 /**
  * Writes the files behind the Schema settings: `AGENTS.md` (the brain's and a
@@ -178,8 +204,6 @@ export class SchemaSettingsService {
         await writeExclusive(filename, text);
         return this.read(scopeId, relative);
       }
-      const changed = () =>
-        Error(t('CONFLICT: ファイルが変更されています。', 'CONFLICT: The file has changed.'));
       if (!existing || (await current()) !== expected) throw changed();
       if (text === null) {
         await fs.unlink(filename);
@@ -193,8 +217,18 @@ export class SchemaSettingsService {
     });
   }
 
-  /** Renames a skill package's folder, or with `to` null removes the package and its files. */
-  async moveSkill(scopeId: string, name: string, to: string | null) {
+  /** Every file of a skill package, as a deletion of the package expects them. */
+  async skillFiles(scopeId: string, name: string): Promise<SkillFiles> {
+    skillName.parse(name);
+    const schema = await this.folderOf(scopeId);
+    return versions(await this.folder(schema, await this.skillFolder(schema, name), false));
+  }
+
+  /**
+   * Renames a skill package's folder, or with `to` null removes the package and its files:
+   * exactly the `expected` ones, so nothing added or changed since they were read goes too.
+   */
+  async moveSkill(scopeId: string, name: string, to: string | null, expected: SkillFiles = {}) {
     return this.queue.run(async () => {
       skillName.parse(name);
       if (to !== null) skillName.parse(to);
@@ -204,6 +238,7 @@ export class SchemaSettingsService {
       // Renaming or removing a linked package would act on the link, not the skill.
       if ((await fs.lstat(from)).isSymbolicLink()) throw linkedSkill(directory);
       if (to === null) {
+        if (!isDeepStrictEqual(await versions(from), { ...expected })) throw changed();
         // The folder itself was checked; rm removes links inside it without following them.
         await fs.rm(from, { recursive: true });
         return;

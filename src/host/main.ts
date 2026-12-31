@@ -1408,9 +1408,10 @@ app
           : readSkills(files, id),
       schemaSettings: (id) => schemaSettings.list(id),
       readSchemaFile: (...args) => schemaSettings.read(...args),
+      skillFiles: (...args) => schemaSettings.skillFiles(...args),
       writeSchemaFile: (id, rel, text, expected) =>
         changeSchema(id, () => schemaSettings.write(id, rel, text, expected)),
-      moveSkill: (id, name, to) => changeSchema(id, () => schemaSettings.moveSkill(id, name, to)),
+      moveSkill: (id, ...args) => changeSchema(id, () => schemaSettings.moveSkill(id, ...args)),
       cloudConnections: (id) => cloud.connections(id),
       connectCloud: (...args) => addCloud(args[0], () => cloud.connect(...args)),
       disconnectCloud: (...args) => takeCloud(args[0], args[1], () => cloud.disconnect(...args)),

@@ -1,6 +1,7 @@
 import './fixtures/own-git-config';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -272,7 +273,7 @@ test('The host lists, writes and removes Schema settings only inside the brain',
     const day = await service.read(id, '.agents/skills/diary/templates/day.md');
     assert.equal(await service.write(id, day.path, null, day.hash), null);
     assert.deepEqual((await readdir(path.join(root, '.agents/skills/diary'))).sort(), ['SKILL.md']);
-    await service.moveSkill(id, 'diary', null);
+    await service.moveSkill(id, 'diary', null, await service.skillFiles(id, 'diary'));
     assert.deepEqual(await readdir(path.join(root, '.agents/skills')), ['distill']);
 
     // Rules, settings and a folder's instructions.
@@ -364,7 +365,7 @@ test('Skills linked within the Schema are edited where the copy is kept', async 
   });
   await service.moveSkill(id, 'plan', 'review');
   assert.deepEqual((await readdir(kept)).sort(), ['catchup', 'review']);
-  await service.moveSkill(id, 'review', null);
+  await service.moveSkill(id, 'review', null, await service.skillFiles(id, 'review'));
   assert.deepEqual(await readdir(kept), ['catchup']);
 
   // One package linked to a same-named one is edited, but renamed or removed where it is kept.
@@ -427,10 +428,53 @@ test('deleting a skill removes the links in its folder and leaves what they lead
   const files = new FileService(path.join(base, 'device'));
   await files.init();
   const id = (await files.register(root, 'KB', 'personal')).scopeId;
-  await new SchemaSettingsService(files, new SearchService(files)).moveSkill(id, 'draft', null);
+  const service = new SchemaSettingsService(files, new SearchService(files));
+  await service.moveSkill(id, 'draft', null, await service.skillFiles(id, 'draft'));
   assert.deepEqual(await readdir(skills), []);
   assert.equal(await readFile(path.join(notes, 'plan.md'), 'utf8'), '# Plan\n');
   assert.equal(await readFile(path.join(outside, 'report.md'), 'utf8'), '# Report\n');
+});
+
+test('deleting a skill that changed since its form read it is refused, and what was added stays', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori skill changed '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = path.join(base, 'KB');
+  const skill = path.join(root, '.agents', 'skills', 'draft');
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  await mkdir(root);
+  const id = (await files.register(root, 'KB', 'personal')).scopeId;
+  const service = new SchemaSettingsService(files, new SearchService(files));
+  const package_ = { 'SKILL.md': 'Do it.\n', 'scripts/run.py': 'print(1)\n' };
+  const write = async (file: string, text: string) => {
+    await mkdir(path.dirname(path.join(skill, file)), { recursive: true });
+    await writeFile(path.join(skill, file), text);
+  };
+  // Someone else, an agent or a sync, changes the skill while its form is open.
+  const changes: [string, string | null][] = [
+    ['SKILL.md', 'Rewritten.\n'],
+    ['scripts/run.py', 'print(2)\n'],
+    ['reference.md', 'An hour of work.\n'],
+    // Files the form does not list go with the folder too.
+    ['scripts/.env', 'KEY=1\n'],
+    ['a/b/c/d/deep.md', 'Deep.\n'],
+    ['data.bin', '\0'.repeat(2 * 1024 * 1024 + 1)],
+    ['scripts/run.py', null],
+  ];
+  for (const [file, text] of changes) {
+    await rm(skill, { recursive: true, force: true });
+    for (const [name, words] of Object.entries(package_)) await write(name, words);
+    const read = await service.skillFiles(id, 'draft');
+    if (text === null) await rm(path.join(skill, file));
+    else await write(file, text);
+    await assert.rejects(service.moveSkill(id, 'draft', null, read), /CONFLICT/, file);
+    if (text !== null) assert.equal(await readFile(path.join(skill, file), 'utf8'), text);
+    assert.ok(existsSync(path.join(skill, 'SKILL.md')), file);
+  }
+  // Nor does one go whose caller does not say what it read.
+  await assert.rejects(service.moveSkill(id, 'draft', null), /CONFLICT/);
+  await service.moveSkill(id, 'draft', null, await service.skillFiles(id, 'draft'));
+  assert.equal(existsSync(skill), false);
 });
 
 // That it waits for Git there too is in tests/vault-host-guards.test.ts.
@@ -490,6 +534,16 @@ test('The Schema settings requests cross the boundary validated', () => {
     hostArguments.writeSchemaFile.safeParse([id, 'AGENTS.md', 'x', 'nope']).success,
     false,
   );
+  for (const [expected, taken] of [
+    [undefined, true],
+    [{ 'scripts/run.py': version }, true],
+    [{ 'scripts/run.py': 'nope' }, false],
+  ] as const)
+    assert.equal(
+      hostArguments.moveSkill.safeParse([id, 'distill', null, expected]).success,
+      taken,
+      JSON.stringify(expected),
+    );
   assert.equal(hostArguments.moveSkill.safeParse([id, 'distill', null]).success, true);
   assert.equal(hostArguments.moveSkill.safeParse([id, 'distill', '../x']).success, false);
   assert.equal(hostArguments.moveSkill.safeParse([id, '../x', 'distill']).success, false);

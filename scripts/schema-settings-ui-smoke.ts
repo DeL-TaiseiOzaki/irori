@@ -201,6 +201,37 @@ try {
   await expect(skill).not.toHaveAttribute('aria-invalid', 'true');
   await expect(stage.getByRole('alert')).toHaveCount(0);
 
+  // A skill deleted with a file added from elsewhere since its form read it: refused, and the
+  // file stays. What the form itself attached is no such change.
+  await schema.getByRole('button', { name: 'スキルを追加', exact: true }).click();
+  await skill.fill('spare');
+  await stage.getByRole('textbox', { name: '説明', exact: true }).fill('To delete.');
+  await stage.getByRole('textbox', { name: '手順', exact: true }).fill('Nothing.');
+  await stage.getByRole('button', { name: '作成', exact: true }).click();
+  await stage.getByRole('button', { name: 'ファイルを追加', exact: true }).click();
+  await stage.getByRole('textbox', { name: 'ファイル名', exact: true }).fill('mine.md');
+  await stage.getByRole('textbox', { name: '内容', exact: true }).fill('Attached here.\n');
+  await stage.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(stage.getByRole('status')).toContainText('mine.md を追加しました。');
+  const spare = path.join(root, '.agents', 'skills', 'spare');
+  const late = path.join(spare, 'late.md');
+  await writeFile(late, 'An hour of work.\n');
+  await expect(stage.getByRole('button', { name: 'late.md' })).toBeVisible();
+  const deletingSkill = page.getByRole('dialog', { name: 'スキルを削除' });
+  const deleteSpare = async () => {
+    await stage.getByRole('button', { name: '削除', exact: true }).first().click();
+    await deletingSkill.getByRole('button', { name: '削除する', exact: true }).click();
+  };
+  await deleteSpare();
+  await expect(deletingSkill.getByRole('alert')).toContainText('CONFLICT');
+  expect((await readdir(spare)).sort()).toEqual(['SKILL.md', 'late.md', 'mine.md']);
+  await deletingSkill.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await rm(late);
+  await deleteSpare();
+  await expect(deletingSkill).toHaveCount(0);
+  await expect(group('スキル').getByRole('button', { name: 'spare' })).toHaveCount(0);
+  expect(existsSync(spare)).toBe(false);
+
   // A rule, created and then deleted after confirmation.
   await schema.getByRole('button', { name: 'ルールを追加', exact: true }).click();
   const ruleName = stage.getByRole('textbox', { name: 'ファイル名', exact: true });
@@ -497,6 +528,7 @@ try {
           'AGENTS.md edited through the form',
           'skill created with name, description, instructions and two attached files',
           'skill renamed with its folder; other front matter kept',
+          'skill deleted with what its form attached, never with a file added from elsewhere',
           'rule created and deleted after confirmation',
           'hook written into .claude/settings.json beside existing keys',
           'folder AGENTS.md created in a chosen knowledge folder',

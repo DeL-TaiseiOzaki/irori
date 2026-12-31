@@ -28,6 +28,7 @@ import {
   writeSkillText,
   type HookEntry,
   type SchemaSettings,
+  type SkillFiles,
 } from '../domain/schema-settings';
 import { ownHookFiles, skillFolderOf, skillRootOf } from '../domain/schema-sources';
 import { agentNames } from '../domain/types';
@@ -679,6 +680,33 @@ function useSettingFile(scopeId: string, path?: string) {
   return { doc, setDoc, error, reload: () => setReads((count) => count + 1) };
 }
 
+/**
+ * The files of a skill package as its form read them, which a deletion expects. What the
+ * form itself writes since (`wrote`, with no hash for a file it deleted) is no change to it.
+ */
+function useSkillFiles(scopeId: string, name?: string) {
+  const files = useRef(Promise.resolve<SkillFiles>({}));
+  const keep = (next: Promise<SkillFiles>) => {
+    files.current = next;
+    // A failed reading is said by the deletion that needs it.
+    next.catch(() => {});
+  };
+  const reload = () => {
+    if (name) keep(host.skillFiles(scopeId, name));
+  };
+  useEffect(reload, [scopeId, name]);
+  return {
+    read: () => files.current,
+    reload,
+    wrote: (file: string, hash?: string) =>
+      keep(
+        files.current.then(({ [file]: _, ...others }) =>
+          hash ? { ...others, [file]: hash } : others,
+        ),
+      ),
+  };
+}
+
 /** Gives up what was typed, for what the file holds. */
 function RevertButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
   return (
@@ -1094,6 +1122,7 @@ function SkillForm({
     scopeId,
     target.key ? skillPath(data.skills, target.key) : undefined,
   );
+  const files = useSkillFiles(scopeId, target.key);
   const read = doc ? readSkillText(doc.text) : undefined;
   // The host's YAML reading is the authority when the package is valid.
   const listed = data.skills.skills.find((skill) => skill.name === target.key);
@@ -1227,6 +1256,7 @@ function SkillForm({
                 words.forget();
                 fields.restart();
                 reload();
+                files.reload();
               }}
             />
           )}
@@ -1241,7 +1271,9 @@ function SkillForm({
                     `${skillFolder(data.skills, target.key!)}/ and every file in it`,
                   ),
                   async () => {
-                    await host.moveSkill(scopeId, target.key!, null);
+                    // The text the form shows is the one that may go.
+                    const expected = { ...(await files.read()), [skillFile]: doc!.hash };
+                    await host.moveSkill(scopeId, target.key!, null, expected);
                     words.forget();
                     onSelect(undefined);
                   },
@@ -1268,6 +1300,7 @@ function SkillForm({
           disabled={disabled}
           run={run}
           onDelete={onDelete}
+          onWrote={files.wrote}
         />
       ) : null}
     </>
@@ -1283,6 +1316,7 @@ function Attachments({
   disabled,
   run,
   onDelete,
+  onWrote,
 }: {
   scopeId: string;
   /** The package's folder, such as `.agents/skills/digest`. */
@@ -1292,6 +1326,8 @@ function Attachments({
   disabled: boolean;
   run: FormProps['run'];
   onDelete: FormProps['onDelete'];
+  /** One of the files was written, or with no hash deleted, from here. */
+  onWrote: (file: string, hash?: string) => void;
 }) {
   // The file being edited: an existing one's path, or '' for a new one.
   const [open, setOpen] = useState<string>();
@@ -1394,7 +1430,8 @@ function Attachments({
             if (!fields.pass()) return;
             void run(
               async () => {
-                await host.writeSchemaFile(scopeId, `${folder}/${file}`, text, null);
+                const next = await host.writeSchemaFile(scopeId, `${folder}/${file}`, text, null);
+                onWrote(file, next?.hash);
                 added.forget();
                 setOpen(file);
                 return t(`${file} を追加しました。`, `Added ${file}.`);
@@ -1483,6 +1520,7 @@ function Attachments({
                 edited.values.text,
                 edited.base!,
               );
+              onWrote(open, next?.hash);
               edited.forget();
               setDoc(next ?? undefined);
               return saved();
@@ -1515,6 +1553,7 @@ function Attachments({
                   onClick={() =>
                     onDelete(t('添付ファイル', 'the attached file'), doc.path, async () => {
                       await host.writeSchemaFile(scopeId, doc.path, null, doc.hash);
+                      onWrote(open);
                       edited.forget();
                       setOpen(undefined);
                     })

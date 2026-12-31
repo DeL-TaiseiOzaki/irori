@@ -1074,8 +1074,18 @@ export interface HostAPI {
     text: string | null,
     expected: string | null,
   ): Promise<Document | null>;
-  /** Renames a skill package's folder, or with `to` null removes the package and its files. */
-  moveSkill(scopeId: string, name: string, to: string | null): Promise<void>;
+  /** Every file of a skill package, as a deletion of the package expects them. */
+  skillFiles(scopeId: string, name: string): Promise<import('./schema-settings').SkillFiles>;
+  /**
+   * Renames a skill package's folder, or with `to` null removes the package while its files
+   * are still exactly the `expected` ones, from `skillFiles`.
+   */
+  moveSkill(
+    scopeId: string,
+    name: string,
+    to: string | null,
+    expected?: import('./schema-settings').SkillFiles,
+  ): Promise<void>;
   /** Keeps a pasted picture, or with `page` a web page's file, beside the note. */
   saveImage(
     scopeId: string,

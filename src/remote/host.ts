@@ -228,6 +228,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     skills: (id) => readSkills(files, id),
     schemaSettings: (id) => schemaSettings.list(id),
     readSchemaFile: (...args) => schemaSettings.read(...args),
+    skillFiles: (...args) => schemaSettings.skillFiles(...args),
   } satisfies Pick<HostHandlers, ForwardedRead>;
   // A vault's own agent runs here, and its conversations are kept here (ADR 061,
   // amended 0.2.79). The person's device names a vault, or a conversation of one;
@@ -467,7 +468,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
   const settings = {
     writeSchemaFile: (id, rel, text, expected) =>
       changeSchema(id, () => schemaSettings.write(id, rel, text, expected)),
-    moveSkill: (id, name, to) => changeSchema(id, () => schemaSettings.moveSkill(id, name, to)),
+    moveSkill: (id, ...args) => changeSchema(id, () => schemaSettings.moveSkill(id, ...args)),
     // A run keeps what it was told of the vault, but its folders stay until it ends.
     saveVaultSettings: (scopeId, change) => {
       const save = () =>

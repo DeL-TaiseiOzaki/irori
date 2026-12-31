@@ -360,7 +360,7 @@ test('the Schema settings list and edit a setting where a CLI keeps it', async (
   await settings.moveSkill(id, 'deploy', 'release');
   assert.ok(existsSync(path.join(v.root, '.codex', 'skills', 'release', 'SKILL.md')));
   assert.ok(!existsSync(path.join(v.root, '.agents', 'skills', 'release')));
-  await settings.moveSkill(id, 'review', null);
+  await settings.moveSkill(id, 'review', null, await settings.skillFiles(id, 'review'));
   assert.ok(!existsSync(path.join(v.root, '.claude', 'skills', 'review')));
   // The other CLIs' own hook files are named, never written through the settings.
   await assert.rejects(() => settings.read(id, '.codex/hooks.json'), /Schema/);
@@ -369,6 +369,6 @@ test('the Schema settings list and edit a setting where a CLI keeps it', async (
   await v.write('.claude/skills/plan/SKILL.md', skill('plan', 'CLAUDE-PLAN'));
   await settings.write(id, '.agents/skills/plan/SKILL.md', skill('plan', 'IRORI-PLAN'), null);
   assert.equal((await requireSkill(v.files, id, 'plan')).description, 'IRORI-PLAN');
-  await settings.moveSkill(id, 'plan', null);
+  await settings.moveSkill(id, 'plan', null, await settings.skillFiles(id, 'plan'));
   assert.equal((await requireSkill(v.files, id, 'plan')).description, 'CLAUDE-PLAN');
 });
