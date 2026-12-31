@@ -1,5 +1,5 @@
 import { _electron as electron } from '@playwright/test';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,6 +7,7 @@ import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 if (process.platform === 'win32')
   skip('Skill UI executable fixtures are POSIX only; native Windows acceptance remains open.');
 const base = await mkdtemp(path.join(tmpdir(), 'irori skills UI '));
@@ -79,11 +80,13 @@ const env = {
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
   args: [
+    ...holdingRequests,
     ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
     '.',
   ],
   env,
 });
+const requests = windowRequests(() => app);
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
@@ -141,8 +144,16 @@ try {
     'journal',
     '---\nname: journal\ndescription: Appends to a dated record.\n---\n\nAppend only.\n',
   );
-  await page.getByLabel('エージェントへの指示').fill('sort out yesterday');
-  await page.getByRole('button', { name: '送信', exact: true }).click();
+  const instruction = page.getByLabel('エージェントへの指示');
+  const send = page.getByRole('button', { name: '送信', exact: true });
+  await instruction.fill('sort out yesterday');
+  // A send irori refuses keeps the words and the skill they were to go with.
+  await requests.refuseNext('start', 'Refused by this smoke');
+  await send.click();
+  await expect(page.getByText('Refused by this smoke')).toBeVisible();
+  await expect(instruction).toHaveValue('sort out yesterday');
+  await expect(picker).toHaveValue('distill');
+  await send.click();
   await expect(picker).toHaveValue('');
   await picker.selectOption('review');
   await expect(page.locator('.message.done').last()).toContainText('完了');
@@ -155,6 +166,29 @@ try {
     'review — Reads a draft closely.',
   ]);
   await expect(picker).toHaveValue('review');
+  // Its control off the window, a skill chosen before goes with no request: the person cannot
+  // see it.
+  const showSkill = (skill: boolean) =>
+    page.evaluate((skill) => window.irori.saveDeviceSettings({ windowItems: { skill } }), skill);
+  await showSkill(false);
+  await expect(picker).toHaveCount(0);
+  await instruction.fill('without a skill');
+  await send.click();
+  const prompts = async () =>
+    (await readFile(path.join(root, 'fixture-requests.jsonl'), 'utf8'))
+      .split('\n')
+      .slice(0, -1)
+      .map((line) => JSON.parse(line))
+      .filter((request) => request.type === 'prompt')
+      .map((request) => request.message as string);
+  await expect.poll(async () => (await prompts()).length).toBe(2);
+  const [withSkill, without] = await prompts();
+  expect(withSkill).toContain('Only ever append.');
+  expect(without).toContain('without a skill');
+  expect(without).not.toContain('Read twice.');
+  await expect(page.locator('.message.done')).toHaveCount(2);
+  await showSkill(true);
+  await expect(picker).toBeVisible();
 
   // Skills belong to the space that declares them; switching must not carry them over.
   const rail = page.getByRole('navigation', { name: 'vault' });
