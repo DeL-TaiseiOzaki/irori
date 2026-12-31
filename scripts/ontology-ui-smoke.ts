@@ -84,6 +84,12 @@ try {
   await page.getByRole('button', { name: 'vault agent', exact: true }).click();
   await expect(page.getByLabel('エージェントへの指示')).toHaveValue(/\.property\/property\.json/);
   await expect(page.locator('.message.user')).toHaveCount(0);
+  // Words the person had not sent yet stay in the box, before it.
+  const instruction = page.getByLabel('エージェントへの指示');
+  await instruction.fill('まだ送っていない言葉');
+  await open().click();
+  await region().getByRole('button', { name: 'vault agent', exact: true }).click();
+  await expect(instruction).toHaveValue(/^まだ送っていない言葉\n\n[^]*\.property\/property\.json/);
 
   // The bundle: the declaration is drawn as types and the relations between them.
   await page
