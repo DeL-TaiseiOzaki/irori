@@ -4,7 +4,9 @@ Date: 2026-12-31. Status: the owner's request and answers of 2026-12-29, 30 and
 31. **Installing and updating are implemented in 0.3.105** ("Installing and
 updating as built" below), **signing in and out in 0.3.106** ("Signing in and
 out as built"), **several accounts of Claude Code and Codex in 0.3.107**
-("Several accounts as built").
+("Several accounts as built"), **the account a new conversation starts with
+and the question before a removal in 0.3.108** ("A new conversation's account
+and the question before a removal as built").
 Revises decision 6 of [ADR 059](059-the-window-shows-the-work.md), which lists
 the CLIs with their versions in the settings of
 [ADR 057](057-settings-by-part.md) and offers nothing to do about them; would
@@ -118,6 +120,15 @@ separates accounts by variables its vendor does not document.
     prints, so it shows no account name of the vendor's (owner, 2026-12-31).
 11. **No switch turns a provider off.** Every installed CLI is offered where
     CLIs are chosen (owner, 2026-12-31).
+12. **A new conversation starts with the account its vault was last used
+    with** (owner, 2026-12-31, after 0.3.107, which started every new
+    conversation with the CLI's own account).
+13. **irori goes on passing its environment to the CLIs unchanged**, for a
+    further account as for the CLI's own. A credential there that the vendor
+    ranks above a folder's sign-in is used by every account, as in a terminal
+    (owner, 2026-12-31).
+14. **Removing a further account asks once first** (owner, 2026-12-31, after
+    0.3.107, which removed at once).
 
 ## Assumed, to confirm
 
@@ -154,20 +165,26 @@ confirmed it.
   conversation, which hears what was said so far, within the 30,000 characters
   [ADR 017](017-conversation-history.md) gives any new session: of a longer
   conversation, the newest part.
-- **A new conversation starts with the CLI's own account.** It does not take
-  the account another conversation of its vault last used.
+- **What a vault was last used with is what a request of the person's own
+  last took there** (decision 12), kept per device, since accounts are a
+  device's own, and per CLI. Work handed to the vault's agent, a routine's
+  step and the turn irori starts to give a report do not count: the person
+  chose none of them there. For the irori agent the place is the workspace,
+  as its conversations are kept. A conversation that has begun keeps its own
+  account, the CLI's own included, whatever its vault is used with later.
+- **A new conversation shows its account before its first instruction and
+  keeps what it showed**, as it keeps the model it starts with: what another
+  conversation of the vault runs with meanwhile does not change it.
 - **A task handed to a vault's agent takes the account of the run that hands
   it**, as a sub-session belongs to its session (ADR 114). A routine's agent
   step takes the CLI's own: a routine's file is not one device's.
-- **Removing an account asks no confirmation.** Its folder goes with the
-  sign-in and the CLI's sessions in it; the conversations are irori's and stay,
-  and go on with the CLI's own account.
+- **The question before a removal is asked in the row's place** and says what
+  goes with the account (decision 14): its folder with the sign-in and the
+  CLI's sessions in it. The conversations are irori's and stay, and go on with
+  the CLI's own account. Signing out still asks nothing.
 - **No run starts with an account while it is being signed out of or
   removed.** The run is refused with a sentence that says so; it is not moved
   to another account.
-- **A further account is started with irori's environment, as the CLI's own
-  is.** A credential there that the vendor ranks above a folder's sign-in is
-  used by every account.
 - **At most eight further accounts per CLI**, each name one line of up to 40
   characters and one of a kind for its CLI.
 - **This device only.** A vault on an SSH host still needs its CLI installed
@@ -183,15 +200,9 @@ confirmed it.
   Installing and updating were built on the reading that Anthropic's unmodified
   installer, run on the person's own computer when they press the button, is
   the person installing Claude Code.
-- Whether a new conversation should start with the account its vault last
-  used, as it starts with the model last chosen there.
 - Whether a routine's agent step, or a send from the phone, can name an
-  account.
-- Whether a further account of Claude Code should be started without the
-  credentials of irori's environment that Anthropic ranks above a folder's
-  sign-in (`ANTHROPIC_API_KEY` and the others named under "Several accounts as
-  built"), so that an account is always the sign-in its folder holds. irori has
-  passed its environment on unchanged since before this record.
+  account. A conversation the phone starts takes its vault's last (decision
+  12); a routine's step takes the CLI's own.
 - Whether a CLI kept by WinGet should be updated with `winget upgrade`, which
   Anthropic's page gives for Claude Code.
 
@@ -504,3 +515,54 @@ owner's to try in the preview (decision 3). The check ran before the account
 was held during a sign-out, before the session's place took its account in and
 before the `/` list was the account's; those are covered by tests with
 stand-in CLIs.
+
+## A new conversation's account and the question before a removal as built (0.3.108)
+
+- **Which account each place was last used with is kept on the device**
+  (`<data>/cli-account-uses.json`, by place and CLI; `CliAccounts.lastIn` and
+  `usedIn`). A place is a vault, or the irori agent in one workspace, as their
+  conversations are listed ([ADR 017](017-conversation-history.md) D4). Only a
+  further account is written: a place with no entry was last used with the
+  CLI's own. It is written when a request of the person's own begins, and not
+  for a routine's step, a task handed over or the turn irori starts to give a
+  report. A record that cannot be read is as none and never keeps a run from
+  starting. An account that is removed is taken out of it.
+- **A conversation that is not made yet takes it** when its instruction names
+  no account (`accountOf` in `src/agents/service.ts`): one a column or the
+  phone opened, and one irori makes for an instruction that names no
+  conversation, as from an external tool. A conversation is made once it has a
+  file (`ConversationStore.made`): from the first instruction it took or
+  queued, as a copy, or as an older version kept it. From then on an
+  instruction that names no account keeps the conversation's, the CLI's own
+  included, as in 0.3.107. Whether a file is there is all that is asked,
+  since older versions wrote less on its first line; so a conversation made
+  only to hold an instruction in its queue is on the CLI's own.
+- **The menu shows it before the first instruction**: the host says it for a
+  conversation not made yet (`Conversation.account`), while the device still
+  has the account. The column keeps what it showed until the conversation is
+  made (`startWithAccount`, `accountStarted` in `src/app/cli-accounts.ts`),
+  and the first instruction names it, the CLI's own as `own`. So what runs is
+  what the menu showed, and another conversation of the vault run meanwhile
+  does not change it. The host and the column ask the same thing, whether the
+  conversation is made, so a made conversation's menu shows the account its
+  next instruction takes as well. A vault on an SSH host still sends none.
+- An account this device does not have is the CLI's own, and is not shown. One
+  removed while a new conversation shows it leaves that conversation on the
+  CLI's own, which its menu then shows. One being signed out of or removed
+  refuses the run, as for any conversation.
+- **The last accounts are read and written in a turn of their own**
+  (`usesQueue`), so reading them, as when a column opens, does not wait for an
+  account's folder to be deleted, and nothing is read for a CLI that has one
+  account. A run that takes a further account still waits its turn among the
+  changes to the accounts (`env`), as in 0.3.107.
+- **With a list of accounts that cannot be read, a conversation not made yet
+  shows none and starts with the CLI's own**, as before a vault had a last
+  account. A conversation that is made and kept with a further account still
+  does not start: a broken file moves none to the CLI's own.
+- **削除 asks once**, in the place of the account's row: the account's name,
+  that its sign-in and its CLI sessions go with it, **削除する** and **戻る**.
+  **戻る** has the focus, and Escape is **戻る**: it closes the question and
+  not the settings. Either way the focus goes back to the row's **⋯** while
+  the row is there. Nothing is asked of the host before **削除する**.
+- Decision 13 changed nothing: irori passed its environment on unchanged
+  before it.
