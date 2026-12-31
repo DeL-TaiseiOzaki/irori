@@ -225,6 +225,33 @@ test(
 );
 
 test(
+  'An instruction whose conversation cannot be written is refused with the reason, and no CLI starts',
+  fixtureOptions,
+  async (t) => {
+    const { files, space, calls } = await setup(t);
+    const input = { scopeId: space.scopeId, agent: 'codex' as const, prompt: 'write: note.md' };
+    // A file stands where the conversations go.
+    const sessions = path.join(files.dataDir, 'sessions');
+    await writeFile(sessions, 'not a folder');
+    const service = new AgentService(files, () => {});
+    t.after(() => service.cancel());
+    await assert.rejects(service.startAccepted(input), /sessions/);
+    await assert.rejects(calls(), { code: 'ENOENT' }, 'Codex was started');
+    assert.equal(service.anyBusy, false);
+    assert.equal(await readFile(sessions, 'utf8'), 'not a folder');
+    // Once the folder can be made, the same instruction runs.
+    await rm(sessions);
+    let ended!: (event: AgentEvent) => void;
+    const done = new Promise<AgentEvent>((resolve) => (ended = resolve));
+    const again = new AgentService(files, (event) => event.type === 'done' && ended(event));
+    t.after(() => again.cancel());
+    await again.startAccepted(input);
+    assert.equal((await done).outcome, 'completed');
+    assert.equal((await calls()).filter((call) => call.type === 'prompt').length, 1);
+  },
+);
+
+test(
   'Losing one history stops only its run and sessions still flushes',
   fixtureOptions,
   async (t) => {

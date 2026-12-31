@@ -113,25 +113,6 @@ app.on('window-all-closed', () => app.quit());`,
   });
   await expect(page.locator('[data-ready]')).toHaveAttribute('data-ready', 'true');
   assert.equal(await calls(), 1);
-  await page.evaluate(async () => {
-    const fixture = (window as unknown as { brainFixture: Fixture }).brainFixture;
-    for (const event of [
-      { type: 'permission', requestId: 'other' },
-      { type: 'status', resolved: 'other' },
-      { type: 'status', role: 'user' },
-      { type: 'done' },
-    ])
-      fixture.emit({
-        scopeId: 'scope',
-        conversationId: 'other',
-        runId: 'other',
-        text: '',
-        ...event,
-      });
-    await new Promise(requestAnimationFrame);
-    await new Promise(requestAnimationFrame);
-  });
-  assert.equal(await calls(), 1, 'another conversation cannot invalidate this bound view');
   await expect(page.locator('output')).toHaveText('No request');
 
   await page.reload();
@@ -178,12 +159,50 @@ app.on('window-all-closed', () => app.quit());`,
   await expect(page.locator('[data-ready]')).toHaveAttribute('data-ready', 'true');
   await expect(page.locator('output')).toHaveText('No request');
   await expect(page.locator('[data-ready]')).toContainText('Answered');
+  const reads = await calls();
+
+  // What another conversation asks, answers and ends is not shown here, not even for a
+  // moment, and the approval that waits here stays.
+  await page.reload();
+  await page.waitForFunction(
+    () => !!(window as unknown as { brainFixture?: unknown }).brainFixture,
+  );
+  await expect.poll(calls).toBe(1);
+  await page.evaluate((event) => {
+    const fixture = (window as unknown as { brainFixture: Fixture }).brainFixture;
+    fixture.snapshot.events = [event];
+    fixture.emit(event);
+    fixture.finish();
+  }, permission);
+  await expect(page.locator('output')).toHaveText('Allow this change?');
+  const shown = await page.evaluate(async () => {
+    const fixture = (window as unknown as { brainFixture: Fixture }).brainFixture;
+    const output = document.querySelector('output')!;
+    const seen: (string | null)[] = [];
+    const watch = new MutationObserver(() => seen.push(output.textContent));
+    watch.observe(output, { childList: true, characterData: true, subtree: true });
+    for (const event of [
+      { type: 'permission', requestId: 'other', text: 'Allow the other change?' },
+      { type: 'status', resolved: 'other', text: '' },
+      { type: 'status', role: 'user', text: 'Asked elsewhere' },
+      { type: 'done', text: '' },
+    ]) {
+      fixture.emit({ scopeId: 'scope', conversationId: 'other', runId: 'other', ...event });
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    }
+    watch.disconnect();
+    return [...seen, output.textContent];
+  });
+  assert.deepEqual([...new Set(shown)], ['Allow this change?']);
+  await expect(page.locator('[data-ready]')).not.toContainText('Asked elsewhere');
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({
       streamingReads: 1,
       snapshotRace: 'approval retained and answer retained',
-      reads: await calls(),
+      otherConversation: 'not shown, and the waiting approval kept',
+      reads,
     }),
   );
 } finally {
