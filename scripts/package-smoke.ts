@@ -224,6 +224,9 @@ try {
   delete env.NODE_OPTIONS;
   // An installed irori checks for updates by itself; this run must not reach GitHub.
   env.IRORI_AUTOMATIC_UPDATE_CHECKS = '0';
+  // Only a source run reads the stand-in installers of a test (ADR 115): one that reads
+  // this does not start.
+  env.IRORI_TEST_CLI_INSTALLERS = 'read by a packaged irori';
   const launchPackaged = () =>
     electron.launch({
       executablePath: path.join(

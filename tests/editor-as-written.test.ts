@@ -167,6 +167,9 @@ test('A note is written back as written when every block is written again', () =
     // #895: inline math as written, and escaped dollars keep their backslash.
     'Set $S = \\{1, 2\\}$, spacing $a\\,b$, $50\\%$ and $a*b*c$; price \\$5 and \\$10.',
     '',
+    // Words right against a piece, which need no escape there.
+    '#[[Plan]] for Q&[[A]], 注意![^1].',
+    '',
     // #949: character references and escapes the author wrote.
     'Entities &copy; &amp; &nbsp;space, &lt;tag&gt; and \\<not html\\>, snake\\_case.',
     '',
@@ -226,6 +229,7 @@ test('A note is written back as written when every block is written again', () =
   // Math, a `<br>` and a character written otherwise are pieces of their line, not words.
   assert.deepEqual(pieces(read(source)), [
     ...['$S = \\{1, 2\\}$', '$a\\,b$', '$50\\%$', '$a*b*c$', '\\$', '\\$'],
+    ...['[[Plan]]', '[[A]]', '[^1]'],
     ...['&copy;', '&amp;', '&nbsp;', '&lt;', '&gt;', '\\<', '\\>', '\\_', '<br>'],
   ]);
 });
@@ -252,6 +256,10 @@ test('Text that would read as syntax is still escaped', () => {
   assert.equal(text('[label]: definition'), '\\[label]: definition');
   assert.equal(text('* item'), '\\* item');
   assert.equal(text('leading  and trailing  '), 'leading  and trailing');
+  // A backslash right before a link would take the link’s first bracket.
+  const link = { type: 'iroriInline', value: '[[Page]]' };
+  const beside = { type: 'paragraph', children: [{ type: 'text', value: 'C:\\' }, link] };
+  assert.equal(write([beside], ''), 'C:\\\\[[Page]]\n');
   // In a note with definitions, `[label]` can be a link: brackets stay escaped.
   const tree = {
     type: 'root',
@@ -573,6 +581,14 @@ test('Blocks an edit did not touch keep their text; edited ones are written agai
       listed,
       replaced(1, 'bullet_list', 'two X'),
       '- one\n\n- two X\n\n1. four\n',
+    ],
+    [
+      // Were only its first line moved to the margin, its second item would be in the first.
+      'a list further in than the one of another kind it comes to stand below',
+      '1. one\n\nBetween.\n\n  - two\n  - three\n',
+      ['ordered_list', 'paragraph', block('bullet_list', 'two\n- three')],
+      ([above, , below]) => [above, below],
+      '1. one\n\n- two\n- three\n',
     ],
     // The parser says that a heading right below definitions begins with them.
     ...[

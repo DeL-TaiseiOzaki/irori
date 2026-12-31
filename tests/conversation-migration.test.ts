@@ -1,10 +1,15 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { migrateConversations, migratedId } from '../src/agents/conversation-migration';
+import {
+  migrateConversations,
+  migratedId,
+  moveConversationFolders,
+} from '../src/agents/conversation-migration';
 import { ConversationStore } from '../src/agents/conversations';
 import { sessionKey } from '../src/agents/sessions';
 import { DeviceIdentity } from '../src/host/device';
@@ -163,4 +168,53 @@ test('A first start, with no records of before ADR 017, goes through and is not 
   const options = { deviceId: async () => randomUUID(), spaceName: () => undefined };
   assert.deepEqual(await migrateConversations(dataDir, options), { migrated: 0, skipped: [] });
   assert.deepEqual(await readdir(dataDir), ['conversations-migrated.json']);
+});
+
+/** Conversations kept as folders, as from 0.1.60 to 0.3.28, each with one event. */
+async function oldFolders(t: TestContext, count: number) {
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'irori folder move '));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const sessions = path.join(dataDir, 'sessions');
+  const ids = Array.from({ length: count }, () => randomUUID());
+  const folder = (id: string) => path.join(dataDir, 'conversations', id);
+  const event = (id: string) => `{"text":"said in ${id}"}\n`;
+  for (const id of ids) {
+    await mkdir(folder(id), { recursive: true });
+    await writeFile(path.join(folder(id), 'meta.json'), JSON.stringify({ id }));
+    await writeFile(path.join(folder(id), 'events.jsonl'), event(id));
+  }
+  const moved = (id: string) => `{"type":"session","id":"${id}"}\n${event(id)}`;
+  const file = (id: string) => path.join(sessions, `${id}.jsonl`);
+  return { dataDir, sessions, ids, folder, moved, file };
+}
+
+test('A conversation moved by a start that stopped before removing its old folder keeps what was said since', async (t) => {
+  const { dataDir, sessions, ids, moved, file } = await oldFolders(t, 2);
+  const [interrupted, waiting] = ids;
+  const since = moved(interrupted) + '{"text":"said after the move"}\n';
+  await mkdir(sessions);
+  await writeFile(file(interrupted), since);
+  assert.deepEqual(await moveConversationFolders(dataDir, sessions), []);
+  assert.equal(await readFile(file(interrupted), 'utf8'), since);
+  assert.equal(await readFile(file(waiting), 'utf8'), moved(waiting));
+  await assert.rejects(readdir(path.join(dataDir, 'conversations')), { code: 'ENOENT' });
+});
+
+test('An old conversation folder that cannot be moved stays, is named, and moves at the next start', async (t) => {
+  const { dataDir, sessions, ids, folder, moved, file } = await oldFolders(t, 2);
+  const [stuck, other] = ids;
+  const { readFile: read } = fs;
+  t.mock.method(console, 'warn', () => {});
+  const unreadable = t.mock.method(fs, 'readFile', (async (...args: Parameters<typeof read>) => {
+    if (args[0] === path.join(folder(stuck), 'events.jsonl'))
+      throw Object.assign(Error('input/output error'), { code: 'EIO' });
+    return read(...args);
+  }) as typeof read);
+  assert.deepEqual(await moveConversationFolders(dataDir, sessions), [stuck]);
+  unreadable.mock.restore();
+  assert.deepEqual(await readdir(sessions), [`${other}.jsonl`], 'nothing half moved');
+  assert.deepEqual((await readdir(folder(stuck))).sort(), ['events.jsonl', 'meta.json']);
+  assert.deepEqual(await moveConversationFolders(dataDir, sessions), []);
+  for (const id of ids) assert.equal(await readFile(file(id), 'utf8'), moved(id));
+  await assert.rejects(readdir(path.join(dataDir, 'conversations')), { code: 'ENOENT' });
 });

@@ -5,8 +5,10 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { FileService } from '../src/host/files';
+import { renameLayerFolder } from '../src/host/layer-folders';
 import { KnowledgeStore } from '../src/knowledge/store';
 import { hostArguments } from '../src/domain/host-requests';
+import { connectedFixture, connectionName } from './fixtures/cloud';
 async function fixture(t: any) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-knowledge-'));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -104,6 +106,50 @@ test('Source navigation follows repeated explicit moves, preserving versions and
   assert.deepEqual((await restarted.history(space.scopeId)).runs[0].sources[0], original);
   assert.equal(await restarted.sourceText(original), note.text);
   assert.equal(await readFile(path.join(root, note.path), 'utf8'), note.text);
+});
+test('A material is found by its ID after Contents is renamed, and after Knowledge moves to the root and back', async (t) => {
+  const { files, space, cloud, target } = await connectedFixture(t);
+  const { scopeId, root } = space;
+  const services = {
+    files,
+    cloud,
+    knowledge: new KnowledgeStore(files.dataDir, (ref) => files.resolve(ref.scopeId, ref.path)),
+  };
+  await mkdir(path.join(root, 'Knowledge_Base', 'wiki'), { recursive: true });
+  await writeFile(path.join(root, 'Knowledge_Base', 'wiki', 'a.md'), '# A\n');
+  await writeFile(path.join(root, 'Knowledge_Base', 'top.md'), '# Top\n');
+  await writeFile(path.join(target, 'data.csv'), 'a,b\n');
+  const folders = { Knowledge_Base: 'Knowledge_Base', contents: 'contents' };
+  const captured: {
+    layer: keyof typeof folders;
+    file: string;
+    version: Awaited<ReturnType<typeof services.knowledge.capture>>;
+  }[] = [];
+  for (const [layer, file] of [
+    ['Knowledge_Base', 'wiki/a.md'],
+    ['Knowledge_Base', 'top.md'],
+    ['contents', `${connectionName}/data.csv`],
+  ] as const) {
+    const version = await services.knowledge.capture({ scopeId, path: `${layer}/${file}` });
+    captured.push({ layer, file, version });
+  }
+  for (const [layer, name] of [
+    ['contents', '資料'],
+    ['Knowledge_Base', '.'],
+    ['Knowledge_Base', 'Knowledge_Base'],
+  ] as const) {
+    const renamed = await renameLayerFolder(services, scopeId, layer, name);
+    assert.equal(renamed.notice, undefined, name);
+    folders[layer] = name;
+    for (const { layer, file, version } of captured) {
+      const current = { scopeId, path: path.posix.join(folders[layer], file) };
+      assert.deepEqual(
+        await services.knowledge.locate(version),
+        { state: 'matching', current },
+        `${name}: ${file}`,
+      );
+    }
+  }
 });
 test('A record is reconnected only to a file of its own vault that is not registered, and never by a guess', async (t) => {
   const { files, base, root, space, note, store } = await fixture(t);

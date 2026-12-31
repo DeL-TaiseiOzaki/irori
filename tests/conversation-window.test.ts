@@ -108,6 +108,29 @@ test('A conversation read while it is written joins what waits to be written, an
   assert.equal(value.damaged, 1);
 });
 
+test('A reply cut in two by a line that could not be read is counted once when it is written', async (t) => {
+  const { store, open, id, runId, file } = await fixture(t);
+  const reply = randomUUID();
+  store.event(id, { id: reply, runId, type: 'text', text: 'one half' });
+  await store.flush();
+  await appendFile(file, '{broken}\n');
+  store.event(id, { id: reply, runId, type: 'text', text: ', the other' });
+  for (let n = 0; n < 1000; n++) store.event(id, { runId, type: 'tool', text: `tool ${n}` });
+  // Read while the other half and all of the window still wait: the lines so far are counted,
+  // and the next read goes on from that count.
+  await store.read(id);
+  await store.flush();
+  for (const [name, of] of [
+    ['counted on', store],
+    ['counted anew', open()],
+  ] as const) {
+    const value = await of.read(id);
+    assert.equal(value.events[0].text, 'tool 0', name);
+    assert.equal(value.earlier, 3, `${name}: first, done, the reply once`);
+    assert.equal(value.damaged, 1, name);
+  }
+});
+
 test('A reply crossing the edge of the view is whole, at 1,000 events and at 8 MiB', async (t) => {
   const { store, open, id, runId, file, placement, input } = await fixture(t);
   const reply = randomUUID();

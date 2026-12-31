@@ -714,6 +714,54 @@ test(
 );
 
 test(
+  'a save whose answer is lost with the connection is kept there, and saving again takes nothing from anyone',
+  posixOnly,
+  async (t) => {
+    const far = await farHost(t);
+    const { remote, host } = await hub(t, far);
+    const vault = await remote.register(host.id, far.code, 'Code', 'team');
+    const call = <T>(method: Parameters<typeof remote.forward>[1], ...args: unknown[]) =>
+      remote.forward<T>(vault.scopeId, method, args);
+    const at = (rel: string) => readFile(path.join(far.code, rel), 'utf8').catch(() => '');
+    /** Asks for a change and ends the connection once the host has made it, before any answer. */
+    const unheard = async (change: () => Promise<unknown>, made: () => Promise<boolean>) => {
+      const login = far.logins.at(-1)!;
+      login.stdout!.removeAllListeners('data').resume();
+      const refused = assert.rejects(change(), /SSH ホストとの接続が切れました/);
+      await until(made);
+      login.kill();
+      await refused;
+    };
+    const note = await remote.read(vault.scopeId, 'notes/train.md');
+    const mine = { ...note, text: `${note.text}Mine.\n` };
+    await unheard(
+      () => call('save', mine),
+      async () => (await at(note.path)) === mine.text,
+    );
+    // The same save once more, as the window has it: whatever it is told, the text is there once.
+    await call('save', mine).catch(() => {});
+    assert.equal(await at(note.path), mine.text);
+    assert.deepEqual(await readdir(path.join(far.code, 'notes')), ['train.md']);
+    // Changed there since, it is not written over, and the person's text waits beside it.
+    const theirs = `${mine.text}Theirs.\n`;
+    await writeFile(path.join(far.code, note.path), theirs);
+    const later = { ...note, text: `${mine.text}Mine again.\n` };
+    await assert.rejects(call('save', later), /CONFLICT/);
+    assert.equal(await at(note.path), theirs);
+    assert.equal((await remote.read(vault.scopeId, note.path)).draft?.text, later.text);
+    // A new note made unheard is not made a second time, nor emptied.
+    await unheard(
+      () => call('createNote', vault.scopeId, 'Plan', 'notes'),
+      async () => (await at('notes/Plan.md')) !== '',
+    );
+    await writeFile(path.join(far.code, 'notes/Plan.md'), '# Plan\n\nWritten since.\n');
+    await assert.rejects(call('createNote', vault.scopeId, 'Plan', 'notes'));
+    assert.deepEqual((await readdir(path.join(far.code, 'notes'))).sort(), ['Plan.md', 'train.md']);
+    assert.match(await at('notes/Plan.md'), /Written since/);
+  },
+);
+
+test(
   'a vault on a host commits and syncs from the window, with the Git of its host',
   posixOnly,
   async (t) => {

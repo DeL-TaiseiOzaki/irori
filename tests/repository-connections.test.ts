@@ -135,6 +135,46 @@ test('Update (最新にする) moves a clone forward, and changes nothing in one
   assert.equal(await readFile(path.join(clone, 'guide.md'), 'utf8'), '# Guide\n');
 });
 
+test('Update (最新にする) leaves a clone where it is, and says why, with no branch, one that tracks nothing or commits of its own', async (t) => {
+  const { space, cloud, clones, push, git } = await repositoryFixture(t);
+  const { mountId } = await cloud.addRepository({
+    scopeId: space.scopeId,
+    url,
+    folder: clones,
+    existing: false,
+    contentsRoot: 'contents',
+    name: 'project',
+  });
+  const clone = path.join(clones, 'project');
+  const head = async () => (await git(clone, 'rev-parse', 'HEAD')).stdout.trim();
+  await push('guide.md', '# Guide\n');
+  const cases: { reason: RegExp; make: string[][]; back: string[][] }[] = [
+    {
+      reason: /No branch is checked out|ブランチを checkout していない/,
+      make: [['checkout', '--quiet', '--detach']],
+      back: [['checkout', '--quiet', 'main']],
+    },
+    {
+      reason: /main tracks no remote branch|main に追跡するリモートのブランチがありません/,
+      make: [['branch', '--quiet', '--unset-upstream']],
+      back: [['branch', '--quiet', '--set-upstream-to', 'origin/main']],
+    },
+    {
+      reason: /main has commits the remote does not|main にリモートにないコミットがある/,
+      make: [['commit', '--quiet', '--allow-empty', '-m', 'Mine']],
+      back: [],
+    },
+  ];
+  for (const { reason, make, back } of cases) {
+    for (const args of make) await git(clone, ...args);
+    const before = await head();
+    await assert.rejects(cloud.updateRepository(space.scopeId, mountId), reason);
+    assert.equal(await head(), before, String(reason));
+    assert.deepEqual(await readdir(clone), ['.git', 'README.md'], String(reason));
+    for (const args of back) await git(clone, ...args);
+  }
+});
+
 test("A repository's clone switches to another branch, which the vault records for other devices", async (t) => {
   const { space, cloud, clones, git, base } = await repositoryFixture(t);
   const { mountId } = await cloud.addRepository({
@@ -177,6 +217,40 @@ test("A repository's clone switches to another branch, which the vault records f
     cloud.switchRepositoryBranch(space.scopeId, mountId, '--orphan'),
     /branch name|ブランチ名/,
   );
+});
+
+test("Switching a clone's branch is refused when the branch would replace a file Git does not track there", async (t) => {
+  const { space, cloud, clones, git, base } = await repositoryFixture(t);
+  const { mountId } = await cloud.addRepository({
+    scopeId: space.scopeId,
+    url,
+    folder: clones,
+    existing: false,
+    contentsRoot: 'contents',
+    name: 'project',
+  });
+  const clone = path.join(clones, 'project');
+  await writeFile(path.join(clone, '.git', 'info', 'exclude'), 'ignored.txt\n');
+  const record = path.join(space.root, '.irori', 'repositories.json');
+  const recorded = await readFile(record, 'utf8');
+  const work = path.join(base, 'author');
+  for (const name of ['ignored', 'untracked']) {
+    const file = `${name}.txt`;
+    await git(work, 'checkout', '--quiet', '-b', `with-${name}`, 'main');
+    await writeFile(path.join(work, file), 'Theirs\n');
+    await git(work, 'add', '.');
+    await git(work, 'commit', '--quiet', '-m', `Track ${file}`);
+    await git(work, 'push', '--quiet', 'origin', `with-${name}`);
+    await writeFile(path.join(clone, file), 'Mine\n');
+    // The refusal names the file.
+    await assert.rejects(
+      cloud.switchRepositoryBranch(space.scopeId, mountId, `with-${name}`),
+      new RegExp(`\\b${name}\\.txt`),
+    );
+    assert.equal(await readFile(path.join(clone, file), 'utf8'), 'Mine\n', name);
+    assert.equal((await git(clone, 'branch', '--show-current')).stdout.trim(), 'main', name);
+    assert.equal(await readFile(record, 'utf8'), recorded, name);
+  }
 });
 
 test('With the remote out of reach the branches offered are those last fetched, and the list says so', async (t) => {

@@ -17,7 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { FileService } from '../src/host/files';
+import { FileService, hash } from '../src/host/files';
 import { YourAiService } from '../src/host/you';
 import { WorkspaceService } from '../src/host/workspaces';
 import { SettingsService } from '../src/host/settings';
@@ -1002,6 +1002,108 @@ test(
 );
 
 test(
+  'a routine is not saved over while it runs, and is once it has ended',
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, start, ended, root } = await setup(t);
+    const text = 'name: Long\nsteps:\n  - run: wait.js\n';
+    const ref = await routine('long', {
+      'routine.yaml': text,
+      'wait.js': `console.log('waiting');\nsetTimeout(() => {}, 60000);\n`,
+    });
+    const yaml = path.join(root, '.irori', 'routines', 'long', 'routine.yaml');
+    const edited = 'name: Long\nsteps:\n  - run: [git, --version]\n';
+    const { version } = await routines.source(ref);
+    const id = await start(ref);
+    await until(
+      async () => (await routines.runs(ref))[0]?.steps[0].output.includes('waiting'),
+      'the step to print',
+    );
+    await assert.rejects(routines.saveSource(ref, edited, version), /実行中/);
+    assert.equal(await readFile(yaml, 'utf8'), text);
+    await routines.stop(ref);
+    await ended(ref, id);
+    await routines.saveSource(ref, edited, version);
+    assert.equal(await readFile(yaml, 'utf8'), edited);
+  },
+);
+
+test(
+  "a routines folder that leads out of its owner's is not written to, deleted from or run from",
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, listed, youId, youRoot, space, root, base, workspace } =
+      await setup(t);
+    const yaml = 'name: Collect\nsteps:\n  - run: [touch, ran]\n';
+    const irori = path.join(root, '.irori');
+    // Each place is moved out of its owner's folder and a link left where it was.
+    for (const { says, owner, linked } of [
+      { says: "a vault's routines", owner: 'vault', linked: path.join(irori, 'routines') },
+      {
+        says: "the irori agent's routines",
+        owner: 'irori',
+        linked: path.join(youRoot, 'routines'),
+      },
+      { says: "a vault's .irori", owner: 'vault', linked: irori },
+    ] as const) {
+      const ref = await routine('collect', { 'routine.yaml': yaml }, owner);
+      const outside = path.join(base, 'outside');
+      await rename(linked, outside);
+      await symlink(outside, linked);
+      const there = async () =>
+        Promise.all(
+          (await readdir(outside, { recursive: true, withFileTypes: true }))
+            .map((entry) => ({ entry, file: path.join(entry.parentPath, entry.name) }))
+            .sort((a, b) => (a.file < b.file ? -1 : 1))
+            .map(async ({ entry, file }) => [
+              file,
+              entry.isFile() ? await readFile(file, 'utf8') : '',
+            ]),
+        );
+      const before = await there();
+      assert.ok(
+        before.some(([, text]) => text === yaml),
+        says,
+      );
+      const leaves = /持ち主のフォルダの外/;
+      const trashed: string[] = [];
+      await assert.rejects(
+        routines.create(owner === 'vault' ? space.scopeId : youId, 'New', yaml),
+        leaves,
+        says,
+      );
+      await assert.rejects(
+        routines.saveSource(ref, yaml.replace('ran', 'other'), hash(yaml)),
+        leaves,
+        says,
+      );
+      await assert.rejects(
+        routines.remove(ref, async (folder) => void trashed.push(folder)),
+        leaves,
+        says,
+      );
+      assert.match((await listed(ref)).problem ?? '', leaves, says);
+      await assert.rejects(
+        routines.run(ref, {
+          workspaceId: workspace.id,
+          digest: hash(JSON.stringify([['routine.yaml', hash(yaml)]])),
+          agents: {},
+        }),
+        leaves,
+        says,
+      );
+      assert.equal(routines.busy, false, says);
+      assert.deepEqual(trashed, [], says);
+      assert.deepEqual(await there(), before, says);
+      // Back in its owner's folder, it is an ordinary routine again.
+      await rm(linked);
+      await rename(outside, linked);
+      assert.equal((await listed(ref)).problem, undefined, says);
+    }
+  },
+);
+
+test(
   '`irori routines` tells the irori agent which routines are ready and why the others are not',
   fixtureOptions,
   async (t) => {
@@ -1189,6 +1291,41 @@ test(
     await assert.rejects(routines.remove(ref, trash), /ENOENT/);
     assert.deepEqual(trashed, [folder]);
     assert.equal(existsSync(path.join(outside, 'routine.yaml')), true);
+  },
+);
+
+test(
+  'a routine the system trash refuses keeps its files, review, runs and state, and can be deleted again',
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, start, ended, workspace, root, base, host } = await setup(t);
+    const ref = await routine('collect', {
+      'routine.yaml': 'name: Collect\nsteps:\n  - run: fetch.js\n',
+      'fetch.js': fetchJs,
+    });
+    const first = await ended(ref, await start(ref));
+    await assert.rejects(
+      routines.remove(ref, async () => {
+        throw Error('no trash here');
+      }),
+      /no trash here/,
+    );
+    const folder = path.join(root, '.irori', 'routines', 'collect');
+    assert.deepEqual((await readdir(folder)).sort(), ['fetch.js', 'routine.yaml']);
+    // As irori finds it when it starts again: from the disk, not from what it remembers.
+    const again = new RoutineService(host);
+    await again.init();
+    const [found] = await again.list(workspace.id);
+    assert.deepEqual([found.review, found.last?.id], ['reviewed', first.id]);
+    const second = await ended(
+      ref,
+      await routines.run(ref, { workspaceId: workspace.id, agents: {} }),
+    );
+    assert.match(second.steps[0].output, /run 2/);
+    const kept = path.join(base, 'Trash');
+    await routines.remove(ref, (from) => rename(from, kept));
+    assert.equal(existsSync(folder), false);
+    assert.equal(existsSync(path.join(kept, 'routine.yaml')), true);
   },
 );
 

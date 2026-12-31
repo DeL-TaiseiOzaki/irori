@@ -339,6 +339,47 @@ test("A note another tool attached to the commit keeps every entry it had, with 
   assert.equal(git(root, 'log', '-1', '--format=%s'), 'Unreadable note');
 });
 
+test("When the notes are locked or have moved, the commit stands, the other tool's note stays and the result says so", async (t) => {
+  const f = await fixture(t);
+  const { root, ref, id } = f;
+  const theirs = note('"日本語 note.md"\n  s_11111111111111::t_22222222222222 4-5\n', {
+    schema_version: 'authorship/3.0.0',
+    prompts: {},
+  });
+  const lock = path.join(root, '.git/refs/notes/ai.lock');
+  const ways = {
+    locked: async () => {
+      await writeFile(lock, '');
+    },
+    moved: async () => addNote(root, git(root, 'rev-parse', 'HEAD'), theirs),
+  };
+  for (const [name, meanwhile] of Object.entries(ways)) {
+    // Another tool, at the last moment before irori writes.
+    class Meanwhile extends GitProcess {
+      override async run(...input: Parameters<GitProcess['run']>) {
+        if (input[1][0] === 'fast-import') await meanwhile();
+        return super.run(...input);
+      }
+    }
+    const service = new GitService(f.files, () => true, f.authorship, new Meanwhile());
+    t.after(() => service.close());
+    await writeFile(
+      path.join(root, '.git/hooks/post-commit'),
+      name === 'locked'
+        ? `#!/bin/sh\ncat <<'NOTE' | git notes --ref=ai add -f -F - HEAD\n${theirs}NOTE\n`
+        : '#!/bin/sh\n',
+    );
+    await chmod(path.join(root, '.git/hooks/post-commit'), 0o700);
+    await edits(f);
+    const status = await commit(service, id, [ref.path], name);
+    assert.match(status.notice!, /書き込めませんでした/, name);
+    assert.equal(git(root, 'log', '-1', '--format=%s'), name);
+    assert.deepEqual(status.changes, [], name);
+    assert.equal(git(root, 'notes', '--ref=ai', 'show', 'HEAD'), theirs.trimEnd(), name);
+    await rm(lock, { force: true });
+  }
+});
+
 test("Fetch brings the remote's notes in, Push carries this device's, and diverged notes merge keeping this side's version", async (t) => {
   const f = await fixture(t);
   const { service, root, base, ref, id } = f;

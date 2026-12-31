@@ -388,6 +388,19 @@ try {
   await expect
     .poll(() => readFile(path.join(datasets, 'results', 'here.md'), 'utf8').catch(() => ''))
     .toBe('# Here\n');
+  // Cut there, the note does not move to the host's knowledge: it is refused in words and stays.
+  await tile(page, 'Home').click();
+  await panel.locator('.tree-row[data-entry="Knowledge_Base/here.md"]').click({ button: 'right' });
+  await menuItem('切り取り').click();
+  await tile(page, 'Remote notes').click();
+  await expect(panel).toHaveAttribute('aria-label', 'Remote notes');
+  await welcome.click({ button: 'right' });
+  await menuItem('貼り付け').click();
+  await expect(banner(page)).toContainText('別のコンピューターにある vault へは移動できません');
+  await banner(page).getByRole('button', { name: '閉じる' }).click();
+  await expect(banner(page)).toHaveCount(0);
+  expect(await readFile(path.join(local, 'Knowledge_Base', 'here.md'), 'utf8')).toBe('# Here\n');
+  expect(await readdir(path.join(notes, 'Knowledge_Base'))).toEqual(['welcome.md']);
   // A folder there comes down to a folder of this computer, as VS Code's download does.
   const downloads = path.join(base, 'downloads');
   await mkdir(downloads);
@@ -702,6 +715,11 @@ try {
   const elsewhere = path.join(base, 'elsewhere');
   gitThere(base, 'clone', '-q', bare, elsewhere);
   await writeFile(path.join(elsewhere, 'Knowledge_Base', 'from-elsewhere.md'), '# Elsewhere\n');
+  const declaration = path.join(elsewhere, '.irori', 'scope.json');
+  await writeFile(
+    declaration,
+    (await readFile(declaration, 'utf8')).replace('"Remote lab"', '"Remote bench"'),
+  );
   gitThere(elsewhere, 'add', '.');
   gitThere(elsewhere, 'commit', '-qm', 'From elsewhere');
   gitThere(elsewhere, 'push', '-q', 'origin', 'main');
@@ -715,6 +733,9 @@ try {
   expect(await readFile(path.join(notes, 'Knowledge_Base', 'from-elsewhere.md'), 'utf8')).toBe(
     '# Elsewhere\n',
   );
+  // The vault's name came with it, and the window follows (ADR 087 D4).
+  await expect(panel).toHaveAttribute('aria-label', 'Remote bench');
+  await expect(tile(page, 'Remote bench')).toBeVisible();
   await page.screenshot({ path: 'test-results/remote-hosts-git.png' });
   await panel
     .getByRole('radiogroup', { name: 'vault の表示' })
@@ -730,10 +751,10 @@ try {
   await panel.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
   await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
   await sheet.getByRole('button', { name: '一覧から外す' }).click();
-  const leave = page.getByRole('dialog', { name: 'Remote lab を一覧から外す' });
+  const leave = page.getByRole('dialog', { name: 'Remote bench を一覧から外す' });
   await expect(leave).toContainText('フォルダとファイルは残ります');
   await leave.getByRole('button', { name: '一覧から外す' }).click();
-  await expect(tile(page, 'Remote lab')).toHaveCount(0);
+  await expect(tile(page, 'Remote bench')).toHaveCount(0);
   await expect(page.locator('.brain-panel').first()).toHaveAttribute('aria-label', 'Home');
   await expect(banner(page)).toHaveCount(0);
 
@@ -751,7 +772,7 @@ try {
   await settings.getByRole('button', { name: 'SSH ホスト' }).click();
   await server.getByRole('button', { name: 'Lab server に vault を追加' }).click();
   await chooser.getByRole('listitem').filter({ hasText: 'notes' }).click();
-  await expect(chooser.getByRole('group', { name: 'Remote lab', exact: true })).toBeVisible();
+  await expect(chooser.getByRole('group', { name: 'Remote bench', exact: true })).toBeVisible();
   await expect(chooser.getByRole('textbox', { name: 'vault の名前' })).toHaveCount(0);
   await expect(chooser.getByRole('checkbox')).toHaveCount(0);
   await expect(chooser).not.toContainText('.irori/scope.json');
@@ -759,10 +780,10 @@ try {
   await chooser.getByRole('button', { name: '登録', exact: true }).click();
   await expect(chooser).toHaveCount(0);
   await expect(server.getByRole('list', { name: 'Lab server の vault' })).toContainText(
-    'Remote lab',
+    'Remote bench',
   );
   await settings.getByRole('button', { name: '閉じる', exact: true }).click();
-  await expect(tile(page, 'Remote lab')).toBeVisible();
+  await expect(tile(page, 'Remote bench')).toBeVisible();
 } catch (error) {
   await (await app.firstWindow()).screenshot({ path: 'test-results/remote-hosts-failure.png' });
   throw error;

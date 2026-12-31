@@ -294,6 +294,18 @@ try {
   await expect
     .poll(() => onDisk(claim))
     .toContain('relations: [{ rel: about, target: alpha.md }]\n');
+  // Another type brings the keys it requires, empty, and takes away none of the page's: those
+  // of the type before, and one both types have with its value.
+  const type = properties.getByLabel('種類', { exact: true });
+  const unstamped = async () => (await onDisk(claim)).replace(/^(generated: ).*$/m, '$1');
+  const concept = await unstamped();
+  const artifact = concept
+    .replace('type: concept', 'type: artifact')
+    .replace('\n---\n\n# Claim', '\nresource: ""\n---\n\n# Claim');
+  await type.selectOption('artifact');
+  await expect.poll(unstamped).toBe(artifact);
+  await type.selectOption('project');
+  await expect.poll(unstamped).toBe(artifact.replace('type: artifact', 'type: project'));
   await page.getByRole('button', { name: 'proposal', exact: true }).click();
   await expect(properties.getByLabel('タイトル')).toHaveValue('Proposal for customer A, v2');
 
@@ -499,7 +511,7 @@ try {
 
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, tags entered one by one without a declaration, a page icon chosen, carried to the tree, tab and links, and removed, and search results selected in their properties.',
+    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a relation picked from the declared names and pages, another type that adds its keys and removes none, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, tags entered one by one without a declaration, a page icon chosen, carried to the tree, tab and links, and removed, and search results selected in their properties.',
   );
 } finally {
   await quit(app);

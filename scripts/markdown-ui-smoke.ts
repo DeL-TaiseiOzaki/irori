@@ -185,6 +185,17 @@ const written = [
 const writtenFile = path.join(root, 'index.md');
 await writeFile(writtenFile, written);
 await writeFile(path.join(root, 'breaks.md'), 'one two three\n');
+// Lines that end as on Windows, and one file that ends them in both ways after a byte-order mark.
+const lineEnds = {
+  windows: 'Opening line\r\n\r\nMiddle line\r\n\r\nClosing line\r\nand its end\r\n',
+  mixed: '\uFEFFOpening line\r\n\r\nMiddle line\n\nClosing line\r\nand its end\n',
+};
+for (const [name, text] of Object.entries(lineEnds))
+  await writeFile(path.join(root, `${name}.md`), text);
+// Blocks the editor cannot write back, between ones it would write in another form.
+const literal =
+  '1) one\n\n<div align="center">\n  <b>Kept</b> as written\n</div>\n\nTitle\n=====\n\n:::tip\nA *directive*\n:::\n\n2) two\n';
+await writeFile(path.join(root, 'literal.md'), literal);
 await writeFile(
   path.join(root, 'logo.png'),
   Buffer.from(
@@ -551,6 +562,48 @@ try {
     .poll(() => readFile(path.join(root, 'breaks.md'), 'utf8'))
     .toBe('one two\\\nthree\n');
 
+  // An edit keeps the ending of every line and the byte-order mark, in the note and in its
+  // source, which shows no sign for an ending of the other kind (#956, #957).
+  const sourceLines = page.locator('.document-editor.source .cm-content');
+  for (const [name, text] of Object.entries(lineEnds)) {
+    const onDisk = () => readFile(path.join(root, `${name}.md`), 'utf8');
+    await open(name);
+    await editor.getByText('Middle line', { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' seen');
+    const seen = text.replace('Middle line', 'Middle line seen');
+    await expect.poll(onDisk).toBe(seen);
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: '開いてからの変更' }).click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'ソースの 3 行目へ', exact: true }).click();
+    await expect(sourceLines).toBeFocused();
+    await expect(sourceLines.locator('.cm-line')).toHaveCount(text.split('\n').length);
+    await expect(sourceLines).not.toContainText(/[␤␍]/);
+    await page.keyboard.press('End');
+    await page.keyboard.type(' read');
+    await expect.poll(onDisk).toBe(seen.replace(' seen', ' seen read'));
+  }
+
+  // A block kept as its text shows that text when pressed, and an edit in it changes only it.
+  const literalFile = path.join(root, 'literal.md');
+  await open('literal');
+  let typed = literal;
+  for (const [words, line] of [
+    ['as written', '<div align="center">'],
+    ['directive', ':::tip'],
+  ]) {
+    const block = editor.locator('.literal-view', { hasText: words });
+    await block.click({ position: { x: 4, y: 6 } });
+    await expect(block).toHaveClass(/literal-editing/);
+    await expect(block.locator('.literal-block')).toBeVisible();
+    await expect(block.locator('.literal-block')).toContainText(line);
+    await page.keyboard.press('End');
+    await page.keyboard.type('x');
+    typed = typed.replace(line, `${line}x`);
+    await expect.poll(() => readFile(literalFile, 'utf8')).toBe(typed);
+  }
+
   // Where the page reaches the stage's edges, both parts of the block handle are on it beside
   // the block, also with the pointer on the end of one of its lines, and nothing widens it.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
@@ -734,6 +787,8 @@ try {
           "a long note's edits are saved when typing pauses and before another note opens",
           'images inside lines, <br>, inline math, escapes and entities show as the page shows them',
           'an edit in a note written elsewhere changes only what it edits, to the end of the file',
+          'an edit in a note and in its source keeps every line ending and a byte-order mark',
+          'a block kept as its text shows it when pressed, and an edit changes only that block',
           'pasted HTML keeps an image without a title and a table without alignment',
           'text of several lines pasted into a table cell goes into that cell',
           'both parts of the block handle are on a narrow page, beside their block',

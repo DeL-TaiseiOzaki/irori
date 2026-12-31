@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, access, readdir, rename } from
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import type { Space } from '../src/domain/types';
@@ -12,7 +13,8 @@ import { holdingRequests, windowRequests } from '../tests/fixtures/window-reques
 import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // Exercise the actual desktop bridge and disk persistence in disposable KBs.
-// Only provider discovery is stubbed; model starts and update requests are rejected.
+// Provider discovery is stubbed; model starts and update requests are rejected, but for the
+// one run of a stand-in at the end.
 const base = await mkdtemp(path.join(tmpdir(), 'irori daily UI 日本語 '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -65,7 +67,19 @@ await new WorkspaceService(files).save(
   spaces.map((space) => space.scopeId),
 );
 await chooseJapanese(files.dataDir);
-const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
+// A stand-in that works on what it is sent until it is stopped.
+const bin = path.join(base, 'bin');
+await mkdir(bin);
+await writeFile(
+  path.join(bin, 'codex'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
+  { mode: 0o700 },
+);
+const env = {
+  ...process.env,
+  PATH: bin + path.delimiter + process.env.PATH,
+  IRORI_DATA_DIR: files.dataDir,
+} as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const errors: string[] = [];
 let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
@@ -113,8 +127,8 @@ async function launch() {
   await expect(page.getByLabel('エージェントへの指示', { exact: true })).toBeEnabled();
   return page;
 }
-async function close() {
-  expect(await requests.asked(...modelCalls, ...updateCalls)).toBe(0);
+async function close(starts = 0) {
+  expect(await requests.asked(...modelCalls, ...updateCalls)).toBe(starts);
   await quit(app!);
   app = undefined;
 }
@@ -424,10 +438,62 @@ try {
   await expect(crumbs).toContainText('作業');
   await expect(renamed).toBeFocused();
   await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
+  // While the vault's agent runs, nothing it may be working on moves, goes or comes from
+  // another vault; adding goes on (ADR 020, 071). The stand-in CLI runs on POSIX only.
+  const starts = process.platform === 'win32' ? 0 : 1;
+  if (starts) {
+    await app!.evaluate(() => void delete globalThis.windowRequests.answers.start);
+    const [busy, other] = spaces.map((space) => space.scopeId);
+    await page.evaluate(
+      (scopeId) => window.irori.start({ scopeId, agent: 'codex', prompt: 'hold' }),
+      busy,
+    );
+    const { hash } = await files.read(busy, '作業.md');
+    const ref = { scopeId: busy, path: '作業.md', hash };
+    /** The files of both vaults, but for what the run itself writes: its log and its session. */
+    const kept = async () =>
+      (await Promise.all(spaces.map((space) => readdir(space.root, { recursive: true })))).map(
+        (names) => names.filter((name) => !/^(fixture-requests|contents)\b/.test(name)).sort(),
+      );
+    const before = await kept();
+    /** Asks irori itself, whatever the window would let the person press. */
+    const ask = (method: string, ...args: unknown[]) =>
+      page.evaluate(
+        ([method, args]) =>
+          (window.irori as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)
+            [method](...args)
+            .then(
+              () => 'done',
+              (error) => String(error),
+            ),
+        [method, args] as const,
+      );
+    for (const [method, ...args] of [
+      ['moveEntry', busy, '作業.md', '移した.md'],
+      ['moveEntry', busy, destination, '別の整理先'],
+      ['trashEntry', busy, '作業.md'],
+      ['trashEntry', busy, destination],
+      ['moveNote', ref, `${destination}/作業.md`, true],
+      ['trashNote', ref],
+      ['moveToVault', busy, '作業.md', other, ''],
+      ['moveToVault', other, '作業.md', busy, destination],
+      ['saveVaultSettings', busy, { folders: { contents: '資料' } }],
+    ])
+      expect(await ask(method as string, ...args), `${method} ${JSON.stringify(args)}`).toContain(
+        '実行と接続の準備が終わってから',
+      );
+    expect(await kept()).toEqual(before);
+    expect(await ask('createEntry', busy, '', { kind: 'file', name: '実行中.md' })).toBe('done');
+    await page.evaluate((scopeId) => window.irori.cancel(scopeId), busy);
+    await expect
+      .poll(() => ask('moveEntry', busy, '実行中.md', `${destination}/実行後.md`))
+      .toBe('done');
+    expect(await exists(path.join(root, destination, '実行後.md'))).toBe(true);
+  }
   expect(errors).toEqual([]);
-  await close();
+  await close(starts);
   console.log(
-    "Daily workflow UI smoke passed: a message that cannot be stored and its retry, one typed just before closing, the notes settings, a new note's folder and focus, a move with its picture, trash/restore, missing-image warning, preserved Markdown, today's note from the declared template, and typing while a note is renamed twice.",
+    "Daily workflow UI smoke passed: a message that cannot be stored and its retry, one typed just before closing, the notes settings, a new note's folder and focus, a move with its picture, trash/restore, missing-image warning, preserved Markdown, today's note from the declared template, typing while a note is renamed twice, and moves and deletions that wait for the vault's agent.",
   );
 } finally {
   if (app) await quit(app);

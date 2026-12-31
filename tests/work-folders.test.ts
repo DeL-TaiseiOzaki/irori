@@ -4,12 +4,14 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { promises } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -105,4 +107,29 @@ test('What the agents left in .irori/work moves to contents/work; a folder the p
   await writeFile(path.join(theirs, 'mine.md'), 'mine');
   assert.equal(await work.prepare(other.scopeId), theirs);
   await assert.rejects(lstat(path.join(theirs, '.gitignore')), { code: 'ENOENT' });
+});
+
+test('When .irori/work cannot be moved, it stays whole and the agents get a new contents/work', async (t) => {
+  const { lab, work } = await device(t);
+  const former = path.join(lab.root, '.irori', 'work');
+  await mkdir(path.join(former, 'task-1'), { recursive: true });
+  await writeFile(path.join(former, '.gitignore'), '# mine\n*\n');
+  await writeFile(path.join(former, 'task-1', 'draft.md'), 'draft');
+  // As where contents is on another disk than the vault.
+  const rename = promises.rename;
+  const refused = t.mock.method(promises, 'rename', async (from: string, to: string) => {
+    if (from !== former) return rename(from, to);
+    throw Object.assign(Error('EXDEV: cross-device link not permitted'), { code: 'EXDEV' });
+  });
+  const made = path.join(lab.root, lab.contents[0], 'work');
+  // The first run makes the folder; the next finds it, and leaves the former as it is too.
+  for (const run of ['first', 'next']) {
+    assert.equal(await work.prepare(lab.scopeId), made, run);
+    assert.deepEqual(await readdir(made), ['.gitignore'], run);
+    assert.match(await readFile(path.join(made, '.gitignore'), 'utf8'), /^\*$/m);
+    assert.deepEqual((await readdir(former)).sort(), ['.gitignore', 'task-1'], run);
+    assert.equal(await readFile(path.join(former, '.gitignore'), 'utf8'), '# mine\n*\n', run);
+    assert.equal(await readFile(path.join(former, 'task-1', 'draft.md'), 'utf8'), 'draft', run);
+  }
+  assert.equal(refused.mock.calls.filter((call) => call.arguments[0] === former).length, 1);
 });

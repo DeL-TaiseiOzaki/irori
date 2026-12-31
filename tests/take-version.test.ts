@@ -156,6 +156,17 @@ test('After a version the cursor is at the same words, wherever they stand now, 
       doc(like, p('間の段落。'), p('今日は評価の表を直した。|'), p('後ろの段落。')),
       doc(like, p('間の段落。'), p('|後ろの段落。')),
     ],
+    // Another line is like it, or says the very same.
+    [
+      'changed in its place, beside a new line more like it',
+      doc(p('We asked Sa|to about it.'), p('Last.')),
+      doc(p('They ask Sa|to about it now.'), p('Last.'), p('We ask Sato about it.')),
+    ],
+    [
+      'moved, with a line much like it in its place',
+      doc(p('We aske|d Sato about it.'), p('The budget is due.'), p('Last.')),
+      doc(p('We ask Sato about it.'), p('The budget is due.'), p('We aske|d Sato about it.')),
+    ],
     // Written on below what is kept as source, which the file reads as a block of their own.
     [
       'below source, at the end',
@@ -235,6 +246,8 @@ function steps(state: EditorState, command = undo) {
 test('Undo leaves the words of a version that stand among those the person wrote', () => {
   const [abc, answer] = [p('abc'), p('ANSWER of the agent')];
   for (const [start, text, version, undone] of [
+    // Nothing was written before it: there is nothing to take back.
+    [doc(p('abc|')), '', doc(abc, answer), doc(abc, answer)],
     // The version changed the lines around theirs.
     [
       doc(p('一段落目。'), p('書いた。|'), p('最後。')),
@@ -299,12 +312,12 @@ test('Undo leaves the words of a version that stand among those the person wrote
     const written = typed(stateOf(start), text);
     const state = take(written, version);
     const taken = state.doc.toString();
-    const back = steps(state);
+    const back = steps(state).at(-1) ?? state;
     const name = `${JSON.stringify(text)} in ${taken}`;
-    assert.equal(back.at(-1)!.doc.toString(), undone.toString(), name);
-    back.at(-1)!.doc.check();
+    assert.equal(back.doc.toString(), undone.toString(), name);
+    back.doc.check();
     // And doing it again brings back the page as it was.
-    assert.equal(steps(back.at(-1)!, redo).at(-1)!.doc.toString(), taken, name);
+    assert.equal((steps(back, redo).at(-1) ?? back).doc.toString(), taken, name);
   }
 });
 
@@ -334,6 +347,11 @@ test('Undo puts nothing beside what a version brought back, and takes out no onl
         doc(p('one'), p('WHOLE paragraph'), p('end')),
         doc(p('one'), p('end'), p('WHOLE paragraph')),
       ],
+    ],
+    [
+      'two lines that say the same cut, one of them back',
+      cutOut(doc(p('‹KEEP'), p('KEEP›'))),
+      [doc(p('KEEP'), p('ANSWER'))],
     ],
     // It cannot be told what the rest belongs to.
     ['half of the words cut', cutOut(doc(p('abc ‹KEEP def› ghi'))), [doc(p('abc KEEP ghi'))]],
@@ -414,7 +432,12 @@ test('Undo moves a block back whole beside a version, or leaves it where the ver
   let replaced = typed(stateOf(doc(p('KEEP this|'), last)), ' mine');
   replaced = own(replaced, replaced.tr.replaceWith(0, replaced.doc.child(0).nodeSize, two));
 
+  // The person makes one line of two, and a version writes on both sides of where they met.
+  const apart = stateOf(doc(p('We ask |'), p('Sato')));
+  const joined = own(apart, apart.tr.join(apart.doc.child(0).nodeSize));
+
   for (const [name, state, versions, pages] of [
+    ['two lines made one', joined, [doc(p('Today we ask Sato at noon'))], []],
     [
       'moved, another line changed',
       moved,

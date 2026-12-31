@@ -786,7 +786,8 @@ test('workspace work stays separate from the Schema and other workspaces', async
 
 // Codex and the Antigravity CLI as this test needs them: each turn answers with the next words
 // of `replies.json`, `{draft}` standing for a file in the session's work folder, written first
-// when the turn says so, and logs whether it goes on in the session of the turn before.
+// when the turn says so, and logs whether it goes on in the session of the turn before. A
+// correction without words for it is a turn that goes on until it is stopped.
 const reportingCli = (cli: 'codex' | 'agy') => `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
@@ -798,7 +799,8 @@ const answer = (request, session, resumed) => {
   const { writes, first, corrected } = JSON.parse(fs.readFileSync(at('replies.json'), 'utf8'));
   const draft = path.join(process.cwd(), 'draft.md');
   if (writes) fs.writeFileSync(draft, 'draft');
-  return (corrects ? corrected : first).replace('{draft}', draft);
+  if (!corrects || corrected) return (corrects ? corrected : first).replace('{draft}', draft);
+  setInterval(() => {}, 60000);
 };
 const codex = () => {
   let session = 'thread-' + process.pid;
@@ -813,6 +815,7 @@ const codex = () => {
     if (m.method !== 'turn/start') return send({ id: m.id, result: { thread: { id: session } } });
     send({ id: m.id, result: { turn: { id: 'turn' } } });
     const delta = answer(m.params.input.at(-1).text, session, resumed);
+    if (!delta) return;
     send({ method: 'item/agentMessage/delta', params: { threadId: session, delta } });
     send({ method: 'turn/completed', params: { threadId: session, turn: { status: 'completed' } } });
   });
@@ -824,6 +827,7 @@ const agy = () => {
   process.stdin.on('data', (chunk) => (input += chunk));
   process.stdin.on('end', () => {
     const response = answer(JSON.parse(input).message.content, conversation_id, flag > 0);
+    if (!response) return;
     send({ event: 'init', conversation_id });
     send({ event: 'step_update', step_update: { conversation_id, step_type: 'agent_response', text_delta: response } });
     send({ event: 'result', result: { conversation_id, status: 'SUCCESS', response } });
@@ -833,7 +837,7 @@ ${cli}();
 `;
 
 test(
-  'a report resting on temporary files is sent back once in the same CLI session, and without a permanent result or a plain "no file" the run fails and its work folder is kept',
+  'a report resting on temporary files is sent back once in the same CLI session, and without a permanent result or a plain "no file" the run fails; a run that fails or is stopped there keeps its work folder',
   fixtureOptions,
   async (t) => {
     const { base, you } = await yourAi(t);
@@ -876,6 +880,8 @@ test(
       writes?: boolean;
       first: string;
       corrected?: string;
+      /** The person stops the run during the correction. */
+      stopped?: boolean;
       turns: number;
       outcome: AgentEvent['outcome'];
       kept: boolean;
@@ -939,9 +945,19 @@ test(
         outcome: 'failed',
         kept: true,
       },
+      ...(['codex', 'antigravity'] as const).map((agent) => ({
+        name: `stopped during the correction, on ${agent}`,
+        agent,
+        writes: true,
+        first: '[result](<{draft}>)',
+        stopped: true,
+        turns: 2,
+        outcome: 'cancelled' as const,
+        kept: true,
+      })),
     ];
     let conversationId = '';
-    for (const { name, agent, goesOn, turns, outcome, kept, ...replies } of cases) {
+    for (const { name, agent, goesOn, stopped, turns, outcome, kept, ...replies } of cases) {
       if (!goesOn) conversationId = service.createConversation(id, agent, workspace);
       await writeFile(path.join(root, 'replies.json'), JSON.stringify(replies));
       await rm(path.join(root, 'turns.jsonl'), { force: true });
@@ -956,6 +972,15 @@ test(
         centerId: brain.scopeId,
         brains: [brain.scopeId],
       });
+      if (stopped) {
+        const deadline = Date.now() + 20000;
+        const turns = path.join(root, 'turns.jsonl');
+        while (!(existsSync(turns) && (await logged(turns)).at(-1)?.corrects)) {
+          assert.ok(Date.now() < deadline, `${name}: ${JSON.stringify(events)}`);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        await service.cancel(id, conversationId);
+      }
       await done;
       assert.equal(events.at(-1)?.outcome, outcome, `${name}: ${JSON.stringify(events)}`);
       const ran = await logged(path.join(root, 'turns.jsonl'));

@@ -1,32 +1,43 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import fs, {
   lstat,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { draftFile, FileService } from '../src/host/files';
-import { carryMove } from '../src/host/layer-folders';
+import { carryMove, renameLayerFolder } from '../src/host/layer-folders';
 import { addNoteComment, readNoteComments } from '../src/host/comments';
 import { appendUpload, discardUpload, freeName } from '../src/host/entries';
+import { KnowledgeStore } from '../src/knowledge/store';
 import { hostArguments } from '../src/domain/host-requests';
 import { broughtChunkBytes } from '../src/domain/connections';
 import type { NewEntry } from '../src/domain/types';
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, contents?: string[]) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori explorer '));
   t.after(() => rm(base, { recursive: true, force: true }));
   const files = new FileService(path.join(base, 'device'));
   await files.init();
   const root = path.join(base, 'KB');
   await mkdir(root);
+  // A vault that declares its own contents folders, as one from another computer does.
+  if (contents) {
+    await mkdir(path.join(root, '.irori'));
+    await writeFile(
+      path.join(root, '.irori/scope.json'),
+      JSON.stringify({ schemaVersion: 1, scopeId: randomUUID(), name: 'Explorer', contents }),
+    );
+  }
   const space = await files.register(root, 'Explorer', 'personal');
   const write = async (relative: string, text: string) => {
     const file = path.join(root, relative);
@@ -41,6 +52,10 @@ async function fixture(t: TestContext) {
     );
   return { base, root, files, id: space.scopeId, write, read, exists };
 }
+
+/** One name as two spellings Unicode holds equal: a Mac's files often carry the second. */
+const composed = 'Caf\u00e9';
+const decomposed = 'Cafe\u0301';
 
 const git = { userEmail: async () => 'person@example.com' };
 
@@ -69,6 +84,9 @@ test('What is copied or brought in under a taken name takes the first free one, 
   // A name that differs only in case is the same name on a Mac or Windows.
   await named(file('Report.pdf'), 'Report 2.pdf');
   await named(file('README'), 'README');
+  // So is one that differs only in Unicode normalization.
+  await named(file(`${composed}.pdf`), `${composed}.pdf`);
+  await named(file(`${decomposed}.pdf`), `${decomposed} 2.pdf`);
   // Hidden entries are neither copied nor brought in here; a connected folder takes them.
   assert.equal(await freeName(path.join(root, folder), '.env'), '.env 2');
 
@@ -86,7 +104,7 @@ test('A new file or folder of any kind gets the name typed, never over one taken
     await files.createEntry(id, 'Knowledge_Base', { kind: 'folder', name: '資料' }),
     { path: folder, name: '資料', directory: true, layer: 'Knowledge_Base', note: false },
   );
-  for (const name of ['data.v2.json', 'Makefile', '.env', 'empty.md']) {
+  for (const name of ['data.v2.json', 'Makefile', '.env', 'empty.md', composed]) {
     const entry = await files.createEntry(id, folder, { kind: 'file', name });
     assert.deepEqual(entry, {
       path: `${folder}/${name}`,
@@ -109,6 +127,8 @@ test('A new file or folder of any kind gets the name typed, never over one taken
     // A name that differs only in case is the same name on a Mac or Windows.
     [folder, { kind: 'folder', name: 'DATA.v2.json' }, /同じ名前/],
     ['', { kind: 'file', name: '.ENV' }, /同じ名前/],
+    // Nor does one that differs only in Unicode normalization name another file.
+    [folder, { kind: 'file', name: decomposed }, /同じ名前/],
     ['Knowledge_Base', { kind: 'folder', name: '.hidden' }, /「\.」/],
     ['Knowledge_Base', { kind: 'file', name: 'a/b.txt' }, /パス区切り/],
     // A folder that is not there is not made on the way.
@@ -244,10 +264,12 @@ test('Moving or renaming in knowledge carries the links, comments, drafts and no
   );
 });
 
-test('A move in knowledge refuses a taken name, a missing folder, itself, another layer and a folder holding a vault', async (t) => {
-  const { base, files, id, write } = await fixture(t);
+test('A move in knowledge refuses a taken name, a missing folder, itself, another layer and a folder holding a vault or contents', async (t) => {
+  const { base, files, id, write } = await fixture(t, ['contents', 'Knowledge_Base/data/shared']);
   await write('Knowledge_Base/a/x.txt', 'x');
   await write('Knowledge_Base/b.txt', 'b');
+  await write(`Knowledge_Base/${composed}`, 'c');
+  await write('Knowledge_Base/data/shared/paper.pdf', 'pdf');
   // A vault kept inside this one's knowledge goes nowhere with the folder around it.
   await write('Knowledge_Base/shelf/inner/readme.md', '# Inner\n');
   await files.register(path.join(base, 'KB/Knowledge_Base/shelf/inner'), 'Inner', 'personal');
@@ -255,6 +277,7 @@ test('A move in knowledge refuses a taken name, a missing folder, itself, anothe
   const before = await everything();
   const refused: [from: string, to: string, reason: RegExp | object][] = [
     ['Knowledge_Base/b.txt', 'Knowledge_Base/A', /同じ名前/],
+    ['Knowledge_Base/b.txt', `Knowledge_Base/${decomposed}`, /同じ名前/],
     // Said without the path on this computer.
     [
       'Knowledge_Base/b.txt',
@@ -265,6 +288,7 @@ test('A move in knowledge refuses a taken name, a missing folder, itself, anothe
     ['Knowledge_Base', 'Knowledge', /vault の設定/],
     ['Knowledge_Base/b.txt', 'contents/b.txt', /ナレッジ/],
     ['Knowledge_Base/shelf', 'Knowledge_Base/moved', /別の vault/],
+    ['Knowledge_Base/data', 'Knowledge_Base/moved', /コンテンツが入って/],
   ];
   for (const [from, to, reason] of refused)
     await assert.rejects(files.moveEntry(id, from, to), reason, `${from} to ${to}`);
@@ -340,8 +364,11 @@ test("Schema's files and folders go to the trash; .irori, .git and other layers 
   assert.equal(trashed.length, 2);
 });
 
-test('Deleting in knowledge hands the file or folder to the system trash, never the knowledge folder or one holding a vault', async (t) => {
-  const { base, files, id, write, root, exists } = await fixture(t);
+test('Deleting in knowledge hands the file or folder to the system trash, never the knowledge folder or one holding a vault or contents', async (t) => {
+  const { base, files, id, write, root, exists } = await fixture(t, [
+    'contents',
+    'Knowledge_Base/data/shared',
+  ]);
   await write('Knowledge_Base/old/x.txt', 'x');
   await write('Knowledge_Base/y.pdf', 'y');
   const trashed: string[] = [];
@@ -361,7 +388,96 @@ test('Deleting in knowledge hands the file or folder to the system trash, never 
   await write('Knowledge_Base/shelf/inner/readme.md', '# Inner\n');
   await files.register(path.join(base, 'KB/Knowledge_Base/shelf/inner'), 'Inner', 'personal');
   await assert.rejects(files.trashEntry(id, 'Knowledge_Base/shelf', trash), /別の vault/);
+  await write('Knowledge_Base/data/shared/paper.pdf', 'pdf');
+  await assert.rejects(files.trashEntry(id, 'Knowledge_Base/data', trash), /コンテンツが入って/);
   assert.equal(trashed.length, 2);
+});
+
+test('A folder of the Schema that holds another vault or a contents folder is neither renamed nor deleted', async (t) => {
+  const { base, files, id, write } = await fixture(t, ['contents', '.data/shared']);
+  await write('.data/shared/paper.pdf', 'pdf');
+  await write('.agents/vaults/inner/readme.md', '# Inner\n');
+  await files.register(path.join(base, 'KB/.agents/vaults/inner'), 'Inner', 'personal');
+  const everything = async () => (await readdir(base, { recursive: true })).sort();
+  const before = await everything();
+  const trash = async (filename: string) => assert.fail(`${filename} went to the trash`);
+  for (const [folder, renamed] of [
+    ['.data', '.materials'],
+    ['.agents/vaults', '.agents/others'],
+  ]) {
+    const reason = /別の vault かコンテンツが入って/;
+    await assert.rejects(files.renameSchemaEntry(id, folder, renamed), reason, folder);
+    await assert.rejects(files.trashSchemaEntry(id, folder, trash), reason, folder);
+  }
+  assert.deepEqual(await everything(), before);
+});
+
+test('A file the system trash refuses stays where it is with its unsaved draft', async (t) => {
+  const { files, id, write, read } = await fixture(t);
+  const refuses = async () => {
+    throw Error('no trash on this volume');
+  };
+  for (const [rel, remove] of [
+    ['Knowledge_Base/table.csv', () => files.trashEntry(id, 'Knowledge_Base/table.csv', refuses)],
+    ['AGENTS.md', () => files.trashSchemaEntry(id, 'AGENTS.md', refuses)],
+  ] as const) {
+    await write(rel, 'saved\n');
+    const doc = await files.read(id, rel);
+    await files.draft({ ...doc, text: 'saved\nunsaved\n' });
+    await assert.rejects(remove(), /no trash on this volume/, rel);
+    assert.equal(await read(rel), 'saved\n', rel);
+    const draft = (await files.read(id, rel)).draft;
+    assert.deepEqual(draft, { text: 'saved\nunsaved\n', baseHash: doc.hash }, rel);
+  }
+});
+
+test('A rename that changes only the case gives the file its old name back when it cannot be finished', async (t) => {
+  const { files, id, root, write, read } = await fixture(t);
+  await write('Knowledge_Base/Plan.csv', 'saved\n');
+  const doc = await files.read(id, 'Knowledge_Base/Plan.csv');
+  await files.draft({ ...doc, text: 'unsaved\n' });
+  // The file goes through a name of its own, which a volume that ignores case tells apart.
+  const names: string[] = [];
+  const stopped = t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    names.push(path.basename(to));
+    if (path.basename(to) === 'plan.csv') throw Object.assign(Error('EIO'), { code: 'EIO' });
+    await rename(from, to);
+  });
+  await assert.rejects(files.moveEntry(id, 'Knowledge_Base/Plan.csv', 'Knowledge_Base/plan.csv'), {
+    code: 'EIO',
+  });
+  stopped.mock.restore();
+  assert.match(names[0], /^plan\.csv\.irori-/);
+  assert.deepEqual(await readdir(path.join(root, 'Knowledge_Base')), ['Plan.csv']);
+  assert.equal(await read('Knowledge_Base/Plan.csv'), 'saved\n');
+  assert.equal((await files.read(id, 'Knowledge_Base/Plan.csv')).draft?.text, 'unsaved\n');
+});
+
+test('A material is found by its ID after a folder around it, or the knowledge folder, takes another name', async (t) => {
+  const { files, id, write } = await fixture(t);
+  const knowledge = new KnowledgeStore(files.dataDir, (ref) =>
+    files.resolve(ref.scopeId, ref.path),
+  );
+  await write('Knowledge_Base/papers/2026/study.pdf', 'study');
+  // Its name begins like the folder's: it stays.
+  await write('Knowledge_Base/papers.pdf', 'list');
+  const capture = (rel: string) => knowledge.capture({ scopeId: id, path: rel });
+  const study = await capture('Knowledge_Base/papers/2026/study.pdf');
+  const list = await capture('Knowledge_Base/papers.pdf');
+  const at = async (version: typeof study) => {
+    const found = await knowledge.locate(version);
+    return [found.state, 'current' in found ? found.current?.path : undefined];
+  };
+
+  const move = { from: 'Knowledge_Base/papers', to: 'Knowledge_Base/sources' };
+  const moved = await files.moveEntry(id, move.from, move.to);
+  assert.deepEqual((await carryMove({ files, knowledge }, id, move, moved.files)).notices, []);
+  assert.deepEqual(await at(study), ['matching', 'Knowledge_Base/sources/2026/study.pdf']);
+  assert.deepEqual(await at(list), ['matching', 'Knowledge_Base/papers.pdf']);
+
+  await renameLayerFolder({ files, knowledge }, id, 'Knowledge_Base', 'wiki');
+  assert.deepEqual(await at(study), ['matching', 'wiki/sources/2026/study.pdf']);
+  assert.deepEqual(await at(list), ['matching', 'wiki/papers.pdf']);
 });
 
 test('The host takes a request to add, move, copy or delete only in its exact shape and size', () => {

@@ -224,6 +224,17 @@ try {
     .toBeGreaterThanOrEqual(8);
   await page.screenshot({ path: 'test-results/irori-session-board-running.png' });
 
+  // A pull would change the vault's files under the runs working there, so it waits for
+  // them; a vault where nothing works is refused only for what this pull has not seen.
+  const pull = (id: string) =>
+    page.evaluate(
+      ([id, unseen]) => window.irori.gitSync(id, 'pull', unseen).then(() => 'pulled', String),
+      [id, '0'.repeat(64)],
+    );
+  const working = 'この vault のエージェント';
+  expect(await pull(scopeId)).toContain(working);
+  expect(await pull(away.scopeId)).toContain('確認後');
+
   // The first run ends while the second is on show: its card moves to 完了.
   await release('first');
   await expect(

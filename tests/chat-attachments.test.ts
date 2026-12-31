@@ -165,6 +165,31 @@ async function setup(t: any, cli: string, script: string) {
   return { base, root, files, space };
 }
 
+test('A file attached to an instruction that waits is kept past the day an unsent one has', async (t) => {
+  const { files, space } = await setup(t, 'codex', '#!/bin/sh\nexit 1\n');
+  const service = new AgentService(files, () => {});
+  t.after(() => service.cancel());
+  const [waiting, unsent] = [
+    await service.attachments.stage('waiting.txt', Buffer.from('waits')),
+    await service.attachments.stage('unsent.txt', Buffer.from('forgotten')),
+  ];
+  const queued = await service.queueMessage({
+    scopeId: space.scopeId,
+    agent: 'codex',
+    conversationId: service.createConversation(space.scopeId, 'codex'),
+    prompt: 'Read it later',
+    attachments: [waiting],
+  });
+  assert.deepEqual(queued[0].attachments, [waiting]);
+  const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  for (const { id } of [waiting, unsent])
+    await utimes(path.join(service.attachments.root, id), old, old);
+  // irori prunes as it starts.
+  await new AttachmentStore(files.dataDir).prune();
+  assert.deepEqual(await readdir(service.attachments.root), [waiting.id]);
+  assert.equal(await readFile(await service.attachments.path(waiting), 'utf8'), 'waits');
+});
+
 // Codex's app server, played without a model: it records the turn's input, asks
 // a question and an MCP form, and records the answers it gets back.
 const codexFixture = `#!/usr/bin/env node

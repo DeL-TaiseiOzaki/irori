@@ -2,7 +2,7 @@
 // may have brought a change made on another device since the editor opened it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import fs, { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { draftFile, hash } from '../src/host/files';
 import { connectedFixture, connectionRoot } from './fixtures/cloud';
@@ -55,6 +55,26 @@ test('A connected file is saved in place only over the version that was opened; 
     '# Remote\n\nChanged on another device\n\nMerged\n',
   );
   assert.equal(merged.draft, undefined);
+});
+
+test('A save that stops partway through a connected file keeps the words as a draft and the version before it whole', async (t) => {
+  const { files, space, opened, filename } = await editable(t);
+  const text = '# Remote\n\nEdited in irori\n';
+  // Written in place, the file itself is what is cut off.
+  const cut = t.mock.method(fs, 'writeFile', async (...args: Parameters<typeof writeFile>) => {
+    if (args[0] !== filename) return writeFile(...args);
+    await writeFile(filename, text.slice(0, 12));
+    throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  });
+  await assert.rejects(files.save({ ...opened, text }), /ENOSPC/);
+  cut.mock.restore();
+  const reopened = await files.read(space.scopeId, rel);
+  assert.equal(reopened.text, text.slice(0, 12));
+  assert.deepEqual(reopened.draft, { text, baseHash: opened.hash });
+  assert.equal(
+    await readFile(path.join(files.dataDir, `backup-${opened.hash}.txt`), 'utf8'),
+    '# Remote\n',
+  );
 });
 
 test('A disconnected folder is not written, and the draft waits for it to connect again', async (t) => {

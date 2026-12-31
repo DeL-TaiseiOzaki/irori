@@ -100,6 +100,26 @@ try {
     .click();
   await expect(preview).toContainText('Earlier source');
   await expect(preview).toContainText('現在の場所に見つかりません');
+  // That version is in no file any more: it is written whole to the file the person names,
+  // and never over one that is there.
+  const restored = path.join(base, '以前の版.md');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as never;
+  }, restored);
+  const restore = panel
+    .locator('li')
+    .filter({ hasText: '資料.md' })
+    .getByRole('button', { name: '別ファイルに復元', exact: true });
+  await restore.click();
+  await expect
+    .poll(() => readFile(restored, 'utf8').catch(() => 'no file'))
+    .toBe('# Earlier source\n');
+  await expect(restore).toBeEnabled();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await writeFile(restored, 'written since\n');
+  await restore.click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  expect(await readFile(restored, 'utf8')).toBe('written since\n');
   await search().fill(second.id);
   await panel.locator('summary').click();
   await panel.locator('details').getByRole('button', { name: '保持版を見る', exact: true }).click();
@@ -140,7 +160,7 @@ try {
   await expect(page.locator('.ProseMirror')).toContainText('Separate reference');
   expect(errors).toEqual([]);
   console.log(
-    'Knowledge UI passed: record search, binary artifact links, workspace membership guard, version-aware rebind and saved edits. No model execution.',
+    'Knowledge UI passed: record search, binary artifact links, workspace membership guard, a kept version restored to a file of its own, version-aware rebind and saved edits. No model execution.',
   );
 } finally {
   await quit(app);

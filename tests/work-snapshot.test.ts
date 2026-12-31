@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { promises as fs } from 'node:fs';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -51,6 +61,45 @@ test('A copy of session work keeps the ownership mark and takes no unsafe path, 
   await writeWorkSnapshot(root, []);
   assert.deepEqual(await readWorkSnapshot(root), []);
   assert.equal(await readFile(marker, 'utf8'), 'owner');
+});
+
+test('An exchange of session work that fails half way leaves the old work, or where it cannot go back a copy of it', async (t) => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'irori-exchange-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const old = [
+    { path: 'draft.md', bytes },
+    { path: 'notes/old.md', bytes: new Uint8Array([1]) },
+  ];
+  const incoming = [
+    { path: 'draft.md', bytes: new Uint8Array([2]) },
+    { path: 'result.md', bytes: new Uint8Array([3]) },
+  ];
+  const work = async (folder: string) =>
+    (await readWorkSnapshot(folder)).sort((a, b) => (a.path < b.path ? -1 : 1));
+  await writeWorkSnapshot(root, old);
+  // Two entries go out of the folder and two come in. A disk that refuses one move, then
+  // one that refuses every move from there on.
+  const { rename } = fs;
+  let moves = 0;
+  let refused = (_move: number) => false;
+  t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (refused(++moves)) throw Error('disk error');
+    return rename(from, to);
+  });
+  for (const failing of [1, 2, 3, 4]) {
+    moves = 0;
+    refused = (move) => move === failing;
+    await assert.rejects(writeWorkSnapshot(root, incoming), /disk error/, `move ${failing}`);
+    assert.deepEqual(await work(root), old, `move ${failing}`);
+  }
+  moves = 0;
+  refused = (move) => move >= 2;
+  await assert.rejects(writeWorkSnapshot(root, incoming), /disk error/);
+  const [stage, ...rest] = await readdir(root);
+  assert.match(stage, /^\.irori-transfer-/);
+  const [out, still] = rest.includes('notes') ? ['draft.md', 'notes'] : ['notes', 'draft.md'];
+  assert.deepEqual(rest, [still]);
+  assert.deepEqual(await readdir(path.join(root, stage, 'old')), [out]);
 });
 
 test("A host keeps each session's work apart and takes it back once, unless it changed there meanwhile", async (t) => {
