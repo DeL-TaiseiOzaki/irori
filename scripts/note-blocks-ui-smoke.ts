@@ -49,6 +49,9 @@ const notes: Record<string, string> = {
   ),
   fold: page('Words here', toggleOf('Kept', 'Inside'), toggleOf('Other', 'More inside')),
   keys: page('Alpha', 'Beta', 'Gamma'),
+  turn: page('Alpha', 'Beta', 'Gamma'),
+  rule: page('Above', '---', 'Below'),
+  ime: page('Words'),
   table: page('| a | b |\n| - | - |\n| 1 | 2 |', 'After'),
   other: page('Another note'),
 };
@@ -434,6 +437,72 @@ try {
     await keyboard.press('ControlOrMeta+z');
     await saved('keys', notes.keys);
   });
+  await step('The menu Ctrl/⌘+/ opens turns the block the cursor is in, and no other', async () => {
+    await open('turn');
+    // The pointer rests on another block, whose grip has a menu of its own.
+    await grip(text('Alpha'));
+    await text('Gamma').click();
+    await grip(text('Alpha'));
+    await keyboard.press('ArrowUp');
+    await keyboard.press('ControlOrMeta+/');
+    await window.getByRole('menuitem', { name: '種類を変える' }).click();
+    await window.getByRole('menuitem', { name: '見出し2' }).click();
+    await saved('turn', page('Alpha', '## Beta', 'Gamma'));
+  });
+  await step('What is pasted over a selected block goes below it', async () => {
+    await open('rule');
+    await text('Above').click();
+    await keyboard.press('End');
+    await keyboard.press('ArrowRight');
+    await expect(editor.locator('hr.ProseMirror-selectednode')).toHaveCount(1);
+    await editor.evaluate((element) => {
+      const transfer = new DataTransfer();
+      transfer.setData('text/plain', 'Pasted words');
+      element.dispatchEvent(
+        new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }),
+      );
+    });
+    await saved('rule', page('Above', '---', 'Pasted words', 'Below'));
+  });
+  await step(
+    'Enter that settles a word of an input method chooses nothing from the list',
+    async () => {
+      await open('ime');
+      await text('Words').click();
+      await keyboard.press('End');
+      await keyboard.press('Enter');
+      await keyboard.type('/');
+      const option = window.getByRole('option', { name: '数式', exact: true });
+      await expect(option).toBeVisible();
+      // As an input method does it: the word open, its Enter, then the word settled.
+      const ime = await window.context().newCDPSession(window);
+      await ime.send('Input.imeSetComposition', {
+        text: '数式',
+        selectionStart: 2,
+        selectionEnd: 2,
+      });
+      await expect(editor).toContainText('/数式');
+      await expect(window.getByRole('option')).toHaveText([/数式/]);
+      const enter = { key: 'Enter', code: 'Enter' };
+      await ime.send('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown',
+        ...enter,
+        windowsVirtualKeyCode: 229,
+      });
+      await ime.send('Input.insertText', { text: '数式' });
+      await ime.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        ...enter,
+        windowsVirtualKeyCode: 13,
+      });
+      await saved('ime', page('Words', '/数式'));
+      await expect(option).toBeVisible();
+      // The next Enter is the person's choice.
+      await keyboard.press('Enter');
+      await expect(editor.locator('.math-block')).toBeVisible();
+      await expect(editor).not.toContainText('/数式');
+    },
+  );
   await step('Tab in the last cell adds a row', async () => {
     await open('table');
     await editor.locator('td', { hasText: '2' }).click();
