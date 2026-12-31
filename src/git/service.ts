@@ -1375,7 +1375,8 @@ export class GitService {
   /**
    * After a pull moved the commits the vault records for its submodules, moves
    * each submodule along when that is a fast-forward of its branch with nothing
-   * uncommitted. Returns what it left for the person to do.
+   * uncommitted and no untracked file in the way. Returns what it left for the
+   * person to do.
    */
   private async follow(s: Repo, from: string, to: string): Promise<string | undefined> {
     const left: string[] = [];
@@ -1401,7 +1402,11 @@ export class GitService {
           });
         }
         await this.git(sub, ['merge-base', '--is-ancestor', head, oid]);
-        await this.git(sub, ['merge', '--ff-only', '--no-autostash', oid]);
+        await keepUntracked((args, options) => this.git(sub, args, options), root, {
+          head,
+          target: oid,
+        });
+        await this.git(sub, ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', oid]);
       } catch {
         left.push(p);
       }

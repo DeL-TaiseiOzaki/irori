@@ -110,10 +110,12 @@ The vault lists a submodule only when it is on a different commit from the one
 recorded, and committing that records the new commit (the diff lists the commits
 moved over). A pull of the vault moves a clean submodule to the newly recorded
 commit by fast-forward, fetching it if needed, and otherwise says to pull the
-submodule. Submodules not fetched yet show as 未取得 with **取得**; cloning a
-vault fetches them. A fetched submodule is put on its branch at the recorded
-commit when that commit is on it. Only GitHub HTTPS/SSH remotes are fetched,
-with every other Git transport turned off for the command.
+submodule. It also leaves a submodule where the new commit would overwrite a file
+Git does not track; pulling the submodule then names the file. Submodules not
+fetched yet show as 未取得 with **取得**; cloning a vault fetches them. A fetched
+submodule is put on its branch at the recorded commit when that commit is on it.
+Only GitHub HTTPS/SSH remotes are fetched, with every other Git transport turned
+off for the command.
 
 ### Switching branches
 
