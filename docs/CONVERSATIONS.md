@@ -209,7 +209,10 @@ conversationId?)` starts the named conversation's next, or the oldest among
   deleted.
 - A turn that a background hook started ([HARNESSES](HARNESSES.md)) begins with a
   user line marked `hook`, which is not the person's either: views and a phone
-  show it as a hook's message.
+  show it as a hook's message. While such a hook still runs, 停止 stays on show
+  though no run does, and stops it: the host tells the windows when a
+  conversation's first one begins and its last one ends (the `hooks` event,
+  `hooksRunning` in what a view reads).
 
 ## Damage
 

@@ -21,6 +21,8 @@ export class BackgroundHooks {
   private runners = new Set<SchemaHookRunner>();
   /** A turn for what they said is being started. */
   starting = false;
+  /** Whether the windows were told last that one runs. */
+  told = false;
   constructor(
     /** What the conversation last ran with: its CLI, model and access, for the turn a hook starts. */
     public input: StartRun,

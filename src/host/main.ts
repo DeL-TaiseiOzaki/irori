@@ -492,6 +492,8 @@ app
     );
     agents.subSessionsChanged = (conversationId, subSessions) =>
       emit({ type: 'subSessions', conversationId, subSessions });
+    agents.hooksChanged = (scopeId, conversationId, running) =>
+      emit({ type: 'hooks', scopeId, conversationId, running });
     let fileMutations = 0;
     // Git runs in a repository whose own configuration runs programs only once the
     // person has seen what it runs, and again after it changes.

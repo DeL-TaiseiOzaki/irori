@@ -439,6 +439,8 @@ export class SchemaHookRunner {
       fields: () => Record<string, unknown>;
       signal?: AbortSignal;
       background?: (said: HookWords) => void;
+      /** A hook began or ended in the background. */
+      backgroundChanged?: () => void;
       home?: string;
     },
   ) {}
@@ -525,7 +527,11 @@ export class SchemaHookRunner {
           for (const words of backgroundWords(finished.stdout)) say(words, false);
       });
       this.behind.jobs.add(job);
-      void job.finally(() => this.behind.jobs.delete(job));
+      this.options.backgroundChanged?.();
+      void job.finally(() => {
+        this.behind.jobs.delete(job);
+        this.options.backgroundChanged?.();
+      });
     }
     const waited = unique.filter((item) => !item.async && !item.asyncRewake);
     const budget = event === 'SessionEnd' ? this.sessionEndBudget(waited) : undefined;
