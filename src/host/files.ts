@@ -245,11 +245,22 @@ export function utf8Text(bytes: Uint8Array, keepBOM = true) {
 /** Whether a resolved file is `relative` under `root` as written, with no alias on the way. */
 export const reachedAsWritten = (root: string, actual: string, relative: string) =>
   path.relative(root, actual).split(path.sep).join('/') === relative;
+export const overTextLimit = () =>
+  Error(
+    t('エディタで扱えるファイルは 2 MiB までです。', 'The text editor supports files up to 2 MiB'),
+  );
+/** Not text, by the code Node gives such bytes: who answers a program tells it by that. */
+const notText = (ja: string, en: string) =>
+  Object.assign(Error(t(ja, en)), { code: 'ERR_ENCODING_INVALID_ENCODED_DATA' });
+const binary = () =>
+  notText(
+    'バイナリファイルはテキストとして編集できません。',
+    'Binary files cannot be edited as text',
+  );
 /** Refuses text the editor would not write: over its limit, or holding NUL. */
 export function editableText(text: string) {
-  if (Buffer.byteLength(text, 'utf8') > textFileByteLimit)
-    throw Error('The text editor supports files up to 2 MiB');
-  if (text.includes('\0')) throw Error('Binary files cannot be edited as text');
+  if (Buffer.byteLength(text, 'utf8') > textFileByteLimit) throw overTextLimit();
+  if (text.includes('\0')) throw binary();
 }
 /**
  * A file's bytes. A file that opened but failed to read was there a moment ago: a
@@ -280,10 +291,18 @@ export async function readTextDocument(
   const stat = await fs.stat(filename);
   // Opening a named pipe waits for a writer and holds a thread of the pool meanwhile (#882).
   if (!stat.isFile()) throw notAFile();
-  if (stat.size > textFileByteLimit) throw Error('The text editor supports files up to 2 MiB');
+  if (stat.size > textFileByteLimit) throw overTextLimit();
   const bytes = await readSettled(filename);
-  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  if (text.includes('\0')) throw Error('Binary files cannot be edited as text');
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw notText(
+      'このファイルは UTF-8 のテキストではありません。',
+      'This file is not UTF-8 text.',
+    );
+  }
+  if (text.includes('\0')) throw binary();
   return { scopeId, path: rel, text, hash: hash(bytes) };
 }
 const notAFile = () => Error(t('ファイルではありません。', 'This is not a file.'));

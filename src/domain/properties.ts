@@ -9,6 +9,7 @@ import {
   type Node as YamlNode,
   type Scalar,
 } from 'yaml';
+import { t } from './i18n';
 
 /**
  * A knowledge base's own declaration of its page properties (ADR 015):
@@ -162,13 +163,20 @@ function read(yaml: string): YamlDocument.Parsed {
   return parseDocument(yaml.replace(/\r\n/g, '\n'), { uniqueKeys: true, prettyErrors: false });
 }
 
+/** What the YAML library says stays in its words, folded below irori's own. */
+const invalidYaml = (words: string) => t(`YAML として正しくありません。\n\n${words}`, words);
+
 export function parseProperties(yaml: string | undefined): ParsedProperties {
   if (yaml === undefined || !yaml.trim()) return { values: {}, keys: [] };
   const doc = read(yaml);
   const failure = doc.errors[0];
-  if (failure) return { values: {}, keys: [], error: failure.message };
+  if (failure) return { values: {}, keys: [], error: invalidYaml(failure.message) };
   if (doc.contents !== null && !isMap(doc.contents))
-    return { values: {}, keys: [], error: 'The frontmatter is not a set of keys.' };
+    return {
+      values: {},
+      keys: [],
+      error: t('キーと値の組になっていません。', 'The frontmatter is not a set of keys.'),
+    };
   const keys = isMap(doc.contents)
     ? doc.contents.items.map((pair) => String(isScalar(pair.key) ? pair.key.value : pair.key))
     : [];
@@ -176,7 +184,11 @@ export function parseProperties(yaml: string | undefined): ParsedProperties {
     const values = (doc.toJS({ maxAliasCount: 0 }) ?? {}) as Record<string, YamlValue>;
     return { values, keys };
   } catch (error) {
-    return { values: {}, keys: [], error: error instanceof Error ? error.message : String(error) };
+    return {
+      values: {},
+      keys: [],
+      error: invalidYaml(error instanceof Error ? error.message : String(error)),
+    };
   }
 }
 
