@@ -94,7 +94,7 @@ A vault on a host has its [Schema](schema.md) and its settings changed as a vaul
 - Edit the Schema's instructions (`AGENTS.md`), rules and skills, add or move a skill, and rename or delete a file of the Schema. A deleted file goes to the host's trash.
 - In **vault settings**, change its name, category, icon and color, and each [layer](layers.md)'s name, folder and whether the vault has it. The settings are kept in `.irori/scope.json` on the host.
 - Its **Work folder** is a folder on the host. Vault settings show which host it is on, and a folder of this computer cannot be chosen.
-- **Take off the list** in vault settings takes the vault off this computer's list only; its folder stays on the host.
+- **Take off the list** in vault settings takes the vault off this computer's list only; its folder stays on the host. While something runs on the host, wait for it to end.
 
 ## Commit and sync with Git
 

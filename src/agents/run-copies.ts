@@ -22,6 +22,7 @@ const unfinished = 3600_000;
 const side = z.object({
   hash: z.string().regex(/^[0-9a-f]{64}$/),
   executable: z.boolean().optional(),
+  unseenBit: z.boolean().optional(),
 });
 const copiedRun = z.object({
   scopeId: z.string(),
@@ -179,18 +180,19 @@ export class RunCopies {
     if (holder ? holder !== space : space) return undefined;
     return (await real(path.dirname(filename))) === path.dirname(filename) ? filename : undefined;
   }
-  /** The hash of the file there, null where there is none, undefined for anything else. */
-  private async hash(filename: string) {
+  /** The file there as a side is, null where there is none, undefined for anything else. */
+  private async look(filename: string) {
     const info = await ifPresent(fs.lstat(filename));
     if (!info) return null;
     if (!info.isFile() || info.size > copyLimit) return undefined;
     const stamp = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+    const executable = !!(info.mode & 0o111);
     const known = this.hashes.get(filename);
-    if (known?.stamp === stamp) return known.hash;
+    if (known?.stamp === stamp) return { hash: known.hash, executable };
     const hash = sha256(await fs.readFile(filename));
     if (this.hashes.size > 5000) this.hashes.clear();
     this.hashes.set(filename, { stamp, hash });
-    return hash;
+    return { hash, executable };
   }
   /** Whether a side can be put there: no file, or one whose content is here. */
   private async has(runId: string, wanted: CopiedFile['before']) {
@@ -202,14 +204,14 @@ export class RunCopies {
     filename: string | undefined,
   ): Promise<RunFile['at']> {
     if (!filename) return 'changed';
-    const now = await this.hash(filename).catch(() => undefined);
+    const now = await this.look(filename).catch(() => undefined);
     if (now === undefined) return 'changed';
-    const at =
-      now === (file.after?.hash ?? null)
-        ? 'after'
-        : now === (file.before?.hash ?? null)
-          ? 'before'
-          : undefined;
+    // Whether it may run is the person's to change too, with its content as it was.
+    const is = (side: CopiedFile['before']) =>
+      now && side
+        ? now.hash === side.hash && (!!side.unseenBit || now.executable === !!side.executable)
+        : !now && !side;
+    const at = is(file.after) ? 'after' : is(file.before) ? 'before' : undefined;
     if (!at || !(await this.has(runId, at === 'after' ? file.before : file.after)))
       return 'changed';
     // Words typed into it and not saved would be lost with it, or come back.

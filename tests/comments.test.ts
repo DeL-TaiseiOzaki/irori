@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -8,14 +8,16 @@ import {
   addNoteComment,
   commentsCount,
   keepDeletedComments,
+  moveNoteComments,
   readNoteComments,
   removeNoteComment,
 } from '../src/host/comments';
 import { carryMove } from '../src/host/layer-folders';
-import { commentsFile } from '../src/domain/comments';
+import { commentBodyLimit, commentsFile, commentsFileLimit } from '../src/domain/comments';
 import { brainsCommandPreamble, commentsPointer, commentsSummary } from '../prompts';
 import { hostArguments } from '../src/domain/host-requests';
 import { nearest, positionsOf, quoteHead, sourceLineOf } from '../src/editor/search-navigation';
+import { connectedFixture, connectionRoot } from './fixtures/cloud';
 
 const git = { userEmail: async () => 'alice@example.com' };
 
@@ -165,6 +167,60 @@ test('What irori does not know in a comments file is kept, and a broken one is n
   });
 });
 
+test('A comment is taken only while the note’s comments can still be read with it', async (t) => {
+  const { root, files, scopeId } = await vault(t);
+  const note = 'wiki/topic.md';
+  const file = path.join(root, commentsFile(note));
+  // The longest a comment may be, in letters of three bytes: 12 kB each.
+  const body = 'あ'.repeat(commentBodyLimit);
+  let taken = 0;
+  let before = '';
+  let refused: Error | undefined;
+  // 1,000 comments are allowed; irori's own limit of 1 MiB for the file comes long before.
+  for (; taken < 1000; taken++) {
+    refused = await addNoteComment(files, git, scopeId, note, { body }).then(
+      () => undefined,
+      (error) => error,
+    );
+    if (refused) break;
+    const read = await readNoteComments(files, scopeId, note).catch((error) => error);
+    assert.ok(Array.isArray(read), `after comment ${taken + 1} was taken: ${read}`);
+    before = await readFile(file, 'utf8');
+  }
+  assert.match(
+    refused?.message ?? '',
+    /^(コメントは 1 ファイル 1 MiB まで|A file takes at most 1 MiB)/,
+  );
+  // The one refused changed nothing.
+  assert.equal(await readFile(file, 'utf8'), before);
+  const kept = await readNoteComments(files, scopeId, note);
+  assert.equal(kept.length, taken);
+  // One resolved makes room for another.
+  await removeNoteComment(files, scopeId, note, kept[0].id);
+  assert.equal((await addNoteComment(files, git, scopeId, note, { body })).length, taken);
+});
+
+test('Comments an agent wrote on one line, as large as irori reads, are resolved and stay readable', async (t) => {
+  const { root, files, scopeId } = await vault(t);
+  const note = 'wiki/topic.md';
+  const file = path.join(root, commentsFile(note));
+  const at = '2026-09-30T00:00:00.000Z';
+  const comments = Array.from({ length: 1000 }, (_, id) => ({ id: `a${id}`, body: 'x', at }));
+  const text = (fill: number) =>
+    JSON.stringify({
+      comments: [...comments.slice(1), { ...comments[0], fill: 'x'.repeat(fill) }],
+      note,
+    });
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, text(commentsFileLimit - text(0).length));
+  assert.equal((await stat(file)).size, commentsFileLimit);
+  // A longer path would take them past it: they stay where they can be read.
+  await assert.rejects(moveNoteComments(files, scopeId, note, 'wiki/a-longer-name.md'), /1 MiB/);
+  assert.deepEqual(await commentsCount(files, scopeId), { comments: 1000, files: 1 });
+  assert.equal((await removeNoteComment(files, scopeId, note, 'a1')).length, 999);
+  assert.equal((await readNoteComments(files, scopeId, note)).length, 999);
+});
+
 test('Comments stay inside the vault and only Markdown files take them', async (t) => {
   const { root, files, scopeId } = await vault(t);
   await writeFile(path.join(root, 'wiki', 'data.csv'), 'a,b\n');
@@ -197,6 +253,33 @@ test('Comments stay inside the vault and only Markdown files take them', async (
       .success,
     false,
   );
+});
+
+test('A document of a connected folder takes no comment, whoever leaves it; the vault’s own files do', async (t) => {
+  const { files, space, target } = await connectedFixture(t, { writable: true });
+  const { scopeId, root } = space;
+  await writeFile(path.join(target, 'minutes.md'), '# Minutes\n\nA salary.\n');
+  await mkdir(path.join(root, 'Knowledge_Base'), { recursive: true });
+  await writeFile(path.join(root, 'Knowledge_Base', 'note.md'), '# Note\n');
+  await writeFile(path.join(root, 'AGENTS.md'), '# Rules\n');
+  // The person's, and as `irori comment` signs what an agent leaves.
+  for (const [index, signer] of [undefined, 'agent:claude'].entries()) {
+    const comment = (rel: string) =>
+      addNoteComment(files, git, scopeId, rel, { body: 'Check this.', quote: 'A salary.' }, signer);
+    for (const own of ['Knowledge_Base/note.md', 'AGENTS.md'])
+      assert.equal((await comment(own)).length, index + 1, own);
+    await assert.rejects(
+      comment(`${connectionRoot}/minutes.md`),
+      /^Error: (接続したフォルダのファイルには|Files in a connected folder)/,
+      signer,
+    );
+  }
+  // What Git would commit of the vault: nothing of the connected folder's document.
+  const kept = await readdir(path.join(root, '.irori', 'comments'), { recursive: true });
+  assert.deepEqual(kept.filter((name) => name.endsWith('.json')).sort(), [
+    'AGENTS.md.json',
+    path.join('Knowledge_Base', 'note.md.json'),
+  ]);
 });
 
 test('A folder moved to where comments are already kept loses neither set, and says how many stayed', async (t) => {

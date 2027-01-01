@@ -3564,7 +3564,7 @@ function App() {
   /** Whether the web pages fit beside the page, once a tree that may fold away has. */
   function webFits() {
     const width = islandElement.current?.clientWidth ?? 0;
-    const files = brainHidden || !filesRequested ? 0 : filesMin;
+    const files = row.away('files') || !filesRequested ? 0 : filesMin;
     return width >= files + stageMin + webMinimum + (panel ? agentsMin : 0);
   }
   // The web pages took the page's place, and give it back when they close.
@@ -3572,7 +3572,7 @@ function App() {
   /** Brings the page back; where both do not fit, the web pages give it their place. */
   function uncoverPage() {
     webCovers.current = false;
-    if (stageHidden && webOpen && !webFits()) setWebOpen(false);
+    if (row.away('page') && webOpen && !webFits()) setWebOpen(false);
     row.fold({ page: false });
   }
   /** Folds the page away beside what else is open, once what is written on it is saved. */
@@ -3581,16 +3581,12 @@ function App() {
       if (saved) row.fold({ page: true });
     });
   }
-  function toggleStage() {
-    if (stageHidden) uncoverPage();
-    else coverPage();
-  }
   /** The web pages stand beside the page, or in its place where both do not fit. */
   function toggleWeb() {
     setWebOpen(!webOpen);
     if (webOpen) {
       if (webCovers.current) uncoverPage();
-    } else if (!stageHidden && !webFits()) {
+    } else if (!row.away('page') && !webFits()) {
       webCovers.current = true;
       coverPage();
     }
@@ -3624,14 +3620,16 @@ function App() {
     row.fold({ files: !on });
   }
   function toggleBrain() {
-    showBrain(brainHidden);
+    showBrain(row.away('files'));
   }
   /** The lane header and keyboard both keep the page, the web pages or the agents open. */
   function togglePage() {
-    if (stageHidden || panel || webOpen) return toggleStage();
+    if (row.away('page')) return uncoverPage();
     void saveFirst().then((saved) => {
+      // A press made while the note was being saved has folded it: this one takes that back.
+      if (row.away('page')) return uncoverPage();
       if (!saved) return;
-      openDock();
+      if (!panel && !webOpen) openDock();
       row.fold({ page: true });
     });
   }

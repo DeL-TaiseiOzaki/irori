@@ -55,23 +55,31 @@ export function configEntries(text: string): [string, string][] {
   return entries;
 }
 
-/** The repository's own Git folder (common dir) and worktree-specific dir, if any. */
-async function gitFolders(cwd: string): Promise<{ folder: string; gitDir: string } | undefined> {
+type GitFolders = { folder: string; gitDir: string };
+
+/**
+ * The Git folder (common dir) and worktree-specific dir `dir`'s own `.git` leads to, if it
+ * has one: in a linked worktree and in a submodule it is a file that names the folder.
+ */
+export async function ownGitFolders(dir: string): Promise<GitFolders | undefined> {
+  const dot = path.join(dir, '.git');
+  const info = await fs.stat(dot).catch(() => undefined);
+  let gitDir: string | undefined;
+  if (info?.isDirectory()) gitDir = dot;
+  else if (info?.isFile()) {
+    const match = /^gitdir:\s*(.+)$/m.exec(await fs.readFile(dot, 'utf8').catch(() => ''));
+    if (match) gitDir = path.resolve(dir, match[1].trim());
+  }
+  if (!gitDir) return undefined;
+  const common = await fs.readFile(path.join(gitDir, 'commondir'), 'utf8').catch(() => '');
+  return { folder: common.trim() ? path.resolve(gitDir, common.trim()) : gitDir, gitDir };
+}
+
+/** Those of the repository `cwd` is in, if any. */
+async function gitFolders(cwd: string): Promise<GitFolders | undefined> {
   for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
-    const dot = path.join(dir, '.git');
-    const info = await fs.stat(dot).catch(() => undefined);
-    let gitDir: string | undefined;
-    if (info?.isDirectory()) gitDir = dot;
-    else if (info?.isFile()) {
-      const match = /^gitdir:\s*(.+)$/m.exec(await fs.readFile(dot, 'utf8').catch(() => ''));
-      if (match) gitDir = path.resolve(dir, match[1].trim());
-    }
-    if (gitDir) {
-      const common = await fs.readFile(path.join(gitDir, 'commondir'), 'utf8').catch(() => '');
-      const folder = common.trim() ? path.resolve(gitDir, common.trim()) : gitDir;
-      return { folder, gitDir };
-    }
-    if (path.dirname(dir) === dir) return undefined;
+    const found = await ownGitFolders(dir);
+    if (found || path.dirname(dir) === dir) return found;
   }
 }
 

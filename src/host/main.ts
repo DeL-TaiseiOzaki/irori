@@ -165,7 +165,7 @@ import {
   windowChrome,
 } from '../domain/window-frame';
 import { startDictation } from './dictation';
-import { SerialQueue } from './serial-queue';
+import { WindowClosings } from './window-closings';
 /** irori's windows (ADR 051): each keeps its own workspace tabs over the one host. */
 const windows = new Set<BrowserWindow>();
 /** The window a dialog belongs to: the one in front, else the newest. */
@@ -2526,16 +2526,19 @@ app
       closing = true;
       for (const window of windows) window.close();
     }
-    // Windows close one at a time, so the last one is always known to be the last.
-    const closings = new SerialQueue();
-    const leaving = new WeakSet<BrowserWindow>();
+    const closings = new WindowClosings({
+      windows,
+      ended: () => closing,
+      leave: closeWindow,
+      end: async () => {
+        if (await stop()) closeAll();
+      },
+    });
     app.on('before-quit', (event) => {
       if (closing) return;
       // Quitting stops irori as closing its last window would, asking once.
       event.preventDefault();
-      void closings.run(async () => {
-        if (!closing && (await stop())) closeAll();
-      });
+      void closings.quit();
     });
     // The page is a file, so a protocol-relative address in a note's diagram or a
     // document's styles reads as `file://host/...`: on Windows a request to another
@@ -2781,16 +2784,9 @@ app
         callback(false),
       );
       window.on('close', (event) => {
-        if (closing || leaving.has(window)) return;
+        if (closing || closings.leaving(window)) return;
         event.preventDefault();
-        void closings.run(async () => {
-          if (closing || window.isDestroyed()) return;
-          if (windows.size > 1) {
-            if (!(await closeWindow(window))) return;
-            leaving.add(window);
-            window.close();
-          } else if (await stop()) closeAll();
-        });
+        void closings.close(window);
       });
       window.on('closed', () => {
         windows.delete(window);

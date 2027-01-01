@@ -211,14 +211,22 @@ function problem(code: string, message: string): never {
 
 /** How far the phone's clock may be from the desktop's. */
 const clockWindow = 5 * 60_000;
-/** How long a reply is kept so the same call, sent again, gets it rather than acting twice. */
+/**
+ * How long a reply is kept so the same call, sent again, gets it rather than acting twice: for
+ * as long as the call can be valid, its clock being up to one window ahead.
+ */
 const replyRetention = 2 * clockWindow;
-const replyCacheLimit = 500;
-/** The operations that do something: these are kept in the settings too, over a restart. */
+/** How many replies of calls that only read are kept for each device: read again, they do nothing. */
+const readReplyLimit = 500;
+/**
+ * The operations that do something: these are kept in the settings too, over a restart, and
+ * never dropped for their number.
+ */
 const acting = ['send', 'respond', 'cancel'];
-/** How many of these are kept for each device, and how long a reply, for a file of 2 MiB at most. */
-const answeredLimit = 100;
+/** How long a reply kept there may be. */
 const answeredReplyLimit = 1024;
+/** The largest settings read: the calls of ten minutes, as fast as the relay lets devices send. */
+const stateLimit = 256 * 1024 * 1024;
 
 const date = z.iso.datetime();
 /** A call that was taken, when, and its sealed reply once there was one; never what it asked. */
@@ -313,7 +321,10 @@ export class RemoteControlService {
   /** The clients connected to the room now, by the relay's connection id. */
   private readonly peers = new Map<string, RelayPeer>();
   private readonly streams = new Set<Stream>();
-  private readonly replies = new Map<string, Map<string, { at: number; body: Promise<string> }>>();
+  private readonly replies = new Map<
+    string,
+    Map<string, { at: number; body: Promise<string>; reads?: boolean }>
+  >();
   private readonly lastSeenSaved = new Map<string, number>();
   private readonly runs = new Map<string, RemoteActivity['runs'][number]>();
   private readonly requests = new Map<string, RemoteActivity['requests'][number]>();
@@ -349,6 +360,7 @@ export class RemoteControlService {
         return readState(value);
       },
       {
+        limit: stateLimit,
         damaged: (record) => {
           const kept = record.backup ? path.basename(record.backup) : '';
           this.damaged = record.dropped?.length
@@ -737,7 +749,7 @@ export class RemoteControlService {
         (item) => item.id !== call.id && call.at - item.at <= replyRetention,
       ),
       call,
-    ].slice(-answeredLimit);
+    ];
     // A disk that takes nothing does not keep a run from being stopped.
     await this.queue
       .run(() => writeLocalJson(this.file, this.state))
@@ -804,8 +816,9 @@ export class RemoteControlService {
     })();
     // These act on nothing, so asked again they are read again rather than held here.
     if (['image', 'files', 'file'].includes(call.op)) return body;
-    kept.set(call.id, { at: now, body });
-    while (kept.size > replyCacheLimit) kept.delete(kept.keys().next().value!);
+    kept.set(call.id, { at: now, body, reads: !acting.includes(call.op) });
+    const reads = [...kept].filter(([, item]) => item.reads);
+    for (const [id] of reads.slice(0, -readReplyLimit)) kept.delete(id);
     return body;
   }
 

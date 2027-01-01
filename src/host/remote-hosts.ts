@@ -57,6 +57,7 @@ import {
   ConnectionEnded,
   LoginCancelled,
   RemoteLink,
+  VaultHostBusy,
   type RemoteLauncher,
   type RemotePayload,
 } from './remote-link';
@@ -82,6 +83,8 @@ const hostRecord = z.object({
 type HostRecord = z.infer<typeof hostRecord>;
 
 type Follow = {
+  /** The vault the task was handed to. */
+  scopeId: string;
   follow(event: AgentEvent): void;
   settle(result: HandOffResult): void;
   /** Requests already shown, so that one sent again after a reconnection is not shown twice. */
@@ -159,9 +162,9 @@ export interface RemoteHostsOptions {
 export class RemoteHosts implements RemoteVaults {
   private records: HostRecord[] = [];
   private live = new Map<string, Live>();
-  /** Requests that runs on hosts wait on, by id, with the host each is on. */
+  /** Requests that runs on hosts wait on, by id, with the vault each run is in. */
   private asked = new Map<string, string>();
-  /** The conversations of vault agents on hosts this device has seen, with the host of each. */
+  /** The conversations of vault agents on hosts this device has seen, with the vault of each. */
   private conversations = new Map<string, string>();
   private queue = new SerialQueue();
   private closing = false;
@@ -249,6 +252,10 @@ export class RemoteHosts implements RemoteVaults {
       typeof scopeId === 'string' &&
       this.records.some((record) => record.vaults.some((vault) => vault.scopeId === scopeId))
     );
+  }
+  /** Whether a vault is one of this host's: what a host says of another's is not heard. */
+  private serves(id: string, scopeId: unknown) {
+    return this.has(scopeId) && this.hostOf(scopeId).id === id;
   }
   /** Whether a vault's host is connected now: what is shown unasked is read only then. */
   connected(scopeId: string) {
@@ -508,7 +515,7 @@ export class RemoteHosts implements RemoteVaults {
   private event(id: string, event: HostEvent) {
     if (!event || typeof event !== 'object') return;
     if (event.type === 'files') {
-      if (typeof event.scopeId === 'string' && this.has(event.scopeId)) this.options.emit(event);
+      if (this.serves(id, event.scopeId)) this.options.emit(event);
     } else if (event.type === 'agent' && event.event && typeof event.event === 'object') {
       const entry = this.state(id).handOffs.get(event.event.runId);
       if (entry) this.followed(id, entry, event.event);
@@ -523,28 +530,25 @@ export class RemoteHosts implements RemoteVaults {
     if (
       typeof event.scopeId !== 'string' ||
       typeof event.runId !== 'string' ||
-      !this.has(event.scopeId)
+      !this.serves(id, event.scopeId) ||
+      this.elsewhere(id, event)
     )
       return;
-    // Never let a remote host overwrite a conversation or request already owned by another host or local hand-off.
+    // Nor is a local hand-off's conversation the host's.
     const holderIds = new Set([...this.live.values()].flatMap((live) => [...live.handOffs.keys()]));
     if (
       typeof event.conversationId === 'string' &&
       event.conversationId &&
-      !holderIds.has(event.conversationId) &&
-      (!this.conversations.has(event.conversationId) ||
-        this.conversations.get(event.conversationId) === id)
+      !holderIds.has(event.conversationId)
     )
-      this.conversations.set(event.conversationId, id);
+      this.keep(this.conversations, event.conversationId, id, event.scopeId);
     if (
       (event.type === 'permission' || event.type === 'question') &&
       typeof event.requestId === 'string' &&
-      event.requestId &&
-      (!this.asked.has(event.requestId) || this.asked.get(event.requestId) === id)
+      event.requestId
     )
-      this.asked.set(event.requestId, id);
-    else if (event.type === 'status' && event.resolved && this.asked.get(event.resolved) === id)
-      this.asked.delete(event.resolved);
+      this.keep(this.asked, event.requestId, id, event.scopeId);
+    else if (event.type === 'status' && event.resolved) this.asked.delete(event.resolved);
     const runs = this.state(id).runs;
     if (event.type === 'done') runs.delete(event.runId);
     else if (!runs.has(event.runId))
@@ -556,11 +560,30 @@ export class RemoteHosts implements RemoteVaults {
     this.options.emit({ type: 'agent', event });
   }
   /**
+   * A conversation or a request stays its first host's: another that names its id is not
+   * given the person's answer, a rename or a deletion. Both go with their vault.
+   */
+  private keep(ids: Map<string, string>, key: string, id: string, scopeId: string) {
+    const known = ids.get(key);
+    if (!this.has(known) || this.serves(id, known)) ids.set(key, scopeId);
+  }
+  /**
+   * Whether a host names a request of another host's, as its own or as over. That is not
+   * shown: the person would answer the one they know by this host's words.
+   */
+  private elsewhere(id: string, { requestId, resolved }: AgentEvent) {
+    return [requestId, resolved].some((key) => {
+      const known = key && this.asked.get(key);
+      return this.has(known) && !this.serves(id, known);
+    });
+  }
+  /**
    * With nothing running on a host: ends, in the windows, the runs it no longer has
    * (its vault host was restarted), and forgets what they asked.
    */
   private lost(id: string) {
-    for (const [requestId, host] of [...this.asked]) if (host === id) this.asked.delete(requestId);
+    for (const [requestId, scopeId] of [...this.asked])
+      if (this.serves(id, scopeId)) this.asked.delete(requestId);
     const runs = this.state(id).runs;
     for (const [runId, run] of [...runs]) {
       runs.delete(runId);
@@ -583,10 +606,11 @@ export class RemoteHosts implements RemoteVaults {
     }
   }
   private followed(id: string, entry: Follow, event: AgentEvent) {
+    if (this.elsewhere(id, event)) return;
     if (event.type === 'permission' || event.type === 'question') {
       if (!event.requestId || entry.seen.has(event.requestId)) return;
       entry.seen.add(event.requestId);
-      this.asked.set(event.requestId, id);
+      this.keep(this.asked, event.requestId, id, entry.scopeId);
     } else if (event.type === 'status' && event.resolved) this.asked.delete(event.resolved);
     entry.follow(event);
   }
@@ -675,20 +699,33 @@ export class RemoteHosts implements RemoteVaults {
   }
   /**
    * Takes a vault on a host off this device's list. Its folder stays as it is;
-   * the host forgets it too when it can be reached.
+   * the host forgets it too when it can be reached, and its refusal is thrown.
    */
   async unregister(scopeId: string) {
     const host = this.hostOf(scopeId);
     const live = this.state(host.id);
-    if (live.handOffs.size || [...live.runs.values()].some((run) => run.scopeId === scopeId))
-      throw Error(
+    const running = () =>
+      Error(
         t(
           'この SSH ホストでの実行が終わってから外してください。',
           'Take it off after the run on this SSH host finishes.',
         ),
       );
-    const link = await this.link(host.id).catch(() => undefined);
-    await link?.request('unregisterVault', [scopeId]).catch(() => {});
+    if (live.handOffs.size || [...live.runs.values()].some((run) => run.scopeId === scopeId))
+      throw running();
+    // A run that kept the host busy a moment ago may have ended: it is asked again.
+    if (live.failed?.error instanceof VaultHostBusy) live.failed = live.hold = undefined;
+    const link = await this.link(host.id).catch((error: unknown) => {
+      // It was reached, and goes on with a run this device would no longer see.
+      if (error instanceof VaultHostBusy) throw running();
+      return undefined;
+    });
+    await link?.request('unregisterVault', [scopeId]).catch(async (error: unknown) => {
+      // One whose connection ends now is one that cannot be reached.
+      if (error instanceof ConnectionEnded) return;
+      // It stays listed while the host keeps it: a run there is seen and answered from here.
+      if ((await this.registeredThere(link)).has(scopeId)) throw error;
+    });
     await this.queue.run(async () => {
       const record = this.record(host.id);
       record.vaults = record.vaults.filter((vault) => vault.scopeId !== scopeId);
@@ -745,57 +782,71 @@ export class RemoteHosts implements RemoteVaults {
 
   /** Whether a conversation is one of a vault agent's on a host. */
   keeps(conversationId: unknown): conversationId is string {
-    return typeof conversationId === 'string' && this.conversations.has(conversationId);
+    return typeof conversationId === 'string' && this.has(this.conversations.get(conversationId));
   }
   /** Whether a request waiting for an answer was asked by a run on a host. */
   asks(requestId: unknown): requestId is string {
-    return typeof requestId === 'string' && this.asked.has(requestId);
+    return typeof requestId === 'string' && this.has(this.asked.get(requestId));
   }
   /**
    * One of the HostAPI's operations on a vault's own agent, answered by its host
    * (ADR 061, amended 0.2.79): the operations that name a vault go to its host, and
-   * those that name a conversation to the host it was seen on.
+   * those that name a conversation to the host of the vault it was seen in.
    */
   async agent<T>(method: ForwardedAgent, args: unknown[]): Promise<T> {
     const [first] = args;
-    let id: string;
+    let scopeId: string;
     if (isByConversation(method)) {
-      const known = typeof first === 'string' && this.conversations.get(first);
-      if (!known) throw Error(t('会話が見つかりません。', 'The conversation was not found.'));
-      id = known;
-    } else {
-      const scopeId =
-        first && typeof first === 'object' && 'scopeId' in first ? first.scopeId : first;
-      id = this.hostOf(scopeId as string).id;
-    }
+      if (!this.keeps(first))
+        throw Error(t('会話が見つかりません。', 'The conversation was not found.'));
+      scopeId = this.conversations.get(first)!;
+    } else
+      scopeId = (
+        first && typeof first === 'object' && 'scopeId' in first ? first.scopeId : first
+      ) as string;
+    const { id } = this.hostOf(scopeId);
     const sent = args.slice(0, hostArity[method] ?? args.length);
     while (sent.length && sent.at(-1) === undefined) sent.pop();
     const value = await (await this.link(id)).request<T>(method, sent);
-    this.learn(id, method, args, value);
+    this.learn(id, scopeId, method, args, value);
     return value;
   }
-  /** Remembers which host keeps the conversations, and asks the requests, an answer names. */
-  private learn(id: string, method: ForwardedAgent, args: unknown[], value: unknown) {
+  /**
+   * Remembers which vault keeps the conversations, and asks the requests, an answer names,
+   * and takes out of it what is another host's.
+   */
+  private learn(
+    id: string,
+    scopeId: string,
+    method: ForwardedAgent,
+    args: unknown[],
+    value: unknown,
+  ) {
     if (method === 'agentConversations')
-      for (const row of value as ConversationRow[]) this.conversations.set(row.id, id);
+      for (const row of value as ConversationRow[])
+        this.keep(this.conversations, row.id, id, scopeId);
     else if (method === 'agentTasks') {
       // A session seen only in a task's row is renamed and archived on its host as well.
       for (const task of taskSummaries.safeParse(value).data ?? [])
-        for (const session of task.sessions) this.conversations.set(session.id, id);
+        for (const session of task.sessions)
+          this.keep(this.conversations, session.id, id, scopeId);
     } else if (method === 'queueAgentMessage' || method === 'start') {
       const { conversationId } = args[0] as StartRun;
-      if (conversationId) this.conversations.set(conversationId, id);
+      if (conversationId) this.keep(this.conversations, conversationId, id, scopeId);
     } else if (method === 'agentConversation') {
       const conversation = value as Conversation;
-      if (conversation.id) this.conversations.set(conversation.id, id);
+      const own = (event: AgentEvent) => !this.elsewhere(id, event);
+      conversation.events = conversation.events.filter(own);
+      conversation.requests &&= conversation.requests.filter(own);
+      if (conversation.id) this.keep(this.conversations, conversation.id, id, scopeId);
       for (const request of conversation.requests ?? [])
-        if (request.requestId) this.asked.set(request.requestId, id);
+        if (request.requestId) this.keep(this.asked, request.requestId, id, scopeId);
     } else if (
       method === 'createConversation' ||
       method === 'createTaskConversation' ||
       method === 'forkConversation'
     )
-      this.conversations.set(value as string, id);
+      this.keep(this.conversations, value as string, id, scopeId);
     else if (method === 'deleteConversation') this.conversations.delete(args[0] as string);
   }
   /** A picture kept on a vault's host, when that host is connected. */
@@ -848,7 +899,7 @@ export class RemoteHosts implements RemoteVaults {
     const result = new Promise<HandOffResult>((resolve) => {
       settle = resolve;
     });
-    const entry: Follow = { follow, settle, seen: new Set() };
+    const entry: Follow = { scopeId: task.scopeId, follow, settle, seen: new Set() };
     const { runId } = await link.request<{ runId: string }>(
       'handOff',
       from ? [task, from] : [task],
@@ -892,11 +943,12 @@ export class RemoteHosts implements RemoteVaults {
     }
   }
   async respond(requestId: string, allow: boolean, answers?: AgentAnswers) {
-    const id = this.asked.get(requestId);
-    if (!id) throw Error('This request has already ended');
-    await (
-      await this.link(id)
-    ).request('respond', answers ? [requestId, allow, answers] : [requestId, allow]);
+    if (!this.asks(requestId)) throw Error('This request has already ended');
+    await this.request(
+      this.asked.get(requestId)!,
+      'respond',
+      answers ? [requestId, allow, answers] : [requestId, allow],
+    );
   }
   /** Ends every connection. The vault hosts go on by themselves while an agent works there. */
   close() {

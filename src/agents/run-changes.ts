@@ -28,13 +28,15 @@ interface Content {
   /** A link's bytes are its target's path. Neither it nor a submodule is put back. */
   special?: boolean;
   executable?: boolean;
+  /** `executable` is Git's word alone, in a repository where it does not look at that bit. */
+  unseenBit?: boolean;
 }
 /** One file as a run found it and left it, for taking the run's changes back (ADR 105). */
 export interface RunCopy {
   scopeId: string;
   path: string;
   /** Undefined where there was no file. */
-  before?: { bytes: Buffer; executable?: boolean };
+  before?: { bytes: Buffer; executable?: boolean; unseenBit?: boolean };
   /** The sha256 of what the run left, undefined where it left no file. */
   after?: { hash: string; executable?: boolean };
 }
@@ -236,15 +238,30 @@ async function ruledOut(repository: Repository, files: string[]) {
   );
 }
 
+/**
+ * Whether Git compares the bit that lets a file run. It does not on a disk that keeps none,
+ * as on Windows, where a commit's word and what the disk shows may differ with no change.
+ */
+const seesBit = (repository: Repository) =>
+  run(repository.dir, ['config', '--bool', 'core.filemode']).then(
+    (value) => value.trim() !== 'false',
+    () => true,
+  );
+
 /** A file as a commit held it, in the form a checkout gives it. */
 async function committed(
   repository: Repository,
   file: string,
   entry: { mode: string; oid: string },
+  bit: boolean,
 ): Promise<Content> {
   const { mode, oid } = entry;
   const plain = mode.startsWith('100');
-  const found = { oid, ...(plain ? executable(parseInt(mode, 8)) : { special: true }) };
+  const found = {
+    oid,
+    ...(plain ? executable(parseInt(mode, 8)) : { special: true }),
+    ...(plain && !bit && { unseenBit: true }),
+  };
   if (!plain && mode !== '120000') return found;
   try {
     const name = path.relative(repository.top, file).split(path.sep).join('/');
@@ -435,6 +452,7 @@ export class RunWatch {
       let entries: Awaited<ReturnType<typeof committedEntries>>;
       let hidden: Set<string>;
       let files: Set<string>;
+      let bit = true;
       try {
         listedNow = new Set(await changedPaths(repository));
         const head = await headOf(repository.dir);
@@ -457,13 +475,14 @@ export class RunWatch {
         const clean = [...files].filter((file) => !repository.dirty.has(file));
         entries = await committedEntries(repository, clean);
         hidden = await unwatched(repository, clean);
+        if (entries.size) bit = await seesBit(repository);
       } catch {
         continue;
       }
       const start = async (file: string) => {
         if (repository.dirty.has(file)) return repository.dirty.get(file);
         const entry = entries.get(file);
-        return entry && committed(repository, file, entry);
+        return entry && committed(repository, file, entry, bit);
       };
       let rules = false;
       for (const file of files)
@@ -574,7 +593,11 @@ export class RunWatch {
         scopeId,
         path: inner,
         ...(before && {
-          before: { bytes: before.bytes!, ...(before.executable && { executable: true }) },
+          before: {
+            bytes: before.bytes!,
+            ...(before.executable && { executable: true }),
+            ...(before.unseenBit && { unseenBit: true }),
+          },
         }),
         ...(bytes && {
           after: {

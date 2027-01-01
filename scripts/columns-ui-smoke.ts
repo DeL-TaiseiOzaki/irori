@@ -10,6 +10,7 @@ import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { showEveryWindowItem } from '../tests/fixtures/window-items';
 import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // ADR 102: the vault's files, its page, the web pages, each agent column and the session
 // board stand in the order the person drags them into, and nothing in them starts again.
@@ -42,6 +43,7 @@ const launch = async () => {
   const app = await electron.launch({
     args: [
       ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      ...holdingRequests,
       '.',
     ],
     env,
@@ -113,6 +115,7 @@ const settings = async () =>
   };
 
 let { app, page } = await launch();
+const requests = windowRequests(() => app);
 try {
   await page.locator('.brain-panel').getByRole('button', { name: 'welcome', exact: true }).click();
   await expect(page.locator('.document-editor')).toContainText('Line 1 of the note.');
@@ -209,6 +212,36 @@ try {
   await stand(page, 'main', 'files', 'sessions');
   await expect(page.locator('#editor-main')).toHaveAttribute('inert', '');
   await page.keyboard.press('ControlOrMeta+Shift+KeyP');
+  await stand(page, 'main', 'page', 'files', 'sessions');
+  await untouched();
+
+  // A second press takes the first back though the page, before it folds, still saves what was
+  // written on it. The press of the files' key after the two shows where they left the row.
+  const press = async (...keys: string[]) => {
+    for (const key of keys) await page.keyboard.press(`ControlOrMeta+Shift+Key${key}`);
+  };
+  // The page takes a click once the window has heard that it is back.
+  await expect(page.locator('#editor-main')).not.toHaveAttribute('inert');
+  await editor.getByText('Line 32 of the note.', { exact: true }).click();
+  await requests.hold('save');
+  await page.keyboard.insertText('Mine. ');
+  await press('P');
+  await requests.waiting(1);
+  await press('P');
+  await requests.release();
+  await expect(page.locator('.stage-actions .save-state')).toHaveText('保存済み');
+  await press('E');
+  await stand(page, 'main', 'page', 'sessions');
+  await press('E');
+  await stand(page, 'main', 'page', 'files', 'sessions');
+  // So it does with no wait at all between them.
+  await press('E', 'E', 'P');
+  await stand(page, 'main', 'files', 'sessions');
+  await press('P');
+  await stand(page, 'main', 'page', 'files', 'sessions');
+  await press('P', 'P', 'E');
+  await stand(page, 'main', 'page', 'sessions');
+  await press('E');
   await stand(page, 'main', 'page', 'files', 'sessions');
   await untouched();
 

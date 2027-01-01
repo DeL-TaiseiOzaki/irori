@@ -131,7 +131,7 @@ export class RemoteLink {
     let attached = false;
     return new Promise<ChildProcess>((resolve, reject) => {
       let over = false;
-      const failed = (message?: string) => {
+      const failed = (message?: string, as: new (message: string) => Error = Error) => {
         if (over) return;
         over = true;
         clearInterval(timer);
@@ -139,7 +139,7 @@ export class RemoteLink {
         reject(
           launcher.cancelled?.()
             ? new LoginCancelled()
-            : Error(
+            : new as(
                 message ??
                   t(
                     `SSH で接続できませんでした。\n${reason(err)}`,
@@ -263,6 +263,7 @@ export class RemoteLink {
                 'この SSH ホストでは、別のバージョンの irori がエージェントを実行中です。終わってから接続します。',
                 'Another version of irori is running an agent on this SSH host. irori connects once it finishes.',
               ),
+              VaultHostBusy,
             );
           else if (line.startsWith(`${needsLine} `) && !installing) {
             installing = true;
@@ -401,6 +402,9 @@ export class LoginCancelled extends Error {
     );
   }
 }
+
+/** The host answered, but a vault host of another version is running an agent there. */
+export class VaultHostBusy extends Error {}
 
 /** The connection to the SSH host ended while an answer was awaited. */
 export class ConnectionEnded extends Error {

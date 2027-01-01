@@ -138,17 +138,12 @@ export async function carryMove(
     'Material IDs could not be reconnected at the new location.',
   );
   const pages = files.filter((file) => /\.md$/i.test(file));
-  if (pages.length)
-    note(
-      await succeeds(
-        authorship?.renameFiles(
-          scopeId,
-          pages.map((file) => [file, movedPath(move, file)!]),
-        ),
-      ),
-      '人が書いた行の記録を引き継げませんでした。',
-      'The record of human-written lines could not be carried over.',
-    );
+  let personLines = await succeeds(
+    authorship?.renameFiles(
+      scopeId,
+      pages.map((file) => [file, movedPath(move, file)!]),
+    ),
+  );
   if (layer !== 'contents')
     note(
       await succeeds(renameInNotesDeclaration(services.files, scopeId, move)),
@@ -167,10 +162,16 @@ export async function carryMove(
     move,
     async (before, after) => {
       // A link rewrite keeps every line's author.
-      await authorship?.carry(before, after, before.text, after.text).catch(() => {});
+      if (!(await succeeds(authorship?.carry(before, after, before.text, after.text))))
+        personLines = false;
     },
     former,
   ).catch(() => undefined);
+  note(
+    personLines,
+    '人が書いた行の記録を引き継げませんでした。',
+    'The record of human-written lines could not be carried over.',
+  );
   if (!links) notices.push(t('リンクを更新できませんでした。', 'Links could not be updated.'));
   return { notices, links: links ?? { notes: 0, links: 0, skipped: [] as string[] } };
 }
