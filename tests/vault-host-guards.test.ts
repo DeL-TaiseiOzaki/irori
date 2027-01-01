@@ -5,6 +5,7 @@
 import './fixtures/own-git-config';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
@@ -15,13 +16,14 @@ import {
   readlink,
   realpath,
   rm,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createVaultHost, type HostQuestion } from '../src/remote/host';
-import type { GitStatus } from '../src/domain/git';
+import type { GitStatus, GitSubmodules } from '../src/domain/git';
 import type { CloudConnection, Document, Space } from '../src/domain/types';
 import { posixOnly, until } from './fixtures/remote-hosts';
 
@@ -340,6 +342,91 @@ test(
     );
     assert.ok(sent.runId);
     await until(() => existsSync(done) && !host.running);
+  },
+);
+
+test(
+  "a submodule's fetch and a lock's removal on a host reach the repository they name, and no other",
+  posixOnly,
+  async (t) => {
+    const { base, call, vault } = await vaultHost(t);
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync(
+        'git',
+        ['-c', 'user.name=Elsewhere', '-c', 'user.email=elsewhere@example.invalid', ...args],
+        { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+      ).trim();
+    // GitHub over SSH, stood in for by repositories below `base`.
+    await writeFile(
+      path.join(base, 'bin', 'ssh'),
+      `#!/bin/sh\nfor last; do :; done\ncd '${base}' && exec git shell -c "$last"\n`,
+      { mode: 0o700 },
+    );
+    const seed = path.join(base, 'seed');
+    await mkdir(seed);
+    git(seed, 'init', '-q', '-b', 'main');
+    await writeFile(path.join(seed, 'doc.md'), '# Library\n');
+    git(seed, 'add', '.');
+    git(seed, 'commit', '-qm', 'Library');
+    const commit = git(seed, 'rev-parse', 'HEAD');
+    const names = ['one', 'two'];
+    // Two vaults that hold the same two submodules, neither fetched yet.
+    const vaults: Record<string, string> = {};
+    for (const name of ['lab', 'other']) {
+      const { scopeId } = await vault(name, {
+        'Knowledge_Base/a.md': '# A\n',
+        '.gitmodules': names
+          .map(
+            (sub) =>
+              `[submodule "${sub}"]\n\tpath = ${sub}\n\turl = git@github.com:octo/${sub}.git\n`,
+          )
+          .join(''),
+      });
+      vaults[name] = scopeId;
+      const root = path.join(base, name);
+      git(root, 'init', '-q', '-b', 'main');
+      git(root, 'add', '.');
+      for (const sub of names)
+        git(root, 'update-index', '--add', '--cacheinfo', `160000,${commit},${sub}`);
+      git(root, 'commit', '-qm', 'Vault');
+    }
+    for (const sub of names) git(base, 'clone', '-q', '--bare', seed, `octo/${sub}.git`);
+
+    const fetched = () =>
+      ['lab/one', 'lab/two', 'other/one', 'other/two'].filter((at) =>
+        existsSync(path.join(base, at, 'doc.md')),
+      );
+    const { submodules } = await call<GitSubmodules>('gitSubmoduleInit', vaults.lab, 'two');
+    assert.deepEqual(
+      submodules.map((sub) => [sub.path, sub.initialized]),
+      [
+        ['one', false],
+        ['two', true],
+      ],
+    );
+    assert.deepEqual(fetched(), ['lab/two']);
+    await call('gitSubmoduleInit', vaults.other);
+    assert.deepEqual(fetched(), ['lab/two', 'other/one', 'other/two']);
+
+    const locks = ['lab/.git', 'lab/.git/modules/two', 'other/.git', 'other/.git/modules/two'];
+    const long = new Date(Date.now() - 10 * 60_000);
+    for (const at of locks) {
+      await writeFile(path.join(base, at, 'index.lock'), '');
+      await utimes(path.join(base, at, 'index.lock'), long, long);
+    }
+    const locked = () => locks.filter((at) => existsSync(path.join(base, at, 'index.lock')));
+    const left = [...locks];
+    for (const [target, at] of [
+      [{ scopeId: vaults.lab, repository: 'two' }, 'lab/.git/modules/two'],
+      [vaults.lab, 'lab/.git'],
+      [vaults.other, 'other/.git'],
+    ] as const) {
+      const { lock } = await call<GitStatus>('gitStatus', target);
+      assert.equal(lock, long.toISOString(), at);
+      assert.equal((await call<GitStatus>('gitRemoveLock', target, lock)).lock, undefined, at);
+      left.splice(left.indexOf(at), 1);
+      assert.deepEqual(locked(), left, at);
+    }
   },
 );
 
