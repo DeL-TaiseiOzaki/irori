@@ -10,7 +10,12 @@ import { FileService } from '../src/host/files';
 import { SearchService } from '../src/host/search';
 import { GitProcess } from '../src/git/process';
 import { GitService } from '../src/git/service';
-import { refusedField, submoduleFolderProblem, type GitTarget } from '../src/domain/git';
+import {
+  refusedField,
+  submoduleFolderProblem,
+  type GitStatus,
+  type GitTarget,
+} from '../src/domain/git';
 import { hostArguments } from '../src/domain/host-requests';
 
 function git(root: string, ...args: string[]) {
@@ -748,6 +753,227 @@ test('where a submodule cannot be moved out of the way the switch is refused and
     git(base, 'config', '--file', path.join(repository, 'config'), 'core.worktree', tree);
   }
   await refused(/\.git .*submodule projects\/a /, 'elsewhere');
+});
+
+/** A vault with a submodule that is registered as a vault of its own, and another computer. */
+async function innerVault(t: any) {
+  const f = await fixture(t);
+  const { base, root, library, vault } = f;
+  // Git's own recursion would move the submodules with the vault.
+  git(root, 'config', 'submodule.recurse', 'true');
+  git(root, 'submodule', 'add', '--', library, 'projects/a');
+  const a = path.join(root, 'projects/a');
+  const inner = await f.files.register(a, 'Inner', 'personal');
+  git(a, 'add', '.');
+  git(a, 'commit', '-m', 'A vault of its own');
+  git(a, 'push', 'origin', 'HEAD:main');
+  const start = git(a, 'rev-parse', 'HEAD');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'Add the inner vault');
+  await mkdir(path.join(a, 'contents'));
+  await writeFile(path.join(a, 'contents/local.md'), 'Only on this computer\n');
+  // The other computer has a newer commit of the inner vault, which this one has not fetched.
+  const seed = path.join(base, 'seed');
+  git(seed, 'pull', 'origin', 'main');
+  await writeFile(path.join(seed, 'doc.md'), '# From elsewhere\n');
+  git(seed, 'commit', '-am', 'From elsewhere');
+  git(seed, 'push', 'origin', 'HEAD:main');
+  const newer = git(seed, 'rev-parse', 'HEAD');
+  git(root, 'push', 'origin', 'main');
+  const other = path.join(base, 'other');
+  git(base, 'clone', vault, other);
+  /** The other computer commits what `change` stages on a new branch from `main`, and pushes it. */
+  const elsewhere = async (branch: string, change: () => unknown) => {
+    git(other, 'checkout', '-q', '-B', branch, 'origin/main');
+    await change();
+    git(other, 'commit', '-m', `On ${branch}`);
+    git(other, 'push', 'origin', branch);
+  };
+  const record = (oid: string) =>
+    git(other, 'update-index', '--cacheinfo', `160000,${oid},projects/a`);
+  /** Every file of the inner vault and of its repository: which one it is and what it holds. */
+  const inside = async () => {
+    const found: string[] = [];
+    const walk = async (folder: string) => {
+      for (const entry of await readdir(folder, { withFileTypes: true })) {
+        const at = path.join(folder, entry.name);
+        if (entry.isDirectory()) await walk(at);
+        else
+          found.push(
+            `${path.relative(root, at)} ${(await stat(at)).ino} ${(await readFile(at)).toString('base64')}`,
+          );
+      }
+    };
+    await walk(a);
+    await walk(path.join(root, '.git/modules/projects/a'));
+    return found.sort();
+  };
+  return { ...f, id: f.space.scopeId, a, inner, start, newer, other, elsewhere, record, inside };
+}
+
+test('a vault switches, pulls and merges over another commit of a submodule that is a registered vault, and the inner vault stays as it is', async (t) => {
+  for (const [state, edited] of [
+    ['behind', false],
+    ['behind', true],
+    ['at', true],
+    ['ahead', false],
+  ] as const) {
+    const name = `${state}${edited ? ', with work not committed' : ''}`;
+    const p = await innerVault(t);
+    const { id, service, root, a } = p;
+    await p.elsewhere('next', () => p.record(p.newer));
+    for (const branch of ['pulled', 'merged']) git(root, 'branch', branch);
+    if (state !== 'behind') git(a, 'pull', '--ff-only', 'origin', 'main');
+    if (state === 'ahead') git(a, 'commit', '--allow-empty', '-m', 'Only here');
+    if (edited) await writeFile(path.join(a, 'doc.md'), 'Unfinished\n');
+    const before = await p.inside();
+    const check = async (step: string, result: GitStatus, recorded: string, staged = false) => {
+      assert.deepEqual(await p.inside(), before, `${name}: ${step}`);
+      // Told only while the inner vault lacks the commit, as for a submodule to Pull in.
+      const told = state === 'behind' && recorded === p.newer;
+      if (told)
+        assert.match(result.notice ?? '', /submodule projects\/a .*Pull/, `${name}: ${step}`);
+      else assert.equal(result.notice, undefined, `${name}: ${step}`);
+      if (staged) return;
+      assert.deepEqual(result.changes, [], `${name}: ${step}`);
+      assert.equal(git(root, 'rev-parse', 'HEAD:projects/a'), recorded, `${name}: ${step}`);
+    };
+    const version = async () => (await service.status(id)).version;
+    const on = async (branch: string) => service.switchBranch(id, branch, await version());
+
+    await check('switch', await on('next'), p.newer);
+    await check('switch back', await on('main'), p.start);
+
+    await on('pulled');
+    git(root, 'config', 'branch.pulled.remote', 'origin');
+    git(root, 'config', 'branch.pulled.merge', 'refs/heads/next');
+    await check('Pull', await service.sync(id, 'pull', await version()), p.newer);
+
+    await on('merged');
+    git(root, 'config', 'branch.merged.remote', 'origin');
+    git(root, 'config', 'branch.merged.merge', 'refs/heads/next');
+    // A commit of the outer vault does not take the inner vault's present one with it.
+    await writeFile(path.join(root, 'mine.md'), '# Mine\n');
+    let now = await commitAll(service, id, 'Of this computer');
+    assert.equal(git(root, 'rev-parse', 'HEAD:projects/a'), p.start, name);
+    now = await service.sync(id, 'merge', now.version);
+    await check('merge', now, p.newer, true);
+    // What the merge records is shown, and can be looked at and committed.
+    assert.deepEqual(
+      now.changes.map((c) => [c.path, c.index, c.worktree, c.blocked]),
+      [['projects/a', 'M', ' ', undefined]],
+      name,
+    );
+    assert.notEqual((await service.diff(id, 'projects/a', true)).patch, '', name);
+    now = await service.commit(id, 'Merge', now.version);
+    assert.deepEqual([now.operation, now.changes], ['none', []], name);
+    assert.equal(git(root, 'rev-parse', 'HEAD:projects/a'), p.newer, name);
+    assert.deepEqual(await p.inside(), before, name);
+  }
+});
+
+test('a merge where both sides moved a submodule that is a registered vault takes the later commit, and is refused when neither comes after the other', async (t) => {
+  const p = await innerVault(t);
+  const { id, service, root, a } = p;
+  await p.elsewhere('next', () => p.record(p.newer));
+  git(a, 'pull', '--ff-only', 'origin', 'main');
+  git(a, 'commit', '--allow-empty', '-m', 'After it');
+  const later = git(a, 'rev-parse', 'HEAD');
+  const apart = git(a, 'commit-tree', `${p.start}^{tree}`, '-p', p.start, '-m', 'On another line');
+  const before = await p.inside();
+  for (const [branch, oid] of [
+    ['later', later],
+    ['apart', apart],
+  ]) {
+    git(root, 'checkout', '-q', '--no-recurse-submodules', '-b', branch, 'main');
+    git(root, 'update-index', '--cacheinfo', `160000,${oid},projects/a`);
+    git(root, 'commit', '-m', `Record ${branch}`);
+    git(root, 'config', `branch.${branch}.remote`, 'origin');
+    git(root, 'config', `branch.${branch}.merge`, 'refs/heads/next');
+    const head = git(root, 'rev-parse', 'HEAD');
+    const merge = async () => service.sync(id, 'merge', (await service.status(id)).version);
+    if (branch === 'apart') {
+      await assert.rejects(merge(), /別のスペースが所有するファイルです/);
+      const now = await service.status(id);
+      assert.deepEqual([now.head, now.operation, now.changes], [head, 'none', []]);
+    } else {
+      const now = await merge();
+      assert.deepEqual([now.operation, now.changes, now.notice], ['merge', [], undefined]);
+      await service.commit(id, 'Merge', now.version);
+      assert.equal(git(root, 'rev-parse', 'HEAD:projects/a'), later);
+    }
+    assert.deepEqual(await p.inside(), before, branch);
+  }
+});
+
+test('a switch, a Pull and a merge that would change anything else of a registered vault inside are refused, with nothing moved', async (t) => {
+  const p = await innerVault(t);
+  const { base, id, service, files, root, other } = p;
+  // A registered vault that is no submodule, which the outer one does not record.
+  const apart = path.join(root, 'apart');
+  await mkdir(apart);
+  await files.register(apart, 'Apart', 'personal');
+  await writeFile(path.join(apart, 'note.md'), 'Of the other vault\n');
+  const second = path.join(base, 'second.git');
+  const place = path.join(other, 'projects/a');
+  const add = async (folder: string) => {
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, 'note.md'), 'From elsewhere\n');
+    git(other, 'add', '--', folder);
+  };
+  const before = await p.inside();
+  for (const [branch, change] of [
+    ['gone', () => git(other, 'rm', 'projects/a')],
+    // Taken out with its declaration left behind.
+    ['gone-declared', () => git(other, 'update-index', '--force-remove', 'projects/a')],
+    [
+      'files',
+      async () => {
+        git(other, 'rm', 'projects/a');
+        await add(place);
+      },
+    ],
+    [
+      'replaced',
+      async () => {
+        await writeFile(
+          path.join(other, '.gitmodules'),
+          `[submodule "second"]\n\tpath = projects/a\n\turl = ${escaped(second)}\n`,
+        );
+        git(other, 'add', '.gitmodules');
+        p.record(p.newer);
+      },
+    ],
+    ['beside', () => add(path.join(other, 'apart'))],
+    [
+      'beside-recorded',
+      () => git(other, 'update-index', '--add', '--cacheinfo', `160000,${p.newer},apart`),
+    ],
+  ] as const) {
+    await p.elsewhere(branch, change);
+    git(root, 'config', 'branch.main.merge', `refs/heads/${branch}`);
+    const head = git(root, 'rev-parse', 'HEAD');
+    for (const act of ['switch', 'pull', 'merge'] as const) {
+      const { version } = await service.status(id);
+      await assert.rejects(
+        act === 'switch'
+          ? service.switchBranch(id, branch, version)
+          : service.sync(id, act, version),
+        /別のスペースが所有するファイルです/,
+        `${branch}: ${act}`,
+      );
+      const now = await service.status(id);
+      assert.deepEqual(
+        [now.branch, now.head, now.operation, now.changes],
+        ['main', head, 'none', []],
+        `${branch}: ${act}`,
+      );
+      assert.deepEqual(await p.inside(), before, `${branch}: ${act}`);
+      assert.equal(await readFile(path.join(apart, 'note.md'), 'utf8'), 'Of the other vault\n');
+    }
+    await rm(place, { recursive: true, force: true });
+    git(other, 'reset', '-q', '--hard');
+  }
 });
 
 test('a switch that fails puts the submodule back, and one that cannot be put back is named with its place and comes with Fetch', async (t) => {

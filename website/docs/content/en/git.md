@@ -59,7 +59,7 @@ A vault can hold other GitHub repositories as submodules. In **Changes**, choose
 
 Once a vault has submodules, the **Repository** picker in **Changes** chooses the vault or a submodule. Each commits, pushes, pulls and keeps its history and branches on its own, and the vault records which commit each submodule is on. A submodule's branch is [switched](#section-4) from its branch name too; that changes the submodule's commit, so commit it in the vault to record it.
 
-Pulling the vault moves a submodule along when it has nothing uncommitted. A submodule that cannot move stays where it is, and the result says so. When a **Pull** or **Merge history** takes a submodule out of the vault, its folder is kept in `.git/irori-set-aside` and the result says where. Cloning a vault with **Clone from GitHub** on the start screen fetches its submodules too. A submodule not fetched yet shows as **Not fetched**, with **Fetch**.
+Pulling the vault moves a submodule along when it has nothing uncommitted. A submodule that cannot move stays where it is, and the result says so. A submodule you added to irori as a vault of its own is not moved by the outer vault's **Pull**, **Merge history** or branch switch: the outer vault goes on, and you pull the inner one in its own vault. If the other side does not have that submodule, the operation is refused. When a **Pull** or **Merge history** takes a submodule out of the vault, its folder is kept in `.git/irori-set-aside` and the result says where. Cloning a vault with **Clone from GitHub** on the start screen fetches its submodules too. A submodule not fetched yet shows as **Not fetched**, with **Fetch**.
 
 ## GitHub repositories in Contents
 
