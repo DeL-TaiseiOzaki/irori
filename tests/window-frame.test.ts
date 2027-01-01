@@ -31,32 +31,39 @@ function token(selector: string, name: string) {
   return held;
 }
 
-test('the window controls take the chrome colours of the theme on show', () => {
-  const graphite = {
-    background: token(":root[data-theme='hearth']", '--bg'),
-    symbol: token(":root[data-theme='hearth']", '--tx-2'),
-  };
-  const paper = {
-    background: token(":root[data-theme='light']", '--bg'),
-    symbol: token(":root[data-theme='light']", '--tx-2'),
-  };
-  assert.deepEqual(windowChrome('hearth'), graphite);
-  assert.deepEqual(windowChrome('light'), paper);
-  // Dark keeps hearth's chrome and changes only the stage; a system choice is hearth or dark.
+// The host draws the controls before any style is read, so it writes the values out; here they
+// are held to the style sheets the title bar takes its own from.
+test("the system's window controls have the title bar's colours in each theme, and its height", () => {
+  for (const [theme, sets] of [
+    ['light', 'light'],
+    ['hearth', 'hearth'],
+    // Dark keeps hearth's chrome and changes only the stage; a system choice is hearth or dark.
+    ['dark', 'hearth'],
+    ['system', 'hearth'],
+  ] as const)
+    assert.deepEqual(
+      windowChrome(theme),
+      {
+        background: token(`:root[data-theme='${sets}']`, '--bg'),
+        symbol: token(`:root[data-theme='${sets}']`, '--tx-2'),
+      },
+      theme,
+    );
   assert.doesNotMatch(
     tokens.slice(tokens.indexOf(":root[data-theme='dark']")),
     /\n\s*--bg:/,
     'dark does not set its own chrome background',
   );
-  assert.deepEqual(windowChrome('dark'), graphite);
-  assert.deepEqual(windowChrome('system'), graphite);
-  for (const theme of themes) assert.match(windowChrome(theme).background, /^#[0-9a-f]{6}$/);
-});
-
-test('the title bar is as tall as the window controls laid over it, with its hairline below', () => {
-  const rule = /\.titlebar \{([^}]*)\}/.exec(shell)?.[1] ?? '';
-  assert.match(rule, new RegExp(`height: ${titleBarHeight + 1}px;`));
-  assert.match(rule, /border-bottom: 1px solid/);
+  for (const theme of themes)
+    assert.match(
+      windowChrome(theme).background,
+      /^#[0-9a-f]{6}$/,
+      `${theme}, as Electron takes it`,
+    );
+  // The hairline below the bar is its own; the controls lie above it.
+  const bar = /\.titlebar \{([^}]*)\}/.exec(shell)?.[1] ?? '';
+  assert.match(bar, new RegExp(`height: ${titleBarHeight + 1}px;`));
+  assert.match(bar, /border-bottom: 1px solid/);
 });
 
 test('a window a tab was dragged out to stands under the pointer, inside the screen', () => {

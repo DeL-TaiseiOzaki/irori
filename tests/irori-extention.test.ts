@@ -4,54 +4,66 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { owner, classify } from '../src/domain/scopes';
-import type { Space } from '../src/domain/types';
-const root = path.resolve('fixture-vault');
-const scope = (relative: string, id: string): Space => ({
-  schemaVersion: 1,
-  scopeId: id,
-  name: id,
-  category: relative ? 'team' : 'personal',
-  root: path.join(root, relative),
-  contents: ['contents'],
-});
-const spaces = [
-  scope('', 'personal-id'),
-  scope('team-kb/engineering', 'engineering-id'),
-  scope('partner-kb', 'partner-id'),
-];
-test('irori-extention regression scenarios keep foreign schema together, and contents outside extension classification', () => {
-  for (const p of [
-    'team-kb/engineering/CLAUDE.md',
-    'team-kb/engineering/AGENTS.md',
-    'team-kb/engineering/.claude/rules/house.md',
-  ]) {
-    const s = owner(spaces, path.join(root, p))!;
-    assert.equal(s.scopeId, 'engineering-id');
-    assert.equal(classify(s, path.relative(s.root, path.join(root, p))), 'schema');
-  }
-  assert.equal(
-    owner(spaces, path.join(root, 'partner-kb-archive/note.md'))?.scopeId,
-    'personal-id',
-  );
-  // A KB is often also an Obsidian vault, a Git checkout and a claudian vault. Their
-  // directories arrive without irori writing anything, and none of them is knowledge.
-  for (const p of [
-    '.obsidian/workspace.json',
-    '.claudian/sessions/a.jsonl',
-    '.github/workflows/ci.yml',
-    '.gitignore',
-    '.mcp.json',
-    '.irori/ontology.json',
-    'schema/house.md',
-  ])
-    assert.equal(classify(spaces[0], p), 'schema', p);
-  for (const p of ['Knowledge_Base/library/a.md', 'note.md', 'notes/.hidden/a.md'])
-    assert.equal(classify(spaces[0], p), 'Knowledge_Base', p);
-  for (const p of [
-    'contents/gdrive/CLAUDE.md',
-    'contents/gdrive/note.md',
-    'contents/gdrive/Ontology.csv',
-    'contents/gdrive/file.bin',
-  ])
-    assert.equal(classify(spaces[1], p), 'contents');
+
+test('Every path of a vault has one owner, the innermost vault that holds it, and one layer', () => {
+  const root = path.resolve('fixture-vault');
+  const vault = (relative: string) => ({
+    root: path.join(root, relative),
+    contents: ['contents'],
+  });
+  const spaces = [vault(''), vault('team-kb/engineering'), vault('partner-kb')];
+  for (const [holder, layer, paths] of [
+    [
+      '',
+      'schema',
+      [
+        'AGENTS.md',
+        'schema/house.md',
+        // The front page of a vault tells what it is, as its instructions do.
+        'README.md',
+        'readme.md',
+        'ReadMe.md',
+        // A KB is often also an Obsidian vault, a Git checkout and a claudian vault. Their
+        // directories arrive without irori writing anything, and none of them is knowledge.
+        '.obsidian/workspace.json',
+        '.claudian/sessions/a.jsonl',
+        '.github/workflows/ci.yml',
+        '.gitignore',
+        '.mcp.json',
+        '.irori/ontology.json',
+      ],
+    ],
+    [
+      '',
+      'Knowledge_Base',
+      [
+        'Knowledge_Base/library/a.md',
+        'Knowledge_Base/README.md',
+        'note.md',
+        'notes/readme.md',
+        'README.md.bak',
+        'notes/.hidden/a.md',
+        // Beside `partner-kb`, not in it.
+        'partner-kb-archive/note.md',
+      ],
+    ],
+    [
+      'team-kb/engineering',
+      'schema',
+      ['CLAUDE.md', 'AGENTS.md', '.claude/rules/house.md'].map((p) => `team-kb/engineering/${p}`),
+    ],
+    [
+      'team-kb/engineering',
+      'contents',
+      // What is connected is Contents, whatever its files are called.
+      ['CLAUDE.md', 'note.md', 'Ontology.csv', 'file.bin'].map(
+        (p) => `team-kb/engineering/contents/gdrive/${p}`,
+      ),
+    ],
+  ] as const)
+    for (const file of paths) {
+      const found = owner(spaces, path.join(root, file))!;
+      assert.equal(found.root, path.join(root, holder), file);
+      assert.equal(classify(found, path.relative(found.root, path.join(root, file))), layer, file);
+    }
 });

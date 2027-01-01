@@ -467,43 +467,56 @@ test('verified connected Contents are readable while disconnected and aliased ta
   );
 });
 
-test('a nested registered vault and a stale draft never become parent-vault mutation targets', async (t) => {
+test('a vault inside another is neither read nor written through the outer one', async (t) => {
   const f = await fixture(t);
-  const parent = f.vaults[0];
-  const root = path.join(parent.root, 'Nested');
-  await mkdir(root);
-  await f.files.register(root, 'Nested');
-  await writeFile(path.join(root, 'AGENTS.md'), '# Nested instructions');
+  const { scopeId, root } = f.vaults[0];
   const { descriptor } = await f.create('read-write');
-  assert.equal(
-    (
-      await f.call(descriptor, '/v1/files/read', {
-        scopeId: parent.scopeId,
-        path: 'Nested/AGENTS.md',
-      })
-    ).status,
-    403,
-  );
-  const pathOnlyDraft = 'Knowledge_Base/draft-only.md';
+  // One beside the outer vault's layers, and one inside its Knowledge, where notes can be written.
+  for (const nested of ['Nested', 'Knowledge_Base/Nested']) {
+    const folder = path.join(root, nested);
+    const note = path.join(folder, 'note.md');
+    await mkdir(folder);
+    await f.files.register(folder, `${nested} vault`);
+    await writeFile(note, '# Nested note\n');
+    const target = { scopeId, path: `${nested}/note.md` };
+    assert.equal((await f.call(descriptor, '/v1/files/read', target)).status, 403, nested);
+    for (const input of [
+      { ...target, text: 'replaced', expectedHash: hash('# Nested note\n') },
+      { ...target, path: `${nested}/new.md`, text: 'created', expectedHash: null },
+    ])
+      assert.equal(
+        (await f.call(descriptor, '/v1/files/write', input)).status,
+        403,
+        `write ${input.path}`,
+      );
+    assert.equal(await readFile(note, 'utf8'), '# Nested note\n');
+    await assert.rejects(readFile(path.join(folder, 'new.md')), { code: 'ENOENT' });
+  }
+});
+
+test('the unsaved text of a note that is gone is not replaced by a new note', async (t) => {
+  const f = await fixture(t);
+  const { scopeId, root } = f.vaults[0];
+  const { descriptor } = await f.create('read-write');
+  const draftOnly = 'Knowledge_Base/draft-only.md';
   await f.files.draft({
-    scopeId: parent.scopeId,
-    path: pathOnlyDraft,
+    scopeId,
+    path: draftOnly,
     text: 'kept unsaved text',
     hash: '0'.repeat(64),
   });
   const reply = await f.call(descriptor, '/v1/files/write', {
-    scopeId: parent.scopeId,
-    path: pathOnlyDraft,
+    scopeId,
+    path: draftOnly,
     text: 'external replacement',
     expectedHash: null,
   });
   assert.equal(reply.body.error.code, 'DRAFT_CONFLICT');
   assert.equal(
-    JSON.parse(await readFile(draftFile(f.files.dataDir, parent.scopeId, pathOnlyDraft), 'utf8'))
-      .text,
+    JSON.parse(await readFile(draftFile(f.files.dataDir, scopeId, draftOnly), 'utf8')).text,
     'kept unsaved text',
   );
-  await assert.rejects(readFile(path.join(parent.root, pathOnlyDraft)), { code: 'ENOENT' });
+  await assert.rejects(readFile(path.join(root, draftOnly)), { code: 'ENOENT' });
 });
 
 function deferred() {

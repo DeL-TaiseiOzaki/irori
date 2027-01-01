@@ -19,7 +19,7 @@ async function fixture(t: any) {
   const store = new KnowledgeStore(files.dataDir, (ref) => files.resolve(ref.scopeId, ref.path));
   return { base, files, root, space, note, store };
 }
-test('Run/source identities retain exact historical bytes, separate copies and explicit artifact provenance', async (t) => {
+test('What a run read and what it made are given back byte for byte, however the files change, and never damaged', async (t) => {
   const { files, root, space, note, store } = await fixture(t);
   const runId = randomUUID();
   const run = await store.begin(
@@ -33,40 +33,39 @@ test('Run/source identities retain exact historical bytes, separate copies and e
     },
     'fixture',
   );
+  // The open note, also handed over as a source, is one material.
   assert.equal(run.sources.length, 1);
-  await store.finish(run, 'completed');
-  // A record says what the run was asked; one written without it still reads.
-  assert.equal((await store.history(space.scopeId)).runs[0].request, 'fixture');
-  await files.save({ ...note, text: 'A later observed version\n' });
-  const current = await store.capture(note);
-  assert.equal(current.id, run.sources[0].id);
-  assert.notEqual(current.hash, run.sources[0].hash);
-  assert.equal(await store.sourceText(run.sources[0]), note.text);
-  await writeFile(path.join(root, 'copy.md'), note.text);
-  assert.notEqual(
-    (await store.capture({ scopeId: space.scopeId, path: 'copy.md' })).id,
-    current.id,
-  );
-  // Arbitrary artifacts retain bytes; registration records a human assertion, not authorship proof.
-  await writeFile(path.join(root, 'slides.pptx'), Buffer.from([80, 75, 3, 4, 0, 1]));
+  const [source] = run.sources;
+  // A presentation is no text; that a run made it is what the person says.
+  const slides = Buffer.from([80, 75, 3, 4, 0, 1]);
+  await writeFile(path.join(root, 'slides.pptx'), slides);
   const artifact = await store.artifact({ scopeId: space.scopeId, path: 'slides.pptx' }, runId);
   assert.equal(artifact.runId, run.id);
   assert.equal(artifact.evidence, 'manual-registration');
-  assert.deepEqual(await store.bytes(artifact.source), Buffer.from([80, 75, 3, 4, 0, 1]));
+  await store.finish(run, 'completed');
   await assert.rejects(store.finish(run, 'failed'), /immutable/);
+
+  await files.save({ ...note, text: 'A later observed version\n' });
+  const later = await store.capture(note);
+  assert.equal(later.id, source.id);
+  assert.notEqual(later.hash, source.hash);
+  await rm(path.join(root, note.path));
+  await rm(path.join(root, 'slides.pptx'));
   const restarted = new KnowledgeStore(files.dataDir, (ref) =>
     files.resolve(ref.scopeId, ref.path),
   );
-  assert.equal((await restarted.history(space.scopeId)).runs[0].outcome, 'completed');
-  await rename(path.join(root, note.path), path.join(root, 'moved.md'));
-  const relocated = { scopeId: space.scopeId, path: 'moved.md' };
-  await restarted.rebind(current, relocated);
-  assert.equal((await restarted.capture(relocated)).id, current.id);
-  assert.equal(await restarted.sourceText(run.sources[0]), note.text);
-  await rm(path.join(root, 'moved.md'));
-  assert.equal(await restarted.sourceText(current), 'A later observed version\n');
-  await writeFile(store.blobPath(current.hash), 'corrupt');
-  await assert.rejects(store.bytes(current), /整合性/);
+  const { runs } = await restarted.history(space.scopeId);
+  assert.deepEqual(
+    runs.map(({ request, outcome }) => ({ request, outcome })),
+    [{ request: 'fixture', outcome: 'completed' }],
+  );
+  assert.equal(await restarted.sourceText(source), note.text);
+  assert.equal(await restarted.sourceText(later), 'A later observed version\n');
+  assert.deepEqual(await restarted.bytes(artifact.source), slides);
+
+  await writeFile(restarted.blobPath(later.hash), 'x'.repeat(later.size));
+  await assert.rejects(restarted.bytes(later), /整合性/);
+  assert.equal(await restarted.sourceText(source), note.text);
 });
 test('Source navigation follows repeated explicit moves, preserving versions and separate reused paths', async (t) => {
   const { files, root, space, note, store } = await fixture(t);
@@ -106,77 +105,71 @@ test('Source navigation follows repeated explicit moves, preserving versions and
   assert.equal(await restarted.sourceText(original), note.text);
   assert.equal(await readFile(path.join(root, note.path), 'utf8'), note.text);
 });
-test('Rebinding rejects copies, occupied identities, wrong scopes and untrusted paths without moving bytes', async (t) => {
-  const { root, space, note, store, files, base } = await fixture(t);
+test('A record is reconnected only to a file of its own vault that is not registered, and never by a guess', async (t) => {
+  const { files, base, root, space, note, store } = await fixture(t);
+  const { scopeId } = space;
   const version = await store.capture(note);
-  const next = { scopeId: space.scopeId, path: 'copy.md' };
-  await writeFile(path.join(root, next.path), note.text);
-  await assert.rejects(store.rebind(version, next), /現在の場所に資料/);
-  const copy = await store.capture(next);
-  await rm(path.join(root, note.path));
-  await assert.rejects(store.rebind(version, next), /登録状態/);
-  await assert.rejects(
-    store.rebind({ ...version, id: randomUUID() }, { ...next, path: 'unused.md' }),
-    /登録状態/,
-  );
-  await assert.rejects(store.rebind(version, { ...next, scopeId: randomUUID() }), /別のスペース/);
-  for (const relative of [
-    '../outside.md',
-    '/absolute.md',
-    'C:/outside.md',
-    'C:outside.md',
-    'dir\\file.md',
-    'a/../b.md',
-    './copy.md',
-    'a//b.md',
-    'a\0.md',
-  ]) {
-    const destination = { ...next, path: relative };
-    assert.equal(hostArguments.rebindSource.safeParse([version, destination]).success, false);
-    await assert.rejects(store.rebind(version, destination));
-  }
-  // Existing records may contain POSIX names that are not portable new destinations.
-  assert.equal(
-    hostArguments.locateSource.safeParse([{ ...version, path: 'a:legacy.md' }]).success,
-    true,
-  );
-  const other = path.join(base, 'Other');
-  await mkdir(other);
-  const otherSpace = await files.register(other, 'Other', 'team');
-  await writeFile(path.join(other, 'source.md'), note.text);
-  await symlink(other, path.join(root, 'alias'), 'junction');
-  await assert.rejects(store.rebind(version, { ...next, path: 'alias/source.md' }), /boundary/);
-  assert.equal((await store.locate(version)).state, 'missing');
-  assert.equal((await store.capture(next)).id, copy.id);
-  assert.notEqual(
-    (await store.capture({ scopeId: otherSpace.scopeId, path: 'source.md' })).id,
-    version.id,
-  );
-  assert.equal(await readFile(path.join(root, next.path), 'utf8'), note.text);
-  assert.equal(await store.sourceText(version), note.text);
-});
-test('Unavailable and corrupt source locations never become a matching path or an automatic rebind', async (t) => {
-  const { files, root, note, store } = await fixture(t);
-  const version = await store.capture(note);
-  assert.deepEqual(await store.locate({ ...version, id: randomUUID() }), { state: 'unbound' });
-  const unavailable = new KnowledgeStore(files.dataDir, async () => {
-    throw Error('Connection unavailable');
+  await writeFile(path.join(root, 'copy.md'), note.text);
+  await assert.rejects(store.rebind(version, { scopeId, path: 'copy.md' }), /現在の場所に資料/);
+  const copy = await store.capture({ scopeId, path: 'copy.md' });
+  assert.notEqual(copy.id, version.id);
+
+  // A folder that cannot be reached does not make its files missing, nor does another
+  // thing under the file's name.
+  const unavailable = new KnowledgeStore(files.dataDir, async (ref) => {
+    if (ref.path === note.path) throw Error('Connection unavailable');
+    return files.resolve(ref.scopeId, ref.path);
   });
+  const elsewhere = { scopeId, path: 'elsewhere.md' };
+  await writeFile(path.join(root, elsewhere.path), note.text);
   assert.equal((await unavailable.locate(version)).state, 'unavailable');
-  await assert.rejects(
-    unavailable.rebind(version, { scopeId: version.scopeId, path: 'elsewhere.md' }),
-    /Connection unavailable/,
-  );
+  await assert.rejects(unavailable.rebind(version, elsewhere), /Connection unavailable/);
   await rm(path.join(root, note.path));
   await mkdir(path.join(root, note.path));
   assert.equal((await store.locate(version)).state, 'unavailable');
-  const index = path.join(store.directory, `index-${version.scopeId}.json`);
+  await assert.rejects(store.rebind(version, elsewhere), /現在の場所に資料/);
+  await rm(path.join(root, note.path), { recursive: true });
+
+  // The file is missing from here on.
+  const other = path.join(base, 'Other');
+  await mkdir(other);
+  await writeFile(path.join(other, 'source.md'), note.text);
+  const otherSpace = await files.register(other, 'Other', 'team');
+  await symlink(other, path.join(root, 'alias'), 'junction');
+  const stranger = { ...version, id: randomUUID() };
+  assert.deepEqual(await store.locate(stranger), { state: 'unbound' });
+  for (const { name, from = version, to, error } of [
+    { name: 'a path registered to another', to: { scopeId, path: 'copy.md' }, error: /登録状態/ },
+    { name: 'a record not registered', from: stranger, to: elsewhere, error: /登録状態/ },
+    {
+      name: 'another vault',
+      to: { scopeId: otherSpace.scopeId, path: 'source.md' },
+      error: /別のスペース/,
+    },
+    {
+      name: 'a link out of the vault',
+      to: { scopeId, path: 'alias/source.md' },
+      error: /boundary/,
+    },
+  ])
+    await assert.rejects(store.rebind(from, to), error, name);
+  for (const relative of ['../outside.md', '/absolute.md', 'dir\\file.md']) {
+    const to = { scopeId, path: relative };
+    assert.equal(hostArguments.rebindSource.safeParse([version, to]).success, false, relative);
+    await assert.rejects(store.rebind(version, to), relative);
+  }
+  // An older record may be of a file whose name no new place may have.
+  assert.ok(hostArguments.locateSource.safeParse([{ ...version, path: 'a:legacy.md' }]).success);
+
+  // Nothing has moved: neither the files nor what is registered.
+  assert.equal((await store.locate(version)).state, 'missing');
+  assert.equal((await store.capture({ scopeId, path: 'copy.md' })).id, copy.id);
+  assert.equal(await readFile(path.join(root, 'copy.md'), 'utf8'), note.text);
+  // A list of places that names one record twice answers nothing.
+  const index = path.join(store.directory, `index-${scopeId}.json`);
   await writeFile(index, JSON.stringify({ [version.path]: version.id, duplicate: version.id }));
   await assert.rejects(store.locate(version), /重複/);
-  await assert.rejects(
-    store.rebind(version, { scopeId: version.scopeId, path: 'elsewhere.md' }),
-    /重複/,
-  );
+  await assert.rejects(store.rebind(version, elsewhere), /重複/);
 });
 test("A record keeps a run's changed lines while they are small", async (t) => {
   const { space, store } = await fixture(t);

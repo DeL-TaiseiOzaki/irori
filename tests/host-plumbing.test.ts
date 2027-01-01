@@ -133,7 +133,13 @@ test('Device metadata remains private and complete after concurrent writes and a
   }
 });
 
-test('A save retries a replacement Windows briefly refuses, and nothing else', async () => {
+test('A save retries a replacement Windows briefly refuses, and nothing else', async (t) => {
+  // Each wait is over at once; how long it would have been is kept.
+  const waits: number[] = [];
+  t.mock.method(globalThis, 'setTimeout', (go: () => void, ms: number) => {
+    waits.push(ms);
+    queueMicrotask(go);
+  });
   const refusing = (codes: string[]) => {
     const calls: string[] = [];
     return {
@@ -148,6 +154,7 @@ test('A save retries a replacement Windows briefly refuses, and nothing else', a
   const busy = refusing(['EPERM', 'EBUSY', 'EACCES']);
   await replaceFile('a.tmp', 'a.md', { platform: 'win32', rename: busy.rename });
   assert.equal(busy.calls.length, 4);
+  assert.deepEqual(waits.splice(0), [25, 50, 100]);
   // Elsewhere a refusal is real, and so is any other error on Windows.
   const posix = refusing(['EPERM']);
   await assert.rejects(replaceFile('a.tmp', 'a.md', { platform: 'linux', rename: posix.rename }), {
@@ -162,14 +169,14 @@ test('A save retries a replacement Windows briefly refuses, and nothing else', a
     },
   );
   assert.equal(missing.calls.length, 1);
+  assert.deepEqual(waits, []);
   // A file held open for good still fails, after about three seconds.
   const held = refusing(Array(20).fill('EBUSY'));
-  const started = Date.now();
   await assert.rejects(replaceFile('a.tmp', 'a.md', { platform: 'win32', rename: held.rename }), {
     code: 'EBUSY',
   });
   assert.equal(held.calls.length, 8);
-  assert.ok(Date.now() - started < 5000);
+  assert.deepEqual(waits, [25, 50, 100, 200, 400, 800, 1600]);
 });
 
 test('A checked replacement keeps the mode, refuses when its check fails and leaves no temporary file', async (t) => {
@@ -250,8 +257,8 @@ test('Folders on the way are made when asked, and a link or a moved folder is re
 });
 
 test(
-  'An executable is found on the PATH under either spelling of its key',
-  { skip: process.platform === 'win32' },
+  'A program is found on the PATH, whether the environment spells it PATH or, as Windows does, Path',
+  { skip: process.platform === 'win32' && 'the stand-in program is a POSIX script' },
   async (t) => {
     const base = await mkdtemp(path.join(tmpdir(), 'irori-path-'));
     t.after(() => rm(base, { recursive: true, force: true }));

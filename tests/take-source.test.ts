@@ -54,16 +54,12 @@ test('The next letter in the source view takes the place of what was selected, o
   }
 });
 
-test('The cursor in the source view stays at its words in a line written anew', () => {
+test('The cursor in the source view stays at its words, or on the empty line begun, never in the line beside it', () => {
   for (const [was, next, after] of [
+    // Its line is written anew.
     ['We should ask‸ Sato today.\n', 'Then we should ask Sato.\n', 'Then we should askx Sato.\n'],
     ['佐藤さんに‸聞く。\n', '明日、佐藤さんに予算を聞く。\n', '明日、佐藤さんにx予算を聞く。\n'],
-  ])
-    assert.equal(typed(take(source(was), next), 'x').sliceDoc(), after);
-});
-
-test('Words begun on an empty line of the source view are not written into the line beside it', () => {
-  for (const [was, next, after] of [
+    // The empty line it is on is gone, or filled.
     ['First.\n\n‸\n\n## Next\n', 'First.\n\n## Next\n', 'First.\nx\n## Next\n'],
     ['First.\n\n‸\n\nNext\n', 'First, more.\n\nNext\n', 'First, more.\nx\nNext\n'],
     ['# Plan\n\n‸\n\n\nLast\n', '# Plan\n\nmore\n\nLast\n', '# Plan\nx\nmore\n\nLast\n'],
@@ -95,7 +91,7 @@ test('Undo in the source view leaves whole words of a line that two wrote', () =
   }
 });
 
-test('A version that brings back what the person changed or cut is told from any other', () => {
+test('The undo history ends with a version that brings back what the person changed or cut, or once it is too long to compare', () => {
   const file = 'alpha one\n\nbeta two words\n\ngamma three\n';
   const start = EditorState.create({ doc: file, extensions: history() });
   const put = (state: EditorState, was: string, insert: string) => {
@@ -140,17 +136,14 @@ test('A version that brings back what the person changed or cut is told from any
     [doubled, doubled.sliceDoc().replace('one', 'one, ANSWER')],
   ] as const)
     assert.ok(!bringsBack(state, version), `${state.sliceDoc()} -> ${version}`);
-});
-
-test('A history in lines too long to read again and again ends with the next version', () => {
-  const line = 'word '.repeat(200_000);
-  let state = EditorState.create({ doc: line, extensions: history() });
+  // Lines too long to read again for each edit: nothing is back, and it ends all the same.
+  let long = EditorState.create({ doc: 'word '.repeat(100_000), extensions: history() });
   for (let edit = 0; edit < 10; edit++)
-    state = state.update({
+    long = long.update({
       changes: { from: edit * 1000, insert: 'mine ' },
       annotations: isolateHistory.of('full'),
     }).state;
-  assert.ok(bringsBack(state, `${state.sliceDoc()}\nANSWER`));
+  assert.ok(bringsBack(long, `${long.sliceDoc()}\nANSWER`), 'a history too long to compare');
 });
 
 test('An undo history ends each time it is asked to, whatever else in the editor holds one', () => {
@@ -162,6 +155,31 @@ test('An undo history ends each time it is asked to, whatever else in the editor
     assert.equal(undoDepth(state), 0);
   }
   assert.equal(undoDepth(typed(state, 'c')), 1);
+});
+
+test('A version of any text is taken into the source view exactly, whatever its line breaks and letters', () => {
+  const before = '# 計画\n\n一段落目。\n書いている文。\n最後。';
+  const after = '# 計画\n\n足した行。\n一段落目。\nいま書いている文、続き。\n最後。\n';
+  for (const [was, next] of [
+    [before, after],
+    [after, before],
+    ['', 'a\n'],
+    ['a\n', ''],
+    ['a\r\nb', 'a\r\nb\r\nc'],
+    ['a\r\nb\r\nc\r\n', 'a\r\nB\r\nc'],
+    ['😀い', 'い😀い'],
+    ['a 😀 b', 'a 😃 b'],
+    ['same', 'same'],
+    ['a b\nc d\n', 'a c\n\nc b d'],
+    ['\na', 'b'],
+  ]) {
+    // As the editor does: it holds a note's own line breaks apart from its lines.
+    const lineBreak = was.includes('\r\n') ? '\r\n' : '\n';
+    const extensions = EditorState.lineSeparator.of(lineBreak);
+    const state = EditorState.create({ doc: was, extensions });
+    const taken = take(state, next.split(lineBreak).join('\n'));
+    assert.equal(taken.sliceDoc(), next, JSON.stringify([was, next]));
+  }
 });
 
 test('With two writers no word is lost in the source view, and undo takes back only one’s own', () => {

@@ -15,9 +15,19 @@ const place = (over: Partial<TextMenuPlace>): TextMenuPlace => ({
 const labels = (entries: ReturnType<typeof textMenu>) =>
   entries.map((entry) => (entry === 'separator' ? '—' : entry.label));
 
-test('a right click on neither written nor selected text shows no menu', () => {
-  assert.deepEqual(textMenu(place({}), false), []);
-  assert.deepEqual(textMenu(place({ selectionText: '  ' }), true), []);
+test('outside a field, a right click offers Copy for selected words, on a Mac to look them up, and no menu for none', () => {
+  const offered = (selectionText: string, mac: boolean) =>
+    textMenu(place({ selectionText }), mac).map((entry) =>
+      entry === 'separator' ? '—' : [entry.label, entry.action?.do],
+    );
+  assert.deepEqual(offered('', false), []);
+  assert.deepEqual(offered('  ', true), [], 'blank words are none');
+  assert.deepEqual(offered('lantern', false), [['コピー', 'copy']]);
+  assert.deepEqual(offered('a lantern by the hearth in the old house', true), [
+    ['「a lantern by the hearth…」を調べる', 'lookUp'],
+    '—',
+    ['コピー', 'copy'],
+  ]);
 });
 
 test('text being written in offers the edit actions its state allows', () => {
@@ -93,11 +103,4 @@ test('a misspelled word offers suggestions and the dictionary before the edit ac
   } finally {
     setLanguage('ja');
   }
-});
-
-test('text selected outside a field offers Copy, and on a Mac to look it up', () => {
-  assert.deepEqual(labels(textMenu(place({ selectionText: 'lantern' }), false)), ['コピー']);
-  const mac = textMenu(place({ selectionText: 'a lantern by the hearth in the old house' }), true);
-  assert.deepEqual(labels(mac), ['「a lantern by the hearth…」を調べる', '—', 'コピー']);
-  assert.equal(mac[0] !== 'separator' && mac[0].action?.do, 'lookUp');
 });

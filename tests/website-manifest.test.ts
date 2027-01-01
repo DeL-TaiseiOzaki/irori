@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { manifestFor, sizeLabel, type PublishedAsset } from '../website/manifest';
+import { manifestFor, type PublishedAsset } from '../website/manifest';
 
 const base = 'https://github.com/DeL-TaiseiOzaki/irori/releases';
 const release = {
@@ -26,7 +26,7 @@ const published = [
   asset('SHA256SUMS.txt', 283),
 ];
 
-test('The generated manifest matches the one written by hand for 0.2.1', () => {
+test('The download page offers a preview’s own installers, with their links, sizes and SHA-256, and its notes', () => {
   assert.deepEqual(manifestFor(release, published), {
     version: '0.2.1',
     notes: `${base}/tag/v0.2.1-preview.1`,
@@ -43,34 +43,23 @@ test('The generated manifest matches the one written by hand for 0.2.1', () => {
       },
     },
   });
-  assert.equal(sizeLabel(1048576), '1.0 MiB');
 });
 
-test('An installer still uploading is not offered, and a release without one fails', () => {
-  const partial = published.map((item) =>
+test('Only what a published preview really holds, with a SHA-256 to check it by, is offered', () => {
+  const half = published.map((item) =>
     item.name.endsWith('.dmg') ? { ...item, state: 'starter' } : item,
   );
-  assert.equal(manifestFor(release, partial).downloads['macos-arm64'], null);
-  assert.throws(
-    () =>
-      manifestFor(
-        release,
-        published.filter((item) => !/\.(dmg|exe)$/.test(item.name)),
-      ),
-    /no uploaded installer/,
-  );
-});
-
-test('An installer whose digest GitHub does not list is refused', () => {
-  const unlisted = published.map((item) => ({ ...item, digest: null }));
-  assert.throws(() => manifestFor(release, unlisted), /no SHA-256/);
-});
-
-test('Only a published preview can be offered', () => {
-  assert.throws(() => manifestFor({ ...release, draft: true }, published), /not a published/);
-  assert.throws(() => manifestFor({ ...release, prerelease: false }, published), /not a published/);
-  assert.throws(
-    () => manifestFor({ ...release, tag_name: 'v0.2.1' }, published),
-    /not a preview tag/,
-  );
+  const { downloads } = manifestFor(release, half);
+  assert.equal(downloads['macos-arm64'], null, 'still uploading');
+  assert(downloads['windows-x64'], 'uploaded beside it');
+  const noInstaller = published.filter((item) => !/\.(dmg|exe)$/.test(item.name));
+  const noDigest = published.map((item) => ({ ...item, digest: null }));
+  for (const [changes, assets, message] of [
+    [{}, noInstaller, /no uploaded installer/],
+    [{}, noDigest, /no SHA-256/],
+    [{ draft: true }, published, /not a published/],
+    [{ prerelease: false }, published, /not a published/],
+    [{ tag_name: 'v0.2.1' }, published, /not a preview tag/],
+  ] as const)
+    assert.throws(() => manifestFor({ ...release, ...changes }, [...assets]), message);
 });

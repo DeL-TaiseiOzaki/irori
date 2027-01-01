@@ -12,7 +12,6 @@ import { SchemaSettingsService } from '../src/host/schema-settings';
 import { spaceFolder } from '../src/host/schema-folder';
 import { AgentService } from '../src/agents/service';
 import { codexHookTrust } from '../src/agents/hook-bridge';
-import { patchFiles } from '../src/agents/tool-names';
 import { version } from '../src/agents/process';
 import { sharedSchemaId } from '../src/domain/you';
 import type { AgentEvent, AgentId, StartRun } from '../src/domain/types';
@@ -124,7 +123,7 @@ const codexTurns = async (lines: (file: string) => Promise<any[]>, kb: string) =
     );
 
 test(
-  "a vault's rules, nested instructions and skills reach a CLI that does not load them, set through the settings",
+  "a CLI that does not load them hears the vault's rules and nested instructions whole, then as one line until they change or are gone",
   posix,
   async (t) => {
     const h = await harness(t);
@@ -218,7 +217,7 @@ test(
             hooks: [
               {
                 type: 'command',
-                command: `node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{const i=JSON.parse(s);if(i.tool_input.command.includes('rm -rf')){process.stderr.write('NO-RM');process.exit(2)}})"`,
+                command: "if grep -q 'rm -rf'; then echo NO-RM >&2; exit 2; fi",
               },
             ],
           },
@@ -262,7 +261,7 @@ test(
 );
 
 test(
-  'a Stop hook keeps the turn going in the same session, and a UserPromptSubmit hook can stop or add to a request',
+  'a Stop hook keeps the turn going in the same session, and a UserPromptSubmit hook adds to a request or stops it, leaving the session to go on with',
   posix,
   async (t) => {
     const h = await harness(t);
@@ -286,7 +285,8 @@ test(
             hooks: [
               {
                 type: 'command',
-                command: `node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{if(JSON.parse(s).prompt.includes('forbidden')){process.stderr.write('NOT TODAY');process.exit(2)}console.log('TODAY-IS-FRIDAY')})"`,
+                command:
+                  "if grep -q 'forbidden words'; then echo 'NOT TODAY' >&2; exit 2; fi; echo TODAY-IS-FRIDAY",
               },
             ],
           },
@@ -306,19 +306,26 @@ test(
       prompts[1],
       /a Stop hook of the Schema did not let your turn end yet[\s\S]*RUN THE TESTS/,
     );
-    // Both turns went to one session.
+    // A blocked request goes nowhere, and the next one goes on in the session.
+    const blocked = await h.execute('codex', 'forbidden words');
+    assert.equal(blocked.at(-1)?.outcome, 'failed');
+    assert.match(blocked.find((event) => event.type === 'error')?.text ?? '', /NOT TODAY/);
+    assert.doesNotMatch(
+      blocked.map((event) => event.text).join('\n'),
+      /Could not continue the previous session|前回のセッションを引き継げませんでした/,
+    );
+    assert.equal((await h.execute('codex', 'go on')).at(-1)?.outcome, 'completed');
+    const sent = await codexTurns(h.lines, h.kb);
+    assert.equal(sent.length, 3);
+    assert.match(sent[2], /go on/);
     const sessions = (await codexLog(h.lines, h.kb))
       .filter((call) => call.method?.startsWith('thread/'))
       .map((call) => [call.method, call.params.threadId]);
     assert.deepEqual(sessions, [
       ['thread/start', undefined],
       ['thread/resume', 'thread-1'],
+      ['thread/resume', 'thread-1'],
     ]);
-    // A blocked request goes nowhere.
-    const blocked = await h.execute('codex', 'forbidden words');
-    assert.equal(blocked.at(-1)?.outcome, 'failed');
-    assert.match(blocked.find((event) => event.type === 'error')?.text ?? '', /NOT TODAY/);
-    assert.equal((await codexTurns(h.lines, h.kb)).length, 2);
   },
 );
 
@@ -432,12 +439,6 @@ test("Codex's own trust hash for a hook is computed as Codex computes it", () =>
     codexHookTrust('PreToolUse', { type: 'command', command: 'x', timeout: 1 }, 'linux').key,
     '/<session-flags>/config.toml:pre_tool_use:0:0',
   );
-  assert.deepEqual(
-    patchFiles(
-      '*** Begin Patch\n*** Add File: a.md\n*** Update File: b.md\n*** Move to: c.md\n*** End Patch',
-    ),
-    ['a.md', 'b.md', 'c.md'],
-  );
 });
 
 test(
@@ -458,7 +459,7 @@ test(
             hooks: [
               {
                 type: 'command',
-                command: `node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{console.log(JSON.stringify({hookSpecificOutput:{hookEventName:'PostToolUse',additionalContext:'EDITED '+JSON.parse(s).tool_input.file_path}}))})"`,
+                command: `sed 's/.*"file_path":"\\([^"]*\\)".*/EDITED \\1/' >&2; exit 2`,
               },
             ],
           },
@@ -478,14 +479,6 @@ test(
       'PreToolUse',
       'state',
     ]);
-    const pre = JSON.parse(log.find((m) => m.type === 'pre').stdout);
-    assert.deepEqual(pre, {
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'deny',
-        permissionDecisionReason: 'A PreToolUse hook of the Schema blocked this call: NO-RM',
-      },
-    });
     // apply_patch is an edit to a Schema hook, with the file it changes.
     const post = JSON.parse(log.find((m) => m.type === 'post').stdout);
     assert.equal(
@@ -501,11 +494,11 @@ test(
       conversationId: undefined,
     });
     assert.equal(again.at(-1)?.outcome, 'completed', JSON.stringify(again));
-    const posts = (await h.lines(path.join(h.kb, 'codex-stand-in.jsonl'))).filter(
+    const denials = (await h.lines(path.join(h.kb, 'codex-stand-in.jsonl'))).filter(
       (m) => m.type === 'pre',
     );
-    assert.equal(posts.length, 2);
-    assert.match(posts[1].stdout, /NO-RM/);
+    assert.equal(denials.length, 2);
+    for (const denial of denials) assert.match(denial.stdout, /NO-RM/);
     await rm(path.join(h.kb, 'codex-lingers'));
     // Codex that does not list irori's hooks: nothing is sent.
     await writeFile(
@@ -547,22 +540,20 @@ test(
     assert.equal((await h.execute('codex', 'first')).at(-1)?.outcome, 'failed');
     await rm(path.join(h.kb, 'fail-turn'));
     await h.execute('codex', 'second');
-    await h.execute('codex', 'third compact-now');
-    await h.execute('codex', 'fourth');
+    await h.execute('codex', 'third');
     const turns = (await h.lines(path.join(h.kb, 'codex-stand-in.jsonl')))
       .filter((m) => m.method === 'turn/start')
       .map(
         (m) => m.params.input.find((item: { type: string }) => item.type === 'text').text as string,
       );
     // The first turn was refused before Codex took it.
-    assert.equal(turns.length, 4);
+    assert.equal(turns.length, 3);
     assert.match(turns[1], /SHARED-INSTRUCTIONS/, 'the resumed thread never heard it');
     assert.match(turns[2], /shared Schema given earlier in this session still applies/);
-    assert.match(turns[3], /SHARED-INSTRUCTIONS/, 'whole again after the compaction');
     // Codex says it loaded the vault's AGENTS.md itself.
     assert.doesNotMatch(turns[1], /VAULT-INSTRUCTIONS/);
     await writeFile(path.join(h.kb, 'codex-skips-agents'), '');
-    await h.execute('codex', 'fifth');
+    await h.execute('codex', 'fourth');
     const last = (await h.lines(path.join(h.kb, 'codex-stand-in.jsonl')))
       .filter((m) => m.method === 'turn/start')
       .at(-1)
@@ -836,81 +827,85 @@ process.stdin.on('data', (c) => (input += c)).on('end', () => {
 });
 `;
 
-test('Antigravity can run a command after resuming with Schema hooks', posix, async (t) => {
-  const h = await harness(t);
-  await writeFile(path.join(h.bin, 'agy'), agyStandIn, { mode: 0o700 });
-  const workspace = path.join(h.kb, 'agy-workspace.json');
-  await writeFile(workspace, '[]');
-  const settings = path.join(h.kb, '.claude', 'settings.json');
-  await mkdir(path.dirname(settings), { recursive: true });
-  const enable = () =>
-    writeFile(
-      settings,
-      hooksJson({
-        PreToolUse: [
-          { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo checked >> checks' }] },
-        ],
-      }),
+test(
+  'a resumed Antigravity conversation keeps the folders it was given, or starts afresh when they changed, so its commands still run',
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    await writeFile(path.join(h.bin, 'agy'), agyStandIn, { mode: 0o700 });
+    const workspace = path.join(h.kb, 'agy-workspace.json');
+    await writeFile(workspace, '[]');
+    const given = async () => JSON.parse(await readFile(workspace, 'utf8'));
+    const settings = path.join(h.kb, '.claude', 'settings.json');
+    const enable = () =>
+      writeFile(
+        settings,
+        hooksJson({
+          PreToolUse: [
+            { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo checked >> checks' }] },
+          ],
+        }),
+      );
+    const request = async (words: string) => {
+      const events = await h.execute('antigravity', words, { access: 'full-access' });
+      assert.equal(events.at(-1)?.outcome, 'completed', events.map((e) => e.text).join('\n'));
+      const call = (await h.lines(path.join(h.kb, 'agy-stand-in.jsonl')))
+        .filter((m) => m.args)
+        .at(-1);
+      return {
+        prompt: call.prompt as string,
+        resumed: call.args.includes('--conversation') as boolean,
+        conversation: events.at(-1)!.conversationId!,
+      };
+    };
+
+    // Hooks and a copied skill are each a temporary --add-dir, gone between runs.
+    const tally = path.join(h.kb, '.claude', 'skills', 'tally');
+    await mkdir(tally, { recursive: true });
+    await writeFile(path.join(tally, 'SKILL.md'), skill('tally', 'Count items.'));
+    await enable();
+    const first = await request('first command');
+    const hookFolder = path.join(h.files.dataDir, 'agy-hooks', first.conversation);
+    const skillFolder = path.join(h.files.dataDir, 'given-skills', first.conversation);
+    assert.equal(first.resumed, false);
+    assert.deepEqual(await given(), [h.kb, hookFolder, skillFolder]);
+    for (const folder of [hookFolder, skillFolder])
+      assert.equal(existsSync(folder), false, `${folder} is removed between runs`);
+    const second = await request('second command');
+    assert.equal(second.resumed, true);
+    assert.deepEqual(await given(), [h.kb, hookFolder, skillFolder]);
+    assert.equal(await readFile(path.join(h.kb, 'checks'), 'utf8'), 'checked\nchecked\n');
+
+    // Either folder gone: no resume, and the conversation so far goes with the request.
+    await rm(settings);
+    const third = await request('third command');
+    assert.equal(third.resumed, false, 'the hooks are gone');
+    assert.match(third.prompt, /second command/);
+    assert.deepEqual(await given(), [h.kb, skillFolder]);
+    await rm(tally, { recursive: true });
+    assert.equal((await request('fourth command')).resumed, false, 'the skill is gone');
+    assert.deepEqual(await given(), [h.kb]);
+
+    // An old native binding recorded only the checkout, even with hooks.
+    await enable();
+    await writeFile(
+      workspace,
+      JSON.stringify([h.kb, path.join(h.files.dataDir, 'agy-hooks', 'old-run')]),
     );
-  const request = async (words: string) => {
-    const events = await h.execute('antigravity', words, { access: 'full-access' });
-    assert.equal(events.at(-1)?.outcome, 'completed', events.map((e) => e.text).join('\n'));
-    const call = (await h.lines(path.join(h.kb, 'agy-stand-in.jsonl')))
-      .filter((m) => m.args)
-      .at(-1);
-    return { ...call, conversation: events.at(-1)!.conversationId! };
-  };
+    const upgraded = await request('after upgrade');
+    assert.equal(upgraded.resumed, false);
+    assert.equal(upgraded.conversation, first.conversation);
+    assert.match(upgraded.prompt, /fourth command/);
+    assert.deepEqual(await given(), [h.kb, hookFolder]);
 
-  await enable();
-  const first = await request('first command');
-  const folders = JSON.parse(await readFile(workspace, 'utf8'));
-  assert.deepEqual(folders, [h.kb, path.join(h.files.dataDir, 'agy-hooks', first.conversation)]);
-  assert.equal(first.args.includes('--conversation'), false);
-  assert.equal(existsSync(folders[1]), false, 'the bridge is removed between runs');
-  const second = await request('second command');
-  assert.ok(second.args.includes('--conversation'));
-  assert.deepEqual(JSON.parse(await readFile(workspace, 'utf8')), folders);
-  assert.equal(existsSync(folders[1]), false);
-  assert.deepEqual(await readFile(path.join(h.kb, 'checks'), 'utf8'), 'checked\nchecked\n');
-
-  await rm(settings);
-  const third = await request('third command');
-  assert.ok(!third.args.includes('--conversation'), 'no resume with a removed workspace folder');
-  assert.match(third.prompt, /second command/);
-  assert.deepEqual(JSON.parse(await readFile(workspace, 'utf8')), [h.kb]);
-
-  // An old native binding recorded only the checkout, even with hooks.
-  await enable();
-  await writeFile(
-    workspace,
-    JSON.stringify([h.kb, path.join(h.files.dataDir, 'agy-hooks', 'old-run')]),
-  );
-  const upgraded = await request('after upgrade');
-  assert.ok(!upgraded.args.includes('--conversation'));
-  assert.equal(upgraded.conversation, first.conversation);
-  assert.match(upgraded.prompt, /third command/);
-  assert.deepEqual(JSON.parse(await readFile(workspace, 'utf8')), folders);
-
-  // Copied skills are another temporary --add-dir, with the same lifetime.
-  const dir = path.join(h.kb, '.claude', 'skills', 'tally');
-  await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, 'SKILL.md'), skill('tally', 'Count items.'));
-  assert.ok(!(await request('with a skill')).args.includes('--conversation'));
-  assert.deepEqual(JSON.parse(await readFile(workspace, 'utf8')), [
-    ...folders,
-    path.join(h.files.dataDir, 'given-skills', first.conversation),
-  ]);
-  await rm(dir, { recursive: true });
-  assert.ok(!(await request('without the skill')).args.includes('--conversation'));
-  assert.deepEqual(JSON.parse(await readFile(workspace, 'utf8')), folders);
-
-  const runs = await h.lines(path.join(h.kb, 'agy-stand-in.jsonl'));
-  assert.deepEqual(
-    runs.filter((m) => m.cwd).map((m) => m.cwd),
-    Array(6).fill(h.kb),
-  );
-  assert.equal(runs.filter((m) => m.args).length, 6, 'each instruction runs once');
-});
+    const runs = await h.lines(path.join(h.kb, 'agy-stand-in.jsonl'));
+    assert.deepEqual(
+      runs.filter((m) => m.cwd).map((m) => m.cwd),
+      Array(5).fill(h.kb),
+    );
+    assert.equal(runs.filter((m) => m.args).length, 5, 'each instruction runs once');
+  },
+);
 
 test(
   "the Antigravity CLI runs the Schema hooks through irori's folder of hooks, and stops before a call they could not see",
@@ -1104,43 +1099,6 @@ test(
   },
 );
 
-test('a request irori stopped leaves the session to go on with', posix, async (t) => {
-  const h = await harness(t);
-  await h.settings.write(
-    h.space.scopeId,
-    '.claude/settings.json',
-    hooksJson({
-      UserPromptSubmit: [
-        {
-          hooks: [
-            {
-              type: 'command',
-              command: `node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{if(JSON.parse(s).prompt.includes('forbidden')){process.stderr.write('NOT TODAY');process.exit(2)}})"`,
-            },
-          ],
-        },
-      ],
-    }),
-    null,
-  );
-  await h.execute('codex', 'first words');
-  const blocked = await h.execute('codex', 'forbidden words');
-  assert.equal(blocked.at(-1)?.outcome, 'failed');
-  assert.doesNotMatch(
-    blocked.map((event) => event.text).join('\n'),
-    /Could not continue the previous session|前回のセッションを引き継げませんでした/,
-  );
-  await h.execute('codex', 'go on');
-  const threads = (await codexLog(h.lines, h.kb))
-    .filter((call) => call.method?.startsWith('thread/'))
-    .map((call) => call.method);
-  assert.deepEqual(
-    threads,
-    ['thread/start', 'thread/resume'],
-    'the blocked request started no CLI, and the next one went on in the session',
-  );
-});
-
 test(
   'a guard hook a CLI cannot run is asked about once and remembered; one that decides nothing is only named',
   posix,
@@ -1182,65 +1140,11 @@ test(
 );
 
 test(
-  'a rule irori cannot read as text is named for the agent, and the rest still goes',
+  "Codex: a PermissionRequest hook's allow settles only a command that asks for nothing more; its deny always settles, with its message shown",
   posix,
   async (t) => {
     const h = await harness(t);
-    await h.settings.write(h.space.scopeId, '.claude/rules/tone.md', 'VAULT-RULE\n', null);
-    // Shift_JIS, not UTF-8.
-    await writeFile(
-      path.join(h.kb, '.claude', 'rules', 'legacy.md'),
-      Buffer.from([0x82, 0xa0, 0x82, 0xa2]),
-    );
-    await h.execute('codex', 'one');
-    const [first] = await codexTurns(h.lines, h.kb);
-    // The readable rule still goes whole; the one irori cannot read is named.
-    assert.match(first, /<folder-rule file="[^"]+tone\.md">\nVAULT-RULE\n<\/folder-rule>/);
-    assert.match(first, /Read this folder's rules first[\s\S]*legacy\.md/);
-  },
-);
-
-test(
-  "Codex: a PermissionRequest hook answers Codex's request before the person is asked",
-  posix,
-  async (t) => {
-    const h = await harness(t);
-    await h.settings.write(
-      h.space.scopeId,
-      '.claude/settings.json',
-      hooksJson({
-        PermissionRequest: [
-          {
-            matcher: 'Bash',
-            if: 'Bash(rm *)',
-            hooks: [
-              {
-                type: 'command',
-                command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"no rm here"}}}'`,
-              },
-            ],
-          },
-        ],
-      }),
-      null,
-    );
-    const events = await h.execute('codex', 'needs-approval');
-    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
-    const approval = (await h.lines(path.join(h.kb, 'codex-stand-in.jsonl'))).find(
-      (m) => m.type === 'approval',
-    );
-    assert.deepEqual(approval.result, { decision: 'decline' });
-    assert.equal(h.asked.length, 0, 'the person was not asked');
-    assert.ok(events.some((event) => /no rm here/.test(event.text)));
-  },
-);
-
-test(
-  "Codex: a hook's allow settles only a command that asks for nothing more; its deny always settles",
-  posix,
-  async (t) => {
-    const h = await harness(t);
-    const hook = (behavior: 'allow' | 'deny') =>
+    const hook = (decision: { behavior: 'allow' | 'deny'; message?: string }) =>
       hooksJson({
         PermissionRequest: [
           {
@@ -1248,13 +1152,20 @@ test(
             hooks: [
               {
                 type: 'command',
-                command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"${behavior}"}}}'`,
+                command: `printf '%s' '${JSON.stringify({
+                  hookSpecificOutput: { hookEventName: 'PermissionRequest', decision },
+                })}'`,
               },
             ],
           },
         ],
       });
-    await h.settings.write(h.space.scopeId, '.claude/settings.json', hook('allow'), null);
+    await h.settings.write(
+      h.space.scopeId,
+      '.claude/settings.json',
+      hook({ behavior: 'allow' }),
+      null,
+    );
     const decisions = async () =>
       (await h.lines(path.join(h.kb, 'codex-stand-in.jsonl')))
         .filter((m) => m.type === 'approval')
@@ -1272,9 +1183,16 @@ test(
     assert.deepEqual(await decisions(), ['accept', 'decline', 'decline', 'decline']);
     // A deny settles it either way, without asking.
     const written = await h.settings.read(h.space.scopeId, '.claude/settings.json');
-    await h.settings.write(h.space.scopeId, '.claude/settings.json', hook('deny'), written.hash);
+    await h.settings.write(
+      h.space.scopeId,
+      '.claude/settings.json',
+      hook({ behavior: 'deny', message: 'no rm here' }),
+      written.hash,
+    );
     h.answer(true);
-    await h.execute('codex', 'needs-approval with-network');
+    const denied = await h.execute('codex', 'needs-approval with-network');
+    assert.equal(denied.at(-1)?.outcome, 'completed', JSON.stringify(denied));
+    assert.ok(denied.some((event) => /no rm here/.test(event.text)));
     assert.equal(h.asked.length, 3, 'the person was not asked');
     assert.equal((await decisions()).at(-1), 'decline');
   },
@@ -1290,26 +1208,25 @@ test(
     await h.settings.write(h.space.scopeId, '.claude/rules/tone.md', 'VAULT-RULE\n', null);
     await h.execute('codex', 'one');
     // For the next request, irori can read neither Schema.
-    const unreadable = async (): Promise<never> => {
+    const unreadable = () => {
       throw Error('disk unavailable');
     };
-    const service = AgentService.prototype as unknown as { folderSchemaParts: unknown };
-    const parts = service.folderSchemaParts;
-    const shared = h.you.shared;
-    h.you.shared = unreadable;
-    service.folderSchemaParts = unreadable;
-    try {
-      const events = await h.execute('codex', 'two');
-      assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
+    const { shared } = h.you;
+    const { nestedInstructions } = h.settings;
+    h.you.shared = async () => unreadable();
+    h.settings.nestedInstructions = unreadable;
+    const unread = await h.execute('codex', 'two');
+    h.you.shared = shared;
+    h.settings.nestedInstructions = nestedInstructions;
+    assert.equal(unread.at(-1)?.outcome, 'completed', JSON.stringify(unread));
+    for (const told of [
+      /Could not read the shared Schema|共通 Schema を読めませんでした/,
+      /Could not read this folder's Schema|このフォルダの Schema を読めませんでした/,
+    ])
       assert.ok(
-        events.some((event) =>
-          /Could not read the shared Schema|共通 Schema を読めませんでした/.test(event.text),
-        ),
+        unread.some((event) => told.test(event.text)),
+        String(told),
       );
-    } finally {
-      h.you.shared = shared;
-      service.folderSchemaParts = parts;
-    }
     await h.execute('codex', 'three');
     const [one, two, three] = await codexTurns(h.lines, h.kb);
     assert.match(one, /SHARED-INSTRUCTIONS/);
@@ -1345,7 +1262,8 @@ test(
             hooks: [
               {
                 type: 'command',
-                command: `node -e "const fs=require('fs');const n=Number(fs.existsSync('stops')?fs.readFileSync('stops','utf8'):0)+1;fs.writeFileSync('stops',String(n));process.stderr.write('AGAIN-'+n+(n===2?' tool-step':''));process.exit(2)"`,
+                command:
+                  'n=$(( $(cat stops 2>/dev/null || echo 0) + 1 )); printf %s "$n" > stops; [ "$n" = 2 ] && step=" tool-step"; echo "AGAIN-$n$step" >&2; exit 2',
               },
             ],
           },

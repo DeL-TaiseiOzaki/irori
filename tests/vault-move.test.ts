@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto';
 import { FileService } from '../src/host/files';
 import { addNoteComment, moveFolderComments, readNoteComments } from '../src/host/comments';
 import { brokenLinks, carriedImage, movedWith } from '../src/domain/vault-move';
-import { hostArguments } from '../src/domain/host-requests';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori vault move '));
@@ -101,7 +100,7 @@ test('A note moves into another vault with its managed images, comments and draf
   );
 });
 
-test('A folder moves whole; the knowledge folder and the same vault are refused', async (t) => {
+test('A folder moves whole; the knowledge folder, a move within one vault and a file outside Knowledge are refused', async (t) => {
   const { files, a, b } = await fixture(t);
   await a.write('Knowledge_Base/project/one.md', '[two](two.md)');
   await a.write('Knowledge_Base/project/data/table.csv', 'a,b');
@@ -130,11 +129,4 @@ test('A folder moves whole; the knowledge folder and the same vault are refused'
   await assert.rejects(
     files.moveAcross(a.id, '.irori/notes.json', b.id, 'Knowledge_Base', noTrash),
   );
-});
-
-test('The host takes cross-vault moves only with vault ids and paths', () => {
-  const id = '6d1a3c84-9f0e-4c8b-9a51-2f3e4d5c6b7a';
-  assert.ok(hostArguments.moveToVault.safeParse([id, 'K/a.md', id, 'K']).success);
-  assert.ok(!hostArguments.moveToVault.safeParse([id, 'K/a.md', 'not a vault', 'K']).success);
-  assert.ok(!hostArguments.vaultMoveLinks.safeParse([id, '']).success);
 });

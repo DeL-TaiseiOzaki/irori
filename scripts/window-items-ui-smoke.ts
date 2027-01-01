@@ -1,13 +1,14 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
-import { agentIds } from '../src/domain/types';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { runSettings } from '../tests/fixtures/run-settings';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // A new device's window shows the work and, in one menu under the instruction box, how the
 // conversation runs (ADR 059). Column addition, the branch and the version join it
@@ -24,6 +25,9 @@ const git = (...args: string[]) =>
     cwd: kb,
     env: {
       ...process.env,
+      // The person's own Git settings, such as signing, stay out of it.
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_CONFIG_NOSYSTEM: '1',
       GIT_AUTHOR_NAME: 'irori',
       GIT_AUTHOR_EMAIL: 'irori@example.invalid',
       GIT_COMMITTER_NAME: 'irori',
@@ -51,25 +55,27 @@ const record = () =>
 const env = { ...process.env, HOME: home, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
-  args: [...(process.getuid?.() === 0 ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), '.'],
+  args: [
+    ...(process.getuid?.() === 0 ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
+    ...holdingRequests,
+    '.',
+  ],
   env,
 });
+const requests = windowRequests(() => app);
 const errors: string[] = [];
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /画面のKB/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
 
-  // An idle window has no agent or terminal shortcut at its foot.
+  // An idle window has no shortcut at its foot, and neither the branch nor the version.
   const bar = page.locator('.status-bar');
-  const terminalButton = page.getByRole('button', { name: '画面のKB のターミナル', exact: true });
   await expect(bar).toContainText('画面のKB');
   await expect(bar.getByRole('button')).toHaveCount(0);
   await expect(bar).not.toContainText('trunk');
   await expect(bar.locator('.status-version')).toHaveCount(0);
-  await expect(terminalButton).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('button', { name: /ターミナル/ })).toHaveCount(1);
 
   // The review button on the vault home reveals Changes even with Files folded.
   const tree = page.getByRole('button', { name: 'ツリー', exact: true });
@@ -114,8 +120,6 @@ try {
   await expect(part('アクセス')).toBeVisible();
   await expect(run.choice('フルアクセス')).toHaveAttribute('aria-checked', 'false');
   await run.close();
-  // The CLI's version left the conversation for the settings.
-  await expect(column.getByRole('button', { name: '会話と接続', exact: true })).toHaveCount(0);
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/irori-window-default.png' });
 
@@ -132,27 +136,22 @@ try {
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
   };
-  for (const [part, target] of [
-    ['ノートの表示', 'ノート'],
-    ['vault agent', 'vault agent の新しい会話'],
-  ]) {
-    await settings.click();
-    await nav.getByRole('button', { name: part, exact: true }).click();
-    const vaultSettings = sheet.getByRole('button', { name: '画面のKB の設定を開く' });
-    await vaultSettings.click();
-    const section = page.getByRole('region', { name: target, exact: true });
-    await expect(section).toBeFocused();
-    await expect(page.getByRole('heading', { name: 'vault の設定', exact: true })).toBeInViewport();
-    await expect(
-      page.getByRole('dialog', { name: 'vault の設定' }).getByRole('button', { name: '閉じる' }),
-    ).toBeInViewport();
-    await expect(section.getByRole('heading', { name: target, exact: true })).toBeInViewport();
-    await page.keyboard.press('Escape');
-    await expect(section).toHaveCount(0);
-    // The vault's settings opened over these, which are back where they were.
-    await expect(vaultSettings).toBeFocused();
-    await close();
-  }
+  await settings.click();
+  await nav.getByRole('button', { name: 'ノートの表示', exact: true }).click();
+  const vaultSettings = sheet.getByRole('button', { name: '画面のKB の設定を開く' });
+  await vaultSettings.click();
+  const section = page.getByRole('region', { name: 'ノート', exact: true });
+  await expect(section).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'vault の設定', exact: true })).toBeInViewport();
+  await expect(
+    page.getByRole('dialog', { name: 'vault の設定' }).getByRole('button', { name: '閉じる' }),
+  ).toBeInViewport();
+  await expect(section.getByRole('heading', { name: 'ノート', exact: true })).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(section).toHaveCount(0);
+  // The vault's settings opened over these, which are back where they were.
+  await expect(vaultSettings).toBeFocused();
+  await close();
   await openItems();
   const query = sheet.getByRole('searchbox', { name: '設定を検索' });
   const find = async (section: string, labels: string[]) => {
@@ -178,6 +177,10 @@ try {
   await find('ターミナル', ['既定のローカルシェル', 'Default local shell']);
   await find('レイアウト', ['パネル幅', 'Reset layout']);
   await find('アカウント', ['Git の作成者', '環境を復元', 'Restore environment']);
+  // The agent's Schema is separate from a vault's work folder (ADR 097).
+  await find('irori agent', ['irori agent の Schema フォルダ', 'irori agent Schema folder']);
+  await query.fill('作業フォルダ');
+  await expect(nav.getByRole('button', { name: 'irori agent', exact: true })).toHaveCount(0);
   await find('共通', [
     '新しい会話のアクセス',
     'Antigravity',
@@ -223,16 +226,24 @@ try {
   await expect(bar).not.toContainText('trunk');
   await expect.poll(record).toEqual({ branch: false });
   await page.screenshot({ path: 'test-results/irori-window-items.png' });
+  // One that could not be saved is said in the window behind the settings.
+  await requests.refuseNext('saveDeviceSettings', 'Error: Fixture disk is full');
+  await item('ブランチ').click();
+  const unsaved = page.locator('.error[role="alert"]').filter({ hasText: 'Fixture disk is full' });
+  await expect(unsaved).toBeVisible();
 
   // Everything at once, for a person who wants the whole window back.
   await sheet.getByRole('button', { name: 'すべて出す', exact: true }).click();
   await expect(entry).toContainText('8 / 8');
   await expect(sheet.getByRole('button', { name: 'すべて出す', exact: true })).toBeDisabled();
   await close();
+  await unsaved.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(run.button).toBeVisible();
   await expect(addColumn).toBeVisible();
   await expect(bar).toContainText('trunk');
   await expect(bar.locator('.status-version')).toHaveText(/^\d+\.\d+\.\d+/);
+  // The terminal's button is the lane header's alone, also with everything on show.
+  const terminalButton = page.getByRole('button', { name: '画面のKB のターミナル', exact: true });
   await expect(terminalButton).toBeVisible();
   await expect(page.getByRole('button', { name: /ターミナル/ })).toHaveCount(1);
   await expect.poll(async () => Object.keys(await record())).toHaveLength(8);
@@ -271,14 +282,6 @@ try {
   await settings.click();
   await nav.getByRole('button', { name: '共通' }).click();
   await sheet.getByRole('radio', { name: 'フルアクセス', exact: true }).check();
-  // Each CLI is listed here with its version, or as not found on this device. One that is
-  // found says whether an account is signed in.
-  await expect(sheet.getByRole('heading', { name: 'この端末の CLI', exact: true })).toBeVisible();
-  for (const name of ['Codex', 'Claude Code', 'Antigravity CLI'])
-    await expect(sheet.getByText(name, { exact: true })).toBeVisible();
-  await expect(sheet.getByText(/^(使えます|未ログイン|未検出|起動できません)$/)).toHaveCount(
-    agentIds.length,
-  );
   await close();
   await run.access('full-access');
   await expect(run.button).toContainText('フルアクセス');
@@ -287,21 +290,11 @@ try {
   await close();
   await expect(run.button).toHaveCount(0);
 
-  // Opening with the shortcut updates the lane header without adding a second toggle.
-  await page.keyboard.press('Control+Backquote');
-  const panel = page.getByRole('region', { name: '画面のKB のターミナル' });
-  await expect(panel.locator('.terminal-state')).toHaveText('実行中');
-  await expect(terminalButton).toHaveAttribute('aria-pressed', 'true');
-  await expect(bar.getByRole('button')).toHaveCount(0);
-  await terminalButton.click();
-  await expect(panel).toHaveCount(0);
-  await expect(terminalButton).toHaveAttribute('aria-pressed', 'false');
-
   expect(errors).toEqual([]);
   console.log(
-    "Window items UI passed: default window with the conversation's menu, each item from the settings, all at once and back, full access kept in view, a single lane terminal toggle, the irori agent in full access alone. No model inference.",
+    "Window items UI passed: default window with the conversation's menu, each item from the settings, all at once and back, full access kept in view, the irori agent in full access alone. No model inference.",
   );
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

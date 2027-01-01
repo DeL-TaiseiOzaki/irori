@@ -95,26 +95,15 @@ test('a new vault is a repository on main whose first commit holds only what iro
     '.irori/scope.json',
   ]);
   assert.match(git(root, 'log', '-1', '--format=%s'), /新しい vault/);
+  assert.equal(
+    git(root, 'log', '-1', '--format=%an <%ae>'),
+    'Git fixture <fixture@example.invalid>',
+  );
   assert.equal(await readFile(path.join(root, '.gitignore'), 'utf8'), '/contents/\n');
   const status = await f.service.status(space.scopeId);
   assert.equal(status.available, true);
   assert.equal(status.remote, undefined);
   assert.deepEqual(status.changes, []);
-
-  // An existing folder is never reused, and nothing is made inside a registered vault.
-  await assert.rejects(
-    f.service.create({ parent: f.base, folder: 'New KB' }),
-    /already exists|同じ名前のフォルダ/,
-  );
-  await assert.rejects(
-    f.service.create({ parent: root, folder: 'nested' }),
-    /inside a registered space|登録済みスペースの内側/,
-  );
-  await assert.rejects(
-    f.service.create({ parent: f.base, folder: '../escape' }),
-    /name|フォルダ名/,
-  );
-  await assert.rejects(f.service.create({ parent: f.base, folder: '.hidden' }), /name|フォルダ名/);
 });
 
 test('the form for a clone or a new vault can tell which of its fields the host refused', async (t) => {
@@ -124,21 +113,22 @@ test('the form for a clone or a new vault can tell which of its fields the host 
     assert.rejects(work, (error: Error) => refusedField(error.message) === field);
   await refuses(f.service.create({ parent: f.base, folder: 'New KB' }), 'name');
   await refuses(f.service.create({ parent: f.base, folder: '../escape' }), 'name');
+  await refuses(f.service.create({ parent: f.base, folder: '.hidden' }), 'name');
   await refuses(f.service.create({ parent: root, folder: 'nested' }), 'parent');
   await refuses(
     f.service.create({ parent: path.join(root, '.gitignore'), folder: 'beside' }),
     'parent',
   );
+  const url = 'https://github.com/octo/kb.git';
   // A folder of cloud materials, reached from a vault's contents.
   const drive = path.join(f.base, 'Drive');
   await mkdir(drive);
   await mkdir(path.join(root, 'contents'));
   await symlink(drive, path.join(root, 'contents', 'Drive'));
   await refuses(f.service.create({ parent: drive, folder: 'inside' }), 'parent');
-  await refuses(
-    f.service.clone({ url: 'https://github.com/octo/kb.git', parent: drive, name: 'inside' }),
-    'parent',
-  );
+  await refuses(f.service.clone({ url, parent: drive, name: 'inside' }), 'parent');
+  await refuses(f.service.clone({ url, parent: f.base, name: 'New KB' }), 'name');
+  await refuses(f.service.clone({ url, parent: root, name: 'nested' }), 'parent');
   await refuses(
     f.service.clone({ url: 'https://example.invalid/octo/kb.git', parent: f.base, name: 'kb' }),
     'url',
@@ -150,6 +140,7 @@ test('the form for a clone or a new vault can tell which of its fields the host 
   );
   const locked = path.join(f.base, 'Locked');
   await mkdir(locked, { mode: 0o500 });
+  // Root writes anywhere, and Windows has no such mode: only a Unix user's run checks this one.
   if (process.getuid?.() !== 0 && process.platform !== 'win32')
     await assert.rejects(f.service.create({ parent: locked, folder: 'inside' }), (error: Error) => {
       assert.equal(refusedField(error.message), 'parent');

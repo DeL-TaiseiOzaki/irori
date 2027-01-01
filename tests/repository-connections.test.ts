@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { lstat, mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, readlink, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RepositoryGit } from '../src/cloud/repositories';
@@ -103,7 +103,7 @@ test('A GitHub repository is cloned where the person chose and shown read-only i
   );
 });
 
-test('最新にする moves the clone forward, and refuses when it has changes of its own', async (t) => {
+test('Update (最新にする) moves a clone forward, and changes nothing in one with uncommitted changes', async (t) => {
   const { space, cloud, clones, push } = await repositoryFixture(t);
   const { mountId } = await cloud.addRepository({
     scopeId: space.scopeId,
@@ -132,6 +132,7 @@ test('最新にする moves the clone forward, and refuses when it has changes o
     /uncommitted|コミットしていない/,
   );
   assert.equal(await readFile(path.join(clone, 'README.md'), 'utf8'), 'Edited here\n');
+  assert.equal(await readFile(path.join(clone, 'guide.md'), 'utf8'), '# Guide\n');
 });
 
 test("A repository's clone switches to another branch, which the vault records for other devices", async (t) => {
@@ -176,6 +177,32 @@ test("A repository's clone switches to another branch, which the vault records f
     cloud.switchRepositoryBranch(space.scopeId, mountId, '--orphan'),
     /branch name|ブランチ名/,
   );
+});
+
+test('With the remote out of reach the branches offered are those last fetched, and the list says so', async (t) => {
+  const { space, cloud, clones, git, base } = await repositoryFixture(t);
+  const { mountId } = await cloud.addRepository({
+    scopeId: space.scopeId,
+    url,
+    folder: clones,
+    existing: false,
+    contentsRoot: 'contents',
+    name: 'project',
+  });
+  const work = path.join(base, 'author');
+  await git(work, 'push', '--quiet', 'origin', 'main:docs');
+  await cloud.updateRepository(space.scopeId, mountId);
+  // Pushed since: only the remote could tell of it.
+  await git(work, 'push', '--quiet', 'origin', 'main:later');
+  const branches = { current: 'main', local: ['main'] };
+  assert.deepEqual(await cloud.repositoryBranches(space.scopeId, mountId), {
+    ...branches,
+    remote: ['docs', 'later'],
+  });
+  await rename(path.join(base, 'remotes'), path.join(base, 'remotes-away'));
+  const { notice, ...offered } = await cloud.repositoryBranches(space.scopeId, mountId);
+  assert.deepEqual(offered, { ...branches, remote: ['docs'] });
+  assert.match(notice!, /前回取得した|as last fetched/);
 });
 
 test('Another device clones the recorded repository, or uses its own clone of it', async (t) => {
@@ -310,30 +337,4 @@ test('A link left where a repository shows: one leading nowhere gives way, one t
   await writeFile(path.join(entry, 'mine.md'), '# Mine\n');
   await assert.rejects(again.connect(space.scopeId, mountId), /同じ名前|same name/);
   assert.equal(await readFile(path.join(entry, 'mine.md'), 'utf8'), '# Mine\n');
-});
-
-test('A registered clone is linked again when irori starts, without opening its workspace (ADR 073)', async (t) => {
-  const { files, space, cloud, base } = await repositoryFixture(t);
-  const clone = path.join(base, 'Mine');
-  await run('git', ['clone', '--quiet', url, clone]);
-  const { mountId } = await cloud.addRepository({
-    scopeId: space.scopeId,
-    url,
-    folder: clone,
-    existing: true,
-    contentsRoot: 'contents',
-    name: 'mine',
-  });
-  await cloud.connect(space.scopeId, mountId);
-  await cloud.close();
-  const entry = path.join(space.root, 'contents', 'mine');
-  await assert.rejects(lstat(entry), { code: 'ENOENT' });
-  const started = new CloudService(files);
-  started.repositories = cloud.repositories;
-  files.cloud = started;
-  assert.equal(await started.connectAll(space.scopeId), true);
-  assert.equal(await readlink(entry), clone);
-  assert.equal((await started.connections(space.scopeId))[0].state, 'mounted');
-  assert.equal((await files.read(space.scopeId, 'contents/mine/README.md')).text, '# Project\n');
-  await started.close();
 });

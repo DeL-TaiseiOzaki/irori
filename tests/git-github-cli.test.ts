@@ -2,17 +2,7 @@ import './fixtures/own-git-config';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { cloneStopped } from '../src/domain/git';
@@ -58,21 +48,6 @@ async function fakeGit(
   return { git, calls };
 }
 
-test('a refused HTTPS GitHub operation retries once with the GitHub CLI and succeeds', async (t) => {
-  const dir = await base(t);
-  const { git, calls } = await fakeGit(dir, { code: 0 });
-  const gh = path.join(dir, 'bin dir', 'gh');
-  const process = new GitProcess(git, async () => gh);
-  t.after(() => process.close());
-  await process.run(dir, ['fetch', 'origin'], { network: true });
-  const [firstCall, retry, ...rest] = await calls();
-  assert.doesNotMatch(firstCall, /credential/);
-  assert.match(retry, /credential\.https:\/\/github\.com\.helper= -c/);
-  assert.ok(retry.includes(`credential.https://github.com.helper=!'${gh}' auth git-credential`));
-  assert.match(retry, /fetch origin$/);
-  assert.deepEqual(rest, []);
-});
-
 test('the GitHub CLI fallback explains itself when gh is missing or cannot access the repository', async (t) => {
   const dir = await base(t);
   const missing = await fakeGit(dir, { code: 0 });
@@ -99,32 +74,59 @@ test('the GitHub CLI fallback explains itself when gh is missing or cannot acces
   assert.equal((await denied.calls()).length, 2);
 });
 
-test('only network operations against HTTPS GitHub are retried', async (t) => {
+test("only a network operation HTTPS GitHub refused is tried again, once, with the GitHub CLI's sign-in", async (t) => {
   const dir = await base(t);
-  for (const [first, options] of [
-    [{ code: 128, stderr: refused }, {}],
+  for (const [name, first, options, retried] of [
+    ['refused by GitHub', { code: 128, stderr: refused }, { network: true }, true],
+    ['not a network operation', { code: 128, stderr: refused }, {}, false],
     [
+      'another host',
       {
         code: 128,
         stderr:
           "fatal: could not read Username for 'https://gitlab.com': terminal prompts disabled",
       },
       { network: true },
+      false,
     ],
-    [{ code: 128, stderr: 'git@github.com: Permission denied (publickey).' }, { network: true }],
-    [{ code: 1, stderr: 'error: failed to push some refs (non-fast-forward)' }, { network: true }],
+    [
+      'over SSH',
+      { code: 128, stderr: 'git@github.com: Permission denied (publickey).' },
+      { network: true },
+      false,
+    ],
+    [
+      'refused for another reason',
+      { code: 1, stderr: 'error: failed to push some refs (non-fast-forward)' },
+      { network: true },
+      false,
+    ],
   ] as const) {
-    const run = path.join(dir, String(Math.random()).slice(2));
+    const run = path.join(dir, name);
     await mkdir(run);
     const { git, calls } = await fakeGit(run, { code: 0 }, first);
+    const gh = path.join(run, 'gh');
     let asked = false;
     const process = new GitProcess(git, async () => {
       asked = true;
-      return '/opt/gh';
+      return gh;
     });
-    await assert.rejects(process.run(run, ['fetch', 'origin'], options));
-    assert.equal((await calls()).length, 1, first.stderr);
-    assert.equal(asked, false);
+    t.after(() => process.close());
+    const operation = process.run(run, ['fetch', 'origin'], options);
+    if (retried) await operation;
+    else await assert.rejects(operation, name);
+    assert.equal(asked, retried, name);
+    const [firstCall, retry, ...rest] = await calls();
+    assert.doesNotMatch(firstCall, /credential/, name);
+    assert.deepEqual(rest, [], name);
+    if (!retried) assert.equal(retry, undefined, name);
+    else
+      assert.ok(
+        retry.endsWith(
+          `credential.https://github.com.helper= -c credential.https://github.com.helper=!'${gh}' auth git-credential fetch origin`,
+        ),
+        retry,
+      );
   }
 });
 
@@ -156,46 +158,42 @@ test("gh's helper replaces a stale helper for github.com only, in real Git", asy
 });
 
 test('Git output shown to a person has credentials and the home directory removed', () => {
-  const detail = gitDetail(
+  for (const [home, written, shown] of [
     [
-      "Cloning into '/home/person/KB'...",
-      'progress\rremote: Counting objects',
-      'fatal: unable to access https://person:hunter2@github.com/org/kb.git/',
-      'helper said token=abc123 and ghp_0123456789abcdefghijklmnop',
-      'github_pat_0123456789abcdefghij_klmn',
-      'error: /home/person/KB/.git/config is locked',
-    ].join('\n'),
-    '/home/person',
-  );
-  assert.doesNotMatch(detail, /hunter2|abc123|ghp_0123|github_pat_0123|\/home\/person|Cloning/);
-  assert.match(detail, /https:\/\/\*\*\*@github\.com\/org\/kb\.git/);
-  assert.match(detail, /~\/KB\/\.git\/config/);
-  assert.equal(detail.split('\n').length, 4);
-});
-
-test('a Windows home is removed from Git output whatever slash or letter case Git writes', () => {
-  const detail = gitDetail(
+      '/home/person',
+      [
+        'progress\rremote: Counting objects',
+        'fatal: unable to access https://person:hunter2@github.com/org/kb.git/',
+        'helper said token=abc123 and ghp_0123456789abcdefghijklmnop',
+        'github_pat_0123456789abcdefghij_klmn',
+        'error: /home/person/KB/.git/config is locked',
+      ],
+      [
+        'fatal: unable to access https://***@github.com/org/kb.git/',
+        'helper said token=*** and ***',
+        '***',
+        'error: ~/KB/.git/config is locked',
+      ],
+    ],
+    // Git for Windows writes the home with either slash, in any letter case.
     [
-      "fatal: detected dubious ownership in repository at 'C:/Users/Person/Documents/vault'",
-      "error: c:/users/person/Documents/vault/.git/index: unable to open; '/c/Users/Person/vault'",
-      'hint: C:\\Users\\Person\\vault and C:\\Users\\Other\\vault',
-    ].join('\n'),
-    'C:\\Users\\Person',
-  );
-  assert.doesNotMatch(detail, /Person|person/);
-  assert.equal(
-    detail,
-    [
-      "fatal: detected dubious ownership in repository at '~/Documents/vault'",
-      "error: ~/Documents/vault/.git/index: unable to open; '~/vault'",
-      'hint: ~\\vault and C:\\Users\\Other\\vault',
-    ].join('\n'),
-  );
-  // A POSIX home stays exact: another case is another folder there.
-  assert.equal(
-    gitDetail('at /Home/person/KB and /home/person/KB', '/home/person'),
-    'at /Home/person/KB and ~/KB',
-  );
+      'C:\\Users\\Person',
+      [
+        "Cloning into 'C:/Users/Person/Documents/vault'...",
+        "fatal: detected dubious ownership in repository at 'C:/Users/Person/Documents/vault'",
+        "error: c:/users/person/Documents/vault/.git/index: unable to open; '/c/Users/Person/vault'",
+        'hint: C:\\Users\\Person\\vault and C:\\Users\\Other\\vault',
+      ],
+      [
+        "fatal: detected dubious ownership in repository at '~/Documents/vault'",
+        "error: ~/Documents/vault/.git/index: unable to open; '~/vault'",
+        'hint: ~\\vault and C:\\Users\\Other\\vault',
+      ],
+    ],
+    // Elsewhere another letter case is another folder.
+    ['/home/person', ['at /Home/person/KB and /home/person/KB'], ['at /Home/person/KB and ~/KB']],
+  ] as const)
+    assert.equal(gitDetail(written.join('\n'), home), shown.join('\n'), home);
 });
 
 test('the GitHub CLI is found only as an executable file on the PATH', async (t) => {
@@ -212,51 +210,39 @@ test('the GitHub CLI is found only as an executable file on the PATH', async (t)
   assert.equal(await findGitHubCli({ PATH: empty }, 'linux'), undefined);
 });
 
-test('a failed clone removes the empty folder it made, and a gh retry completes the clone', async (t) => {
+test('a failed clone removes the empty folder it made; one with files in it is kept, and said to be', async (t) => {
   const dir = await base(t);
   const files = new FileService(path.join(dir, 'device'));
   await files.init();
   const parent = path.join(dir, 'parent');
   await mkdir(parent);
-
-  const withoutGh = await fakeGit(dir, { code: 0 });
-  const failing = new GitService(
-    files,
-    () => true,
-    undefined,
-    new GitProcess(withoutGh.git, async () => undefined),
-  );
-  t.after(() => failing.close());
-  await assert.rejects(
-    failing.clone({ url: 'https://github.com/org/private.git', parent, name: 'KB' }),
-    (error: Error) => {
-      assert.match(error.message, /gh auth login/);
-      assert.doesNotMatch(error.message, /保持|kept/);
-      return true;
-    },
-  );
-  await assert.rejects(stat(path.join(parent, 'KB')), { code: 'ENOENT' });
-
-  const other = path.join(dir, 'with gh');
-  await mkdir(other);
-  const withGh = await fakeGit(other, { code: 0 });
-  const cloning = new GitService(
-    files,
-    () => true,
-    undefined,
-    new GitProcess(withGh.git, async () => '/opt/gh'),
-  );
-  t.after(() => cloning.close());
-  const result = await cloning.clone({
-    url: 'https://github.com/org/private.git',
-    parent,
-    name: 'KB',
-  });
-  assert.equal(result.path, path.join(await realpath(parent), 'KB'));
-  const calls = await withGh.calls();
-  assert.match(calls[0], /clone .* https:\/\/github\.com\/org\/private\.git /);
-  assert.doesNotMatch(calls[0], /credential/);
-  assert.match(calls[1], /credential\.https:\/\/github\.com\.helper=!'\/opt\/gh'.* clone /);
+  for (const [name, writes, failure] of [
+    ['Empty', '', refused],
+    ['Partial', 'touch "$last/partial"', 'fatal: early EOF'],
+  ]) {
+    const git = await executable(
+      path.join(dir, `git ${name}`),
+      `for last; do :; done\n${writes}\nprintf '%s\\n' ${JSON.stringify(failure)} >&2\nexit 128\n`,
+    );
+    const service = new GitService(
+      files,
+      () => true,
+      undefined,
+      new GitProcess(git, async () => undefined),
+    );
+    t.after(() => service.close());
+    await assert.rejects(
+      service.clone({ url: 'https://github.com/org/kb.git', parent, name }),
+      (error: Error) => {
+        const [advice, detail] = error.message.split('\n\n');
+        assert.equal(/保持|kept/.test(advice), !!writes, name);
+        assert.ok(detail.includes(failure), name);
+        return true;
+      },
+    );
+  }
+  assert.deepEqual(await readdir(parent), ['Partial']);
+  assert.deepEqual(await readdir(path.join(parent, 'Partial')), ['partial']);
 });
 
 test('a clone that is stopped takes the folder it made with it, and nothing else', async (t) => {
@@ -293,33 +279,4 @@ test('a clone that is stopped takes the folder it made with it, and nothing else
   assert.deepEqual(await readdir(parent), ['Mine']);
   // With none under way there is nothing to stop.
   service.cancelClone(into);
-});
-
-test('a clone that leaves files behind keeps them and says so', async (t) => {
-  const dir = await base(t);
-  const files = new FileService(path.join(dir, 'device'));
-  await files.init();
-  const parent = path.join(dir, 'parent');
-  await mkdir(parent);
-  const git = await executable(
-    path.join(dir, 'git'),
-    `for last; do :; done\ntouch "$last/partial"\nprintf '%s\\n' 'fatal: early EOF' >&2\nexit 128\n`,
-  );
-  const service = new GitService(
-    files,
-    () => true,
-    undefined,
-    new GitProcess(git, async () => undefined),
-  );
-  t.after(() => service.close());
-  await assert.rejects(
-    service.clone({ url: 'https://github.com/org/kb.git', parent, name: 'KB' }),
-    (error: Error) => {
-      const [advice, detail] = error.message.split('\n\n');
-      assert.match(advice, /保持|kept/);
-      assert.match(detail, /early EOF/);
-      return true;
-    },
-  );
-  assert.ok((await stat(path.join(parent, 'KB', 'partial'))).isFile());
 });

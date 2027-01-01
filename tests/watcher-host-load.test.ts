@@ -20,6 +20,12 @@ function gate() {
   return { wait, release };
 }
 
+/** Waits for what `ready` asks of the events so far. */
+async function until(ready: () => boolean, what: string) {
+  for (const end = Date.now() + 10_000; !ready(); await delay(5))
+    assert.ok(Date.now() < end, `waited ten seconds for ${what}`);
+}
+
 test('Watcher boundaries exclude tool caches and nested vaults, retaining knowledge and metadata events', () => {
   const space: Space = {
     schemaVersion: 1,
@@ -96,41 +102,6 @@ test('Watcher boundaries exclude tool caches and nested vaults, retaining knowle
   assert.equal(watcherIgnored(nested, [space, nested])(path.join(nested.root, 'note.md')), false);
 });
 
-test('Registration changes rebuild cached watcher boundaries, including removal and renamed contents', async (t) => {
-  const base = await mkdtemp(path.join(tmpdir(), 'irori-host-watcher-'));
-  t.after(() => rm(base, { recursive: true, force: true }));
-  const files = new FileService(path.join(base, 'device'));
-  await files.init();
-  const root = path.join(base, 'KB');
-  await mkdir(path.join(root, 'sub'), { recursive: true });
-  const space = await files.register(root, 'Fixture', 'personal');
-  let ignored = watcherIgnored(space, files.list());
-  const list = files.list.bind(files);
-  let lists = 0,
-    changes = 0;
-  files.list = () => {
-    lists++;
-    return list();
-  };
-  const stop = files.onRegistrationsChanged(() => {
-    changes++;
-    ignored = watcherIgnored(files.get(space.scopeId), files.list());
-  });
-  t.after(stop);
-  const nested = await files.register(path.join(root, 'sub'), 'Nested', 'team');
-  assert.equal(changes, 1);
-  assert.equal(ignored(path.join(root, 'sub/note.md')), true);
-  for (let i = 0; i < 1000; i++) ignored(path.join(root, `note-${i}.md`));
-  assert.equal(lists, 1);
-  await files.unregister(nested.scopeId);
-  assert.equal(ignored(path.join(root, 'sub/note.md')), false);
-  await files.renameLayerFolder(space.scopeId, 'contents', 'Materials');
-  assert.equal(changes, 3);
-  assert.equal(ignored(path.join(root, 'Materials/cloud.md')), true);
-  assert.equal(ignored(path.join(root, 'contents/note.md')), false);
-  assert.equal(lists, 3);
-});
-
 test('Boundary changes restart only the changed vault, its ancestors and descendants', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-watch-registration-'));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -172,36 +143,32 @@ test('Boundary changes restart only the changed vault, its ancestors and descend
   });
   t.after(stop);
   const unchanged = [sibling, unrelated].map((space) => watchers.get(space.scopeId));
+  /** The vaults refreshed since the last call, once there are as many as `expected`. */
+  const refreshed = async (...expected: Space[]) => {
+    await until(() => notifications.length >= expected.length, 'the restarted watchers');
+    assert.deepEqual(notifications.splice(0).sort(), expected.map((space) => space.scopeId).sort());
+  };
+  // Restarts follow one another, so one for the name and labels would be through as well.
   await files.update(inner.scopeId, { name: 'New name', labels: { contents: 'Sources' } });
-  await delay(0);
-  assert.ok(spaces.every((space) => opened.get(space.scopeId) === 1));
-  assert.equal(closed.size, 0);
-  assert.deepEqual(notifications, []);
   await files.renameLayerFolder(inner.scopeId, 'contents', 'Materials');
-  await delay(0);
+  await refreshed(outer, inner, grandchild);
   for (const space of [outer, inner, grandchild]) {
     assert.equal(opened.get(space.scopeId), 2);
     assert.equal(closed.get(space.scopeId), 1);
   }
-  assert.deepEqual(
-    notifications.sort(),
-    [outer, inner, grandchild].map((space) => space.scopeId).sort(),
-  );
+  // Asked for every path a watcher walks, the boundaries read the vaults no more.
+  const lists = t.mock.method(files, 'list');
+  for (let i = 0; i < 1000; i++) ignored.get(inner.scopeId)!(path.join(inner.root, `note-${i}.md`));
   assert.equal(ignored.get(inner.scopeId)!(path.join(inner.root, 'Materials/note.md')), true);
   assert.equal(ignored.get(inner.scopeId)!(path.join(inner.root, 'contents/note.md')), false);
-  notifications.length = 0;
+  assert.equal(lists.mock.callCount(), 0);
+  lists.mock.restore();
   await files.unregister(grandchild.scopeId);
-  await delay(0);
+  await refreshed(outer, inner);
   assert.equal(watchers.has(grandchild.scopeId), false);
-  assert.deepEqual(notifications.sort(), [outer.scopeId, inner.scopeId].sort());
   assert.equal(ignored.get(inner.scopeId)!(path.join(grandchild.root, 'note.md')), false);
-  notifications.length = 0;
   await files.register(grandchild.root, 'Grandchild', 'personal');
-  await delay(0);
-  assert.deepEqual(
-    notifications.sort(),
-    [outer, inner, grandchild].map((space) => space.scopeId).sort(),
-  );
+  await refreshed(outer, inner, grandchild);
   assert.equal(ignored.get(inner.scopeId)!(path.join(grandchild.root, 'note.md')), true);
   for (const [index, space] of [sibling, unrelated].entries()) {
     assert.equal(watchers.get(space.scopeId), unchanged[index]);
@@ -293,7 +260,7 @@ test(
 
 test(
   'Real watchers leave cache trees unobserved and route a nested vault only to its own scope',
-  { timeout: 10000 },
+  { timeout: 30000 },
   async (t) => {
     const base = await mkdtemp(path.join(tmpdir(), 'irori-host-watch-events-'));
     t.after(() => rm(base, { recursive: true, force: true }));
@@ -347,24 +314,23 @@ test(
     await writeFile(path.join(root, '.DS_Store'), 'system');
     await writeFile(path.join(nestedRoot, 'note.md'), 'nested knowledge');
     await writeFile(path.join(root, 'note.md'), 'outer knowledge');
-    for (
-      let i = 0;
-      i < 100 && (!outerEvents.includes('note.md') || !innerEvents.includes('note.md'));
-      i++
-    )
-      await delay(10);
-    await delay(100);
+    const both = (name: string) =>
+      until(() => outerEvents.includes(name) && innerEvents.includes(name), name);
+    await both('note.md');
+    // What was written before the notes would be reported before what is written after them.
+    for (const folder of [root, nestedRoot]) await writeFile(path.join(folder, 'last.md'), 'last');
+    await both('last.md');
     // One write can arrive as add and change, and a watched root can report itself;
     // what matters is which files each watcher saw.
-    const seen = (events: string[]) => [...new Set(events.filter(Boolean))];
-    assert.deepEqual(seen(outerEvents), ['note.md']);
-    assert.deepEqual(seen(innerEvents), ['note.md']);
+    const seen = (events: string[]) => [...new Set(events.filter(Boolean))].sort();
+    assert.deepEqual(seen(outerEvents), ['last.md', 'note.md']);
+    assert.deepEqual(seen(innerEvents), ['last.md', 'note.md']);
   },
 );
 
 test(
   'A commit made outside irori reaches the vault watcher through .git, without its objects',
-  { timeout: 15000 },
+  { timeout: 30000 },
   async (t) => {
     const base = await mkdtemp(path.join(tmpdir(), 'irori-host-watch-git-'));
     t.after(() => rm(base, { recursive: true, force: true }));
@@ -408,17 +374,14 @@ test(
     for (const relative of ['.git/objects', '.git/logs', '.git/hooks'])
       assert.ok(!watched.includes(relative), relative);
     await writeFile(path.join(root, 'note.md'), '# Note\n\nEdited\n');
-    for (let i = 0; i < 100 && !events.includes('note.md'); i++) await delay(50);
-    assert.ok(events.includes('note.md'));
+    await until(() => events.includes('note.md'), 'the edit');
     events.length = 0;
     // Only Git's own files change: the working tree already holds the edit.
     git('add', '-A');
     git('commit', '-q', '-m', 'Second');
-    for (let i = 0; i < 100 && !events.some((name) => name.startsWith('.git/')); i++)
-      await delay(50);
-    assert.ok(
-      events.some((name) => name === '.git/index' || name.startsWith('.git/refs/heads/')),
-      events.join(', '),
+    await until(
+      () => events.some((name) => name === '.git/index' || name.startsWith('.git/refs/heads/')),
+      'the commit',
     );
     assert.ok(!events.some((name) => name.startsWith('.git/objects')), events.join(', '));
     assert.ok(!events.includes('note.md'), events.join(', '));

@@ -1,52 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { text } from 'node:stream/consumers';
 import { runJsonLineProcess } from '../src/agents/json-lines';
-import {
-  defaultDeviceSettings,
-  deviceSettingsPatchSchema,
-  deviceSettingsSchema,
-} from '../src/domain/settings';
 
-test('DeviceSettings schema and patch schema share defaults and reject duplicate routineRuntimes', () => {
-  const defaults = defaultDeviceSettings();
-  assert.deepEqual(deviceSettingsSchema.parse({}), defaults);
-  assert.equal(
-    deviceSettingsPatchSchema.safeParse({ routineRuntimes: ['python', 'python'] }).success,
-    false,
-  );
-  assert.equal(
-    deviceSettingsSchema.safeParse({ routineRuntimes: ['python', 'python'] }).success,
-    false,
-  );
-  assert.equal(
-    deviceSettingsPatchSchema.safeParse({ routineRuntimes: ['javascript', 'python'] }).success,
-    true,
-  );
-});
-
-test('runJsonLineProcess streams JSON object records, skips noise, and flushes trailing output', async () => {
-  const child = spawn(process.execPath, [
-    '-e',
-    `
-      let input = '';
-      process.stdin.on('data', (c) => (input += c));
-      process.stdin.on('end', () => {
-        process.stdout.write('not json\\n[1,2,3]\\n');
-        const msg = Buffer.from(JSON.stringify({ kind: 'echo', text: input + '日本語' }) + '\\n');
-        process.stdout.write(msg.subarray(0, 12));
-        setTimeout(() => {
-          process.stdout.write(msg.subarray(12));
-          process.stdout.write(JSON.stringify({ kind: 'final', ok: true }));
-        }, 10);
-      });
-    `,
-  ]);
+test('The Antigravity CLI’s output is read as one JSON object a line: other lines are passed over, a split character is whole, and the last line needs no end', async () => {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const child = Object.assign(new EventEmitter(), { stdin, stdout });
   const seen: Record<string, unknown>[] = [];
-  const code = await runJsonLineProcess(child, 'hello ', (record) => seen.push(record));
-  assert.equal(code, 0);
-  assert.deepEqual(seen, [
-    { kind: 'echo', text: 'hello 日本語' },
-    { kind: 'final', ok: true },
-  ]);
+  const exit = runJsonLineProcess(child as unknown as ChildProcess, 'hello ', (record) =>
+    seen.push(record),
+  );
+  assert.equal(await text(stdin), 'hello ');
+
+  stdout.write('not json\n[1,2,3]\n');
+  const line = Buffer.from('{"kind":"echo","text":"日本語"}\n');
+  const inside = line.indexOf('日') + 1;
+  // One chunk at a time, each read before the next, as a pipe may hand them over.
+  for (const chunk of [line.subarray(0, inside), line.subarray(inside)]) {
+    assert.deepEqual(seen, []);
+    stdout.write(chunk);
+    await new Promise(setImmediate);
+  }
+  const echo = { kind: 'echo', text: '日本語' };
+  assert.deepEqual(seen, [echo], 'a whole line is handed over as it arrives');
+  stdout.end('{"kind":"final","ok":true}');
+  await once(stdout, 'end');
+  child.emit('close', 0);
+  assert.equal(await exit, 0);
+  assert.deepEqual(seen, [echo, { kind: 'final', ok: true }]);
 });

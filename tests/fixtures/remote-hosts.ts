@@ -20,24 +20,63 @@ export const posixOnly = {
 };
 
 /**
- * An SSH host stood in for by this machine with another home folder: each
- * "login" is a shell there, and the vault host runs from source. Nothing is
- * sent anywhere.
+ * Measured, the vault host runs from source: what a file outside the repository runs is not
+ * counted. Otherwise it is the one built file, since from source each start takes seconds,
+ * and each connection starts it twice (`attach`, then `serve`).
  */
-export async function farHost(t: TestContext) {
+const measured = !!process.env.NODE_V8_COVERAGE;
+
+/** The one file an SSH host is sent, built with the options of scripts/build-host.mjs. */
+async function vaultHostFile() {
+  if (measured)
+    return Buffer.from(`require(${JSON.stringify(path.resolve('src/remote/vault-host.ts'))});\n`);
+  const { build } = await import('esbuild');
+  const { outputFiles } = await build({
+    entryPoints: ['src/remote/vault-host.ts'],
+    write: false,
+    bundle: true,
+    platform: 'node',
+    target: 'node24',
+    format: 'cjs',
+    external: ['node-pty', 'electron'],
+    define: { 'import.meta.url': '__vaultHostUrl' },
+    banner: { js: "const __vaultHostUrl = require('node:url').pathToFileURL(__filename).href;" },
+    logLevel: 'error',
+  });
+  return Buffer.from(outputFiles[0].contents);
+}
+/** Made once for each test file that needs it. */
+let vaultHost: Promise<Buffer> | undefined;
+
+/** Whether a process is there; one that has ended and only waits to be collected is not. */
+export async function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+  return !/\) Z /.test(stat);
+}
+
+/**
+ * An SSH host stood in for by this machine with another home folder: each "login" is a
+ * shell there, and the vault host is the file a host is sent. Nothing leaves this machine.
+ * `idleMs` is how long the vault host stays with nothing to do and no device attached.
+ */
+export async function farHost(t: TestContext, { idleMs = 1500 } = {}) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori remote '));
   const home = path.join(base, 'far home');
   await mkdir(home);
-  // "Node" on the far side: this Node, reading TypeScript, as one small program.
+  // "Node" on the far side: this Node, as one small program.
   const node = path.join(base, 'node');
+  const loader = pathToFileURL(path.resolve('node_modules/tsx/dist/loader.mjs')).href;
   await writeFile(
     node,
-    `#!/bin/sh\nexec "${process.execPath}" --import "${pathToFileURL(path.resolve('node_modules/tsx/dist/loader.mjs')).href}" "$@"\n`,
+    `#!/bin/sh\nexec "${process.execPath}" ${measured ? `--import "${loader}" ` : ''}"$@"\n`,
     { mode: 0o700 },
   );
-  const bundle = Buffer.from(
-    `require(${JSON.stringify(path.resolve('src/remote/vault-host.ts'))});\n`,
-  );
+  const bundle = await (vaultHost ??= vaultHostFile());
   const payload: RemotePayload = {
     bundle: async () => ({
       version: createHash('sha256').update(bundle).digest('hex').slice(0, 16),
@@ -64,7 +103,7 @@ export async function farHost(t: TestContext) {
       const env: NodeJS.ProcessEnv = {
         ...process.env,
         HOME: home,
-        IRORI_VAULT_HOST_IDLE_MS: '1500',
+        IRORI_VAULT_HOST_IDLE_MS: String(idleMs),
       };
       // What the far side deletes goes to the trash in its home, never to this machine's own.
       delete env.XDG_DATA_HOME;
@@ -78,18 +117,19 @@ export async function farHost(t: TestContext) {
   };
   t.after(async () => {
     process.env.PATH = previous;
-    // The vault host ends by itself once idle; it is not left to outlive the test.
+    // The vault host ends by itself once idle; it is not left to outlive the test, and no
+    // login of a device still open starts another.
+    network.down = true;
     const pid = await readFile(path.join(home, '.irori-host/data/host.pid'), 'utf8').catch(
       () => '',
     );
-    if (pid)
-      try {
-        process.kill(Number(pid), 'SIGTERM');
-      } catch {
-        // Already gone.
-      }
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await rm(base, { recursive: true, force: true });
+    if (pid && (await alive(Number(pid)))) {
+      process.kill(Number(pid), 'SIGTERM');
+      await until(async () => !(await alive(Number(pid))), 10000).catch(() =>
+        process.kill(Number(pid), 'SIGKILL'),
+      );
+    }
+    await rm(base, { recursive: true, force: true, maxRetries: 5 });
   });
   // A vault that exists only there.
   const code = path.join(home, 'projects', 'Code');

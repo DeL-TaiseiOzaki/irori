@@ -44,7 +44,7 @@ async function setup(t: TestContext) {
   return { base, home, files, you, settings };
 }
 
-test('the shared Schema is written through the settings into the irori agent’s folder, and nowhere else', async (t) => {
+test('the shared Schema is files in the irori agent’s folder, which agents are told from and no link leads out of', async (t) => {
   const { base, you, settings } = await setup(t);
   // It lives in the irori agent's folder, so that folder comes first.
   await assert.rejects(settings.list(sharedSchemaId), /Set up the irori agent|irori agent を用意/);
@@ -102,34 +102,6 @@ test('the shared Schema is written through the settings into the irori agent’s
       path: path.join(told!.root, '.agents', 'skills', 'weekly', 'SKILL.md'),
     },
   ]);
-  // Long instructions are pointed at rather than sent with each request.
-  const agents = await settings.read(sharedSchemaId, 'AGENTS.md');
-  await settings.write(sharedSchemaId, 'AGENTS.md', 'x'.repeat(40 * 1024), agents.hash);
-  const long = await you.shared();
-  assert.equal(long?.instructions, undefined);
-  assert.equal(long?.long, true);
-  assert.match(sharedSchema(long!), /Read the shared instructions at .+AGENTS\.md first/);
-  // Rules that do not fit beside the instructions are pointed at too.
-  await settings.write(
-    sharedSchemaId,
-    'AGENTS.md',
-    'x'.repeat(20 * 1024),
-    (await settings.read(sharedSchemaId, 'AGENTS.md')).hash,
-  );
-  await settings.write(sharedSchemaId, '.claude/rules/long.md', 'y'.repeat(20 * 1024), null);
-  const crowded = await you.shared();
-  assert.equal(crowded?.instructions?.length, 20 * 1024);
-  assert.deepEqual(
-    crowded?.rules.map((rule) => [path.basename(rule.file), rule.text]),
-    [
-      ['long.md', undefined],
-      ['tone.md', undefined],
-    ],
-  );
-  assert.match(
-    sharedSchema(crowded!),
-    /Read the shared rules first[^\n]*\n- .+long\.md\n- .+tone\.md/,
-  );
   // Hooks not in Claude Code's shape are refused rather than guessed.
   const current = await settings.read(sharedSchemaId, '.claude/settings.json');
   await settings.write(
@@ -156,7 +128,34 @@ test('the shared Schema is written through the settings into the irori agent’s
   assert.deepEqual(await readdir(outside), []);
 });
 
-test('the shared Schema says which Schema wins', () => {
+test('the shared Schema goes whole within 32 KiB, and otherwise by the files to read', async (t) => {
+  const { you, settings } = await setup(t);
+  await you.create();
+  const kib = 1024;
+  await settings.write(sharedSchemaId, '.claude/rules/tone.md', 'Be brief.\n', null);
+  const rules = async () =>
+    (await you.shared())?.rules.map((rule) => [path.basename(rule.file), rule.text]);
+  // Long instructions are pointed at rather than sent with each request.
+  await settings.write(sharedSchemaId, 'AGENTS.md', 'x'.repeat(32 * kib + 1), null);
+  const long = await you.shared();
+  assert.equal(long?.instructions, undefined);
+  assert.equal(long?.long, true);
+  assert.match(sharedSchema(long!), /Read the shared instructions at .+AGENTS\.md first/);
+  assert.deepEqual(await rules(), [['tone.md', 'Be brief.']]);
+  // Rules that do not fit beside the instructions are pointed at too.
+  const agents = await settings.read(sharedSchemaId, 'AGENTS.md');
+  await settings.write(sharedSchemaId, 'AGENTS.md', 'x'.repeat(32 * kib), agents.hash);
+  const crowded = await you.shared();
+  assert.equal(crowded?.instructions?.length, 32 * kib);
+  assert.deepEqual(await rules(), [['tone.md', undefined]]);
+  await settings.write(sharedSchemaId, '.claude/rules/long.md', 'y'.repeat(20 * kib), null);
+  assert.match(
+    sharedSchema((await you.shared())!),
+    /Read the shared rules first[^\n]*\n- .+long\.md\n- .+tone\.md/,
+  );
+});
+
+test('the words of the shared Schema say it is for every agent and that the folder’s own Schema wins', () => {
   const shared = {
     root: '/me/.irori/shared',
     file: '/me/.irori/shared/AGENTS.md',
@@ -183,7 +182,7 @@ test('the shared Schema says which Schema wins', () => {
 });
 
 test(
-  'every request carries the shared Schema: whole for a new session, a change or a CLI that cannot say it compacted, one line otherwise (protocol fixture)',
+  'every request carries the shared Schema: whole for a new session, a change or a CLI that cannot say it compacted, one line otherwise; a chosen skill is the vault’s own or else the shared one (protocol fixture)',
   fixtureOptions,
   async (t) => {
     const { base, files, you, settings } = await setup(t);

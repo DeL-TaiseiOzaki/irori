@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
-import { EditorState, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
+import {
+  EditorState,
+  NodeSelection,
+  TextSelection,
+  type Transaction,
+} from '@milkdown/kit/prose/state';
 import { blockIn, follow } from '../src/editor/held-range';
 import { selectsCell } from '../src/editor/table-press';
 
@@ -18,35 +23,27 @@ const schema = new Schema({
 const p = (text: string) => schema.node('paragraph', null, [schema.text(text)]);
 const state = (...blocks: Node[]) => EditorState.create({ doc: schema.node('doc', null, blocks) });
 
-test('The place a box writes to moves with the words it stands at', () => {
-  const { tr } = state(p('one two three'));
+test('A box or a menu keeps to the words or the block it was opened on, or to nothing', () => {
+  const edit = (change: (words: Transaction) => Transaction) =>
+    change(state(p('one two three')).tr).mapping;
   const two = { from: 5, to: 8 };
-  assert.deepEqual(follow(two, state(p('one two three')).tr.insertText('and ', 1).mapping), {
-    from: 9,
-    to: 12,
-  });
-  // Written right beside it is not in it; written inside it is.
-  assert.deepEqual(follow(two, state(p('one two three')).tr.insertText('x', 8).mapping), two);
-  assert.deepEqual(follow(two, state(p('one two three')).tr.insertText('x', 6).mapping), {
-    from: 5,
-    to: 9,
-  });
-  assert.equal(follow(two, tr.delete(4, 9).mapping), undefined, 'its words are gone');
-  // A place between letters stays one, and is gone with both its sides.
-  const at = { from: 5, to: 5 };
-  assert.deepEqual(follow(at, state(p('one two three')).tr.delete(1, 3).mapping), {
-    from: 3,
-    to: 3,
-  });
-  assert.equal(follow(at, state(p('one two three')).tr.delete(3, 8).mapping), undefined);
-});
+  // A place between letters, where a box adds something, stays one.
+  const between = { from: 5, to: 5 };
+  for (const [name, held, change, moved] of [
+    ['words added before', two, edit((words) => words.insertText('and ', 1)), { from: 9, to: 12 }],
+    ['written right beside it', two, edit((words) => words.insertText('x', 8)), two],
+    ['written inside it', two, edit((words) => words.insertText('x', 6)), { from: 5, to: 9 }],
+    ['its words are gone', two, edit((words) => words.delete(4, 9)), undefined],
+    ['letters gone before', between, edit((words) => words.delete(1, 3)), { from: 3, to: 3 }],
+    ['both its sides are gone', between, edit((words) => words.delete(3, 8)), undefined],
+  ] as const)
+    assert.deepEqual(follow(held, change), moved, name);
 
-test('A menu acts on its own block, wherever that is, or on none', () => {
   // Alpha, Beta, Gamma: Beta fills 7 to 13.
   const before = state(p('Alpha'), p('Beta'), p('Gamma'));
   const beta = { from: 7, to: 13 };
   assert.equal(blockIn(before.doc, beta), 7);
-  const after = (tr: typeof before.tr) => blockIn(tr.doc, follow(beta, tr.mapping));
+  const after = (tr: Transaction) => blockIn(tr.doc, follow(beta, tr.mapping));
   assert.equal(after(before.tr.insert(0, p('New'))), 12);
   assert.equal(after(before.tr.insertText('ter', 12)), 7, 'written in, it is the same block');
   assert.equal(after(before.tr.delete(7, 13)), undefined, 'gone, its neighbour is not it');

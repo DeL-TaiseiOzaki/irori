@@ -279,7 +279,9 @@ async function local(t: TestContext) {
   service.pages = {
     list: async (reader) => {
       asked.push(reader);
-      return [{ id: 7, site: 'https://app.slack.com', url: 'https://app.slack.com/', title: 'T' }];
+      return [
+        { id: 7, site: 'https://app.slack.com', url: 'https://app.slack.com/', title: 'All yours' },
+      ];
     },
     read: async (_reader, id) => `page ${id} says hello`,
   };
@@ -289,67 +291,63 @@ async function local(t: TestContext) {
 }
 
 test(
-  "a vault agent hears of the pages it may read, and reads one; an external tool's run does not (protocol fixture)",
+  'an agent hears of pages and reads them only with the person there: in a conversation and its hand-off, not for an external tool or in a routine (protocol fixture)',
   posixOnly,
   async (t) => {
-    const { service, space, root, ended, asked } = await local(t);
-    const input = {
-      scopeId: space.scopeId,
-      agent: 'antigravity' as const,
-      prompt: 'run: irori page 7',
+    const { service, space, root, irori, ended, asked, events } = await local(t);
+    /** What the last run in `folder` was told of the page, and what its command got. */
+    const reads = async (folder: string, name: string) => {
+      const { prompt, ran } = await heard(folder);
+      assert.match(
+        prompt,
+        /lets you read: 7 \(https:\/\/app\.slack\.com\)\. `irori page <id>`/,
+        name,
+      );
+      // The request names the site alone; the title is the page's own words.
+      assert.doesNotMatch(prompt, /All yours/, name);
+      assert.match(ran.stdout, /^page 7 says hello\n/, name);
+      return ran;
     };
+    const refused = async (folder: string, name: string) => {
+      const { prompt, ran } = await heard(folder);
+      assert.doesNotMatch(prompt, /lets you read: 7/, name);
+      assert.doesNotMatch(ran.stdout, /says hello/, name);
+      assert.match(ran.stderr, /only in a conversation with the person/, name);
+    };
+    const agent = 'antigravity' as const;
+    const input = { scopeId: space.scopeId, agent, prompt: 'run: irori page 7' };
     await ended(await service.startAccepted(input));
-    const mine = await heard(root);
-    assert.match(mine.prompt, /lets you read: 7 \(https:\/\/app\.slack\.com\)\. `irori page <id>`/);
-    assert.equal(mine.ran.stdout, 'page 7 says hello\n');
-    assert.deepEqual(asked, [{ scopeId: space.scopeId }]);
-
+    await reads(root, 'a conversation with the vault agent');
+    assert.deepEqual(asked, [{ scopeId: space.scopeId }], 'asked for as the reader it is');
     await ended(await service.startAccepted(input, undefined, 'From a tool', true));
-    const tool = await heard(root);
-    assert.doesNotMatch(tool.prompt, /lets you read: 7/);
-    assert.equal(tool.ran.stdout, '');
-    assert.match(tool.ran.stderr, /only in a conversation with the person/);
-    assert.equal(asked.length, 1);
-  },
-);
+    await refused(root, 'an external tool');
+    assert.equal(asked.length, 1, 'the pages are not even asked for');
 
-test(
-  "a page is read in the irori agent's hand-off, but not in a routine's step or what it hands on (protocol fixture)",
-  posixOnly,
-  async (t) => {
-    const { service, space, root, irori, ended, events } = await local(t);
-    const input = {
+    const handing = {
       scopeId: irori.id,
-      agent: 'antigravity' as const,
+      agent,
       brains: [space.scopeId],
       prompt: "run: irori page 7; irori call Notes 'run: irori page 7'",
     };
-    await ended(await service.startAccepted(input));
-    const talk = await heard(irori.root);
+    await ended(await service.startAccepted(handing));
+    const talk = await reads(irori.root, 'a conversation with the irori agent');
     // The call answers at once (ADR 114): the vault agent reads the page as a sub-session
     // of the conversation, with the person there, and its report brings a turn of its own.
-    assert.match(talk.ran.stdout, /^page 7 says hello\nHanded to Notes\./);
+    assert.match(talk.stdout, /\nHanded to Notes\./);
     await until(
       () =>
         events.filter((event) => event.scopeId === irori.id && event.type === 'done').length === 2,
     );
-    const sub = await heard(root);
-    assert.match(sub.prompt, /lets you read: 7/);
-    assert.equal(sub.ran.stdout, 'page 7 says hello\n');
+    await reads(root, 'its hand-off');
     assert.match(
       (await heard(irori.root)).prompt,
       /^[^]*irori: the report of Notes, [^]*page 7 says hello$/,
     );
 
     const step = { preamble: 'A routine.', directories: [], notice: 'A routine', env: {} };
-    await ended(service.start(input, undefined, undefined, step));
-    const routine = await heard(irori.root);
-    assert.doesNotMatch(routine.prompt, /lets you read: 7/);
-    assert.doesNotMatch(routine.ran.stdout, /says hello/);
-    assert.match(routine.ran.stderr, /only in a conversation with the person/);
-    const handed = await heard(root);
-    assert.doesNotMatch(handed.prompt, /lets you read: 7/);
-    assert.match(handed.ran.stderr, /only in a conversation with the person/);
+    await ended(service.start(handing, undefined, undefined, step));
+    await refused(irori.root, "a routine's step");
+    await refused(root, 'what a routine hands on');
   },
 );
 

@@ -1,10 +1,11 @@
-import { _electron as electron, expect, type Page } from '@playwright/test';
+import { _electron as electron, type Page } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // ADR 089: a vault lane's header shows or hides its files, page and agents on the spot.
 const base = await mkdtemp(path.join(tmpdir(), 'irori lanes UI '));
@@ -36,7 +37,7 @@ const width = (page: Page, selector: string) =>
   page.locator(selector).evaluate((element) => element.getBoundingClientRect().width);
 
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
 
@@ -161,16 +162,19 @@ try {
     ['.focused-lane', paperTerminal],
     ['.lane-slot', researchTerminal],
   ] as const) {
-    const area = await box(lane);
-    const drawn = (await terminal.boundingBox())!;
-    expect(Math.abs(drawn.x - area.left)).toBeLessThanOrEqual(1);
-    expect(Math.abs(drawn.x + drawn.width - area.right)).toBeLessThanOrEqual(1);
-    expect(Math.abs(drawn.y + drawn.height - area.bottom)).toBeLessThanOrEqual(1);
+    // How far the terminal's sides and foot are from its lane's.
+    const apart = async () => {
+      const area = await box(lane);
+      const drawn = (await terminal.boundingBox())!;
+      return Math.max(
+        Math.abs(drawn.x - area.left),
+        Math.abs(drawn.x + drawn.width - area.right),
+        Math.abs(drawn.y + drawn.height - area.bottom),
+      );
+    };
+    await expect.poll(apart).toBeLessThanOrEqual(1);
   }
   await expect(page.getByRole('button', { name: /のターミナル$/, pressed: true })).toHaveCount(2);
-  await expect(page.locator('.status-bar').getByRole('button', { name: /ターミナル/ })).toHaveCount(
-    0,
-  );
   // The focus moving keeps each shell: what was typed stays on its screen.
   await researchTerminal.locator('.xterm-helper-textarea').focus();
   await page.keyboard.insertText('echo lane-shell-kept');
@@ -222,7 +226,9 @@ try {
         group.getByRole('button', { name, exact: true }).getAttribute('aria-pressed'),
       ),
     );
-  const before = await shownParts(researchParts);
+  // Research beside Paper keeps its agents alone: its page was hidden, and now its files are.
+  const before = ['false', 'false', 'true'];
+  await expect.poll(() => shownParts(researchParts)).toEqual(before);
   await expect
     .poll(async () => {
       const kept = JSON.parse(
@@ -234,9 +240,9 @@ try {
     })
     .toEqual(before);
   expect(errors).toEqual([]);
-  await app.close();
+  await quit(app);
   app = await launch();
-  const again = await app.firstWindow();
+  const again = await firstWindow(app);
   again.on('pageerror', (error) => errors.push(String(error)));
   await again.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   await expect(again.locator('.focused-lane .lane-name')).toHaveText('Paper');
@@ -257,12 +263,13 @@ try {
     .locator('.other-lane')
     .getByRole('group', { name: 'Research に出すもの' });
   await expect(keptParts).toBeVisible();
-  expect(await shownParts(keptParts)).toEqual(before);
+  await expect.poll(() => shownParts(keptParts)).toEqual(before);
 
   // The unfocused lane owns the file created from its heading. A new text
   // file opens there even when the other vault had the editor a moment ago.
   const tree = keptParts.getByRole('button', { name: 'ツリー', exact: true });
-  if ((await tree.getAttribute('aria-pressed')) === 'false') await tree.click();
+  await tree.click();
+  await expect(tree).toHaveAttribute('aria-pressed', 'true');
   await again.locator('.other-lane').getByRole('button', { name: 'Knowledge に新規作成' }).click();
   await again.getByRole('menuitem', { name: '新しいファイル', exact: true }).click();
   const name = again.getByRole('textbox', { name: 'ファイル名', exact: true });
@@ -320,5 +327,5 @@ try {
     'Lanes UI passed: the lane header shows the vault, and its files, page and agents are shown and hidden from it in every combination that leaves the page or the agents; a second lane shows its own files and agents and moves the focus there, keeping what it showed; each lane has its own terminal at its foot, kept running as the focus moves; the lanes come back after a restart.',
   );
 } finally {
-  await app.close();
+  await quit(app);
 }

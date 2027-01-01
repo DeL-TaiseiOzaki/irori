@@ -1,10 +1,12 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // The stage in columns with tabs (ADR 052): files open as tabs of the focused
 // column, a column opens beside with the same file, the editor moves to the
@@ -50,12 +52,14 @@ const errors: string[] = [];
 const app = await electron.launch({
   args: [
     ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    ...holdingRequests,
     '.',
   ],
   env,
 });
+const requests = windowRequests(() => app);
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
@@ -82,11 +86,12 @@ try {
   // A tab's name stands on one line with its close button, centred in the tab (#988).
   const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
   const current = page.locator('.stage-tab.current');
-  const name = middle(await current.locator('[role="tab"] > span').boundingBox());
-  expect(
-    Math.abs(name - middle(await current.locator('.stage-tab-close').boundingBox())),
-  ).toBeLessThan(1.5);
-  expect(Math.abs(name - middle(await current.boundingBox()))).toBeLessThan(1.5);
+  const offCentre = async () => {
+    const name = middle(await current.locator('[role="tab"] > span').boundingBox());
+    const close = middle(await current.locator('.stage-tab-close').boundingBox());
+    return Math.max(Math.abs(name - close), Math.abs(name - middle(await current.boundingBox())));
+  };
+  await expect.poll(offCentre).toBeLessThan(1.5);
   await tabs(page).first().click();
   await expect(page.locator('.ProseMirror h1')).toHaveText('Alpha');
   // The vault's home stands in for the note: no tab or tree row is marked as on show,
@@ -152,13 +157,9 @@ try {
     await expect(column(n).locator('.ProseMirror')).toBeFocused();
   }
 
-  // Closing a tab of the column without the focus leaves the editor where it is.
+  // Another vault has its own stage; coming back finds the columns as they were, here each
+  // with a note of its own.
   await column(1).getByRole('button', { name: 'alpha のタブを閉じる' }).click();
-  await expect(tabs(column(1))).toHaveText(['beta']);
-  await expect(column(1).locator('.ProseMirror h1')).toHaveText('Beta');
-  await expect(column(2)).toHaveClass(/focused/);
-
-  // Another vault has its own stage; coming back finds the columns as they were.
   const rail = page.getByRole('navigation', { name: 'vault' });
   await rail.getByRole('button', { name: /^Paper/ }).click();
   await expect(columns).toHaveCount(0);
@@ -170,22 +171,22 @@ try {
   await expect(column(2).locator('.ProseMirror h1')).toHaveText('Alpha');
   await expect(column(1).locator('.ProseMirror h1')).toHaveText('Beta');
 
-  // Up to four columns.
-  await split.click();
-  await split.click();
-  await expect(columns).toHaveCount(4);
-  await expect(split).toBeDisabled();
-  for (const n of [4, 3]) await column(n).getByRole('button', { name: 'この列を閉じる' }).click();
-  await expect(columns).toHaveCount(2);
-
-  // Closing the focused column moves the editor to the one beside it.
+  // Closing the focused column moves the editor to the one beside it, where writing goes on
+  // and is saved with nothing to report.
   await column(2).getByRole('button', { name: 'この列を閉じる' }).click();
   await expect(columns).toHaveCount(0);
   await expect(page.locator('.stage-tabs')).toHaveCount(0);
   await expect(page.locator('.ProseMirror h1')).toHaveText('Beta');
   await expect(page.locator('.ProseMirror')).toHaveAttribute('contenteditable', 'true');
-  await page.waitForTimeout(500);
+  await page.locator('.ProseMirror h1').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Kept on');
+  const betaText = () => readFile(knowledge('Home', 'beta.md'), 'utf8');
+  await expect.poll(betaText).toMatch(/^# Beta\n\nKept on\n*$/);
+  await expect(page.locator('.save-state[role="status"]')).toHaveText('保存済み');
   await expect(page.getByRole('alert')).toHaveCount(0);
+  const betaKept = await betaText();
 
   // A file that cannot be read for the moment, its folder not connected yet, keeps its
   // place on the stage and comes back once it can be read (#927).
@@ -193,26 +194,11 @@ try {
   await expect(page.locator('.ProseMirror h1')).toHaveText('Paper');
   await rail.getByRole('button', { name: /^Home/ }).click();
   await expect(page.locator('.ProseMirror h1')).toHaveText('Beta');
-  await app.evaluate(({ ipcMain }) => {
-    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
-    const original = (
-      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
-    )._invokeHandlers.get('irori')!;
-    const fixture = { refuse: true };
-    (globalThis as unknown as { stageFixture: typeof fixture }).stageFixture = fixture;
-    ipcMain.removeHandler('irori');
-    ipcMain.handle('irori', (event, method, ...args) => {
-      if (method === 'read' && fixture.refuse && String(args[1]).endsWith('paper.md'))
-        return { ok: false, error: 'Error: クラウドフォルダは未接続です。' };
-      return original(event, method, ...args);
-    });
-  });
+  await requests.refuse('read', 'paper.md', 'Error: クラウドフォルダは未接続です。');
   const unreadable = page.getByRole('alert').filter({ hasText: 'クラウドフォルダは未接続です。' });
   await rail.getByRole('button', { name: /^Paper/ }).click();
   await expect(unreadable).toBeVisible();
-  await app.evaluate(() => {
-    (globalThis as unknown as { stageFixture: { refuse: boolean } }).stageFixture.refuse = false;
-  });
+  await requests.allow('read');
   await rail.getByRole('button', { name: /^Home/ }).click();
   await expect(page.locator('.ProseMirror h1')).toHaveText('Beta');
   await rail.getByRole('button', { name: /^Paper/ }).click();
@@ -256,26 +242,28 @@ try {
   await expect(twice).toHaveCount(2);
   for (const [index, folder] of ['projects', 'reading'].entries()) {
     await expect(twice.nth(index).locator('.stage-tab-folder')).toHaveText(folder);
-    expect(await twice.nth(index).locator('.stage-tab-folder').evaluate(cut)).toBe(false);
-    expect(await twice.nth(index).locator('span').first().evaluate(cut)).toBe(true);
+    const tab = twice.nth(index);
+    await expect.poll(() => tab.locator('.stage-tab-folder').evaluate(cut)).toBe(false);
+    await expect.poll(() => tab.locator('span').first().evaluate(cut)).toBe(true);
   }
   for (const team of ['alpha', 'beta']) {
     const parts = page.getByRole('tab', { name: `meeting-notes-team-${team}`, exact: true });
-    expect(
-      await parts.locator('.stage-tab-name').evaluate((name) => {
-        const [start, rest] = [...name.children].map((part) => part.getBoundingClientRect());
-        const line = name.getBoundingClientRect();
-        return {
-          startOut: start.top >= line.bottom - 1,
-          restWhole: name.lastElementChild!.scrollWidth <= name.lastElementChild!.clientWidth,
-          ellipsisRoom: Math.round(rest.left - line.left) > 0,
-        };
-      }),
-    ).toEqual({ startOut: true, restWhole: true, ellipsisRoom: true });
+    await expect
+      .poll(() =>
+        parts.locator('.stage-tab-name').evaluate((name) => {
+          const [start, rest] = [...name.children].map((part) => part.getBoundingClientRect());
+          const line = name.getBoundingClientRect();
+          return {
+            startOut: start.top >= line.bottom - 1,
+            restWhole: name.lastElementChild!.scrollWidth <= name.lastElementChild!.clientWidth,
+            ellipsisRoom: Math.round(rest.left - line.left) > 0,
+          };
+        }),
+      )
+      .toEqual({ startOut: true, restWhole: true, ellipsisRoom: true });
   }
 
-  // A press is a look: it opens in the one preview tab, its name leaning, which the
-  // next press takes (ADR 104).
+  // A press is a look: it opens in the one preview tab, its name leaning (ADR 104).
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   const preview = page.locator('.stage-tab.preview');
   const before = await tabs(page).count();
@@ -283,20 +271,14 @@ try {
   await expect(page.locator('.ProseMirror h1')).toHaveText('delta');
   await expect(preview).toHaveText(/delta/);
   await expect(preview.getByRole('tab')).toHaveCSS('font-style', 'italic');
-  // A file with a tab is only shown; the next new one takes the preview's.
-  await row('beta').click();
-  await expect(page.locator('.ProseMirror h1')).toHaveText('Beta');
-  await expect(preview).toHaveText(/delta/);
-  await row('epsilon').click();
-  await expect(preview).toHaveText(/epsilon/);
   await expect(tabs(page)).toHaveCount(before + 1);
   // Its tab pressed twice keeps it.
   await preview.getByRole('tab').dblclick();
   await expect(preview).toHaveCount(0);
   // Words of one's own keep it.
-  await row('delta').click();
-  await expect(preview).toHaveText(/delta/);
-  await expect(page.locator('.ProseMirror h1')).toHaveText('delta');
+  await row('epsilon').click();
+  await expect(preview).toHaveText(/epsilon/);
+  await expect(page.locator('.ProseMirror h1')).toHaveText('epsilon');
   await page.locator('.ProseMirror h1').click();
   await page.keyboard.press('End');
   await page.keyboard.type('!');
@@ -319,15 +301,18 @@ try {
     await expect(page.getByRole('tab', { name: note, exact: true })).toHaveCount(1);
     await expect(preview).toHaveCount(0);
   }
-  await page.waitForTimeout(1500);
-  for (const note of ['delta', 'epsilon', 'beta'])
-    expect(await readFile(knowledge('Home', `${note}.md`), 'utf8')).toMatch(
-      new RegExp(`^# ${note}!?\n$`, 'i'),
-    );
+  // What is written after the last press is saved after anything that press pasted.
+  await page.locator('.ProseMirror h1').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('?');
+  const saved = (note: string) => readFile(knowledge('Home', `${note}.md`), 'utf8');
+  await expect.poll(() => saved('epsilon')).toBe('# epsilon!?\n');
+  expect(await saved('delta')).toBe('# delta\n');
+  expect(await saved('beta')).toBe(betaKept);
 } finally {
-  await app.close();
+  await quit(app);
 }
 expect(errors).toEqual([]);
 console.log(
-  'Stage columns UI passed: files opened as tabs, none marked on show while the vault home stood in for the note, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, the tab on show stayed in view among many and in a narrower strip, where tabs kept the folder or the word that tells them apart, and a single press opened in the one preview tab, kept by a second press, by writing, by Ctrl or the middle button.',
+  'Stage columns UI passed: files opened as tabs, none marked on show while the vault home stood in for the note, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, the tab on show stayed in view among many and in a narrower strip, where tabs kept the folder or the word that tells them apart, and a single press opened in the one preview tab, kept by a second press, by writing, by Ctrl or the middle button.',
 );

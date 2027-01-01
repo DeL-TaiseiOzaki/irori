@@ -18,13 +18,7 @@ import {
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { undoOf } from '../src/editor/own-undo';
 import { linesCoded, piecesCoded } from '../src/editor/piece-editing';
-import {
-  preserveTree,
-  readPiece,
-  typedPieces,
-  writingStyle,
-  type Mdast,
-} from '../src/editor/pieces';
+import { preserveTree, readPiece, typedPieces, type Mdast } from '../src/editor/pieces';
 
 /** The editor's reading of a note: its top-level block types and its pieces. */
 function read(source: string) {
@@ -32,12 +26,14 @@ function read(source: string) {
   const tree = processor.runSync(processor.parse(source)) as unknown as { children: Mdast[] };
   preserveTree(tree, source);
   const pieces: string[] = [];
+  const texts: string[] = [];
   const walk = (node: Mdast) => {
     if (node.type === 'iroriInline') pieces.push(node.value!);
+    if (node.type === 'text') texts.push(node.value!);
     node.children?.forEach(walk);
   };
   tree.children.forEach(walk);
-  return { tree, blocks: tree.children.map((node) => node.type), pieces };
+  return { tree, blocks: tree.children.map((node) => node.type), pieces, texts };
 }
 
 /** What the editor writes back: pieces and literal blocks as the HTML they are saved as. */
@@ -94,18 +90,24 @@ test('A list, a table and a paragraph with footnote marks and wiki links stay ed
 });
 
 test('A callout is a quote whose marker is a piece; its title and text stay its own', () => {
-  const source = '> [!note] 前提\n> 先方との合意事項として扱わない。\n';
-  const { tree, blocks, pieces } = read(source);
-  assert.deepEqual(blocks, ['blockquote']);
-  assert.deepEqual(pieces, ['[!note]']);
-  assert.equal(write(tree), source);
+  for (const [marker, source] of [
+    ['[!note]', '> [!note] 前提\n> 先方との合意事項として扱わない。\n'],
+    ['[!NOTE]', '> [!NOTE]\n> A marker alone on its line.\n'],
+    ['[!TIP]', '> [!TIP]\n>\n> A marker alone in its paragraph.\n'],
+  ]) {
+    const { tree, blocks, pieces, texts } = read(source);
+    assert.deepEqual(blocks, ['blockquote'], source);
+    assert.deepEqual(pieces, [marker]);
+    assert.equal(write(tree), source);
+    // Milkdown drops an empty text and the node before it, which would be the marker.
+    assert.ok(texts.every(Boolean), source);
+  }
   // A marker past the quote's first line is not a callout's; that quote stays literal.
   assert.deepEqual(read('> 前提\n> [!note] 途中\n').blocks, ['iroriLiteral']);
 });
 
 test('What the editor cannot write back stays literal text', () => {
   for (const source of [
-    '$$\nx^2\n$$\n',
     '<div>raw</div>\n',
     ':::note\ntext\n:::\n',
     '{{ template }} [^a]\n',
@@ -126,19 +128,15 @@ test('A piece shows its label; typed text is a piece once it closes', () => {
   assert.deepEqual(readPiece('[[a/b#節]]'), { kind: 'wiki', label: 'a/b › 節' });
   assert.deepEqual(readPiece('![[図表]]'), { kind: 'embed', label: '図表' });
   assert.deepEqual(readPiece('[!warning]-'), { kind: 'callout', label: 'warning' });
+  assert.deepEqual(readPiece('$x_1$'), { kind: 'math', label: '$x_1$' });
+  // An escape and an entity show their character, a `<br>` only breaks the line.
+  assert.deepEqual(readPiece('\\$'), { kind: 'character', label: '$' });
+  assert.deepEqual(readPiece('&#x20;'), { kind: 'character', label: ' ' });
+  assert.equal(readPiece('<br>').kind, 'break');
   const typed = (text: string) => [...text.matchAll(typedPieces)].map((match) => match[0]);
   assert.deepEqual(typed('本文[[ページ]]と[^note]'), ['[[ページ]]', '[^note]']);
   assert.deepEqual(typed('[!tip] 本文[[ページ]'), ['[!tip]']);
-});
-
-test('An edit writes bullets and dividers as the note already does', () => {
-  assert.deepEqual(writingStyle('---\ntitle: x\n---\n\n- one\n\n---\n'), {
-    bullet: '-',
-    rule: '-',
-  });
-  assert.deepEqual(writingStyle('* one\n\n***\n'), { bullet: '*', rule: '*' });
-  // Code is not the note's own writing; a note without either writes `-` and `---`.
-  assert.deepEqual(writingStyle('```\n* x\n***\n```\n\nText.\n'), { bullet: '-', rule: '-' });
+  assert.deepEqual(typed('cost $5 and $10, then $a*b$ and $x$.'), ['$a*b$', '$x$']);
 });
 
 /** Lines with pieces, images and breaks, and what holds only text. */

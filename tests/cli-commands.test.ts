@@ -58,7 +58,7 @@ test('The list offers names that start with what was typed first, then the rest'
   assert.equal(matchCommands(commands, '').length, 4);
 });
 
-test('A folder’s commands are read once a minute per CLI, and only from Claude Code and Codex', async (t) => {
+test('A folder’s commands are read once a minute per CLI and account, and only from Claude Code and Codex', async (t) => {
   const bin = await mkdtemp(path.join(tmpdir(), 'irori commands bin '));
   const oldPath = process.env.PATH;
   t.after(async () => {
@@ -278,6 +278,10 @@ test(
     assert.equal(review.params.delivery, 'inline');
     assert.ok(reviewed.some((event) => event.type === 'text' && event.text === 'No findings.'));
     assert.ok(!reviewed.some((event) => event.type === 'tool'));
+    // Alone, it reviews what is not committed.
+    assert.equal((await run('/review')).at(-1)?.outcome, 'completed');
+    const alone = (await sent()).filter((m) => m.method === 'review/start').at(-1);
+    assert.deepEqual(alone.params.target, { type: 'uncommittedChanges' });
 
     // A name Codex does not know goes as words, alone.
     await run('/nope');

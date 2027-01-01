@@ -71,7 +71,7 @@ steps:
   assert.deepEqual(fromSavedEnvironment(saved), saved);
 });
 
-test('a device’s records and the irori agent’s folder are renamed once', async (t) => {
+test('a device’s records and the irori agent’s folder are renamed once, and one with neither is marked done', async (t) => {
   const base = await temp(t);
   const data = path.join(base, 'data');
   const agent = path.join(base, 'you');
@@ -176,13 +176,10 @@ test('a device’s records and the irori agent’s folder are renamed once', asy
   await write(path.join(agent, 'AGENTS.md'), 'A hibachi grill.\n');
   assert.equal(await migrateToVault(data, agent), undefined);
   assert.equal(await readFile(path.join(agent, 'AGENTS.md'), 'utf8'), 'A hibachi grill.\n');
-});
 
-test('a device without records or an irori agent folder is marked done', async (t) => {
-  const base = await temp(t);
-  const data = path.join(base, 'data');
-  assert.deepEqual(await migrateToVault(data, path.join(base, 'missing')), []);
-  assert.ok((await lstat(path.join(data, 'vault-migrated.json'))).isFile());
+  const fresh = path.join(base, 'fresh');
+  assert.deepEqual(await migrateToVault(fresh, path.join(base, 'missing')), []);
+  assert.ok((await lstat(path.join(fresh, 'vault-migrated.json'))).isFile());
 });
 
 test('a routine with the old keys takes the new ones, and one the person confirmed stays confirmed', async (t) => {

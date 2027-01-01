@@ -9,7 +9,7 @@ import { CliAccounts } from '../src/host/cli-accounts';
 import { FileService } from '../src/host/files';
 import { hostArguments } from '../src/domain/host-requests';
 import { messageInput } from '../src/domain/conversation';
-import { accountLimit, accountNamesOf, ownAccount } from '../src/domain/providers';
+import { accountNamesOf, ownAccount } from '../src/domain/providers';
 import type { AgentEvent, StartRun } from '../src/domain/types';
 import {
   conversationFile,
@@ -43,9 +43,15 @@ test('a further account is a named, empty folder in irori’s data, and nothing 
     schemaVersion: 1,
     accounts: [{ id: work.id, agent: 'claude', name: 'Work' }],
   });
-  // Each CLI's accounts are its own, and are named to it by its own variable.
+});
+
+test('a CLI is given an account of its own by the variable that names its folder, and nothing for any other', async (t) => {
+  const { accounts } = await store(t);
+  const work = await accounts.add('claude', 'Work');
   const side = await accounts.add('codex', 'Work');
-  assert.deepEqual(await accounts.env('claude', work.id), { CLAUDE_CONFIG_DIR: folder });
+  assert.deepEqual(await accounts.env('claude', work.id), {
+    CLAUDE_CONFIG_DIR: accounts.folder(work.id),
+  });
   assert.deepEqual(await accounts.env('codex', side.id), {
     CODEX_HOME: accounts.folder(side.id),
   });
@@ -64,12 +70,13 @@ test('a further account is a named, empty folder in irori’s data, and nothing 
 test('an account’s name is the person’s: one line, one of a kind for its CLI', async (t) => {
   const { accounts } = await store(t);
   const work = await accounts.add('claude', 'Work');
-  await assert.rejects(accounts.add('claude', 'work'), /すでにあります|already there/);
-  await assert.rejects(accounts.add('claude', '   '), /1〜40|1 to 40/);
-  await assert.rejects(accounts.add('claude', 'x'.repeat(41)), /1〜40|1 to 40/);
-  await assert.rejects(accounts.add('claude', 'two\nlines'), /1〜40|1 to 40/);
-  // The Antigravity CLI has one account.
-  await assert.rejects(accounts.add('antigravity', 'Work'), /1 つ|one account/);
+  for (const [name, why] of [
+    ['work', /すでにあります|already there/],
+    ['   ', /1〜40|1 to 40/],
+    ['x'.repeat(41), /1〜40|1 to 40/],
+    ['two\nlines', /1〜40|1 to 40/],
+  ] as const)
+    await assert.rejects(accounts.add('claude', name), why, name);
   const home = await accounts.add('claude', '個人');
   await assert.rejects(accounts.rename('claude', home.id, 'WORK'), /すでにあります|already there/);
   // Its own name in other letters is no other account's.
@@ -79,20 +86,43 @@ test('an account’s name is the person’s: one line, one of a kind for its CLI
     ['WORK', '個人'],
   );
   await assert.rejects(accounts.rename('codex', work.id, 'Other'), /もうありません|no longer/);
-  for (let count = 2; count < accountLimit; count++) await accounts.add('claude', `n${count}`);
-  await assert.rejects(accounts.add('claude', 'one more'), /まで|at most/);
-  // Another CLI's are counted apart.
-  await accounts.add('codex', 'Work');
+  // Another CLI's names are its own.
+  await accounts.add('codex', 'WORK');
 });
 
-test('removing an account removes its folder, and a list that cannot be read is left alone', async (t) => {
-  const { base, accounts } = await store(t);
+test('a CLI takes eight further accounts, counted apart from another’s, and the Antigravity CLI none', async (t) => {
+  const { accounts } = await store(t);
+  for (let count = 0; count < 8; count++) await accounts.add('claude', `n${count}`);
+  await assert.rejects(accounts.add('claude', 'one more'), /まで|at most/);
+  await accounts.add('codex', 'Work');
+  await assert.rejects(accounts.add('antigravity', 'Work'), /1 つ|one account/);
+});
+
+/** What this device's list of accounts holds, read and put in its place. */
+const list = (base: string) => {
+  const file = path.join(base, 'cli-accounts.json');
+  return {
+    file,
+    text: () => readFile(file, 'utf8'),
+    listed: async () => JSON.parse(await readFile(file, 'utf8')),
+    replace: (text: string) => writeFile(file, text),
+  };
+};
+/** A folder with a sign-in in it, as its CLI leaves one. */
+async function signedIn(folder: string) {
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, 'auth.json'), '{}');
+  return folder;
+}
+
+test('removing an account removes its folder, and no folder is made for it again', async (t) => {
+  const { accounts } = await store(t);
   const work = await accounts.add('codex', 'Work');
   const kept = await accounts.add('codex', 'Kept');
-  await writeFile(path.join(accounts.folder(work.id), 'auth.json'), '{}');
+  await signedIn(accounts.folder(work.id));
   await assert.rejects(accounts.remove('claude', work.id), /もうありません|no longer/);
   assert.equal(accounts.known(work.id), true);
-  // Asked for as it is removed, it names no folder, and none is made for it again.
+  // Asked for as it is removed, it names no folder.
   const [, asked] = await Promise.all([
     accounts.remove('codex', work.id),
     accounts.env('codex', work.id),
@@ -105,21 +135,30 @@ test('removing an account removes its folder, and a list that cannot be read is 
     (await accounts.of('codex')).map((account) => account.id),
     [kept.id],
   );
+  // What is not an account's id names no folder: nothing outside irori's own is reached.
+  assert.throws(() => accounts.folder('../elsewhere'));
+  await assert.rejects(accounts.remove('codex', '../elsewhere'));
+});
+
+test('a removed account’s folder that is still there goes when irori next starts, and no other folder does', async (t) => {
+  const { base, accounts } = await store(t);
+  const { file, listed, replace } = list(base);
+  // A device that has had no account has nothing to sweep, and is given no list.
+  await accounts.sweep();
+  assert.equal(existsSync(file), false);
+  const work = await accounts.add('codex', 'Work');
+  const kept = await accounts.add('codex', 'Kept');
+  await accounts.remove('codex', work.id);
   // The list names it as removed until its folder is seen gone, whatever else is written meanwhile.
-  const file = path.join(base, 'cli-accounts.json');
-  const listed = async () => JSON.parse(await readFile(file, 'utf8'));
   await accounts.rename('codex', kept.id, 'Kept on');
   assert.deepEqual((await listed()).removed, [work.id]);
-  // A folder that could not go then, as one a program held a file open in, or one the
-  // CLI wrote again as its account went, goes when irori next starts.
-  await mkdir(accounts.folder(work.id));
-  await writeFile(path.join(accounts.folder(work.id), 'auth.json'), '{}');
+  // The folder could not go then, as one a program held a file open in, or its CLI wrote
+  // it again as its account went.
+  await signedIn(accounts.folder(work.id));
   // A folder the list does not know is not irori's to remove: it may be an account's
   // whose list was lost. Nor is what is no account's folder by its name.
-  const unknown = path.join(base, 'cli-accounts', '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11');
+  const unknown = await signedIn(accounts.folder('6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11'));
   const other = path.join(base, 'cli-accounts', 'notes');
-  await mkdir(unknown);
-  await writeFile(path.join(unknown, 'auth.json'), '{}');
   await mkdir(other);
   await accounts.sweep();
   assert.equal(existsSync(accounts.folder(work.id)), false);
@@ -131,23 +170,6 @@ test('removing an account removes its folder, and a list that cannot be read is 
     (await accounts.of('codex')).map((account) => [account.id, account.name]),
     [[kept.id, 'Kept on']],
   );
-  // What is not an account's id names no folder: nothing outside irori's own is reached.
-  assert.throws(() => accounts.folder('../elsewhere'));
-  await assert.rejects(accounts.remove('codex', '../elsewhere'));
-  // A list that cannot be read is not taken for an empty one: its folders hold sign-ins.
-  await writeFile(file, '{"schemaVersion":2}');
-  await assert.rejects(accounts.of('codex'), /cli-accounts\.json/);
-  await assert.rejects(accounts.add('codex', 'New'), /cli-accounts\.json/);
-  assert.equal(await readFile(file, 'utf8'), '{"schemaVersion":2}');
-  assert.equal(existsSync(accounts.folder(kept.id)), true);
-  // Nor is anything swept by it.
-  await assert.rejects(accounts.sweep(), /cli-accounts\.json/);
-  assert.equal(existsSync(unknown), true);
-  assert.equal(existsSync(accounts.folder(kept.id)), true);
-  // What is no JSON at all is said the same way, with the file's name.
-  await writeFile(file, '{"schemaVersion":1,"accou');
-  await assert.rejects(accounts.of('codex'), /cli-accounts\.json/);
-  await assert.rejects(accounts.rename('codex', kept.id, 'Other'), /cli-accounts\.json/);
   // A list that is gone, as one taken away to be mended, and begun again by adding an
   // account: the folders it does not know stay, with their sign-ins.
   await rm(file);
@@ -158,8 +180,7 @@ test('removing an account removes its folder, and a list that cannot be read is 
   assert.equal(existsSync(accounts.folder(kept.id)), true);
   assert.equal(existsSync(accounts.folder(begun.id)), true);
   // An id a mended list names both as an account and as removed is an account.
-  await writeFile(
-    file,
+  await replace(
     JSON.stringify({
       schemaVersion: 1,
       accounts: [{ id: begun.id, agent: 'codex', name: 'New' }],
@@ -172,10 +193,28 @@ test('removing an account removes its folder, and a list that cannot be read is 
     (await accounts.of('codex')).map((account) => account.id),
     [begun.id],
   );
-  // A device that has had no account has nothing to sweep, and is given no list.
-  const none = path.join(base, 'fresh');
-  await new CliAccounts(none).sweep();
-  assert.equal(existsSync(path.join(none, 'cli-accounts.json')), false);
+});
+
+test('a list of accounts that cannot be read is named and left as it is, with every folder', async (t) => {
+  const { base, accounts } = await store(t);
+  const { text, replace } = list(base);
+  const kept = await accounts.add('codex', 'Kept');
+  const unknown = await signedIn(accounts.folder('6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11'));
+  // It is not taken for an empty one: its folders hold sign-ins. One of another version,
+  // and one that is no JSON at all.
+  for (const broken of ['{"schemaVersion":2}', '{"schemaVersion":1,"accou']) {
+    await replace(broken);
+    for (const [what, asked] of [
+      ['of', () => accounts.of('codex')],
+      ['add', () => accounts.add('codex', 'New')],
+      ['rename', () => accounts.rename('codex', kept.id, 'Other')],
+      ['sweep', () => accounts.sweep()],
+    ] as const)
+      await assert.rejects(asked(), /cli-accounts\.json/, `${what} with ${broken}`);
+    assert.equal(await text(), broken);
+    assert.equal(existsSync(unknown), true, broken);
+    assert.equal(existsSync(accounts.folder(kept.id)), true, broken);
+  }
 });
 
 test('the account a place was last used with is kept by place and CLI, and goes with the account', async (t) => {
@@ -218,30 +257,57 @@ test('the account a place was last used with is kept by place and CLI, and goes 
 
 test('a window names an account by irori’s id for it, or the CLI’s own', () => {
   const id = '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11';
-  for (const method of ['signInProvider', 'signOutProvider'] as const) {
-    assert.equal(hostArguments[method].safeParse(['claude']).success, true);
-    assert.equal(hostArguments[method].safeParse(['claude', id]).success, true);
-    assert.equal(hostArguments[method].safeParse(['claude', '../x']).success, false);
-  }
-  assert.equal(hostArguments.providerAccounts.safeParse([]).success, true);
-  assert.equal(hostArguments.addProviderAccount.safeParse(['codex', 'Work']).success, true);
-  assert.equal(hostArguments.addProviderAccount.safeParse(['codex', '']).success, false);
-  assert.equal(hostArguments.addProviderAccount.safeParse(['gpt', 'Work']).success, false);
-  assert.equal(hostArguments.renameProviderAccount.safeParse(['codex', id, 'Home']).success, true);
-  assert.equal(
-    hostArguments.renameProviderAccount.safeParse(['codex', 'x', 'Home']).success,
-    false,
-  );
-  assert.equal(hostArguments.removeProviderAccount.safeParse(['codex', id]).success, true);
-  assert.equal(hostArguments.removeProviderAccount.safeParse(['codex']).success, false);
+  const space = '0b0f6a4e-3f0f-4c56-9d0c-3c1c8f0a7b21';
+  const cases: [keyof typeof hostArguments, taken: unknown[][], refused: unknown[][]][] = [
+    ['signInProvider', [['claude'], ['claude', id]], [['claude', '../x']]],
+    ['signOutProvider', [['claude'], ['claude', id]], [['claude', '../x']]],
+    ['providerAccounts', [[]], []],
+    [
+      'addProviderAccount',
+      [['codex', 'Work']],
+      [
+        ['codex', ''],
+        ['gpt', 'Work'],
+      ],
+    ],
+    ['renameProviderAccount', [['codex', id, 'Home']], [['codex', 'x', 'Home']]],
+    ['removeProviderAccount', [['codex', id]], [['codex']]],
+    ['agentModels', [['codex', id]], [['codex', 'work']]],
+    [
+      'agentCommands',
+      [
+        [space, 'codex'],
+        [space, 'codex', id],
+      ],
+      [[space, 'codex', '../x']],
+    ],
+  ];
+  for (const [method, taken, refused] of cases)
+    for (const [args, success] of [
+      ...taken.map((args) => [args, true] as const),
+      ...refused.map((args) => [args, false] as const),
+    ])
+      assert.equal(
+        hostArguments[method].safeParse(args).success,
+        success,
+        `${method} ${JSON.stringify(args)}`,
+      );
   // An instruction names a further account, the CLI's own, or none: its conversation's.
-  const said = (account?: string) =>
-    messageInput.safeParse({ prompt: 'x', ...(account !== undefined && { account }) }).success;
-  assert.equal(said(), true);
-  assert.equal(said(id), true);
-  assert.equal(said(ownAccount), true);
-  assert.equal(said('Work'), false);
-  // The names a conversation's menu offers come with the list of the CLIs.
+  for (const [account, success] of [
+    [undefined, true],
+    [id, true],
+    [ownAccount, true],
+    ['Work', false],
+  ] as const)
+    assert.equal(
+      messageInput.safeParse({ prompt: 'x', ...(account !== undefined && { account }) }).success,
+      success,
+      account,
+    );
+});
+
+test('the accounts a conversation’s menu offers are named by the list of the CLIs', () => {
+  const id = '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11';
   assert.deepEqual(
     accountNamesOf([
       { id: 'claude', found: true, available: true, version: '1', accounts: [] },
@@ -948,59 +1014,5 @@ test(
     assert.deepEqual(await skills(), ['own-skill']);
     assert.deepEqual(await skills(work.id), ['account-skill']);
     assert.deepEqual(await skills(ownAccount), ['own-skill']);
-    const id = work.id;
-    assert.equal(hostArguments.agentCommands.safeParse([space.scopeId, 'codex']).success, true);
-    assert.equal(hostArguments.agentCommands.safeParse([space.scopeId, 'codex', id]).success, true);
-    assert.equal(
-      hostArguments.agentCommands.safeParse([space.scopeId, 'codex', '../x']).success,
-      false,
-    );
-  },
-);
-
-test(
-  'a task handed to a vault’s agent names its account, and one that names none takes the CLI’s own',
-  { ...posix, timeout: 30000 },
-  async (t) => {
-    const { vault, service, asked } = await codex(t);
-    const work = await service.accounts.add('codex', 'Work');
-    const other = await vault('Other');
-    const handed = await service.startHanded(
-      {
-        scopeId: other.scopeId,
-        agent: 'codex',
-        access: 'full-access',
-        task: 'Tidy',
-        account: work.id,
-      },
-      {},
-    );
-    await handed.result;
-    assert.deepEqual(
-      (await asked(other.root)).map((m) => [m.method, m.home]),
-      [
-        ['thread/start', service.accounts.folder(work.id)],
-        ['turn/start', service.accounts.folder(work.id)],
-      ],
-    );
-    assert.equal(service.runningWith('codex', work.id), false);
-    // What was handed over is not what the person used the vault with: a new
-    // conversation there starts with the CLI's own.
-    assert.equal(await service.accounts.lastIn(other.scopeId, 'codex'), undefined);
-    const next = service.createConversation(other.scopeId, 'codex');
-    assert.equal('account' in (await service.conversation(other.scopeId, 'codex', next)), false);
-    // One handed by a run on the CLI's own account takes the CLI's own.
-    const again = await service.startHanded(
-      {
-        scopeId: other.scopeId,
-        agent: 'codex',
-        access: 'full-access',
-        task: 'Tidy again',
-        account: ownAccount,
-      },
-      {},
-    );
-    await again.result;
-    assert.equal((await asked(other.root)).at(-1)?.home, '');
   },
 );

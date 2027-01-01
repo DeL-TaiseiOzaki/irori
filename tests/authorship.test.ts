@@ -14,6 +14,7 @@ import {
 import { personLinesSummary } from '../prompts';
 import { editedPath, toolFile } from '../src/agents/delegation';
 import { FileService, hash } from '../src/host/files';
+import { until } from './fixtures/remote-hosts';
 
 const ref = { scopeId: '11111111-2222-3333-4444-555555555555', path: 'Knowledge_Base/note.md' };
 const marks = (view: { lines: boolean[] }) => view.lines.map((mine) => (mine ? 'person' : null));
@@ -74,7 +75,7 @@ test('Rich-editing normalisation and insignificant lines do not change the marks
   assert.deepEqual(marks(await authorship.view(ref, '\n---\n- \n')), [null, null, null, null]);
 });
 
-test('Each note keeps its own record, and a record from before 0.1.20 is not read', async (t) => {
+test('Each note has marks of its own, and those a version before 0.1.20 recorded are not read', async (t) => {
   const { base, store: authorship } = await store(t);
   await authorship.observe(ref, 'Known line.\n', '');
   assert.deepEqual(
@@ -138,7 +139,7 @@ test('The summary an agent is given on request names line ranges and no note tex
   );
 });
 
-test("A file tool's edit is applied as the tool would, and nothing is guessed", () => {
+test('What an edit of Claude Code would leave in a file is worked out as the tool does it, or not at all', () => {
   const text = 'one\ntwo\ntwo\n';
   assert.equal(
     editedText('Edit', { old_string: 'two', new_string: 'TWO' }, text),
@@ -180,6 +181,9 @@ test("A file tool's edit is applied as the tool would, and nothing is guessed", 
     ['Read', { file_path: 'x.md' }],
   ] as const)
     assert.equal(editedText(tool, input, text), undefined, `${tool} ${JSON.stringify(input)}`);
+  // One that would grow the text without bound.
+  const growing = { old_string: 'a', new_string: 'x'.repeat(20_000), replace_all: true };
+  assert.equal(editedText('edit', growing, 'a'.repeat(500)), undefined, 'grown to 10 MB');
 });
 
 test('An edit that would change the person’s lines is named to the agent before it runs', async (t) => {
@@ -240,67 +244,41 @@ test('An edit that would change the person’s lines is named to the agent befor
   );
 });
 
-test('The quick view waits on no repository read: the notes last read stand, and are read again meanwhile', async (t) => {
-  const { base } = await store(t);
-  let calls = 0;
-  let release!: () => void;
-  // The repository's notes take as long as Git does; this one waits to be let go.
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const authorship = new AuthorshipStore(base, async () => {
-    calls++;
-    await gate;
-    return new Set([lineKey('A line from another device.')!]);
-  });
-  const text = 'Agent opening.\nA line from another device.\n';
-  // Nothing read yet: the quick view answers at once, from this device's record alone.
-  assert.deepEqual(marks(await authorship.viewQuick(ref, text)), [null, null, null]);
-  assert.equal(calls, 1, 'it starts reading the notes');
-  // A second quick view while that read runs does not start another.
-  await authorship.viewQuick(ref, text);
-  assert.equal(calls, 1);
-  release();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  // Once read, the notes stand for the next quick view.
-  assert.deepEqual(marks(await authorship.viewQuick(ref, text)), [null, 'person', null]);
-  // A full view still waits for the repository, and keeps what it read for the quick one.
-  assert.deepEqual(marks(await authorship.view(ref, text)), [null, 'person', null]);
-});
+test(
+  'The check before an edit waits for no Git: it names the lines of another device once a read of the file has fetched them',
+  { timeout: 20000 },
+  async (t) => {
+    const base = await mkdtemp(path.join(tmpdir(), 'irori authorship warm '));
+    t.after(() => rm(base, { recursive: true, force: true }));
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const root = path.join(base, 'Vault');
+    await mkdir(path.join(root, 'Knowledge_Base'), { recursive: true });
+    const { scopeId } = await files.register(root, 'Vault', 'personal');
+    const notePath = 'Knowledge_Base/note.md';
+    await writeFile(path.join(root, notePath), '# Note\n\nWritten on another device.\n');
+    await writeFile(path.join(base, 'outside.md'), 'Written on another device.\n');
+    // The repository's notes take as long as Git does; these wait to be let go.
+    let release!: () => void;
+    const git = new Promise<void>((resolve) => (release = resolve));
+    const read: string[] = [];
+    const authorship = new AuthorshipStore(files.dataDir, async ({ path }) => {
+      read.push(path);
+      await git;
+      return new Set([lineKey('Written on another device.')!]);
+    });
+    const file_path = path.join(root, notePath);
+    const edit = { file_path, old_string: 'Written on another device.', new_string: 'Rewritten.' };
+    const check = () =>
+      personLinesNotice(files, authorship, scopeId, 'Edit', edit, { quick: true });
 
-test('A read file has its notes read in the background, so the quick check before its edit names them', async (t) => {
-  const base = await mkdtemp(path.join(tmpdir(), 'irori authorship warm '));
-  t.after(() => rm(base, { recursive: true, force: true }));
-  const files = new FileService(path.join(base, 'device'));
-  await files.init();
-  const root = path.join(base, 'Vault');
-  await mkdir(path.join(root, 'Knowledge_Base'), { recursive: true });
-  const space = await files.register(root, 'Vault', 'personal');
-  const notePath = 'Knowledge_Base/note.md';
-  await writeFile(path.join(root, notePath), '# Note\n\nWritten on another device.\n');
-  let reads = 0;
-  const authorship = new AuthorshipStore(files.dataDir, async () => {
-    reads++;
-    return new Set([lineKey('Written on another device.')!]);
-  });
-  const edit = {
-    file_path: path.join(root, notePath),
-    old_string: 'Written on another device.',
-    new_string: 'Rewritten.',
-  };
-  await warmPersonLines(files, authorship, space.scopeId, { file_path: edit.file_path });
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(reads, 1);
-  const notice = await personLinesNotice(files, authorship, space.scopeId, 'Edit', edit, {
-    quick: true,
-  });
-  assert.match(notice!, /line 3: "Written on another device\."/);
-  // A file outside the vault is not read.
-  await warmPersonLines(files, authorship, space.scopeId, { file_path: path.join(base, 'x.md') });
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(
-    reads,
-    2,
-    'the quick check started one more read of the edited file, and none for x.md',
-  );
-});
+    await warmPersonLines(files, authorship, scopeId, { file_path });
+    await warmPersonLines(files, authorship, scopeId, { file_path: path.join(base, 'outside.md') });
+    assert.deepEqual(read, [notePath], 'the notes of the file read, and of none outside the vault');
+    // Answered while they are still being read, from this device's record alone.
+    assert.equal(await check(), undefined);
+    assert.deepEqual(read, [notePath], 'one read of a file at a time');
+    release();
+    assert.match(await until(check), /line 3: "Written on another device\."/);
+  },
+);

@@ -8,28 +8,14 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { GitService } from '../src/git/service';
 import { refusedField, submoduleFolderProblem, type GitTarget } from '../src/domain/git';
+import { hostArguments } from '../src/domain/host-requests';
 
 function git(root: string, ...args: string[]) {
-  return execFileSync(
-    'git',
-    [
-      '-c',
-      'user.name=Git fixture',
-      '-c',
-      'user.email=fixture@example.invalid',
-      '-c',
-      'commit.gpgsign=false',
-      '-c',
-      'protocol.file.allow=always',
-      ...args,
-    ],
-    { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
-  ).trimEnd();
-}
-function identity(root: string) {
-  git(root, 'config', 'user.name', 'Git fixture');
-  git(root, 'config', 'user.email', 'fixture@example.invalid');
-  git(root, 'config', 'commit.gpgsign', 'false');
+  return execFileSync('git', ['-c', 'protocol.file.allow=always', ...args], {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trimEnd();
 }
 
 /** Bare repositories directly in `base` stand in for GitHub, fetched over `file`. */
@@ -46,13 +32,24 @@ async function device(t: any, base: string, name: string) {
 
 async function fixture(t: any) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori submodule 日本語 '));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  // One author for every repository the test makes, instead of settings in each.
+  const config = path.join(base, 'gitconfig');
+  await writeFile(
+    config,
+    '[user]\n\tname = Git fixture\n\temail = fixture@example.invalid\n[commit]\n\tgpgsign = false\n',
+  );
+  const previous = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = config;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = previous;
+    await rm(base, { recursive: true, force: true });
+  });
   // The repository that becomes a submodule, with one note on `main`.
   const library = path.join(base, 'library.git'),
     seed = path.join(base, 'seed');
   git(base, 'init', '--bare', '--initial-branch=main', library);
   git(base, 'clone', library, seed);
-  identity(seed);
   await writeFile(path.join(seed, 'doc.md'), '# Library\n');
   git(seed, 'add', '.');
   git(seed, 'commit', '-m', 'Library note');
@@ -63,7 +60,6 @@ async function fixture(t: any) {
   git(base, 'init', '--bare', '--initial-branch=main', vault);
   await mkdir(root);
   git(root, 'init', '-b', 'main');
-  identity(root);
   const a = await device(t, base, 'device-a');
   const space = await a.files.register(root, 'Main', 'personal');
   await writeFile(path.join(root, 'index.md'), '# Main\n');
@@ -78,7 +74,6 @@ async function fixture(t: any) {
 async function peer(t: any, f: Awaited<ReturnType<typeof fixture>>) {
   const root = path.join(f.base, 'peer');
   git(f.base, 'clone', f.vault, root);
-  identity(root);
   const b = await device(t, f.base, 'device-b');
   await b.files.register(root, 'Main', 'personal');
   return { root, ...b };
@@ -98,7 +93,6 @@ test('a submodule is cloned into the vault, edited, committed and pushed in its 
   const { service, space, root, library, base } = await fixture(t);
   const id = space.scopeId;
   const added = await service.addSubmodule(id, { url: library, path: 'projects/library' });
-  identity(path.join(root, 'projects/library'));
   assert.deepEqual(
     added.submodules.map(({ path, initialized, branch, changed }) => ({
       path,
@@ -151,13 +145,13 @@ test('a submodule is cloned into the vault, edited, committed and pushed in its 
   );
 });
 
-test('another device fetches the submodule on its branch and a pull moves it along', async (t) => {
+test('another device fetches the submodule on its branch; a pull moves it along, or leaves it where it has uncommitted edits and says so', async (t) => {
   const f = await fixture(t);
   const id = f.space.scopeId;
-  await f.service.addSubmodule(id, { url: f.library, path: 'library' });
-  identity(path.join(f.root, 'library'));
-  await commitAll(f.service, id, 'Add the library');
-  await push(f.service, id);
+  // Device A works with Git itself: what irori does there has its own test above.
+  git(f.root, 'submodule', 'add', '--', f.library, 'library');
+  git(f.root, 'commit', '-m', 'Add the library');
+  git(f.root, 'push', 'origin', 'main');
   const b = await peer(t, f);
   let listed = await b.service.submodules(id);
   assert.deepEqual(
@@ -166,7 +160,6 @@ test('another device fetches the submodule on its branch and a pull moves it alo
   );
   assert.equal((await b.service.status({ scopeId: id, repository: 'library' })).available, false);
   listed = await b.service.initSubmodules(id, 'library');
-  identity(path.join(b.root, 'library'));
   assert.equal(listed.notice, undefined);
   assert.deepEqual(
     listed.submodules.map((m) => [m.path, m.initialized, m.branch]),
@@ -174,21 +167,38 @@ test('another device fetches the submodule on its branch and a pull moves it alo
   );
   assert.equal(await readFile(path.join(b.root, 'library/doc.md'), 'utf8'), '# Library\n');
   assert.deepEqual((await b.service.status(id)).changes, []);
-  // Device A moves the submodule and records that in the vault.
-  const subA = { scopeId: id, repository: 'library' };
-  await writeFile(path.join(f.root, 'library/doc.md'), '# Library\n\nFrom device A\n');
-  await commitAll(f.service, subA, 'From device A');
-  await push(f.service, subA);
-  await commitAll(f.service, id, 'Record the library');
-  await push(f.service, id);
+  // Nothing is left to fetch.
+  assert.deepEqual(await b.service.initSubmodules(id), listed);
+  /** Device A moves the submodule and records that in the vault. */
+  const move = async (line: string) => {
+    await writeFile(path.join(f.root, 'library/doc.md'), `# Library\n\n${line}\n`);
+    for (const repository of [path.join(f.root, 'library'), f.root]) {
+      git(repository, 'commit', '-a', '-m', line);
+      git(repository, 'push', 'origin', 'main');
+    }
+  };
+  await move('From device A');
   // Device B's pull of the vault fetches the submodule's commit and moves it there.
-  const main = await b.service.sync(id, 'pull', (await b.service.status(id)).version);
+  let main = await b.service.sync(id, 'pull', (await b.service.status(id)).version);
   assert.equal(main.notice, undefined);
   assert.deepEqual(main.changes, []);
   assert.match(await readFile(path.join(b.root, 'library/doc.md'), 'utf8'), /From device A/);
   const state = await b.service.status({ scopeId: id, repository: 'library' });
   assert.equal(state.branch, 'main');
   assert.deepEqual(state.changes, []);
+
+  await writeFile(path.join(b.root, 'library/doc.md'), '# Library\n\nUnfinished on B\n');
+  const at = git(path.join(b.root, 'library'), 'rev-parse', 'HEAD');
+  await move('From device A again');
+  main = await b.service.sync(id, 'pull', (await b.service.status(id)).version);
+  assert.match(main.notice ?? '', /library/);
+  assert.match(await readFile(path.join(b.root, 'library/doc.md'), 'utf8'), /Unfinished on B/);
+  assert.equal(git(path.join(b.root, 'library'), 'rev-parse', 'HEAD'), at);
+  // The vault shows that its submodule is not on the recorded commit.
+  assert.deepEqual(
+    main.changes.map((c) => c.path),
+    ['library'],
+  );
 });
 
 test('a submodule switches to another branch of its repository, and the vault records its new commit', async (t) => {
@@ -215,33 +225,6 @@ test('a submodule switches to another branch of its repository, and the vault re
   assert.deepEqual(
     (await service.status(id)).changes.map((change) => change.path),
     ['projects/library'],
-  );
-});
-
-test('a pull leaves a submodule with its own uncommitted edit where it is, and says so', async (t) => {
-  const f = await fixture(t);
-  const id = f.space.scopeId;
-  await f.service.addSubmodule(id, { url: f.library, path: 'library' });
-  identity(path.join(f.root, 'library'));
-  await commitAll(f.service, id, 'Add the library');
-  await push(f.service, id);
-  const b = await peer(t, f);
-  await b.service.initSubmodules(id);
-  identity(path.join(b.root, 'library'));
-  await writeFile(path.join(b.root, 'library/doc.md'), '# Library\n\nUnfinished on B\n');
-  const subA = { scopeId: id, repository: 'library' };
-  await writeFile(path.join(f.root, 'library/doc.md'), '# Library\n\nFrom device A\n');
-  await commitAll(f.service, subA, 'From device A');
-  await push(f.service, subA);
-  await commitAll(f.service, id, 'Record the library');
-  await push(f.service, id);
-  const main = await b.service.sync(id, 'pull', (await b.service.status(id)).version);
-  assert.match(main.notice ?? '', /library/);
-  assert.match(await readFile(path.join(b.root, 'library/doc.md'), 'utf8'), /Unfinished on B/);
-  // The vault shows that its submodule is not on the recorded commit.
-  assert.deepEqual(
-    main.changes.map((c) => c.path),
-    ['library'],
   );
 });
 
@@ -278,6 +261,14 @@ test('submodules come only from allowed remotes and never into contents, Schema 
   assert.equal(submoduleFolderProblem('projects/library'), '');
   for (const folder of ['', '../out', '/out', '.agents/library', 'schema/library', 'a//b'])
     assert.notEqual(submoduleFolderProblem(folder), '');
+  // The window's request names a submodule by a folder below the vault, whatever is asked of it.
+  const named = (repository: string) => [
+    hostArguments.gitSubmoduleAdd.safeParse([id, { url: f.library, path: repository }]).success,
+    hostArguments.gitStatus.safeParse([{ scopeId: id, repository }]).success,
+  ];
+  assert.deepEqual(named('projects/library'), [true, true]);
+  for (const folder of ['', '.', '../out', 'projects/../../out', '/out', 'a//b', 'a\\b', 'a\0b'])
+    assert.deepEqual(named(folder), [false, false], JSON.stringify(folder));
   const unknown = await f.service.status({ scopeId: id, repository: 'index.md' });
   assert.equal(unknown.available, false);
   assert.match(unknown.detail ?? '', /not a submodule|submodule ではありません/);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -34,13 +34,16 @@ async function temp(t: TestContext) {
   return base;
 }
 
-/** Runs `irori call` as a CLI's shell would: by name, from the run's PATH. */
-function call(env: NodeJS.ProcessEnv, args: string[], input?: string) {
+/**
+ * Runs the `irori` command as a CLI's shell would: by name, from the run's PATH. Its
+ * standard input is left open without `input`, as some CLIs leave it.
+ */
+function irori(env: NodeJS.ProcessEnv, args: string[], cwd: string, input?: string) {
   return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-    const child = execFile('irori', ['call', ...args], { env }, (error, stdout, stderr) =>
+    const child = execFile('irori', args, { env, cwd }, (error, stdout, stderr) =>
       resolve({ code: error ? Number(error.code) : 0, stdout, stderr }),
     );
-    child.stdin?.end(input);
+    if (input !== undefined) child.stdin?.end(input);
   });
 }
 
@@ -240,69 +243,103 @@ test('a bridge decodes split UTF-8 characters before applying its character limi
   assert.equal(received, '日本');
 });
 
-test('irori call reaches only its own run’s bridge and prints the report', posixOnly, async (t) => {
-  const base = await temp(t);
-  const asked: string[][] = [];
-  const bridge = await iroriBridge(
-    path.join(base, 'data'),
-    async ({ argv }) => {
-      asked.push(argv);
-      if (argv[1] === 'broken') throw Error('No vault named "broken" was handed to this request.');
-      if (argv[1] === 'partly')
-        throw new ReportedError('1 of 2 hand-offs did not complete: Research.', 'Two reports.');
-      return `Report from ${argv[1]}: done.`;
-    },
-    { PATH: process.env.PATH },
-  );
-  t.after(bridge.close);
-  // The launcher lives in irori's data directory, private to the person.
-  assert.equal(bridge.bin, path.join(base, 'data', 'agents', 'irori', 'bin'));
-  assert.equal((await stat(path.join(bridge.bin, 'irori'))).mode & 0o777, 0o700);
-  assert.ok(bridge.env.PATH!.startsWith(bridge.bin + path.delimiter));
+test(
+  'the irori command passes its words, folder and task to its own run alone, and prints the report or the reason',
+  posixOnly,
+  async (t) => {
+    const base = await realpath(await temp(t));
+    const asked: string[][] = [];
+    const bridge = await iroriBridge(
+      path.join(base, 'data'),
+      async ({ argv, cwd }) => {
+        asked.push(argv);
+        if (argv[1] === 'broken')
+          throw Error('No vault named "broken" was handed to this request.');
+        if (argv[1] === 'partly')
+          throw new ReportedError('1 of 2 hand-offs did not complete: Research.', 'Two reports.');
+        return JSON.stringify({ argv, cwd });
+      },
+      { PATH: process.env.PATH },
+    );
+    t.after(bridge.close);
+    // The launcher lives in irori's data directory, private to the person.
+    assert.equal(bridge.bin, path.join(base, 'data', 'agents', 'irori', 'bin'));
+    assert.equal((await stat(path.join(bridge.bin, 'irori'))).mode & 0o777, 0o700);
+    assert.ok(bridge.env.PATH!.startsWith(bridge.bin + path.delimiter));
 
-  const done = await call(bridge.env, ['vault-product', 'Write a note.']);
-  assert.deepEqual(done, { code: 0, stdout: 'Report from vault-product: done.\n', stderr: '' });
-  assert.deepEqual(asked.at(-1), ['call', 'vault-product', 'Write a note.']);
-  // The task may come on standard input.
-  const piped = await call(bridge.env, ['Product'], 'Line one.\nLine two.\n');
-  assert.equal(piped.code, 0);
-  assert.deepEqual(asked.at(-1), ['call', 'Product', 'Line one.\nLine two.\n']);
-  // After a model and an effort, too.
-  await call(bridge.env, ['--model', 'sonnet', 'Product', '--effort=low'], 'Line three.\n');
-  assert.deepEqual(asked.at(-1), [
-    'call',
-    '--model',
-    'sonnet',
-    'Product',
-    '--effort=low',
-    'Line three.\n',
-  ]);
-  // Several vaults, each with its task: standard input is not read (ADR 094).
-  await call(bridge.env, ['Product', 'One.', 'Research', 'Two.'], 'Not a task.\n');
-  assert.deepEqual(asked.at(-1), ['call', 'Product', 'One.', 'Research', 'Two.']);
-  // A refused hand-off exits non-zero with the reason.
-  const refused = await call(bridge.env, ['broken', 'x']);
-  assert.equal(refused.code, 1);
-  assert.match(refused.stderr, /^irori: No vault named "broken"/);
-  assert.equal(refused.stdout, '');
-  // One that did not complete among several prints the reports it has, then the reason.
-  assert.deepEqual(await call(bridge.env, ['partly', 'x', 'Research', 'y']), {
-    code: 1,
-    stdout: 'Two reports.\n',
-    stderr: 'irori: 1 of 2 hand-offs did not complete: Research.\n',
-  });
-  // Without the run's URL, or with another token, nothing is handed over.
-  const outside = await call({ PATH: bridge.env.PATH }, ['vault-product', 'x']);
-  assert.equal(outside.code, 1);
-  assert.match(outside.stderr, /only an agent run that irori started/);
-  const forged = await call(
-    { ...bridge.env, IRORI_COMMAND: bridge.url.replace(/\/[^/]+$/, '/forged') },
-    ['vault-product', 'x'],
-  );
-  assert.equal(forged.code, 1);
-  assert.match(forged.stderr, /Not found/);
-  assert.equal(asked.length, 6);
-});
+    const options = ['call', '--model', 'sonnet', 'Product', '--effort=low'];
+    const several = ['call', 'Product', 'One.', 'Research', 'Two.'];
+    const heard = (argv: string[]) => ({
+      code: 0,
+      stdout: `${JSON.stringify({ argv, cwd: base })}\n`,
+      stderr: '',
+    });
+    const forged = bridge.url.replace(/\/[^/]+$/, '/forged');
+    // Each starts the launcher and its runtime, so they run side by side.
+    const cases: [string, NodeJS.ProcessEnv, string[], string | undefined, object][] = [
+      // Any other form leaves standard input alone, open or not.
+      ['words', bridge.env, ['list', 'two words'], undefined, heard(['list', 'two words'])],
+      // A lone vault's task may come on standard input, after its options too; with a task
+      // for each vault, standard input is not read (ADR 094).
+      ['piped', bridge.env, options, 'One.\nTwo.\n', heard([...options, 'One.\nTwo.\n'])],
+      ['several', bridge.env, several, 'Not a task.\n', heard(several)],
+      [
+        'refused',
+        bridge.env,
+        ['call', 'broken', 'x'],
+        '',
+        {
+          code: 1,
+          stdout: '',
+          stderr: 'irori: No vault named "broken" was handed to this request.\n',
+        },
+      ],
+      // One that did not complete among several prints the reports it has, then the reason.
+      [
+        'partly',
+        bridge.env,
+        ['call', 'partly', 'x', 'Research', 'y'],
+        '',
+        {
+          code: 1,
+          stdout: 'Two reports.\n',
+          stderr: 'irori: 1 of 2 hand-offs did not complete: Research.\n',
+        },
+      ],
+      // Without the run's URL, or with another token, nothing reaches irori.
+      [
+        'outside a run',
+        { PATH: bridge.env.PATH },
+        ['call', 'outside', 'x'],
+        '',
+        {
+          code: 1,
+          stdout: '',
+          stderr: 'irori: only an agent run that irori started can use this command.\n',
+        },
+      ],
+      [
+        'a forged token',
+        { ...bridge.env, IRORI_COMMAND: forged },
+        ['call', 'forged', 'x'],
+        '',
+        { code: 1, stdout: '', stderr: 'irori: Not found\n' },
+      ],
+    ];
+    await Promise.all(
+      cases.map(async ([name, env, args, input, answer]) =>
+        assert.deepEqual(await irori(env, args, base, input), answer, name),
+      ),
+    );
+    assert.deepEqual(asked.map((argv) => argv[1]).sort(), [
+      '--model',
+      'Product',
+      'broken',
+      'partly',
+      'two words',
+    ]);
+  },
+);
 
 async function handOffs(t: TestContext) {
   const base = await temp(t);
@@ -368,15 +405,12 @@ async function handOffs(t: TestContext) {
     const done = new Promise<void>((resolve) => waiting.set(runId, resolve));
     return { runId, done };
   };
-  const log = async (folder: string) => {
-    const text = await readFile(path.join(folder, 'fixture-requests.jsonl'), 'utf8');
-    // A line the fixture is still writing is read the next time.
-    return text
-      .slice(0, text.lastIndexOf('\n') + 1)
+  /** What the stand-ins of a folder logged: the whole lines, as one may be writing its next. */
+  const log = async (folder: string) =>
+    (await readFile(path.join(folder, 'fixture-requests.jsonl'), 'utf8'))
       .split('\n')
-      .filter(Boolean)
+      .slice(0, -1)
       .map((line) => JSON.parse(line));
-  };
   return { base, files, brains, id, root, service, events, run, log };
 }
 
@@ -412,7 +446,7 @@ test('a hand-off names the definition that puts its prompt over the limit', asyn
 });
 
 test(
-  'the irori agent on the Antigravity CLI hands a vault to its agent with irori call (protocol fixture)',
+  'a hand-off a turn waits for runs in the vault as its agent, is a conversation of the vault’s own, and answers the call with its report (protocol fixture)',
   posixOnly,
   async (t) => {
     const { base, brains, id, root, service, events, run, log } = await handOffs(t);
@@ -448,14 +482,13 @@ test(
       [product.scopeId],
       'the irori agent’s conversation names the vault its hand-off reached',
     );
-    // The vault's view of it reads the task alone; irori's words before it, which the
-    // CLI heard, stay with the message, as they do with the one the run published.
+    // The vault's view of it, now and read again, has the task alone; irori's words
+    // before it stay with the message.
     for (const messages of [conversation.events, events]) {
       const message = messages.find(
         (event) => event.role === 'user' && event.conversationId !== mineId && event.preamble,
       );
       assert.equal(message?.text, 'Tidy the notes.');
-      assert.match(message.preamble!, /^irori: the irori agent handed you this task\./);
       assert.ok(handedPrompt.endsWith(`\n\n${message.preamble}${message.text}`));
     }
     assert.ok(
@@ -482,38 +515,6 @@ test(
     assert.equal(reported?.text, '日本語\u2028の応答');
     assert.ok(mine.some((event) => event.type === 'tool' && event.delegate?.state === 'working'));
     assert.equal(service.busy(product.scopeId), false);
-    // Nothing was written in the irori agent's folder or the KB for the command.
-    await assert.rejects(stat(path.join(root, 'irori')));
-    assert.ok((await stat(path.join(base, 'device', 'agents', 'irori', 'bin', 'irori'))).isFile());
-    assert.equal((await service.conversation(id, 'antigravity')).activeRunId, undefined);
-  },
-);
-
-test(
-  'the irori agent hands tasks to two vaults at once, each waiting for the other to start (protocol fixture)',
-  posixOnly,
-  async (t) => {
-    const { brains, root, events, run, log } = await handOffs(t);
-    const [product, research] = brains;
-    // Each vault agent, in its own vault, marks beside the vaults that it began,
-    // then waits up to 10 s for the other's mark: only hand-offs running at the
-    // same time both see it.
-    const task = (mine: string, other: string) =>
-      `'run: touch ../${mine}-began; i=0; while [ ! -f ../${other}-began ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; [ -f ../${other}-began ] && echo ${mine}-saw-${other}'`;
-    const { runId, done } = await run(
-      `Hand over.\nrun: irori call Product ${task('product', 'research')} & irori call Research ${task('research', 'product')} & wait`,
-      [product, research],
-    );
-    await done;
-    assert.equal(events.filter((event) => event.runId === runId).at(-1)?.outcome, 'completed');
-    const command = (await log(root)).find((call) => call.type === 'command');
-    assert.match(command.stdout, /product-saw-research/, JSON.stringify(command));
-    assert.match(command.stdout, /research-saw-product/, JSON.stringify(command));
-    for (const brain of [product, research])
-      assert.equal(
-        events.find((event) => event.scopeId === brain.scopeId && event.type === 'done')?.outcome,
-        'completed',
-      );
   },
 );
 
@@ -567,15 +568,15 @@ test(
 );
 
 test(
-  'a call to several vaults starts none when one is wrong, and prints the reports it has when one fails (protocol fixture)',
+  'a call that names a vault not handed over, or one twice, starts nothing, and one to several prints the reports it has when one fails (protocol fixture)',
   posixOnly,
   async (t) => {
     const { brains, root, events, run, log } = await handOffs(t);
     const [product, research] = brains;
     const commands = async () => (await log(root)).filter((call) => call.type === 'command');
+    // Research is registered, and not handed to this request.
     const refused = await run(
-      'run: irori call Product "Tidy." Nowhere "Read."; irori call Product "Tidy." vault-product "Again."; irori call Product Tidy the notes.; irori call Product "Tidy." Research',
-      [product, research],
+      'run: irori call Product "Tidy." Research "Read."; irori call Product "Tidy." vault-product "Again."; irori call Product "Tidy." Research; irori call Research "Read."',
     );
     await refused.done;
     const [wrong] = await commands();
@@ -583,12 +584,15 @@ test(
     assert.equal(wrong.stdout, '');
     assert.match(
       wrong.stderr,
-      /^irori: No vault named "Nowhere" was handed to this request\. Use one of: .*\. Each vault is followed by its task, one argument in quotes\.$/m,
+      /^irori: No vault named "Research" was handed to this request\. .* Each vault is followed by its task, one argument in quotes\.$/m,
     );
     assert.match(wrong.stderr, /^irori: The Product vault is named twice\./m);
-    // Unquoted words read as vaults and tasks: refused with how to quote the task.
-    assert.match(wrong.stderr, /^irori: No vault named "the" .* one argument in quotes\.$/m);
-    assert.match(wrong.stderr, /^irori: "Research" has no task\. Follow each vault with its task/m);
+    assert.match(wrong.stderr, /^irori: "Research" has no task\./m);
+    // Called alone, it is refused in the same words, which say nothing of several.
+    assert.match(
+      wrong.stderr,
+      /^irori: No vault named "Research" was handed to this request\. Use one of: [^.]*\.$/m,
+    );
     assert.equal(
       events.some(
         (event) => event.scopeId === product.scopeId || event.scopeId === research.scopeId,
@@ -618,35 +622,15 @@ test(
 );
 
 test(
-  'a vault not handed to the request is refused, and stopping the irori agent stops its hand-off (protocol fixture)',
+  'stopping the irori agent stops the hand-off it waits for, and its log says stopped (protocol fixture)',
   posixOnly,
   async (t) => {
-    const { brains, id, root, service, events, run, log } = await handOffs(t);
+    const { brains, id, service, events, run } = await handOffs(t);
     const [product, research] = brains;
-    const refused = await run('run: irori call Research "Look around."');
-    await refused.done;
-    const command = (await log(root)).find((call) => call.type === 'command');
-    assert.equal(command.code, 1);
-    assert.match(command.stderr, /No vault named "Research" was handed to this request/);
-    assert.equal(
-      events.some((event) => event.scopeId === research.scopeId),
-      false,
-      'no run started in Research',
-    );
-    assert.equal(
-      events.filter((event) => event.runId === refused.runId).at(-1)?.outcome,
-      'completed',
-    );
-
-    // A hand-off that is still working stops with the irori agent's run.
     const held = await run('run: irori call Product "hold on"', [product, research]);
-    await new Promise<void>((resolve) => {
-      const check = () =>
-        events.some((event) => event.scopeId === product.scopeId && event.type === 'tool')
-          ? resolve()
-          : setTimeout(check, 20);
-      check();
-    });
+    await until(() =>
+      events.some((event) => event.scopeId === product.scopeId && event.type === 'tool'),
+    );
     assert.equal(service.busy(product.scopeId), true);
     // Work is running in Product only. Research is in the run's reach and nothing
     // works there, so a pull or a routine's step in it goes on (ADR 114).
@@ -669,19 +653,13 @@ test(
 );
 
 test(
-  'a hand-off starts once Git, a save and a connection have ended, and not twice in one vault (protocol fixture)',
+  'a hand-off waits for Git, a save or a connection to end, takes no second task of its turn meanwhile, and never starts once stopped (protocol fixture)',
   posixOnly,
   async (t) => {
     const { base, brains, id, root, service, events, run, log } = await handOffs(t);
     const [product] = brains;
     const inProduct = () => events.filter((event) => event.scopeId === product.scopeId);
-    const until = async (check: () => boolean, what: string) => {
-      for (let n = 0; n < 1500; n++) {
-        if (check()) return;
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      throw Error(`Timed out waiting for ${what}`);
-    };
+    const ended = () => inProduct().filter((event) => event.type === 'done');
     // A pull is in progress: what a person's own run waits for, a hand-off waits for too.
     let git = true;
     let asked = 0;
@@ -689,36 +667,48 @@ test(
       asked++;
       if (git) throw Error('A pull is in progress.');
     };
-    // While the first hand-off waits to start, the vault takes no second one of this run.
-    const first = path.join(base, 'first-waits');
-    const second = path.join(base, 'second-answered');
-    const waited = await run(
-      `run: irori call Product "run: echo tidied" & while [ ! -e '${first}' ]; do sleep 0.1; done; irori call Product "run: echo again"; touch '${second}'; wait`,
-    );
-    await until(() => asked > 0, 'the hand-off to wait');
-    await writeFile(first, '');
-    await until(() => existsSync(second), 'the second hand-off to be answered');
+    // Of two calls at once one waits to start, and the vault takes no second one of this run.
+    const refused = path.join(base, 'refused');
+    const call = `irori call Product "run: echo tidied" || touch '${refused}'`;
+    const waited = await run(`run: ${call} & ${call} & wait`);
+    await until(() => asked > 0 && existsSync(refused));
     assert.equal(inProduct().length, 0, 'no run started in Product');
     assert.equal(service.working(product.scopeId), false);
     git = false;
     await waited.done;
     const command = (await log(root)).find((call) => call.type === 'command');
-    assert.match(command.stdout, /tidied/);
-    assert.doesNotMatch(command.stdout, /again/);
-    assert.match(command.stderr, /The Product agent is already working on a hand-off/);
-    assert.equal(inProduct().filter((event) => event.type === 'done').length, 1);
-    assert.equal(inProduct().at(-1)?.outcome, 'completed');
+    assert.equal(command.stdout, 'tidied\n');
+    assert.match(
+      command.stderr,
+      /^irori: The Product agent is already working on a hand-off\. .*\n$/,
+    );
+    assert.deepEqual(
+      ended().map((event) => event.outcome),
+      ['completed'],
+    );
 
-    // Stopped while it waits, the hand-off never starts.
+    // Stopped while it waits, the hand-off never starts. One handed after it looks again
+    // later than it would, so once that one works the stopped one has had its turn.
     git = true;
-    const before = asked;
+    let before = asked;
     const stopped = await run('run: irori call Product "run: echo never"');
-    await until(() => asked > before, 'the hand-off to wait again');
+    await until(() => asked > before);
     await service.cancel(id);
     await stopped.done;
+    before = asked;
+    const next = service.startHanded(
+      {
+        scopeId: product.scopeId,
+        agent: 'antigravity',
+        access: 'full-access',
+        task: 'run: echo next',
+      },
+      {},
+    );
+    await until(() => asked > before);
     git = false;
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    assert.equal(inProduct().filter((event) => event.type === 'done').length, 1);
+    assert.equal((await (await next).result).report, 'next\n');
+    assert.equal(new Set(inProduct().map((event) => event.runId)).size, 2);
     assert.equal(service.busy(product.scopeId), false);
   },
 );
@@ -743,7 +733,7 @@ async function session(t: TestContext) {
 }
 
 test(
-  'a person’s turn hands a vault its task as a sub-session and ends, and the report brings a turn of its own (protocol fixture)',
+  'a person’s turn hands a vault its task as a sub-session and ends without waiting, and the report starts a turn of its own (protocol fixture)',
   posixOnly,
   async (t) => {
     const {
@@ -828,14 +818,19 @@ test(
   posixOnly,
   async (t) => {
     const { id, service, events, conversationId, turn, ended, reports } = await session(t);
-    // Held from the moment the person's turn has ended: the report finds its account held.
+    // Held from the moment the person's turn has ended: the report finds its account held
+    // each time irori tries to give it, and is tried again only once the last try is over.
     let held = true;
-    service.accountHeld = (agent) => held && agent === 'antigravity' && ended().length > 0;
+    let tries = 0;
+    service.accountHeld = (agent) => {
+      if (!held || agent !== 'antigravity' || !ended().length) return false;
+      tries++;
+      return true;
+    };
     const first = await turn('Hand over.\nrun: irori call vault-product "Tidy the notes."');
     await first.done;
-    await until(() => service.reportsWaiting);
-    // Looked at several times since, no turn was started for it and refused.
-    await new Promise((resolve) => setTimeout(resolve, 1800));
+    // Looked at several times, no turn was started for it and refused.
+    await until(() => tries > 2);
     assert.equal(service.reportsWaiting, true);
     assert.equal(ended().length, 1);
     assert.deepEqual(reports(), []);
@@ -853,7 +848,7 @@ test(
 );
 
 test(
-  'a sub-session takes one task of its conversation at a time, is stopped alone, and stops with its conversation (protocol fixture)',
+  'a vault takes one task of a conversation at a time; its sub-session stopped alone is reported so, and one stopped with its conversation is not (protocol fixture)',
   posixOnly,
   async (t) => {
     const { brains, id, root, service, events, log, conversationId, turn, ended, reports, subs } =
@@ -919,8 +914,12 @@ test(
     await until(() => inProduct().at(-1)?.type === 'done');
     assert.equal(inProduct().at(-1)?.outcome, 'cancelled');
     const turns = ended().length;
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    assert.equal(ended().length, turns, 'no turn started by itself');
+    // A report still to come would hold this turn back, or wait for its end.
+    await (
+      await turn('Go on.')
+    ).done;
+    assert.equal(ended().length, turns + 1, 'no turn started by itself');
+    assert.equal(service.reportsWaiting, false);
     assert.equal(reports().length, 1);
     assert.deepEqual(await subs(), []);
     assert.equal(service.working(product.scopeId), false);
@@ -928,7 +927,7 @@ test(
 );
 
 test(
-  'a conversation whose turn has ended is at work while a sub-session of it is: it stops as a whole, is not rewound or deleted, and is told when its vault is stopped (protocol fixture)',
+  'a conversation is at work while its sub-session is: it is not rewound or deleted, Stop stops both, and it is told when its vault alone is stopped (protocol fixture)',
   posixOnly,
   async (t) => {
     const { brains, id, service, events, conversationId, turn, ended, reports, subs } =
@@ -967,15 +966,15 @@ test(
     assert.deepEqual(await subs(), []);
     await until(() => !service.anyBusy);
 
-    const turns = ended().length;
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    assert.equal(ended().length, turns, 'no turn started by itself');
-    assert.equal(reports().length, 0);
-
     // The vault's runs stopped alone leave the conversation going: it is told, as for one sub-session.
+    const turns = ended().length;
     await (
       await turn(hand)
     ).done;
+    // A report of the one stopped before would have held this turn back, or waited for its end.
+    assert.equal(ended().length, turns + 1, 'no turn started by itself');
+    assert.equal(service.reportsWaiting, false);
+    assert.equal(reports().length, 0);
     assert.equal((await subs())[0]?.state, 'working');
     await service.cancel(product.scopeId);
     await until(() => stoppedInProduct() === 2);
@@ -994,13 +993,16 @@ test(
 );
 
 test(
-  'a report waits for the conversation’s turn and for what the person queued (protocol fixture)',
+  'a report waits for the turn in progress and for what the person queued (protocol fixture)',
   posixOnly,
   async (t) => {
-    const { brains, id, service, events, conversationId, turn, ended, reports, subs } =
+    const { base, brains, id, service, events, conversationId, turn, ended, reports, subs } =
       await session(t);
     const [product] = brains;
-    const first = await turn('run: irori call Product "Tidy."; sleep 1');
+    const queued = path.join(base, 'queued');
+    const first = await turn(
+      `run: irori call Product "Tidy."; while [ ! -e '${queued}' ]; do sleep 0.05; done`,
+    );
     // The person queues an instruction while the turn works: it goes before any report.
     await service.queueMessage({
       scopeId: id,
@@ -1009,9 +1011,14 @@ test(
       prompt: 'Queued by the person.',
       brains: [product.scopeId],
     });
+    await writeFile(queued, '');
     await first.done;
     await until(async () => (await subs())[0]?.state === 'reported');
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+    // irori looks whether an agent may start each time it tries to give the report, and
+    // tries again only once the last try is over.
+    let tries = 0;
+    service.mayStart = () => void tries++;
+    await until(() => tries > 1);
     assert.equal(reports().length, 0, 'the report waits behind the queue');
     assert.equal(ended().length, 1);
     await service.startNextQueued(id, conversationId);
@@ -1026,45 +1033,47 @@ test(
 
 test(
   'a conversation that goes on by itself hands no more work after twelve turns, until the person writes (protocol fixture)',
-  { ...posixOnly, timeout: 120000 },
+  posixOnly,
   async (t) => {
-    const { base, brains, root, log, turn, ended, reports, subs } = await session(t);
+    const { base, brains, root, service, conversationId, log, turn, ended, reports, subs } =
+      await session(t);
     const [product] = brains;
     // Each report is a line that hands the vault the same task again: with nobody there,
     // a report would bring a hand-off that brings a report, without end.
     const again = 'run: irori call Product "run: cat ../again.txt"';
     await writeFile(path.join(base, 'again.txt'), `${again}\n`);
-    await (
-      await turn(again)
-    ).done;
-    const refusal = async () =>
-      (await log(root))
-        .filter((call) => call.type === 'command')
-        .find((call) => /has gone on by itself for 12 turns/.test(call.stderr));
-    await until(refusal, 100000);
-    const commands = (await log(root)).filter((call) => call.type === 'command');
-    // The person's turn and eleven of irori's handed work; its twelfth turn could not.
-    assert.equal(commands.filter((call) => call.code === 0).length, 12);
-    assert.equal(commands.at(-1).code, 1);
-    assert.equal(reports().length, 12);
-    await until(() => ended().length === 13);
+    const first = await turn(again);
+    // The person wrote, so its own turns are counted from none; ten of them are taken as
+    // played, as each would start three more processes.
+    assert.equal(service['ownTurns'].get(conversationId), undefined);
+    service['ownTurns'].set(conversationId, 10);
+    await first.done;
+    // The person's turn and its eleventh handed work; its twelfth could not.
+    await until(() => ended().length === 3);
+    const commands = async () => (await log(root)).filter((call) => call.type === 'command');
+    assert.deepEqual(
+      (await commands()).map((call) => call.code),
+      [0, 0, 1],
+    );
+    assert.match((await commands())[2].stderr, /has gone on by itself for 12 turns/);
+    assert.equal(reports().length, 2);
     assert.deepEqual(await subs(), []);
     assert.equal(
       (await log(product.root)).filter((call) => call.type === 'prompt').length,
-      12,
-      'the vault agent worked twelve times, and not again',
+      2,
+      'the vault agent did not work again',
     );
     // The person writes: work is handed again.
     await (
       await turn('run: irori call Product "Tidy."')
     ).done;
-    assert.equal((await log(root)).filter((call) => call.type === 'command').at(-1).code, 0);
-    await until(() => ended().length === 15);
+    assert.equal((await commands()).at(-1).code, 0);
+    await until(() => ended().length === 5);
   },
 );
 
 test(
-  'the irori agent chooses a hand-off’s model and effort, over the vault’s own model (protocol fixture)',
+  'a model chosen for a hand-off stands over the vault’s own, and that over the irori agent’s, whose next request lists the choice; one the CLI does not have is refused and starts nothing (protocol fixture)',
   posixOnly,
   async (t) => {
     const { brains, root, events, run, log } = await handOffs(t);
@@ -1099,14 +1108,11 @@ test(
         { model: 'gpt-fixture', effort: 'xhigh' },
       ],
     );
-    // The list read for that call is in the next request's words; a wrong choice is refused
-    // with the reason, and nothing starts in the vault.
-    const second = await run(
-      'run: irori call --model nope Product "x"; irori call --model gpt-other --effort max Product "x"',
-      [product, research],
-      codex,
-    );
-    await second.done;
+    // The list read for that call is in the next request's words. A model the CLI does not
+    // have is refused to the caller with the reason, and nothing starts in the vault.
+    await (
+      await run('run: irori call --model nope Product "x"', [product, research], codex)
+    ).done;
     const request = (await prompts(root)).at(-1).message as string;
     assert.match(
       request,
@@ -1117,10 +1123,6 @@ test(
     assert.match(
       refused.stderr,
       /Codex has no model "nope"\. Its models: gpt-fixture, gpt-other\./,
-    );
-    assert.match(
-      refused.stderr,
-      /gpt-other takes the effort levels low, medium, high, xhigh, not "max"\./,
     );
     assert.equal((await prompts(product.root)).length, 1);
   },

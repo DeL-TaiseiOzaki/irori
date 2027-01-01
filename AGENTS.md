@@ -77,5 +77,10 @@ authorized. Do not bypass provider permissions or modify authentication to
 make a test pass. Mocks and model-API chat cannot substitute for a real local
 CLI acceptance test.
 
+For a new or changed test or UI smoke, read [TESTING](docs/TESTING.md) first: one test
+for each behaviour, at the lowest level that can show it, waiting for the thing itself and
+never for a time. `tests/test-rules.test.ts` (part of `npm test`) fails on what a file's
+text shows of a broken rule.
+
 Respond in Japanese; write code, identifiers, technical documents and commit
 messages in English.

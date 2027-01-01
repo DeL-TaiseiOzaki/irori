@@ -11,7 +11,7 @@ test('githubPage opens a repository at its branch, keeping the slashes of a bran
   );
 });
 
-test('linkedRepositories lists the vault, its submodules and its GitHub connections', () => {
+test('linkedRepositories lists the vault, its submodules and its GitHub connections, each with its branch and whether it is here', () => {
   const list = linkedRepositories(
     {
       available: true,
@@ -70,9 +70,7 @@ test('linkedRepositories lists the vault, its submodules and its GitHub connecti
       absent: true,
     },
   ]);
-});
-
-test('linkedRepositories names a remote that is not on GitHub and skips a folder without Git', () => {
+  // A vault whose remote is not on GitHub goes by the remote's name; one without Git is not listed.
   const remote = { name: 'origin', label: 'origin', fetchLabel: 'origin', branch: 'main' };
   assert.deepEqual(linkedRepositories({ available: true, branch: 'main', remote }, [], []), [
     { kind: 'vault', place: '', repository: undefined, branch: 'main', remote: 'origin' },

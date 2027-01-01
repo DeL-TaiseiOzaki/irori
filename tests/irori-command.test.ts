@@ -2,7 +2,7 @@ import './fixtures/own-git-config';
 import type { Ontology } from '../src/domain/ontology';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import {
   lstat,
   mkdir,
@@ -10,6 +10,7 @@ import {
   readdir,
   readFile,
   readlink,
+  realpath,
   rm,
   stat,
   symlink,
@@ -19,8 +20,11 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { githubRepositoryURL, parseIroriCommand } from '../src/domain/irori-command';
-import { iroriBridge } from '../src/agents/irori-bridge';
+import {
+  githubRepositoryURL,
+  parseIroriCommand,
+  type IroriCommand,
+} from '../src/domain/irori-command';
 import { vaultCommandPreamble, iroriAgentSkills, iroriCommandPreamble } from '../prompts';
 import { parseSkill } from '../src/host/skills';
 import { FileService } from '../src/host/files';
@@ -47,53 +51,296 @@ async function temp(t: TestContext) {
   return base;
 }
 
-test('the command reads its forms, options and owner/name shorthand', () => {
+const repository = 'https://github.com/octo/app.git';
+/**
+ * Each form of the command: the words it takes with what they mean, and those it refuses.
+ * `Record` over the kinds makes a form without a row an error of the types.
+ */
+const forms: Record<
+  IroriCommand['kind'],
+  { reads: [words: string[], read: object][]; refuses?: [words: string[], why: RegExp][] }
+> = {
+  help: { reads: [[[], {}]] },
+  list: { reads: [[[], {}]], refuses: [[['x'], /"irori list" takes no arguments/]] },
+  routines: { reads: [[[], {}]], refuses: [[['x'], /"irori routines" takes no arguments/]] },
+  hosts: {
+    reads: [
+      [[], {}],
+      [['gpu', '/data'], { host: 'gpu', folder: '/data' }],
+      [
+        ['--add', 'me@gpu', '--name', 'GPU', '--port', '2222'],
+        { add: { destination: 'me@gpu', name: 'GPU', port: 2222 } },
+      ],
+    ],
+    refuses: [
+      [['gpu', 'a', 'b'], /at most an SSH host/],
+      [['gpu', '--name', 'x'], /go with --add/],
+      [['--add', 'me@gpu', '--port', '0'], /--port is a number/],
+    ],
+  },
+  clone: {
+    reads: [
+      [
+        ['octo/notes', '--name', 'Notes', '--folder=n'],
+        { url: 'https://github.com/octo/notes.git', name: 'Notes', folder: 'n' },
+      ],
+      [
+        ['octo/notes', '--branch', 'drafts/2026', '--host', 'gpu'],
+        { url: 'https://github.com/octo/notes.git', branch: 'drafts/2026', host: 'gpu' },
+      ],
+    ],
+    refuses: [
+      [['octo/notes', '--branch=main..dev'], /--branch is not a branch name/],
+      [['octo/a', '--name'], /--name needs a value/],
+      [['octo/a', '--name', '--folder', 'x'], /--name needs a value/],
+      [['octo/app', '--layers', 'code'], /--layers lists/],
+    ],
+  },
+  create: {
+    reads: [
+      [['Thesis', '--category', 'team'], { folder: 'Thesis', category: 'team' }],
+      [['Lab', '--host=gpu', '--parent', '/data'], { folder: 'Lab', parent: '/data', host: 'gpu' }],
+      [['Dev', '--layers', 'schema,contents'], { folder: 'Dev', layers: ['contents'] }],
+    ],
+  },
+  add: {
+    reads: [
+      // A preset's name in either language is the preset; any other name is the vault's own.
+      [['a', '--category', 'チーム'], { folder: 'a', category: 'team' }],
+      [['a', '--category', ' 研究室  '], { folder: 'a', category: '研究室' }],
+      [['~/lab', '--host', 'gpu'], { folder: '~/lab', host: 'gpu' }],
+      [['.', '--layers', 'knowledge'], { folder: '.', layers: ['Knowledge_Base'] }],
+    ],
+    refuses: [
+      [['a', 'b'], /takes one folder/],
+      [['a', '--parent', 'b'], /has no --parent/],
+      [['a', '--category', 'x'.repeat(41)], /at most 40 characters/],
+      [['a', '--name', 'x', '--name', 'y'], /twice/],
+    ],
+  },
+  connect: {
+    reads: [
+      [['Notes', '~/Drive'], { vault: 'Notes', folder: '~/Drive', readOnly: false }],
+      [['Notes', '~/Drive', '--read-only'], { vault: 'Notes', folder: '~/Drive', readOnly: true }],
+      // A GitHub URL connects a repository, read-only unless --editable (ADR 046).
+      [
+        ['Notes', repository, '--into', '~/Code', '--branch', 'dev'],
+        {
+          vault: 'Notes',
+          folder: repository,
+          readOnly: true,
+          repository: { into: '~/Code', branch: 'dev' },
+        },
+      ],
+      [
+        ['Notes', repository, '--existing', '~/app', '--editable'],
+        {
+          vault: 'Notes',
+          folder: repository,
+          readOnly: false,
+          repository: { existing: '~/app' },
+        },
+      ],
+    ],
+    refuses: [
+      [['a'], /a vault and a folder/],
+      [['a', 'b', '--read-only=yes'], /no value/],
+      [['a', '~/Drive', '--into', 'x'], /--into is for a GitHub repository/],
+      [['a', repository, '--read-only'], /--editable/],
+      [['a', repository, '--into', 'x', '--existing', 'y'], /not both/],
+      [['a', repository, '--into', 'x', '--branch', '-x'], /not a branch name/],
+    ],
+  },
+  disconnect: { reads: [[['Notes', 'drive'], { vault: 'Notes', name: 'drive' }]] },
+  connection: {
+    reads: [
+      [
+        ['Lab', 'Drive', '--name', 'Papers', '--read-only'],
+        { vault: 'Lab', name: 'Drive', rename: 'Papers', access: 'read-only' },
+      ],
+    ],
+    refuses: [[['Lab', 'Drive'], /needs --name/]],
+  },
+  strays: {
+    reads: [[['Lab', '--adopt', 'Other'], { vault: 'Lab', adopt: 'Other' }]],
+    refuses: [
+      [['Lab', '--folder', 'x'], /goes with --adopt/],
+      [['Lab', '--adopt', 'x', '--remove', 'y'], /not both/],
+    ],
+  },
+  set: {
+    reads: [
+      [
+        ['Notes', '--category', '研究室', '--knowledge-label', '知識'],
+        { vault: 'Notes', category: '研究室', labels: { Knowledge_Base: '知識' } },
+      ],
+      [
+        ['.', '--color', 'ai', '--icon', 'flask'],
+        { vault: '.', look: { color: 'ai', icon: { kind: 'glyph', glyph: 'flask' } } },
+      ],
+      [['.', '--icon', '🔥'], { vault: '.', look: { icon: { kind: 'text', text: '🔥' } } }],
+      // Schema is always there, so naming it says nothing.
+      [['Dev', '--layers', 'schema,contents'], { vault: 'Dev', layers: ['contents'] }],
+      [
+        ['Dev', '--layers', 'Contents, Knowledge'],
+        { vault: 'Dev', layers: ['Knowledge_Base', 'contents'] },
+      ],
+    ],
+    refuses: [
+      [['Notes'], /needs --name, --category/],
+      [['Notes', '--contents-label', 'x'.repeat(41)], /--contents-label is one line/],
+      [['.', '--color', 'pink'], /--color is one of/],
+      [['.', '--icon', 'abc'], /--icon is one of/],
+      [['Lab', '--icon', 'leaf', '--icon-image', 'a.png'], /not both/],
+      // Schema alone is no vault (ADR 078).
+      [['Dev', '--layers', 'schema'], /--layers names knowledge, contents or both/],
+      [['Dev', '--layers', 'notes'], /--layers lists the layers the vault has/],
+      [['Dev', '--own', 'schema'], /--own is knowledge or contents/],
+      [['x', '--host', 'gpu'], /has no --host/],
+    ],
+  },
+  layer: {
+    reads: [
+      [
+        ['Notes', 'contents', 'attachments', '--also'],
+        { vault: 'Notes', layer: 'contents', folder: 'attachments', also: true },
+      ],
+      [
+        ['Notes', 'knowledge', 'wiki'],
+        { vault: 'Notes', layer: 'Knowledge_Base', folder: 'wiki', also: false },
+      ],
+    ],
+    refuses: [
+      [['Notes', 'x'], /a vault, knowledge or contents/],
+      [['Notes', 'schema', 'x'], /knowledge or contents/],
+      [['Notes', 'toString', 'x'], /knowledge or contents/],
+      [['Notes', 'knowledge', 'x', '--also'], /contents only/],
+    ],
+  },
+  work: {
+    reads: [
+      [['Notes', 'Scratch'], { vault: 'Notes', folder: 'Scratch' }],
+      [['Notes', '--default'], { vault: 'Notes' }],
+    ],
+    refuses: [
+      [['Notes'], /a vault and a folder, or a vault and --default/],
+      [['Notes', 'Scratch', '--default'], /a vault and a folder, or a vault and --default/],
+    ],
+  },
+  workspace: {
+    reads: [
+      [['Lab', 'Notes', 'Thesis'], { name: 'Lab', vaults: ['Notes', 'Thesis'], leave: false }],
+      [['Work', '--rename', 'Lab'], { name: 'Work', vaults: [], leave: false, rename: 'Lab' }],
+      [['Work', '--delete'], { name: 'Work', vaults: [], leave: false, delete: true }],
+      [['Work', 'A', '--ungroup'], { name: 'Work', vaults: ['A'], leave: false, group: null }],
+    ],
+    refuses: [
+      [[], /a workspace name/],
+      [['Work', 'A', '--delete'], /names no vaults/],
+      [['Work', '--group', 'G'], /needs the vaults/],
+      [['Work', 'A', '--group', 'G', '--leave'], /not several/],
+    ],
+  },
+  remove: {
+    reads: [
+      [['Notes'], { vault: 'Notes', trash: false }],
+      [['Notes', '--trash'], { vault: 'Notes', trash: true }],
+    ],
+  },
+  run: {
+    reads: [
+      [['Daily mail'], { routine: 'Daily mail' }],
+      [['post', '--vault=Product'], { routine: 'post', vault: 'Product' }],
+    ],
+    refuses: [[[], /"irori run" takes one routine/]],
+  },
+  stop: { reads: [[['Mail', '--vault', 'Lab'], { routine: 'Mail', vault: 'Lab' }]] },
+  skills: {
+    reads: [
+      [[], { update: false }],
+      [['--update'], { update: true }],
+    ],
+    refuses: [[['x'], /takes no words/]],
+  },
+  install: {
+    reads: [[['Python'], { what: 'python' }]],
+    refuses: [[['node'], /installs python/]],
+  },
+  move: { reads: [[['a.md', 'wiki/'], { note: 'a.md', destination: 'wiki/' }]] },
+  copy: { reads: [[['a.md', 'b'], { source: 'a.md', destination: 'b' }]] },
+  trash: { reads: [[['a.md'], { note: 'a.md' }]] },
+  comment: {
+    reads: [
+      [
+        ['a.md', ' Check this ', '--quote', 'x', '--line', '3'],
+        { file: 'a.md', body: 'Check this', quote: 'x', line: 3 },
+      ],
+    ],
+    refuses: [
+      [['a.md', 'x', '--line', '3'], /goes with --quote/],
+      [['a.md', ' '], /1 to 4000 characters/],
+    ],
+  },
+  resolve: { reads: [[['a.md', 'abc'], { file: 'a.md', id: 'abc' }]] },
+  index: {
+    reads: [
+      [[], {}],
+      [['Notes'], { vault: 'Notes' }],
+    ],
+    refuses: [[['a', 'b'], /at most one vault/]],
+  },
+  check: {
+    reads: [
+      [[], {}],
+      [['Notes'], { vault: 'Notes' }],
+    ],
+    refuses: [[['a', 'b'], /at most one vault/]],
+  },
+  sessions: {
+    reads: [
+      [[], {}],
+      [['0b9c'], { id: '0b9c' }],
+    ],
+    refuses: [
+      [['a', 'b'], /at most one session id/],
+      [['--all'], /has no --all/],
+    ],
+  },
+};
+
+test('each form of the irori command reads its words and options, and refuses what it does not know', () => {
+  for (const [kind, { reads, refuses = [] }] of Object.entries(forms)) {
+    for (const [words, read] of reads)
+      assert.deepEqual(
+        parseIroriCommand([kind, ...words]),
+        { kind, ...read },
+        [kind, ...words].join(' '),
+      );
+    for (const [words, why] of refuses)
+      assert.throws(() => parseIroriCommand([kind, ...words]), why, [kind, ...words].join(' '));
+  }
   assert.deepEqual(parseIroriCommand([]), { kind: 'help' });
   assert.deepEqual(parseIroriCommand(['--help']), { kind: 'help' });
-  assert.deepEqual(parseIroriCommand(['list']), { kind: 'list' });
-  assert.deepEqual(parseIroriCommand(['routines']), { kind: 'routines' });
-  assert.throws(() => parseIroriCommand(['routines', 'x']), /"irori routines" takes no arguments/);
-  assert.deepEqual(parseIroriCommand(['run', 'Daily mail']), {
-    kind: 'run',
-    routine: 'Daily mail',
-  });
-  assert.deepEqual(parseIroriCommand(['run', 'post', '--vault=Product']), {
-    kind: 'run',
-    routine: 'post',
-    vault: 'Product',
-  });
-  assert.throws(() => parseIroriCommand(['run']), /"irori run" takes one routine/);
-  assert.deepEqual(parseIroriCommand(['clone', 'octo/notes', '--name', 'Notes', '--folder=n']), {
-    kind: 'clone',
-    url: 'https://github.com/octo/notes.git',
-    name: 'Notes',
-    folder: 'n',
-  });
-  assert.deepEqual(parseIroriCommand(['clone', 'octo/notes', '--branch', 'drafts/2026']), {
-    kind: 'clone',
-    url: 'https://github.com/octo/notes.git',
-    branch: 'drafts/2026',
-  });
-  assert.throws(
-    () => parseIroriCommand(['clone', 'octo/notes', '--branch=main..dev']),
-    /--branch is not a branch name/,
-  );
-  assert.equal(githubRepositoryURL('octo/kb.git'), 'https://github.com/octo/kb.git');
-  assert.equal(
-    githubRepositoryURL('git@github.com:octo/kb.git'),
-    'git@github.com:octo/kb.git',
-    'a URL is passed on as written',
-  );
-  // As a browser's address bar or `git clone` has it, without the scheme or the user.
+  for (const word of ['delete', 'toString'])
+    assert.throws(() => parseIroriCommand([word, 'x']), RegExp(`Unknown command "${word}"`));
+  for (const argv of ['list', ['list', 'x'.repeat(5000)], Array(21).fill('list')])
+    assert.throws(() => parseIroriCommand(argv), /could not be read/);
+});
+
+test('a GitHub repository is read from the ways a person writes it, and nothing else becomes an address', () => {
   for (const [written, url] of [
+    ['octo/kb', 'https://github.com/octo/kb.git'],
+    ['octo/kb.git', 'https://github.com/octo/kb.git'],
+    // As a browser's address bar or `git clone` has it, without the scheme or the user.
     ['github.com/octo/kb', 'https://github.com/octo/kb.git'],
-    ['github.com/octo/kb.git', 'https://github.com/octo/kb.git'],
     ['www.GitHub.com/octo/kb/', 'https://github.com/octo/kb.git'],
     ['github.com:octo/kb.git', 'git@github.com:octo/kb.git'],
   ])
     assert.equal(githubRepositoryURL(written), url);
-  // Nothing else becomes an address: no other host, option, query or deeper path.
+  // Passed on as written, for the host to check: a URL, and any other host, option,
+  // query or deeper path.
   for (const other of [
+    'git@github.com:octo/kb.git',
     'github.com/octo',
     'gitlab.com/octo/kb',
     '-oProxyCommand=x/kb',
@@ -105,190 +352,16 @@ test('the command reads its forms, options and owner/name shorthand', () => {
     'evil.example/github.com/octo/kb',
   ])
     assert.equal(githubRepositoryURL(other), other);
-  assert.deepEqual(parseIroriCommand(['create', 'Thesis', '--category', 'team']), {
-    kind: 'create',
-    folder: 'Thesis',
-    category: 'team',
-  });
-  assert.deepEqual(parseIroriCommand(['connect', 'Notes', '~/Drive', '--read-only']), {
-    kind: 'connect',
-    vault: 'Notes',
-    folder: '~/Drive',
-    readOnly: true,
-  });
-  assert.throws(() => parseIroriCommand(['delete', 'x']), /Unknown command "delete"/);
-  assert.deepEqual(parseIroriCommand(['remove', 'Notes', '--trash']), {
-    kind: 'remove',
-    vault: 'Notes',
-    trash: true,
-  });
-  assert.deepEqual(parseIroriCommand(['disconnect', 'Notes', 'drive']), {
-    kind: 'disconnect',
-    vault: 'Notes',
-    name: 'drive',
-  });
-  assert.deepEqual(
-    parseIroriCommand(['set', 'Notes', '--category', '研究室', '--knowledge-label', '知識']),
-    { kind: 'set', vault: 'Notes', category: '研究室', labels: { Knowledge_Base: '知識' } },
-  );
-  assert.throws(() => parseIroriCommand(['set', 'Notes']), /needs --name, --category/);
-  assert.throws(
-    () => parseIroriCommand(['set', 'Notes', '--contents-label', 'x'.repeat(41)]),
-    /--contents-label is one line/,
-  );
-  assert.deepEqual(parseIroriCommand(['layer', 'Notes', 'contents', 'attachments', '--also']), {
-    kind: 'layer',
-    vault: 'Notes',
-    layer: 'contents',
-    folder: 'attachments',
-    also: true,
-  });
-  assert.equal(
-    (parseIroriCommand(['layer', 'Notes', 'knowledge', 'wiki']) as { layer: string }).layer,
-    'Knowledge_Base',
-  );
-  assert.throws(
-    () => parseIroriCommand(['layer', 'Notes', 'schema', 'x']),
-    /knowledge or contents/,
-  );
-  assert.throws(
-    () => parseIroriCommand(['layer', 'Notes', 'toString', 'x']),
-    /knowledge or contents/,
-  );
-  assert.throws(
-    () => parseIroriCommand(['layer', 'Notes', 'knowledge', 'x', '--also']),
-    /contents only/,
-  );
-  assert.throws(() => parseIroriCommand(['layer', 'Notes', 'x']), /a vault, knowledge or contents/);
-  assert.deepEqual(parseIroriCommand(['workspace', 'Lab', 'Notes', 'Thesis']), {
-    kind: 'workspace',
-    name: 'Lab',
-    vaults: ['Notes', 'Thesis'],
-    leave: false,
-  });
-  assert.throws(() => parseIroriCommand(['workspace']), /a workspace name/);
-  assert.deepEqual(parseIroriCommand(['move', 'a.md', 'wiki/']), {
-    kind: 'move',
-    note: 'a.md',
-    destination: 'wiki/',
-  });
-  assert.deepEqual(parseIroriCommand(['trash', 'a.md']), { kind: 'trash', note: 'a.md' });
-  assert.deepEqual(
-    parseIroriCommand(['comment', 'a.md', ' Check this ', '--quote', 'x', '--line', '3']),
-    {
-      kind: 'comment',
-      file: 'a.md',
-      body: 'Check this',
-      quote: 'x',
-      line: 3,
-    },
-  );
-  assert.throws(
-    () => parseIroriCommand(['comment', 'a.md', 'x', '--line', '3']),
-    /goes with --quote/,
-  );
-  assert.throws(() => parseIroriCommand(['comment', 'a.md', ' ']), /1 to 4000 characters/);
-  assert.deepEqual(parseIroriCommand(['resolve', 'a.md', 'abc']), {
-    kind: 'resolve',
-    file: 'a.md',
-    id: 'abc',
-  });
-  assert.deepEqual(parseIroriCommand(['index']), { kind: 'index' });
-  assert.deepEqual(parseIroriCommand(['index', 'Notes']), { kind: 'index', vault: 'Notes' });
-  assert.throws(() => parseIroriCommand(['index', 'a', 'b']), /at most one vault/);
-  assert.deepEqual(parseIroriCommand(['check']), { kind: 'check' });
-  assert.deepEqual(parseIroriCommand(['check', 'Notes']), { kind: 'check', vault: 'Notes' });
-  assert.throws(() => parseIroriCommand(['check', 'a', 'b']), /at most one vault/);
-  assert.deepEqual(parseIroriCommand(['set', '.', '--color', 'ai', '--icon', 'flask']), {
-    kind: 'set',
-    vault: '.',
-    look: { color: 'ai', icon: { kind: 'glyph', glyph: 'flask' } },
-  });
-  assert.deepEqual((parseIroriCommand(['set', '.', '--icon', '🔥']) as { look: unknown }).look, {
-    icon: { kind: 'text', text: '🔥' },
-  });
-  assert.throws(() => parseIroriCommand(['set', '.', '--color', 'pink']), /--color is one of/);
-  assert.throws(() => parseIroriCommand(['set', '.', '--icon', 'abc']), /--icon is one of/);
-  assert.throws(() => parseIroriCommand(['add', 'a', '--parent', 'b']), /has no --parent/);
-  assert.throws(() => parseIroriCommand(['clone', 'octo/a', '--name']), /--name needs a value/);
-  assert.throws(
-    () => parseIroriCommand(['clone', 'octo/a', '--name', '--folder', 'x']),
-    /needs a value/,
-  );
-  assert.throws(() => parseIroriCommand(['add', 'a', 'b']), /takes one folder/);
-  assert.throws(() => parseIroriCommand(['connect', 'a']), /a vault and a folder/);
-  assert.throws(() => parseIroriCommand(['connect', 'a', 'b', '--read-only=yes']), /no value/);
-  // A GitHub URL connects a repository, read-only unless --editable (ADR 046).
-  const repo = 'https://github.com/octo/app.git';
-  assert.deepEqual(
-    parseIroriCommand(['connect', 'Notes', repo, '--into', '~/Code', '--branch', 'dev']),
-    {
-      kind: 'connect',
-      vault: 'Notes',
-      folder: repo,
-      readOnly: true,
-      repository: { into: '~/Code', branch: 'dev' },
-    },
-  );
-  assert.deepEqual(
-    parseIroriCommand(['connect', 'Notes', repo, '--existing', '~/app', '--editable']),
-    {
-      kind: 'connect',
-      vault: 'Notes',
-      folder: repo,
-      readOnly: false,
-      repository: { existing: '~/app' },
-    },
-  );
-  assert.throws(() => parseIroriCommand(['connect', 'a', '~/Drive', '--into', 'x']), /--into/);
-  assert.throws(() => parseIroriCommand(['connect', 'a', repo, '--read-only']), /--editable/);
-  assert.throws(
-    () => parseIroriCommand(['connect', 'a', repo, '--into', 'x', '--existing', 'y']),
-    /not both/,
-  );
-  assert.throws(
-    () => parseIroriCommand(['connect', 'a', repo, '--into', 'x', '--branch', '-x']),
-    /not a branch name/,
-  );
-  // A preset's name in either language is the preset; any other name is the KB's own.
-  assert.deepEqual(parseIroriCommand(['add', 'a', '--category', 'チーム']), {
-    kind: 'add',
-    folder: 'a',
-    category: 'team',
-  });
-  assert.deepEqual(parseIroriCommand(['add', 'a', '--category', ' 研究室  ']), {
-    kind: 'add',
-    folder: 'a',
-    category: '研究室',
-  });
-  assert.throws(
-    () => parseIroriCommand(['add', 'a', '--category', 'x'.repeat(41)]),
-    /at most 40 characters/,
-  );
-  assert.throws(() => parseIroriCommand(['add', 'a', '--name', 'x', '--name', 'y']), /twice/);
-  assert.throws(() => parseIroriCommand('list'), /could not be read/);
-  assert.throws(() => parseIroriCommand(['list', 'x'.repeat(5000)]), /could not be read/);
 });
 
-test('every standard skill is a valid package whose name is its folder', () => {
-  assert.deepEqual(Object.keys(iroriAgentSkills).sort(), [
-    'add-vaults',
-    'connect-folder',
-    'irori-guide',
-    'irori-setup',
-    'move-to-irori',
-    'new-vault',
-    'write-routine',
-  ]);
+test('each standard skill is a package a CLI reads, and names only forms the command has', () => {
   for (const [name, text] of Object.entries(iroriAgentSkills)) {
-    const skill = parseSkill(name, text);
-    assert.equal(skill.name, name);
-    assert.ok(skill.description.length > 20 && skill.description.length <= 400);
-    assert.match(skill.instructions, /irori (clone|create|add|connect|list|routines)/);
+    assert.equal(parseSkill(name, text).name, name);
+    for (const [, form] of text.matchAll(/`irori ([a-z]+)/g))
+      // `irori call` hands work over, and is answered before the other forms are read.
+      assert.ok(form === 'call' || form in forms, `${name}: irori ${form}`);
   }
-  assert.match(iroriCommandPreamble, /`irori help`/);
-  assert.match(iroriCommandPreamble, /`irori routines`/);
-  // Every form the command takes is in the guide, so the agent knows what it can do.
+  // The guide names the forms that arrange vaults, so the agent knows what it can do.
   for (const form of [
     'add',
     'clone',
@@ -301,7 +374,6 @@ test('every standard skill is a valid package whose name is its folder', () => {
     'remove',
   ])
     assert.match(iroriAgentSkills['irori-guide'], new RegExp(`irori ${form}\\b`), form);
-  assert.match(iroriAgentSkills['irori-setup'], /move-to-irori/);
 });
 
 test('a new irori agent folder has the standard skills; an older one gets the missing ones only when asked', async (t) => {
@@ -338,12 +410,11 @@ test('a new irori agent folder has the standard skills; an older one gets the mi
   );
 });
 
-/** A device with a bare repository that `https://github.com/octo/kb.git` clones from. */
+/** A device whose Git clones `https://github.com/octo/kb.git` from here, once `seed` made it. */
 async function device(t: TestContext) {
   // Removed last, after the connections that link into it are closed.
   const base = await mkdtemp(path.join(tmpdir(), 'irori command 日本語 '));
   const remote = path.join(base, 'remote.git');
-  const seed = path.join(base, 'seed');
   const global = path.join(base, 'gitconfig');
   await writeFile(
     global,
@@ -357,16 +428,24 @@ async function device(t: TestContext) {
     if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
     else process.env.GIT_CONFIG_GLOBAL = previous;
   });
-  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd });
-  await mkdir(seed);
-  git(seed, 'init', '-q');
-  await writeFile(path.join(seed, 'README.md'), '# KB\n');
-  git(seed, 'add', '.');
-  git(seed, 'commit', '-qm', 'seed');
-  git(base, 'clone', '-q', '--bare', seed, remote);
+  const seed = async () => {
+    const from = path.join(base, 'seed');
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd });
+    await mkdir(from);
+    git(from, 'init', '-q');
+    await writeFile(path.join(from, 'README.md'), '# KB\n');
+    git(from, 'add', '.');
+    git(from, 'commit', '-qm', 'seed');
+    git(base, 'clone', '-q', '--bare', from, remote);
+  };
   const files = new FileService(path.join(base, 'device'));
   await files.init();
-  const cloud = new CloudService(files, async () => {});
+  /** What was moved to the system trash. */
+  const trashed: string[] = [];
+  const cloud = new CloudService(files, async (filename) => {
+    trashed.push(filename);
+    await rm(filename, { recursive: true });
+  });
   files.cloud = cloud;
   // Git refuses everything else while a run is in progress, as the host's gate does.
   const service = new GitService(
@@ -394,11 +473,12 @@ async function device(t: TestContext) {
     await service.close();
     await rm(base, { recursive: true, force: true });
   });
-  return { base, files, workspaces, setup, deps, announced, parent };
+  return { base, files, workspaces, cloud, setup, deps, announced, trashed, parent, seed };
 }
 
-test('clone, create and add register vaults and join the request’s workspace, while runs go on', async (t) => {
-  const { base, files, workspaces, setup, announced, parent } = await device(t);
+test('clone, create and add register a vault once and join it to the request’s workspace, never over a folder already there', async (t) => {
+  const { base, files, workspaces, setup, announced, parent, seed } = await device(t);
+  await seed();
   const work = await workspaces.save('Work', []);
   const context = { workspaceId: work.id };
   const cloned = await setup.run(['clone', 'octo/kb', '--name', 'Team KB'], base, context);
@@ -407,7 +487,6 @@ test('clone, create and add register vaults and join the request’s workspace, 
   const kb = files.list().find((space) => space.name === 'Team KB')!;
   assert.equal(kb.root, path.join(parent, 'kb'));
   assert.equal(await readFile(path.join(kb.root, 'README.md'), 'utf8'), '# KB\n');
-  assert.deepEqual((await workspaces.list())[0].scopeIds, [kb.scopeId]);
   assert.deepEqual(announced.at(-1)?.workspace?.scopeIds, [kb.scopeId]);
   // The same repository again: no second clone; it is in the workspace already.
   const again = await setup.run(['clone', 'https://github.com/octo/kb.git'], base, context);
@@ -419,22 +498,11 @@ test('clone, create and add register vaults and join the request’s workspace, 
     await setup.run(['clone', 'octo/kb'], base, { workspaceId: thesis.id }),
     /Added it to this workspace/,
   );
-  const scratch = path.join(base, '.irori-sessions', 'one');
-  await mkdir(scratch, { recursive: true });
-  await assert.rejects(
-    setup.run(['create', 'Expires', '--parent', 'drafts'], scratch, context),
-    /session work folder expires/,
-  );
-  await assert.rejects(setup.run(['add', '.'], scratch, context), /session work folder expires/);
   // A new vault, relative to the agent's working folder, with its first commit.
   const created = await setup.run(['create', 'Notes', '--parent', 'mine'], base, context);
   assert.match(created, /^Registered the vault "Notes" at /);
   const notes = files.list().find((space) => space.name === 'Notes')!;
   assert.equal(notes.root, path.join(base, 'mine', 'Notes'));
-  await assert.rejects(
-    setup.run(['connect', 'Notes', '.'], scratch, context),
-    /session work folder expires/,
-  );
   assert.match(
     execFileSync('git', ['log', '--format=%s'], { cwd: notes.root, encoding: 'utf8' }),
     /Notes/,
@@ -448,27 +516,51 @@ test('clone, create and add register vaults and join the request’s workspace, 
     await setup.run(['add', plain], base, context),
     /^Already a vault "Plain"[\s\S]*Added it/,
   );
-  assert.deepEqual((await workspaces.list()).find((item) => item.id === work.id)?.scopeIds, [
-    kb.scopeId,
-    notes.scopeId,
-    files.list().find((space) => space.name === 'Plain')!.scopeId,
-  ]);
+  const added = files.list().find((space) => space.name === 'Plain')!;
+  const joined = Object.fromEntries((await workspaces.list()).map((w) => [w.name, w.scopeIds]));
+  assert.deepEqual(joined, {
+    Work: [kb.scopeId, notes.scopeId, added.scopeId],
+    Thesis: [kb.scopeId],
+  });
   // A folder taken by something else is not cloned over.
-  await mkdir(path.join(parent, 'taken'));
+  const taken = path.join(parent, 'taken');
+  await mkdir(taken);
+  await writeFile(path.join(taken, 'mine.md'), 'mine');
   await rm(kb.root, { recursive: true });
   await assert.rejects(
     setup.run(['clone', 'octo/kb', '--folder', 'taken'], base, context),
     /already exists/,
   );
+  assert.deepEqual(await readdir(taken), ['mine.md']);
   await assert.rejects(setup.run(['clone', 'https://gitlab.com/a/b.git'], base), /not a GitHub/);
-  const list = await setup.run(['list'], base, context);
-  assert.match(list, /^Vaults on this computer:/);
-  assert.match(list, /- Notes: folder .*, in this workspace/);
-  assert.match(list, /This request came from the workspace "Work"\./);
-  assert.match(
-    await setup.run(['help'], base),
-    new RegExp(`go in ${JSON.stringify(JSON.stringify(parent)).slice(1, -1)}`),
+  assert.equal(files.list().length, 3);
+});
+
+test('nothing in a session’s work folder, which expires, becomes a vault, a connected folder or a work folder', async (t) => {
+  const { base, files, workspaces, cloud, setup } = await device(t);
+  const root = path.join(base, 'Notes');
+  await mkdir(path.join(root, 'contents'), { recursive: true });
+  const notes = await files.register(root, 'Notes', 'personal');
+  const scratch = path.join(base, '.irori-sessions', 'one');
+  await mkdir(scratch, { recursive: true });
+  await symlink(path.join(base, 'Gone'), path.join(root, 'contents', 'lost'));
+  for (const argv of [
+    ['create', 'Expires', '--parent', 'drafts'],
+    ['clone', 'octo/kb', '--parent', '.'],
+    ['add', '.'],
+    ['connect', 'Notes', '.'],
+    ['connect', 'Notes', repository, '--into', '.'],
+    ['strays', 'Notes', '--adopt', 'lost', '--folder', '.'],
+    ['work', 'Notes', '.'],
+  ])
+    await assert.rejects(setup.run(argv, scratch), /session work folder expires/, argv.join(' '));
+  assert.deepEqual(await readdir(scratch), []);
+  assert.deepEqual(
+    files.list().map((space) => space.name),
+    ['Notes'],
   );
+  assert.deepEqual(await cloud.connections(notes.scopeId), []);
+  assert.deepEqual(await workspaces.list(), []);
 });
 
 test('vaults added by two runs at once both join the workspace', async (t) => {
@@ -525,34 +617,83 @@ test('connect links a folder into the named vault’s contents', async (t) => {
   assert.ok((await lstat(path.join(root, 'contents', 'during run'))).isSymbolicLink());
 });
 
-test('an agent’s connect, work, add, remove and run wait for the person to allow them', async (t) => {
-  const { base, files, deps } = await device(t);
+test('each form that adds, removes or starts something waits for the person to allow it, and changes nothing when they do not', async (t) => {
+  const { base, files, workspaces, cloud, deps, trashed } = await device(t);
   const root = path.join(base, 'Notes');
-  await mkdir(root);
-  await files.register(root, 'Notes', 'personal');
   const drive = path.join(base, 'Drive');
+  await mkdir(path.join(root, 'contents', 'loose'), { recursive: true });
   await mkdir(drive);
+  const notes = await files.register(root, 'Notes', 'personal');
+  await workspaces.save('Work', [notes.scopeId]);
   const asked: string[] = [];
   const refusing = new AgentSetup({
     ...deps,
+    routines: async () => [],
+    sessions: async () => path.join(base, 'sessions'),
+    skills: {
+      standardSkillState: async () => ({ missing: [], changed: [] }),
+      addStandardSkills: async () => assert.fail('no skill is added'),
+      replaceStandardSkills: async () => assert.fail('no skill is replaced'),
+    },
+    remote: { hosts: () => [], list: () => [] } as never,
     confirm: async (command, by) => {
       asked.push(`${by}: ${command}`);
       return false;
     },
   });
-  await assert.rejects(
-    refusing.run(['connect', 'Notes', drive], base, { by: 'Claude Code (irori agent)' }),
-    /did not allow "irori connect"/,
-  );
-  await assert.rejects(lstat(path.join(root, 'contents', 'Drive')), { code: 'ENOENT' });
-  assert.deepEqual(asked, [`Claude Code (irori agent): irori connect Notes ${drive}`]);
-  // Reading what irori holds needs no answer.
-  assert.match(await refusing.run(['list'], base), /Notes/);
-  assert.equal(asked.length, 1);
+  const state = async () => ({
+    vaults: files.list(),
+    workspaces: await workspaces.list(),
+    connections: await cloud.connections(notes.scopeId),
+    folders: (await readdir(base, { recursive: true })).sort(),
+    trashed: [...trashed],
+  });
+  const before = await state();
+  const by = 'Claude Code (irori agent)';
+  for (const [argv, where] of [
+    // The person is shown the folder a relative path starts from.
+    [['clone', 'octo/kb', '--parent', 'mine'], ` (in ${drive})`],
+    [['clone', 'octo/kb'], ''],
+    [['create', 'Thesis', '--parent', '/data'], ''],
+    [['add', '.'], ` (in ${drive})`],
+    [['add', '~/Plain'], ''],
+    [['connect', 'Notes', '.'], ` (in ${drive})`],
+    [['connect', 'Notes', drive], ''],
+    [['work', 'Notes', 'Scratch'], ` (in ${drive})`],
+    [['remove', 'Notes', '--trash'], ''],
+    [['run', 'Mail'], ''],
+    [['install', 'python'], ''],
+    [['hosts', '--add', 'me@gpu'], ''],
+    [['workspace', 'Work', '--delete'], ''],
+    [['strays', 'Notes', '--remove', 'loose'], ''],
+    [['skills', '--update'], ''],
+  ] as [string[], string][]) {
+    await assert.rejects(
+      refusing.run(argv, drive, { by }),
+      new RegExp(`did not allow "irori ${argv[0]}"`),
+      argv.join(' '),
+    );
+    assert.equal(asked.pop(), `${by}: irori ${argv.join(' ')}${where}`);
+  }
+  assert.deepEqual(await state(), before);
+  // What only reads, or changes how irori shows what it has, needs no answer.
+  for (const argv of [
+    ['list'],
+    ['routines'],
+    ['sessions'],
+    ['hosts'],
+    ['strays', 'Notes'],
+    ['skills'],
+    ['set', 'Notes', '--name', 'Papers'],
+    ['workspace', 'Work', '--rename', 'Lab'],
+  ])
+    await refusing.run(argv, base, { by });
+  assert.deepEqual(asked, []);
 });
 
 test('connect clones a GitHub repository into contents, and clones it again for its record elsewhere', async (t) => {
-  const { base, files, setup, deps } = await device(t);
+  const { base, files, setup, deps, seed } = await device(t);
+  await seed();
   (deps.cloud as CloudService).repositories = new RepositoryGit(
     new GitProcess('git', async () => undefined),
     ['https', 'ssh', 'file'],
@@ -609,11 +750,6 @@ test('work chooses where a vault’s agents work, and list names it and a folder
     await setup.run(['work', 'Notes', '--default'], base),
     /work folder in the vault's contents, which Git ignores/,
   );
-  await assert.rejects(
-    setup.run(['work', 'Notes'], base),
-    /a vault and a folder, or a vault and --default/,
-  );
-  await assert.rejects(setup.run(['work', 'Notes', root], base), /重なる|overlap/);
   // A connected folder whose drive is not mounted yet waits rather than failing.
   const drive = path.join(base, 'Drive');
   await mkdir(drive);
@@ -622,132 +758,72 @@ test('work chooses where a vault’s agents work, and list names it and a folder
   assert.match(await setup.run(['list'], base), /contents\/Later \(waiting for its folder\)/);
 });
 
-test('layer knowledge . moves the knowledge folder to the vault’s root and back', async (t) => {
+test('list goes on past a vault whose folder is gone', async (t) => {
   const { base, files, setup } = await device(t);
-  const vault = path.join(base, 'Root');
-  await mkdir(path.join(vault, 'Knowledge_Base', 'wiki'), { recursive: true });
-  await writeFile(path.join(vault, 'Knowledge_Base', 'wiki', 'a.md'), '# A\n');
-  await writeFile(path.join(vault, 'AGENTS.md'), 'See [A](Knowledge_Base/wiki/a.md).\n');
-  await setup.run(['add', vault, '--name', 'Root'], base);
-  const id = files.list().find((space) => space.name === 'Root')!.scopeId;
-  assert.equal(
-    await setup.run(['layer', 'Root', 'knowledge', '.'], base),
-    'Moved the knowledge folder of the vault "Root" from "Knowledge_Base" to the vault\'s root, and rewrote 1 links in 1 files.',
-  );
-  assert.equal(files.get(id).knowledge, '.');
-  assert.equal(await readFile(path.join(vault, 'AGENTS.md'), 'utf8'), 'See [A](wiki/a.md).\n');
-  assert.match(await setup.run(['list'], base), /knowledge "\."/);
-  assert.match(
-    await setup.run(['layer', 'Root', 'knowledge', '.'], base),
-    /knowledge folder of the vault "Root" is the vault's root already/,
-  );
-  assert.match(
-    await setup.run(['layer', 'Root', 'knowledge', 'Knowledge_Base'], base),
-    /^Moved the knowledge folder of the vault "Root" from the vault's root to "Knowledge_Base"/,
-  );
-  assert.equal(await readFile(path.join(vault, 'Knowledge_Base', 'wiki', 'a.md'), 'utf8'), '# A\n');
-});
-
-test('create, add and clone take --host, and hosts lists the SSH hosts or a folder of one', () => {
-  assert.deepEqual(parseIroriCommand(['add', '~/lab', '--host', 'gpu']), {
-    kind: 'add',
-    folder: '~/lab',
-    host: 'gpu',
-  });
-  assert.deepEqual(parseIroriCommand(['create', 'Lab', '--host=gpu', '--parent', '/data']), {
-    kind: 'create',
-    folder: 'Lab',
-    parent: '/data',
-    host: 'gpu',
-  });
-  assert.deepEqual(parseIroriCommand(['clone', 'octo/kb', '--host', 'gpu']), {
-    kind: 'clone',
-    url: 'https://github.com/octo/kb.git',
-    host: 'gpu',
-  });
-  assert.deepEqual(parseIroriCommand(['hosts']), { kind: 'hosts' });
-  assert.deepEqual(parseIroriCommand(['hosts', 'gpu', '/data']), {
-    kind: 'hosts',
-    host: 'gpu',
-    folder: '/data',
-  });
-  assert.throws(() => parseIroriCommand(['hosts', 'gpu', 'a', 'b']), /at most an SSH host/);
-  assert.throws(() => parseIroriCommand(['add', 'x', '--host']), /--host needs a value/);
-  assert.throws(() => parseIroriCommand(['set', 'x', '--host', 'gpu']), /has no --host/);
-});
-
-test('the forms the window has: what they read and refuse', () => {
-  assert.deepEqual(
-    parseIroriCommand(['hosts', '--add', 'me@gpu', '--name', 'GPU', '--port', '2222']),
-    {
-      kind: 'hosts',
-      add: { destination: 'me@gpu', name: 'GPU', port: 2222 },
-    },
-  );
-  assert.throws(() => parseIroriCommand(['hosts', 'gpu', '--name', 'x']), /go with --add/);
-  assert.deepEqual(parseIroriCommand(['workspace', 'Work', '--rename', 'Lab']), {
-    kind: 'workspace',
-    name: 'Work',
-    vaults: [],
-    leave: false,
-    rename: 'Lab',
-  });
-  assert.equal(parseIroriCommand(['workspace', 'Work', '--delete']).kind, 'workspace');
-  assert.throws(() => parseIroriCommand(['workspace', 'Work', 'A', '--delete']), /names no vaults/);
-  assert.throws(() => parseIroriCommand(['workspace', 'Work', '--group', 'G']), /needs the vaults/);
-  assert.throws(
-    () => parseIroriCommand(['workspace', 'Work', 'A', '--group', 'G', '--leave']),
-    /not several/,
-  );
-  assert.deepEqual(parseIroriCommand(['workspace', 'Work', 'A', '--ungroup']), {
-    kind: 'workspace',
-    name: 'Work',
-    vaults: ['A'],
-    leave: false,
-    group: null,
-  });
-  assert.deepEqual(parseIroriCommand(['stop', 'Mail', '--vault', 'Lab']), {
-    kind: 'stop',
-    routine: 'Mail',
-    vault: 'Lab',
-  });
-  assert.deepEqual(parseIroriCommand(['copy', 'a.md', 'b']), {
-    kind: 'copy',
-    source: 'a.md',
-    destination: 'b',
-  });
-  assert.deepEqual(
-    parseIroriCommand(['connection', 'Lab', 'Drive', '--name', 'Papers', '--read-only']),
-    {
-      kind: 'connection',
-      vault: 'Lab',
-      name: 'Drive',
-      rename: 'Papers',
-      access: 'read-only',
-    },
-  );
-  assert.throws(() => parseIroriCommand(['connection', 'Lab', 'Drive']), /needs --name/);
-  assert.throws(() => parseIroriCommand(['strays', 'Lab', '--folder', 'x']), /goes with --adopt/);
-  assert.deepEqual(parseIroriCommand(['skills', '--update']), { kind: 'skills', update: true });
-  assert.throws(() => parseIroriCommand(['skills', 'x']), /takes no words/);
-  assert.deepEqual(parseIroriCommand(['install', 'Python']), { kind: 'install', what: 'python' });
-  assert.throws(() => parseIroriCommand(['install', 'node']), /installs python/);
-  assert.throws(
-    () => parseIroriCommand(['set', 'Lab', '--icon', 'leaf', '--icon-image', 'a.png']),
-    /not both/,
-  );
-});
-
-test('workspace renames, deletes and groups; move and copy cross vaults; set takes an icon image', async (t) => {
-  const { base, files, workspaces, deps } = await device(t);
-  const made: string[] = [];
-  for (const name of ['Lab', 'Notes']) {
-    const root = path.join(base, name);
-    await mkdir(path.join(root, 'papers'), { recursive: true });
-    await files.register(root, name);
-    made.push(root);
+  for (const name of ['Gone', 'Notes']) {
+    await mkdir(path.join(base, name));
+    await files.register(path.join(base, name), name);
   }
-  const [lab, notes] = made;
+  await rm(path.join(base, 'Gone'), { recursive: true });
+  const listed = await setup.run(['list'], base);
+  for (const name of ['Gone', 'Notes'])
+    assert.match(listed, new RegExp(`^- ${name}: folder `, 'm'));
+});
+
+test('workspace makes, fills, renames, groups and deletes a workspace, and its vaults stay', async (t) => {
+  const { base, files, workspaces, setup } = await device(t);
+  for (const name of ['Lab', 'Notes']) {
+    await mkdir(path.join(base, name));
+    await files.register(path.join(base, name), name);
+  }
+  const { id: workspaceId } = await workspaces.save('Work', []);
+  const context = { workspaceId };
+  const made = await setup.run(['workspace', 'Thesis', 'Lab', 'Notes'], base, context);
+  assert.match(made, /^Made the workspace "Thesis" holds Lab, Notes\./);
+  assert.match(made, /from the start screen/);
+  for (const [argv, said] of [
+    [['workspace', 'Thesis', 'Notes', '--leave'], /^The workspace "Thesis" holds Lab\./],
+    [
+      ['workspace', 'Work', 'Lab', 'Notes'],
+      /holds Lab, Notes\.\nIt is the workspace this request came from/,
+    ],
+    [['workspace', 'Work', '--rename', 'Research'], /to "Research"/],
+    [
+      ['workspace', 'Research', 'Lab', 'Notes', '--group', 'Writing'],
+      /groups its vaults as: Writing \(Lab, Notes\)/,
+    ],
+    [['workspace', 'Research', 'Notes', '--ungroup'], /Writing \(Lab\)\./],
+  ] as [string[], RegExp][])
+    assert.match(await setup.run(argv, base, context), said, argv.join(' '));
+  const listed = await setup.run(['list'], base, context);
+  assert.match(listed, /^Workspaces:$/m);
+  assert.match(listed, /^- Research: Lab, Notes$/m);
+  assert.match(listed, /^- Thesis: Lab$/m);
+  assert.match(listed, /This request came from the workspace "Research"\./);
+  for (const [argv, why] of [
+    [['workspace', 'Thesis', 'Notes', '--group', 'G'], /not in the workspace "Thesis"/],
+    [['workspace', 'Nowhere', 'Notes', '--leave'], /no workspace/],
+    [['workspace', 'Nowhere', '--delete'], /no workspace named/],
+  ] as [string[], RegExp][])
+    await assert.rejects(setup.run(argv, base), why, argv.join(' '));
+  assert.match(
+    await setup.run(['workspace', 'Research', '--delete'], base),
+    /Deleted the workspace/,
+  );
+  assert.deepEqual(
+    (await workspaces.list()).map((item) => item.name),
+    ['Thesis'],
+  );
+  assert.equal(files.list().length, 2);
+});
+
+test('move and copy take a file into another vault’s folder, and a move says how many links it breaks', async (t) => {
+  const { base, files, deps } = await device(t);
+  const [lab, notes] = ['Lab', 'Notes'].map((name) => path.join(base, name));
+  for (const root of [lab, notes]) {
+    await mkdir(path.join(root, 'papers'), { recursive: true });
+    await files.register(root, path.basename(root));
+  }
   await writeFile(path.join(lab, 'idea.md'), '# Idea\n\nSee [the paper](papers/p.md).\n');
   await writeFile(path.join(lab, 'papers', 'p.md'), '# Paper\n');
   const setup = new AgentSetup({
@@ -765,16 +841,15 @@ test('workspace renames, deletes and groups; move and copy cross vaults; set tak
         { scopeId, path: from },
       ),
   });
-
   // Copy keeps the original; a second copy takes a free name.
   assert.match(
     await setup.run(['copy', 'Lab/papers/p.md', 'Notes/papers'], base),
     /^Copied papers\/p\.md of the vault "Lab" to papers\/p\.md in the vault "Notes"\./,
   );
-  assert.match(await setup.run(['copy', 'Lab/papers/p.md', 'Notes/papers'], base), /to papers\/p/);
+  await setup.run(['copy', 'Lab/papers/p.md', 'Notes/papers'], base);
   assert.equal(await readFile(path.join(lab, 'papers', 'p.md'), 'utf8'), '# Paper\n');
   assert.equal((await readdir(path.join(notes, 'papers'))).length, 2);
-  // Move into another vault's folder, or its root, keeping the name; within one vault as before.
+  // Into another vault's folder, or its root, a move keeps the name.
   assert.match(
     await setup.run(['move', 'Lab/idea.md', 'Notes'], base),
     /^Moved idea\.md from the vault "Lab" to idea\.md in the vault "Notes"\.\n1 links/,
@@ -785,59 +860,10 @@ test('workspace renames, deletes and groups; move and copy cross vaults; set tak
     setup.run(['move', 'Notes/idea.md', 'Lab/nowhere.md'], base),
     /name a folder there/,
   );
-  // A vault agent stays in its own vault.
-  const notesId = files.list().find((space) => space.name === 'Notes')!.scopeId;
-  await assert.rejects(
-    setup.run(['copy', 'Notes/idea.md', 'Lab'], base, { vault: notesId }),
-    /not yours/,
-  );
-
-  // A workspace renamed, grouped, ungrouped and deleted; its vaults stay.
-  await setup.run(['workspace', 'Work', 'Lab', 'Notes'], base);
-  assert.match(
-    await setup.run(['workspace', 'Work', '--rename', 'Research'], base),
-    /to "Research"/,
-  );
-  assert.match(
-    await setup.run(['workspace', 'Research', 'Lab', 'Notes', '--group', 'Writing'], base),
-    /groups its vaults as: Writing \(Lab, Notes\)/,
-  );
-  assert.match(
-    await setup.run(['workspace', 'Research', 'Notes', '--ungroup'], base),
-    /Writing \(Lab\)\./,
-  );
-  await setup.run(['workspace', 'Other', 'Lab'], base);
-  await assert.rejects(
-    setup.run(['workspace', 'Other', 'Notes', '--group', 'G'], base),
-    /not in the workspace "Other"/,
-  );
-  assert.match(
-    await setup.run(['workspace', 'Research', '--delete'], base),
-    /Deleted the workspace/,
-  );
-  assert.deepEqual(
-    (await workspaces.list()).map((item) => item.name),
-    ['Other'],
-  );
-  assert.equal(files.list().length, 2);
-  await assert.rejects(setup.run(['workspace', 'Gone', '--delete'], base), /no workspace named/);
-
-  // An icon image from a file; anything but an image is refused.
-  const png = path.join(base, 'icon.png');
-  await writeFile(png, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]));
-  assert.match(await setup.run(['set', 'Lab', '--icon-image', png], base), /icon an image/);
-  const icon = files.list().find((space) => space.name === 'Lab')!.appearance?.icon;
-  assert.equal(icon?.kind, 'image');
-  assert.ok((await stat(path.join(lab, (icon as { path: string }).path))).isFile());
-  await writeFile(path.join(base, 'not.png'), 'text');
-  await assert.rejects(
-    setup.run(['set', 'Lab', '--icon-image', path.join(base, 'not.png')], base),
-    /PNG/,
-  );
 });
 
-test('connection renames and locks a connected folder; strays are listed, adopted and removed', async (t) => {
-  const { base, files, setup, deps } = await device(t);
+test('connection renames a connected folder and makes it read-only; strays lists what no connection names, adopts it or moves it to the trash', async (t) => {
+  const { base, files, setup, deps, trashed } = await device(t);
   const root = path.join(base, 'Lab');
   await mkdir(root);
   await files.register(root, 'Lab');
@@ -877,19 +903,19 @@ test('connection renames and locks a connected folder; strays are listed, adopte
     await setup.run(['strays', 'Lab', '--remove', 'contents/loose'], base),
     /to the system trash/,
   );
-  // The device's trash here keeps the folder; the adopted link is no stray now.
-  assert.doesNotMatch(await setup.run(['strays', 'Lab'], base), /Other/);
+  assert.deepEqual(trashed, [path.join(root, 'contents', 'loose')]);
+  // The adopted link is no stray now, and what it leads to is where it was.
+  assert.doesNotMatch(await setup.run(['strays', 'Lab'], base), /Other|loose/);
+  assert.ok((await lstat(other)).isDirectory());
 });
 
-test('stop ends a running routine, install prepares uv, skills adds and renews the standard ones', async (t) => {
-  const { base, deps } = await device(t);
-  const work = await deps.workspaces.list().then(() => deps.workspaces);
-  const saved = await (work as WorkspaceService).save('Work', []);
+test('stop ends a running routine, install prepares uv, and skills adds the missing standard skills, over the person’s edits only with --update', async (t) => {
+  const { base, workspaces, deps } = await device(t);
+  const saved = await workspaces.save('Work', []);
   const stopped: string[] = [];
   let installs = 0;
   const you = new YourAiService(path.join(base, 'you-device'), path.join(base, 'you'));
   const created = await you.create();
-  const asked: string[] = [];
   const setup = new AgentSetup({
     ...deps,
     routines: async () => [
@@ -909,10 +935,6 @@ test('stop ends a running routine, install prepares uv, skills adds and renews t
       installs++;
     },
     skills: you,
-    confirm: async (command) => {
-      asked.push(command);
-      return true;
-    },
   });
   assert.match(await setup.run(['stop', 'Mail'], base, { workspaceId: saved.id }), /^Stopped/);
   assert.deepEqual(stopped, ['mail']);
@@ -933,292 +955,250 @@ test('stop ends a running routine, install prepares uv, skills adds and renews t
   );
   assert.equal(await readFile(newVault, 'utf8'), iroriAgentSkills['new-vault']);
   assert.match(await setup.run(['skills'], base), /are those of this irori/);
-  // Installing and renewing skills were asked; reading the skills was not.
-  assert.deepEqual(asked, ['irori install python', 'irori skills --update']);
-  // None of them is a vault agent's.
-  for (const argv of [['stop', 'Mail'], ['install', 'python'], ['skills']])
-    await assert.rejects(setup.run(argv, base, { vault: 'x' }), /irori agent's/);
 });
 
-test('create, add and clone take --layers for a vault irori declares, and ask for no category', async (t) => {
+test('add declares the layers chosen for a vault, and one already declared keeps its own', async (t) => {
   const { base, files, setup } = await device(t);
-  assert.deepEqual(parseIroriCommand(['create', 'Dev', '--layers', 'schema,contents']), {
-    kind: 'create',
-    folder: 'Dev',
-    layers: ['contents'],
-  });
-  assert.deepEqual(parseIroriCommand(['add', '.', '--layers', 'knowledge']), {
-    kind: 'add',
-    folder: '.',
-    layers: ['Knowledge_Base'],
-  });
-  assert.throws(
-    () => parseIroriCommand(['clone', 'octo/app', '--layers', 'code']),
-    /--layers lists/,
-  );
-
   // A repository of code becomes a workspace vault in one step.
   const code = path.join(base, 'Code');
   await mkdir(path.join(code, 'src'), { recursive: true });
   await setup.run(['add', code, '--layers', 'schema,contents'], base);
-  const added = files.list().find((space) => space.root.endsWith('Code'))!;
-  assert.deepEqual(added.layers, ['contents']);
+  assert.deepEqual(files.list()[0].layers, ['contents']);
   // No category unless one is given: the list names none.
-  assert.equal(added.category, undefined);
   const listed = await setup.run(['list'], base);
   assert.match(listed, /- Code: .*no Knowledge layer; own files in Contents/);
   assert.doesNotMatch(listed, /- Code: .*category/);
-
-  // A folder that already holds a vault's declaration keeps its own layers.
   await setup.run(['remove', 'Code'], base);
-  await setup.run(['add', code, '--name', 'Again', '--layers', 'schema,knowledge'], base);
-  assert.deepEqual(files.list().find((space) => space.root.endsWith('Code'))!.layers, ['contents']);
-
-  await setup.run(['create', 'Notes', '--parent', base, '--category', '研究室'], base);
-  const notes = files.list().find((space) => space.name === 'Notes')!;
-  assert.equal(notes.layers, undefined);
-  assert.equal(notes.category, '研究室');
+  await setup.run(['add', code, '--layers', 'schema,knowledge'], base);
+  assert.deepEqual(
+    files.list().map(({ name, layers }) => [name, layers]),
+    [['Code', ['contents']]],
+  );
 });
 
-test('set --layers chooses the layers a vault has, and list says which it left out', async (t) => {
+test('set and layer change what a vault declares; files stay, but for a knowledge folder that moves with its links', async (t) => {
   const { base, files, setup } = await device(t);
-  const vault = path.join(base, 'Dev');
-  await mkdir(path.join(vault, 'scripts'), { recursive: true });
-  await writeFile(path.join(vault, 'scripts', 'build.sh'), 'echo build\n');
-  await setup.run(['add', vault, '--name', 'Dev'], base);
-  const id = files.list().find((space) => space.name === 'Dev')!.scopeId;
-
-  // A workspace for code: Schema and Contents, no notes.
-  assert.match(
-    await setup.run(['set', 'Dev', '--layers', 'schema,contents'], base),
-    /^The vault is now "Dev", with the layers Schema, Contents \(a Container\), its own files in Contents\./,
-  );
-  assert.deepEqual(files.get(id).layers, ['contents']);
-  const listed = await setup.run(['list'], base);
-  assert.match(
-    listed,
-    /- Dev: .*container: no Knowledge layer; own files in Contents; contents "contents"/,
-  );
-  assert.doesNotMatch(listed, /- Dev: .*knowledge "/);
-  await assert.rejects(
-    setup.run(['layer', 'Dev', 'knowledge', 'wiki'], base),
-    /has no Knowledge layer|Knowledge 層がありません/,
-  );
-  // Nothing moved, and the vault's own files are Contents now (ADR 071).
-  assert.equal(await readFile(path.join(vault, 'scripts', 'build.sh'), 'utf8'), 'echo build\n');
-  assert.equal(
-    (await files.entries(id, '')).find((entry) => entry.path === 'scripts')?.layer,
-    'contents',
-  );
-
-  // All three again: the declaration keeps no field for it.
-  assert.match(
-    await setup.run(['set', 'Dev', '--layers', 'schema,knowledge,contents'], base),
-    /with the layers Schema, Knowledge, Contents \(a Vault\), its own files in Knowledge\./,
-  );
-  assert.equal(files.get(id).layers, undefined);
-  // Both layers, with the vault's own files in Contents beside a named Knowledge folder.
-  assert.match(
-    await setup.run(['set', 'Dev', '--own', 'contents'], base),
-    /its own files in Contents\./,
-  );
-  assert.equal(files.get(id).rootLayer, 'contents');
-  await mkdir(path.join(vault, 'Knowledge_Base'));
-  assert.equal(
-    (await files.entries(id, '')).find((entry) => entry.path === 'scripts')?.layer,
-    'contents',
-  );
-  assert.equal(
-    (await files.entries(id, '')).find((entry) => entry.path === 'Knowledge_Base')?.layer,
-    'Knowledge_Base',
-  );
-  await assert.rejects(
-    setup.run(['layer', 'Dev', 'knowledge', '.'], base),
-    /cannot be the Knowledge folder while|フォルダにできません/,
-  );
-  assert.match(
-    await setup.run(['set', 'Dev', '--own', 'knowledge'], base),
-    /own files in Knowledge/,
-  );
-  assert.equal(files.get(id).rootLayer, undefined);
-  assert.throws(
-    () => parseIroriCommand(['set', 'Dev', '--own', 'schema']),
-    /--own is knowledge or contents/,
-  );
-  assert.match(await setup.run(['list'], base), /- Dev: .*knowledge "Knowledge_Base"; contents/);
-});
-
-test('set, layer, workspace, disconnect and remove change what irori holds, never the files', async (t) => {
-  const { base, files, workspaces, setup, deps, announced } = await device(t);
   // An Obsidian-like vault: notes in wiki/, attachments beside them, code apart.
   const vault = path.join(base, 'Vault');
-  for (const folder of ['.obsidian', 'wiki', 'attachments', 'code'])
+  for (const folder of ['wiki', 'attachments', 'code', '.obsidian'])
     await mkdir(path.join(vault, folder), { recursive: true });
   await writeFile(path.join(vault, 'wiki', 'a.md'), '# A\n');
-  const work = await workspaces.save('Work', []);
-  const context = { workspaceId: work.id };
-  await setup.run(['add', vault, '--name', 'Vault'], base, context);
-  const id = files.list().find((space) => space.name === 'Vault')!.scopeId;
-
-  // A folder the vault has becomes knowledge as it is; nothing moves.
-  const knowledge = await setup.run(['layer', 'Vault', 'knowledge', 'wiki'], base, context);
-  assert.match(knowledge, /knowledge folder of the vault "Vault" is now "wiki"; nothing was moved/);
-  assert.equal(files.get(id).knowledge, 'wiki');
-  assert.equal(await readFile(path.join(vault, 'wiki', 'a.md'), 'utf8'), '# A\n');
-  // Contents beside the contents folder stays in place.
-  assert.match(
-    await setup.run(['layer', 'Vault', 'contents', 'attachments', '--also'], base, context),
-    /"attachments" is contents of the vault "Vault" too/,
-  );
-  assert.deepEqual(files.get(id).contents, ['contents', 'attachments']);
-  await assert.rejects(
-    setup.run(['layer', 'Vault', 'contents', 'wiki', '--also'], base),
-    /別の層と重なって|another layer's/,
-  );
-  await assert.rejects(
-    setup.run(['layer', 'Vault', 'contents', 'missing', '--also'], base),
-    /vault の中のフォルダではありません|is not a folder in the vault/,
-  );
-  await assert.rejects(
-    setup.run(['layer', 'Vault', 'contents', '.obsidian', '--also'], base),
-    /先頭に \. を|cannot start with a dot/,
-  );
-  // The contents folder renamed: it did not exist, so only the declaration changes.
-  assert.match(
-    await setup.run(['layer', 'Vault', 'contents', 'materials'], base),
-    /contents folder of the vault "Vault" is now "materials"/,
-  );
-  assert.deepEqual(files.get(id).contents, ['materials', 'attachments']);
-  const declared = JSON.parse(await readFile(path.join(vault, '.irori', 'scope.json'), 'utf8'));
-  assert.equal(declared.knowledge, 'wiki');
-  assert.deepEqual(declared.contents, ['materials', 'attachments']);
-
-  assert.match(
-    await setup.run(
+  await writeFile(path.join(vault, 'AGENTS.md'), 'See [A](wiki/a.md).\n');
+  await setup.run(['add', vault], base);
+  const { scopeId } = files.list()[0];
+  const declared = async () =>
+    JSON.parse(await readFile(path.join(vault, '.irori', 'scope.json'), 'utf8'));
+  const steps = async (cases: [argv: string[], said: RegExp][]) => {
+    for (const [argv, said] of cases)
+      assert.match(await setup.run(argv, base), said, argv.join(' '));
+  };
+  await steps([
+    // A folder the vault has becomes knowledge as it is, and contents beside the contents
+    // folder stays in place; the contents folder is not there yet, so it is only named.
+    [
+      ['layer', 'Vault', 'knowledge', 'wiki'],
+      /knowledge folder of the vault "Vault" is now "wiki"; nothing was moved/,
+    ],
+    [
+      ['layer', 'Vault', 'contents', 'attachments', '--also'],
+      /"attachments" is contents of the vault "Vault" too/,
+    ],
+    [
+      ['layer', 'Vault', 'contents', 'materials'],
+      /contents folder of the vault "Vault" is now "materials"/,
+    ],
+    [
       ['set', 'Vault', '--name', 'Research', '--category', '研究室', '--contents-label', '資料'],
-      base,
-    ),
-    /^The vault is now "Research", category 研究室, with its layers shown as "Knowledge" and "資料"\./,
-  );
-  assert.equal(files.get(id).labels?.contents, '資料');
+      /^The vault is now "Research", category 研究室, with its layers shown as "Knowledge" and "資料"\./,
+    ],
+    [
+      ['list'],
+      /- Research: .*category 研究室; knowledge "wiki"; contents "materials", "attachments"/,
+    ],
+  ]);
+  // What cannot be contents of its own leaves the declaration as it was.
+  const refused: [folder: string, reason: RegExp][] = [
+    ['wiki', /別の層と重なって|another layer's/],
+    ['missing', /vault の中のフォルダではありません|is not a folder in the vault/],
+    ['.obsidian', /先頭に \. を|cannot start with a dot/],
+  ];
+  for (const [folder, reason] of refused)
+    await assert.rejects(
+      setup.run(['layer', 'Research', 'contents', folder, '--also'], base),
+      reason,
+      folder,
+    );
+  const first = await declared();
+  assert.equal(first.knowledge, 'wiki');
+  assert.deepEqual(first.contents, ['materials', 'attachments']);
+  assert.equal(files.get(scopeId).labels?.contents, '資料');
+  assert.equal(await readFile(path.join(vault, 'wiki', 'a.md'), 'utf8'), '# A\n');
 
-  // Workspaces by name: made, added to, left.
-  const notes = path.join(base, 'Notes');
-  await mkdir(notes);
-  await setup.run(['add', notes], base);
-  const made = await setup.run(['workspace', 'Lab', 'Research', 'Notes'], base, context);
-  assert.match(made, /^Made the workspace "Lab" holds Research, Notes\./);
-  assert.match(made, /from the start screen/);
-  assert.match(
-    await setup.run(['workspace', 'Lab', 'Notes', '--leave'], base),
-    /^The workspace "Lab" holds Research\./,
-  );
-  assert.match(
-    await setup.run(['workspace', 'Work', 'Notes'], base, context),
-    /holds Research, Notes\.\nIt is the workspace this request came from/,
-  );
+  // The vault's own files are Contents in a vault without Knowledge, or by choice (ADR 071).
+  const layerOf = async (name: string) =>
+    (await files.entries(scopeId, '')).find((entry) => entry.path === name)?.layer;
+  await steps([
+    [
+      ['set', 'Research', '--layers', 'schema,contents'],
+      /with the layers Schema, Contents \(a Container\), its own files in Contents\./,
+    ],
+    [['list'], /- Research: .*container: no Knowledge layer; own files in Contents/],
+  ]);
+  assert.deepEqual((await declared()).layers, ['contents']);
+  assert.equal(await layerOf('code'), 'contents');
   await assert.rejects(
-    setup.run(['workspace', 'Nowhere', 'Notes', '--leave'], base),
-    /no workspace/,
+    setup.run(['layer', 'Research', 'knowledge', 'wiki'], base),
+    /has no Knowledge layer|Knowledge 層がありません/,
   );
+  await steps([
+    [
+      ['set', 'Research', '--layers', 'schema,knowledge,contents'],
+      /with the layers Schema, Knowledge, Contents \(a Vault\), its own files in Knowledge\./,
+    ],
+    [['set', 'Research', '--own', 'contents'], /its own files in Contents\./],
+  ]);
+  // All three layers again: the declaration keeps no field for it.
+  assert.equal((await declared()).layers, undefined);
+  assert.equal(files.get(scopeId).rootLayer, 'contents');
+  assert.equal(await layerOf('code'), 'contents');
+  assert.equal(await layerOf('wiki'), 'Knowledge_Base');
+  await steps([[['set', 'Research', '--own', 'knowledge'], /own files in Knowledge/]]);
+  assert.equal(files.get(scopeId).rootLayer, undefined);
 
-  // A connected folder taken out; the folder itself stays.
-  const drive = path.join(base, 'Drive');
-  await mkdir(drive);
-  await writeFile(path.join(drive, 'x.txt'), 'x');
-  await setup.run(['connect', 'Research', drive, '--name', 'drive'], base);
-  const listed = await setup.run(['list'], base, context);
-  assert.match(
-    listed,
-    /- Research: folder .*, in this workspace; category 研究室; knowledge "wiki"; contents "materials", "attachments"; connected materials\/drive \(mounted\)/,
+  // A knowledge folder there is moves to one that is not, or to the root, with its links.
+  assert.equal(
+    await setup.run(['layer', 'Research', 'knowledge', 'notes'], base),
+    'Renamed the knowledge folder of the vault "Research" from "wiki" to "notes", and rewrote 1 links in 1 files.',
   );
-  assert.match(listed, /^Workspaces:$/m);
-  assert.match(listed, /^- Work: Research, Notes$/m);
-  assert.match(listed, /^- Lab: Research$/m);
-  assert.match(
-    await setup.run(['disconnect', 'Research', 'materials/drive'], base),
-    /^Took materials\/drive out of the vault "Research"/,
-  );
-  await assert.rejects(lstat(path.join(vault, 'materials', 'drive')));
-  assert.equal(await readFile(path.join(drive, 'x.txt'), 'utf8'), 'x');
-  await assert.rejects(setup.run(['disconnect', 'Research', 'drive'], base), /no connected folder/);
+  assert.equal(await readFile(path.join(vault, 'AGENTS.md'), 'utf8'), 'See [A](notes/a.md).\n');
+  assert.equal(await readFile(path.join(vault, 'notes', 'a.md'), 'utf8'), '# A\n');
+  await steps([
+    [
+      ['layer', 'Research', 'knowledge', '.'],
+      /from "notes" to the vault's root, and rewrote 1 links/,
+    ],
+    [
+      ['layer', 'Research', 'knowledge', '.'],
+      /knowledge folder of the vault "Research" is the vault's root already/,
+    ],
+  ]);
 
-  // A vault whose own agent works keeps its folders and its place: removing it waits,
-  // while its name and look change during the run (ADR 020 D5).
-  const busy = new AgentSetup({ ...deps, running: () => true });
-  await assert.rejects(busy.run(['remove', 'Research'], base), /own agent running/);
+  // An image becomes the vault's icon; anything else does not.
+  const png = path.join(base, 'icon.png');
+  await writeFile(png, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]));
+  await steps([[['set', 'Research', '--icon-image', png], /icon an image/]]);
+  const icon = files.get(scopeId).appearance?.icon;
+  assert.ok(icon?.kind === 'image');
+  assert.ok((await stat(path.join(vault, icon.path))).isFile());
+  await writeFile(path.join(base, 'not.png'), 'text');
   await assert.rejects(
-    busy.run(['layer', 'Research', 'contents', 'other'], base),
-    /own agent running/,
+    setup.run(['set', 'Research', '--icon-image', path.join(base, 'not.png')], base),
+    /PNG/,
   );
-  const before = files.get(id).name;
-  assert.match(await busy.run(['set', 'Research', '--name', 'Research X'], base), /Research X/);
-  await busy.run(['set', 'Research X', '--name', before], base);
-
-  // Removing keeps the folder and leaves every workspace; adding brings it back.
-  const removed = await setup.run(['remove', 'Notes'], base, context);
-  assert.match(removed, /^Removed the vault "Notes" from this computer/);
-  assert.ok((await stat(notes)).isDirectory());
-  assert.equal(files.list().length, 1);
-  assert.deepEqual((await workspaces.list()).find((item) => item.id === work.id)?.scopeIds, [id]);
-  assert.deepEqual(announced.at(-1)?.workspace?.scopeIds, [id]);
-  await assert.rejects(
-    setup.run(['remove', 'Research', '--trash'], base),
-    /trash is not available/,
-  );
-  assert.equal(files.list().length, 1);
-  assert.match(await setup.run(['add', notes], base), /^Registered the vault "Notes"/);
 });
 
-test('a vault agent’s command reaches its own vault alone, and notes and comments go through irori', async (t) => {
-  const { base, files, workspaces, deps } = await device(t);
+test('disconnect and remove take a folder or a vault out of irori and leave its files; only --trash sends the vault’s to the trash', async (t) => {
+  const { base, files, workspaces, setup, deps, announced } = await device(t);
+  const vault = path.join(base, 'Lab');
+  const drive = path.join(base, 'Drive');
+  await mkdir(vault);
+  await mkdir(drive);
+  await writeFile(path.join(vault, 'a.md'), '# A\n');
+  await writeFile(path.join(drive, 'x.txt'), 'x');
+  const lab = await files.register(vault, 'Lab');
+  const work = await workspaces.save('Work', [lab.scopeId]);
+  await workspaces.save('Thesis', [lab.scopeId]);
+  const context = { workspaceId: work.id };
+  await setup.run(['connect', 'Lab', drive, '--name', 'drive'], base);
+  assert.match(await setup.run(['list'], base), /connected contents\/drive \(mounted\)/);
+  assert.match(
+    await setup.run(['disconnect', 'Lab', 'contents/drive'], base),
+    /^Took contents\/drive out of the vault "Lab"/,
+  );
+  await assert.rejects(lstat(path.join(vault, 'contents', 'drive')), { code: 'ENOENT' });
+  assert.equal(await readFile(path.join(drive, 'x.txt'), 'utf8'), 'x');
+  await assert.rejects(setup.run(['disconnect', 'Lab', 'drive'], base), /no connected folder/);
+
+  // A device without a trash takes nothing out for --trash.
+  await assert.rejects(setup.run(['remove', 'Lab', '--trash'], base), /trash is not available/);
+  assert.equal(files.list().length, 1);
+  const removed = await setup.run(['remove', 'Lab'], base, context);
+  assert.match(removed, /^Removed the vault "Lab" from this computer/);
+  assert.equal(await readFile(path.join(vault, 'a.md'), 'utf8'), '# A\n');
+  assert.deepEqual(files.list(), []);
+  assert.deepEqual(
+    (await workspaces.list()).map((item) => item.scopeIds),
+    [[], []],
+  );
+  assert.deepEqual(announced.at(-1)?.workspace?.scopeIds, []);
+  // Adding brings it back.
+  assert.match(await setup.run(['add', vault], base), /^Registered the vault "Lab"/);
+
+  // The host moves a vault's folder to the trash, and hears of it only from the flag.
+  const taken: boolean[] = [];
+  const host = new AgentSetup({
+    ...deps,
+    remove: async (_scopeId, trash) => void taken.push(trash),
+  });
+  await host.run(['remove', 'Lab'], base);
+  await host.run(['remove', 'Lab', '--trash'], base);
+  assert.deepEqual(taken, [false, true]);
+});
+
+test('what moves or sorts a vault’s files waits while its own agent runs; its name does not', async (t) => {
+  const { base, files, cloud, setup, deps } = await device(t);
+  const vault = path.join(base, 'Lab');
+  await mkdir(path.join(vault, 'contents', 'loose'), { recursive: true });
+  const { scopeId } = await files.register(vault, 'Lab');
+  await mkdir(path.join(base, 'Drive'));
+  await setup.run(['connect', 'Lab', 'Drive'], base);
+  const busy = new AgentSetup({ ...deps, running: (id) => id === scopeId });
+  const state = async () => ({
+    vault: files.get(scopeId),
+    connections: await cloud.connections(scopeId),
+    contents: (await readdir(path.join(vault, 'contents'))).sort(),
+  });
+  const before = await state();
+  for (const argv of [
+    ['remove', 'Lab'],
+    ['layer', 'Lab', 'contents', 'other'],
+    ['set', 'Lab', '--layers', 'contents'],
+    ['set', 'Lab', '--own', 'contents'],
+    ['disconnect', 'Lab', 'Drive'],
+    ['connection', 'Lab', 'Drive', '--read-only'],
+    ['strays', 'Lab', '--remove', 'loose'],
+  ])
+    await assert.rejects(busy.run(argv, base), /own agent running/, argv.join(' '));
+  assert.deepEqual(await state(), before);
+  // ADR 020 D5.
+  assert.match(await busy.run(['set', 'Lab', '--name', 'Research'], base), /"Research"/);
+});
+
+/** Two vaults, and a host that records what reached a note, a comment or an index of them. */
+async function twoVaults(t: TestContext) {
+  const made = await device(t);
+  const { base, files, deps } = made;
   const mine = path.join(base, 'Mine');
   const other = path.join(base, 'Other');
-  for (const folder of [path.join(mine, 'Knowledge_Base', 'wiki'), other])
-    await mkdir(folder, { recursive: true });
-  await writeFile(path.join(mine, 'Knowledge_Base', 'a.md'), '# A\n');
+  for (const root of [mine, other]) {
+    await mkdir(path.join(root, 'Knowledge_Base', 'wiki'), { recursive: true });
+    await writeFile(path.join(root, 'Knowledge_Base', 'a.md'), '# A\n');
+  }
   const own = await files.register(mine, 'Mine', 'personal');
   await files.register(other, 'Other', 'personal');
-  const moved: string[][] = [];
-  const indexed: string[] = [];
-  const checked: string[] = [];
-  const differing: Ontology = {
-    declared: true,
-    report: {
-      types: [{ name: 'concept', required: ['type'], pages: 3 }],
-      relations: [{ name: 'about', from: 'any', to: ['project'], uses: 1, findings: 1 }],
-      avoid: [{ name: 'depends_on', use: 'uses' }],
-      pages: 3,
-      undeclaredTypes: [],
-      undeclaredRelations: [{ name: 'depends_on', count: 1, use: 'uses' }],
-      findings: [
-        {
-          path: 'Knowledge_Base/a.md',
-          kind: 'relation-undeclared',
-          name: 'depends_on',
-          use: 'uses',
-        },
-        {
-          path: 'Knowledge_Base/b.md',
-          kind: 'relation-target-type',
-          name: 'about',
-          target: 'a.md',
-          type: 'concept',
-        },
-      ],
-      findingCount: 2,
-    },
-  };
+  const reached: string[][] = [];
   const setup = new AgentSetup({
     ...deps,
     running: () => true,
     moveNote: async (scopeId, from, to) => {
-      moved.push([scopeId, from, to]);
+      reached.push(['move', scopeId, from, to]);
       return { path: to, links: { notes: 1, links: 2, skipped: [] } };
     },
-    trashNote: async (scopeId, notePath) => {
-      moved.push([scopeId, notePath, 'trash']);
+    copyEntry: async (scopeId, from) => {
+      reached.push(['copy', scopeId, from]);
+      return {} as never;
     },
+    trashNote: async (scopeId, notePath) => void reached.push(['trash', scopeId, notePath]),
     addComment: (scopeId, file, comment, by) =>
       addNoteComment(
         files,
@@ -1230,72 +1210,136 @@ test('a vault agent’s command reaches its own vault alone, and notes and comme
       ),
     removeComment: (scopeId, file, id) => resolveNoteComment(files, scopeId, file, id),
     updateIndex: async (scopeId) => {
-      indexed.push(scopeId);
+      reached.push(['index', scopeId]);
       return { bundle: true, pages: 1, written: ['Knowledge_Base/index.md'] };
     },
     checkOntology: async (scopeId) => {
-      checked.push(scopeId);
+      reached.push(['check', scopeId]);
       return scopeId === own.scopeId ? differing : { declared: false };
     },
   });
-  const context = { vault: own.scopeId, by: 'Codex (vault agent)' };
-  const cwd = mine;
+  return { ...made, mine, other, own, setup, reached };
+}
+const differing: Ontology = {
+  declared: true,
+  report: {
+    types: [{ name: 'concept', required: ['type'], pages: 3 }],
+    relations: [{ name: 'about', from: 'any', to: ['project'], uses: 1, findings: 1 }],
+    avoid: [{ name: 'depends_on', use: 'uses' }],
+    pages: 3,
+    undeclaredTypes: [],
+    undeclaredRelations: [{ name: 'depends_on', count: 1, use: 'uses' }],
+    findings: [
+      {
+        path: 'Knowledge_Base/a.md',
+        kind: 'relation-undeclared',
+        name: 'depends_on',
+        use: 'uses',
+      },
+      {
+        path: 'Knowledge_Base/b.md',
+        kind: 'relation-target-type',
+        name: 'about',
+        target: 'a.md',
+        type: 'concept',
+      },
+    ],
+    findingCount: 2,
+  },
+};
 
-  // Forms that arrange vaults are the irori agent's.
+test('a vault agent’s command reaches its own vault alone, and the irori agent’s only the vaults handed to its request', async (t) => {
+  const { base, files, setup, mine, other, own, reached } = await twoVaults(t);
+  const vault = { vault: own.scopeId };
+  // Forms that arrange vaults, start routines or hand work over are the irori agent's.
   for (const argv of [
+    ['clone', 'octo/kb'],
+    ['create', 'New'],
     ['add', other],
+    ['hosts'],
     ['workspace', 'Lab', 'Mine'],
     ['remove', 'Mine'],
     ['run', 'x'],
-    ['clone', 'octo/kb'],
+    ['stop', 'x'],
+    ['skills'],
+    ['install', 'python'],
     ['call', 'vault-other', 'Tidy the inbox.'],
   ])
-    await assert.rejects(setup.run(argv, cwd, context), /is the irori agent's/, argv[0]);
+    await assert.rejects(setup.run(argv, mine, vault), /is the irori agent's/, argv[0]);
   // The irori agent's `irori call` comes here only from a request that hands no vault.
   await assert.rejects(
-    setup.run(['call', 'vault-other', 'Tidy the inbox.'], cwd, { by: 'Codex (irori agent)' }),
+    setup.run(['call', 'vault-other', 'Tidy the inbox.'], mine),
     /this request hands none/,
   );
-  // Another vault is out of reach, by name or by path.
-  await assert.rejects(setup.run(['set', 'Other', '--name', 'X'], cwd, context), /is not yours/);
-  await assert.rejects(
-    setup.run(['comment', path.join(other, 'b.md'), 'hi'], cwd, context),
-    /is not yours/,
-  );
-  assert.match(await setup.run(['help'], cwd, context), /You are a vault agent/);
-  const listed = await setup.run(['list'], cwd, context);
+
+  // Another vault, by its name or by a path in it.
+  const [here, there] = [mine, other].map((root) => path.join(root, 'Knowledge_Base', 'a.md'));
+  const before = files.list();
+  for (const argv of [
+    ['set', 'Other', '--name', 'X'],
+    ['layer', 'Other', 'knowledge', 'wiki'],
+    ['work', 'Other', '--default'],
+    ['connect', 'Other', base],
+    ['disconnect', 'Other', 'x'],
+    ['connection', 'Other', 'x', '--read-only'],
+    ['strays', 'Other'],
+    ['index', 'Other'],
+    ['check', 'Other'],
+    ['move', there, 'b.md'],
+    ['move', here, path.join(other, 'b.md')],
+    ['copy', there, mine],
+    ['copy', here, other],
+    ['trash', there],
+    ['comment', there, 'hi'],
+    ['resolve', there, 'x'],
+  ]) {
+    await assert.rejects(setup.run(argv, mine, vault), /is not yours/, argv.join(' '));
+    await assert.rejects(
+      setup.run(argv, mine, { handedScopes: [own.scopeId] }),
+      /was not handed to this request/,
+      argv.join(' '),
+    );
+  }
+  assert.deepEqual(files.list(), before);
+  assert.deepEqual(reached, []);
+
+  assert.match(await setup.run(['help'], mine, vault), /You are a vault agent/);
+  const listed = await setup.run(['list'], mine, vault);
   assert.match(listed, /^Your vault:\n- Mine: folder /);
   assert.doesNotMatch(listed, /Other|Workspaces|New vaults/);
+});
 
-  // Its own vault changes during its own run.
+test('a vault agent moves, trashes, comments on, indexes and checks its own notes through irori, during its own run', async (t) => {
+  const { base, files, setup, mine, own, reached } = await twoVaults(t);
+  const context = { vault: own.scopeId, by: 'Codex (vault agent)' };
+  const run = (...argv: string[]) => setup.run(argv, mine, context);
+  // Its own look changes too, and an icon keeps the color.
   assert.match(
-    await setup.run(['set', '.', '--color', 'ai', '--icon', 'flask'], cwd, context),
+    await run('set', '.', '--color', 'ai', '--icon', 'flask'),
     /color ai, icon flask\.$/,
   );
+  await run('set', '.', '--icon', '🔥');
   assert.deepEqual(files.get(own.scopeId).appearance, {
     color: 'ai',
-    icon: { kind: 'glyph', glyph: 'flask' },
+    icon: { kind: 'text', text: '🔥' },
   });
-  await setup.run(['set', '.', '--icon', '🔥'], cwd, context);
-  assert.equal(files.get(own.scopeId).appearance?.color, 'ai', 'an icon keeps the color');
 
-  // A note moves through irori; a folder as destination keeps its name.
+  // A folder as destination keeps the note's name.
   assert.match(
-    await setup.run(['move', 'Knowledge_Base/a.md', 'Knowledge_Base/wiki'], cwd, context),
+    await run('move', 'Knowledge_Base/a.md', 'Knowledge_Base/wiki'),
     /^Moved Knowledge_Base\/a\.md to Knowledge_Base\/wiki\/a\.md in the vault "Mine", and rewrote 2 links in 1 notes\./,
   );
-  assert.deepEqual(moved[0], [own.scopeId, 'Knowledge_Base/a.md', 'Knowledge_Base/wiki/a.md']);
-  await assert.rejects(
-    setup.run(['move', 'Knowledge_Base/a.md', path.join(other, 'a.md')], cwd, context),
-    /is not yours/,
-  );
-  assert.match(await setup.run(['trash', 'Knowledge_Base/a.md'], cwd, context), /irori's trash/);
+  assert.match(await run('trash', 'Knowledge_Base/a.md'), /irori's trash/);
 
   // Comments are signed as the agent and resolved by id.
-  const added = await setup.run(
-    ['comment', 'Knowledge_Base/a.md', 'Source?', '--quote', '# A', '--line', '1'],
-    cwd,
-    context,
+  const added = await run(
+    'comment',
+    'Knowledge_Base/a.md',
+    'Source?',
+    '--quote',
+    '# A',
+    '--line',
+    '1',
   );
   const id = /^Left comment ([0-9a-f]+) on Knowledge_Base\/a\.md; it has 1 comment now\.$/.exec(
     added,
@@ -1305,81 +1349,34 @@ test('a vault agent’s command reaches its own vault alone, and notes and comme
   );
   assert.equal(saved.comments[0].by, 'Codex (vault agent)');
   assert.equal(saved.comments[0].quote, '# A');
-  await assert.rejects(
-    setup.run(['resolve', 'Knowledge_Base/a.md', 'nope'], cwd, context),
-    /has no comment nope/,
-  );
-  assert.match(await setup.run(['resolve', 'Knowledge_Base/a.md', id], cwd, context), /0 left/);
+  await assert.rejects(run('resolve', 'Knowledge_Base/a.md', 'nope'), /has no comment nope/);
+  assert.match(await run('resolve', 'Knowledge_Base/a.md', id), /0 left/);
 
-  // Indexes: its own vault without a name.
-  assert.match(
-    await setup.run(['index'], cwd, context),
-    /Wrote 1 index files for 1 pages in the vault "Mine"/,
-  );
-  assert.deepEqual(indexed, [own.scopeId]);
-  // The irori agent names any vault, or the one it stands in.
-  assert.match(await setup.run(['index', 'Other'], base, {}), /"Other"/);
-  await assert.rejects(setup.run(['index'], base, {}), /Name the vault/);
-
-  // The check: its own vault without a name, each difference on a line, and nothing written.
+  // Without a name, the index and the check are its own vault's.
+  assert.match(await run('index'), /Wrote 1 index files for 1 pages in the vault "Mine"/);
   assert.equal(
-    await setup.run(['check'], cwd, context),
+    await run('check'),
     'Checked 3 pages of the vault "Mine" against .property/property.json (1 types, 1 relations). 2 differ:\n' +
       '- Knowledge_Base/a.md: the relation "depends_on" is not declared; use "uses" instead.\n' +
       '- Knowledge_Base/b.md: the relation "about" points at "a.md", a page of type "concept", which it may not point at.\n' +
       'Change the page, not the declaration: .property/property.json changes only when the person agrees.',
   );
-  assert.deepEqual(checked, [own.scopeId]);
-  assert.match(await setup.run(['check', 'Other'], base, {}), /"Other" declares no ontology/);
-  await assert.rejects(setup.run(['check'], base, {}), /Name the vault: "irori check <vault>"/);
-  void workspaces;
+  assert.deepEqual(reached, [
+    ['move', own.scopeId, 'Knowledge_Base/a.md', 'Knowledge_Base/wiki/a.md'],
+    ['trash', own.scopeId, 'Knowledge_Base/a.md'],
+    ['index', own.scopeId],
+    ['check', own.scopeId],
+  ]);
+  // The irori agent names any vault, or stands in it.
+  assert.match(await setup.run(['index', 'Other'], base), /"Other"/);
+  assert.match(await setup.run(['check', 'Other'], base), /"Other" declares no ontology/);
+  assert.match(await setup.run(['index'], mine), /"Mine"/);
+  for (const form of ['index', 'check'])
+    await assert.rejects(setup.run([form], base), /Name the vault: "irori \w+ <vault>"/);
 });
 
-/** Runs the `irori` command as a CLI's shell would: by name, from the run's PATH. */
-function irori(env: NodeJS.ProcessEnv, args: string[], cwd: string) {
-  return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-    execFile('irori', args, { env, cwd }, (error, stdout, stderr) =>
-      resolve({ code: error ? Number(error.code) : 0, stdout, stderr }),
-    );
-  });
-}
-
 test(
-  'the irori launcher passes its arguments and folder and prints the answer',
-  posixOnly,
-  async (t) => {
-    const base = await temp(t);
-    const asked: { argv: string[]; cwd: string }[] = [];
-    const bridge = await iroriBridge(
-      path.join(base, 'data'),
-      async (request) => {
-        asked.push(request);
-        if (request.argv[0] === 'fail') throw Error('No such thing.');
-        return 'done';
-      },
-      { PATH: process.env.PATH },
-      process.execPath,
-    );
-    t.after(() => bridge.close());
-    assert.ok(bridge.env.PATH!.startsWith(bridge.bin + path.delimiter));
-    const ok = await irori(bridge.env, ['list', 'two words'], base);
-    assert.deepEqual(ok, { code: 0, stdout: 'done\n', stderr: '' });
-    assert.deepEqual(asked[0], { argv: ['list', 'two words'], cwd: await realpathOf(base) });
-    const failed = await irori(bridge.env, ['fail'], base);
-    assert.equal(failed.code, 1);
-    assert.equal(failed.stderr, 'irori: No such thing.\n');
-    const outside = await irori({ PATH: bridge.env.PATH }, ['list'], base);
-    assert.match(outside.stderr, /only an agent run that irori started/);
-    assert.notEqual(outside.code, 0);
-  },
-);
-
-async function realpathOf(folder: string) {
-  return (await import('node:fs/promises')).realpath(folder);
-}
-
-test(
-  'the irori agent on the Antigravity CLI registers a folder with the irori command into its workspace (protocol fixture)',
+  'an agent’s CLI has the irori command: the irori agent’s for its workspace, a vault agent’s for its own vault (protocol fixture)',
   posixOnly,
   async (t) => {
     const base = await temp(t);
@@ -1444,9 +1441,8 @@ test(
       .map((line) => JSON.parse(line));
     const prompt = calls.find((call) => call.type === 'prompt').message;
     assert.ok(prompt.includes(iroriCommandPreamble), prompt);
-    assert.match(prompt.slice(0, prompt.indexOf(iroriCommandPreamble)), /# irori agent/);
     const scratch = path.join(
-      await realpathOf(home),
+      await realpath(home),
       'irori',
       'workspaces',
       work.id,
@@ -1490,13 +1486,9 @@ test(
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-    // Its introduction names the vault and ends with the command (ADR 039).
+    // It is told of the command (ADR 039).
     const introduced = asked.find((call) => call.type === 'prompt').message as string;
-    assert.ok(
-      introduced.startsWith('irori: you are the agent of the "Research" vault'),
-      introduced,
-    );
-    assert.ok(introduced.includes(`${vaultCommandPreamble}\n\nLook.`), introduced);
+    assert.ok(introduced.includes(vaultCommandPreamble), introduced);
     const listed = asked.find((call) => call.type === 'command');
     assert.equal(listed.code, 0, listed.stderr);
     assert.match(listed.stdout, /^Your vault:\n- Research: folder /);

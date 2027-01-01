@@ -1,28 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, truncate, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import {
-  HtmlPreviews,
-  previewContentType,
-  previewPath,
-  previewPolicy,
-  withPageScript,
-} from '../src/host/html-preview';
+import { HtmlPreviews, previewPath, withPageScript } from '../src/host/html-preview';
 import { readPreviewBytes } from '../src/host/files';
 import { LibraryStore } from '../src/host/page-libraries';
-import { htmlPreviewPattern, viewerKind, opensInIrori } from '../src/domain/viewers';
+import { viewerByteLimit } from '../src/domain/viewers';
 
 const scope = '00000000-0000-4000-8000-000000000001';
 const noLibraries = new LibraryStore(async () => new Response('', { status: 404 }));
-
-test('A web page opens as text in the editor, with a preview beside its source (ADR 098)', () => {
-  for (const name of ['index.html', 'docs/Report.HTM', 'page.xhtml'])
-    assert.ok(htmlPreviewPattern.test(name) && opensInIrori(name) && !viewerKind(name));
-  for (const name of ['note.md', 'style.css', 'html.txt'])
-    assert.ok(!htmlPreviewPattern.test(name));
-});
 
 test("A preview serves the editor's text, and the vault's other files under its own address", async () => {
   const previews = new HtmlPreviews(noLibraries);
@@ -283,21 +270,23 @@ test('An address is looked for in a page whole, and for no longer than it is wor
   assert.ok(await wrote(page, 'https://example.com/d'));
   for (const part of ['https://example.com/a', 'https://example.com/a?b=1', 'https://example.com/'])
     assert.ok(!(await wrote(page, part)), part);
-  const start = performance.now();
+  // The process's own time, so a busy machine does not count.
+  const start = process.cpuUsage();
   const long = `https://${'a'.repeat(2000)}`;
   assert.ok(!(await wrote(`"${long.slice(0, -1)} `.repeat(4000), long)));
   assert.ok(!(await wrote('"https:'.repeat(1_000_000), `https:${'"https:'.repeat(250)}x`)));
-  assert.ok(performance.now() - start < 5000, String(performance.now() - start));
+  const { user } = process.cpuUsage(start);
+  assert.ok(user < 3_000_000, `${user} µs`);
 });
 
-test('Any file of a vault is read for a preview, within the viewer limit', async (t) => {
+test('A page can load a file of any kind, up to 100 MiB', async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), 'irori preview '));
   t.after(() => rm(root, { recursive: true, force: true }));
+  const font = path.join(root, 'font.woff2');
+  await writeFile(font, Buffer.from([0x77, 0x4f, 0x46, 0x32]));
+  assert.deepEqual(await readPreviewBytes(font), new Uint8Array([0x77, 0x4f, 0x46, 0x32]));
+  await truncate(font, viewerByteLimit + 1);
+  await assert.rejects(readPreviewBytes(font), /100 MiB/);
   await mkdir(path.join(root, 'folder'));
-  await writeFile(path.join(root, 'font.woff2'), Buffer.from([0x77, 0x4f, 0x46, 0x32]));
-  assert.deepEqual(
-    await readPreviewBytes(path.join(root, 'font.woff2')),
-    new Uint8Array([0x77, 0x4f, 0x46, 0x32]),
-  );
-  await assert.rejects(readPreviewBytes(path.join(root, 'folder')));
+  await assert.rejects(readPreviewBytes(path.join(root, 'folder')), /ファイルではありません/);
 });

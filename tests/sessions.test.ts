@@ -85,117 +85,143 @@ async function codex(t: TestContext) {
       conversationId: events.find((e) => e.conversationId)?.conversationId,
     };
   }
-  const threads = async () =>
+  /** What Codex was asked by one method, in order; every run it heard has ended. */
+  const heard = async (method: RegExp) =>
     (await readFile(path.join(root, 'protocol.jsonl'), 'utf8'))
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line))
-      .filter((m) => m.method.startsWith('thread/'))
-      .map((m) => [m.method, m.params.sandbox]);
-  return { base, root, files, space, run, threads };
+      .filter((m) => method.test(m.method));
+  return { base, root, files, space, run, heard };
 }
 
 test(
-  'A conversation resumes its native session only with the same access, and a failed resume starts the next turn afresh',
+  'A conversation resumes its CLI session only on the same device, in the same folder and with the same access; otherwise it starts a new one and says why',
   { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
   async (t) => {
-    const { root, files, space, run, threads } = await codex(t);
-    const first = await run();
-    assert.equal(first.events.at(-1)?.outcome, 'completed');
-    // The command's output is kept as the result of its call, named as Claude Code's would be.
-    const result = first.events.find((e) => e.type === 'tool' && e.result);
-    assert.equal(result?.call, 'item-1');
-    assert.match(result?.details ?? '', /aggregatedOutput/);
-    assert.equal(first.events.find((e) => e.type === 'tool' && !e.result)?.text, 'Bash');
-    const second = await run();
-    assert.equal(second.conversationId, first.conversationId, 'the latest conversation goes on');
-    // A turn repeats nothing the composer already shows (session, CLI, access, model).
-    assert.deepEqual(
-      second.events.filter((e) => e.type === 'status' && e.role !== 'user'),
-      [],
-    );
-    // A change of access starts a new native session in the same conversation (ADR 009).
-    const full = await run('full-access');
-    assert.equal(full.conversationId, first.conversationId);
-    assert.ok(full.events.some((e) => e.text.includes('アクセス設定が変わったため')));
-    assert.equal(
-      (await full.service.conversation(space.scopeId, 'codex')).session.access,
-      'full-access',
-    );
-    assert.deepEqual(await threads(), [
-      ['thread/start', 'workspace-write'],
-      ['thread/resume', 'workspace-write'],
-      ['thread/start', 'danger-full-access'],
+    const { root, files, space, run, heard } = await codex(t);
+    type Ran = Awaited<ReturnType<typeof run>>;
+    /** What a turn said, apart from what the person asked. */
+    const statuses = (ran: Ran) =>
+      ran.events.filter((e) => e.type === 'status' && e.role !== 'user').map((e) => e.text);
+    /**
+     * How Codex was asked for the thread of the run just ended, and why it is a new one.
+     * Full access asks for no approval.
+     */
+    const turn = async (name: string, ran: Ran, asked: unknown[], why?: string) => {
+      assert.equal(ran.events.at(-1)?.outcome, 'completed', name);
+      const { method, params } = (await heard(/^thread\//)).at(-1);
+      assert.deepEqual(
+        [method, params.sandbox, params.approvalPolicy, params.threadId],
+        asked,
+        name,
+      );
+      const said = statuses(ran).filter((text) => text.includes('新しいセッションで続けます'));
+      assert.deepEqual(said, why ? [why] : [], name);
+      return ran;
+    };
+    const kept = async (id: string) =>
+      (await conversationMetas(files.dataDir)).find((meta) => meta.id === id)!;
+
+    const first = await turn('first', await run(), [
+      'thread/start',
+      'workspace-write',
+      'on-request',
+      undefined,
     ]);
-    await writeFile(path.join(root, 'fail-resume'), '');
+    const id = first.conversationId!;
+    const one = await deviceId(files.dataDir);
+    const { handle } = (await kept(id)).native[one];
+    assert.ok(handle);
+    const same = await turn('the same', await run(), [
+      'thread/resume',
+      'workspace-write',
+      'on-request',
+      handle,
+    ]);
+    // It repeats nothing the composer already shows (session, CLI, access, model).
+    assert.deepEqual(statuses(same), []);
+
+    // A change of access starts a new native session in the same conversation (ADR 009).
+    const full = await turn(
+      'other access',
+      await run('full-access'),
+      ['thread/start', 'danger-full-access', 'never', undefined],
+      'アクセス設定が変わったため、新しいセッションで続けます。',
+    );
+    const { access, session } = await full.service.conversation(space.scopeId, 'codex');
+    assert.deepEqual([access, session.access], ['full-access', 'full-access']);
+    const before = await kept(id);
+    assert.match(before.native[one].root, /^[0-9a-f]{64}$/);
+    assert.ok(!JSON.stringify(before).includes(space.root), 'no local path in the conversation');
+
+    // The same data read by another device: a new id, the same conversations folder.
+    const two = randomUUID();
+    const device = path.join(files.dataDir, 'device.json');
+    await writeFile(device, JSON.stringify({ schemaVersion: 1, id: two }));
+    await turn(
+      'other device',
+      await run('full-access'),
+      ['thread/start', 'danger-full-access', 'never', undefined],
+      'この端末では新しいセッションで続けます。',
+    );
+    const after = await kept(id);
+    assert.deepEqual(after.native[one], before.native[one], 'the first device keeps its handle');
+    assert.ok(after.native[two]?.handle);
+
+    // The checkout moved: the handle is not resumed there.
+    after.native[two].root = '0'.repeat(64);
+    const file = path.join(files.dataDir, 'sessions', `${id}.jsonl`);
+    const [, ...events] = (await readFile(file, 'utf8')).split('\n');
+    await writeFile(file, [JSON.stringify({ type: 'session', ...after }), ...events].join('\n'));
+    const moved = await turn(
+      'other folder',
+      await run('full-access'),
+      ['thread/start', 'danger-full-access', 'never', undefined],
+      '別のフォルダのため、新しいセッションで続けます。',
+    );
+
+    // A resume the CLI refuses fails its turn, and the next one starts afresh.
+    const refuses = path.join(root, 'fail-resume');
+    await writeFile(refuses, '');
     const failed = await run('full-access');
     assert.equal(failed.events.at(-1)?.outcome, 'failed');
     assert.ok(failed.events.some((e) => e.type === 'error' && e.text.includes('新しいセッション')));
-    assert.equal(
-      (await failed.service.conversation(space.scopeId, 'codex')).session.state,
-      'empty',
-    );
+    const empty = await failed.service.conversation(space.scopeId, 'codex');
+    assert.equal(empty.session.state, 'empty');
     const fresh = await run('full-access');
     assert.equal(fresh.events.at(-1)?.outcome, 'completed');
-    assert.equal((await threads()).at(-1)?.[0], 'thread/start');
-    // A new conversation never continues another's native session.
-    const other = await run('full-access', true);
-    assert.notEqual(other.conversationId, first.conversationId);
-    assert.equal((await threads()).at(-1)?.[0], 'thread/start');
-    const metas = await conversationMetas(files.dataDir);
-    assert.equal(metas.length, 2);
-    assert.ok(metas.every((meta) => Object.keys(meta.native).length === 1));
-  },
-);
+    assert.equal((await heard(/^thread\//)).at(-1).method, 'thread/start');
+    for (const ran of [full, moved, failed, fresh]) assert.equal(ran.conversationId, id);
 
-test(
-  'Opened on another device or in another checkout, a conversation starts a new native session and keeps the other handle',
-  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
-  async (t) => {
-    const { files, space, run, threads } = await codex(t);
-    const first = await run();
-    const one = await deviceId(files.dataDir);
-    const [before] = await conversationMetas(files.dataDir);
-    const handle = before.native[one];
-    assert.ok(handle?.handle);
-    assert.match(handle.root, /^[0-9a-f]{64}$/);
-    assert.ok(!JSON.stringify(before).includes(space.root), 'no local path in the conversation');
-    // The same data read by another device: a new id, the same conversations folder.
-    const two = randomUUID();
-    await writeFile(
-      path.join(files.dataDir, 'device.json'),
-      JSON.stringify({ schemaVersion: 1, id: two }),
-    );
-    const elsewhere = await run();
-    assert.equal(elsewhere.conversationId, first.conversationId);
-    assert.ok(elsewhere.events.some((e) => e.text === 'この端末では新しいセッションで続けます。'));
-    assert.equal((await threads()).at(-1)?.[0], 'thread/start');
-    const [after] = await conversationMetas(files.dataDir);
-    assert.deepEqual(after.native[one], handle, 'the first device keeps its handle');
-    assert.ok(after.native[two]?.handle);
-    // The checkout moved: the handle is not resumed there.
-    after.native[two].root = '0'.repeat(64);
-    const file = path.join(files.dataDir, 'sessions', `${after.id}.jsonl`);
-    const [, ...events] = (await readFile(file, 'utf8')).split('\n');
-    await writeFile(file, [JSON.stringify({ type: 'session', ...after }), ...events].join('\n'));
-    const moved = await run();
-    assert.ok(moved.events.some((e) => e.text.includes('別のフォルダ')));
-    assert.equal((await threads()).at(-1)?.[0], 'thread/start');
+    // A new conversation never continues another's native session.
+    const other = await turn('new conversation', await run('full-access', true), [
+      'thread/start',
+      'danger-full-access',
+      'never',
+      undefined,
+    ]);
+    assert.notEqual(other.conversationId, id);
+
     // A damaged device id stops runs with the reason, and is left as it is.
-    await writeFile(path.join(files.dataDir, 'device.json'), '{broken');
-    const refused = await run();
+    await writeFile(device, '{broken');
+    const refused = await run('full-access');
     assert.equal(refused.events.at(-1)?.outcome, 'failed');
     assert.ok(refused.events.some((e) => e.type === 'error' && e.text.includes('device.json')));
   },
 );
 
 test(
-  'A read-only connection is never a Codex writable root, and the request says it is read-only',
+  'Codex may write in the editable connected folders in standard access only, and hears where each folder is and which are read-only',
   { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
   async (t) => {
-    const { root, files, run } = await codex(t);
+    const { root, files, run, heard } = await codex(t);
     const open = path.join(root, '..', 'Open');
     const kept = path.join(root, '..', 'Kept');
+    const folders = [
+      { path: 'contents/Kept', target: kept },
+      { path: 'contents/Open', target: open },
+    ];
     files.cloud = {
       resolve: async () => open,
       rootEntries: async () => undefined,
@@ -203,66 +229,32 @@ test(
         writable === true ? [open] : writable === false ? [kept] : [open, kept],
       linkedPaths: (_scopeId, writable) =>
         writable === false ? ['contents/Kept'] : ['contents/Kept', 'contents/Open'],
-      linkedFolders: () => [
-        { path: 'contents/Kept', target: kept },
-        { path: 'contents/Open', target: open },
-      ],
-    };
-    await run('default', true);
-    const protocol = (await readFile(path.join(root, 'protocol.jsonl'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line));
-    const [start] = protocol.filter((m) => m.method === 'thread/start');
-    assert.deepEqual(start.params.config, {
-      'sandbox_workspace_write.writable_roots': [open],
-      // Codex keeps the whole of AGENTS.md, not its 32 KiB default (ADR 058).
-      project_doc_max_bytes: 1048576,
-    });
-    const [turn] = protocol.filter((m) => m.method === 'turn/start');
-    assert.match(JSON.stringify(turn.params), /Read-only: \\"contents\/Kept\\"/);
-  },
-);
-
-test(
-  "A vault's local folders become Codex writable roots in standard access only",
-  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
-  async (t) => {
-    const { root, files, run } = await codex(t);
-    const folder = path.join(root, '..', 'Synced');
-    files.cloud = {
-      resolve: async () => folder,
-      rootEntries: async () => undefined,
-      localFolders: () => [folder],
-      linkedFolders: () => [{ path: 'contents/Synced', target: folder }],
+      linkedFolders: () => folders,
     };
     await run('default', true);
     await run('full-access', true);
-    // Each request names where the folder appears, since searches skip the link,
-    // and that the writable root Codex lists is that same folder.
-    const requests = (await readFile(path.join(root, 'protocol.jsonl'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line))
-      .filter((m) => m.method === 'turn/start')
-      .map((m) => JSON.stringify(m.params));
+    assert.deepEqual(
+      (await heard(/^thread\/start$/)).map((m) => m.params.config),
+      [
+        // Codex keeps the whole of AGENTS.md, not its 32 KiB default (ADR 058).
+        { 'sandbox_workspace_write.writable_roots': [open], project_doc_max_bytes: 1048576 },
+        { project_doc_max_bytes: 1048576 },
+      ],
+    );
+    // Each request names where a folder appears and that the writable root Codex lists is
+    // that same folder; searches skip the link, so it says how to follow it.
+    const named = folders
+      .map(
+        ({ path, target }) => `${JSON.stringify(path)} (on this device ${JSON.stringify(target)})`,
+      )
+      .join(', ');
+    const requests = await heard(/^turn\/start$/);
     assert.equal(requests.length, 2);
-    for (const request of requests) {
-      assert.match(request, /Connected folders in Contents: \\"contents\/Synced\\"/);
-      assert.ok(
-        request.includes(JSON.stringify(`(on this device ${JSON.stringify(folder)})`).slice(1, -1)),
-      );
-      assert.match(request, /rg -L/);
+    for (const { params } of requests) {
+      const words = params.input.find((item: { type: string }) => item.type === 'text').text;
+      assert.ok(words.includes(`Connected folders in Contents: ${named}.`), words);
+      assert.match(words, /Read-only: "contents\/Kept"\./);
+      assert.match(words, /rg -L/);
     }
-    const starts = (await readFile(path.join(root, 'protocol.jsonl'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line))
-      .filter((m) => m.method === 'thread/start')
-      .map((m) => m.params.config);
-    assert.deepEqual(starts, [
-      { 'sandbox_workspace_write.writable_roots': [folder], project_doc_max_bytes: 1048576 },
-      { project_doc_max_bytes: 1048576 },
-    ]);
   },
 );

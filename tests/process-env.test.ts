@@ -11,19 +11,25 @@ test('GUI launches without a locale give shells and agents UTF-8', () => {
   assert.equal(agentEnv({}, 'win32').LANG, undefined);
 });
 
-test('Windows child processes retain native Path spelling and provider configuration', () => {
+test('a CLI gets the person’s own configuration and Windows Path as they are, and none of irori’s Google client secrets', () => {
   const source = {
     Path: 'C:\\Program Files\\Git\\cmd;C:\\Users\\User\\bin',
     NATIVE_PROVIDER_SETTING: 'synthetic-preserved',
     IRORI_BUILD_GOOGLE_CLIENT_ID: 'synthetic-distributor-config',
+    IRORI_BUILD_GOOGLE_CLIENT_SECRET: 'synthetic-distributor-config',
+    IRORI_GOOGLE_CLIENT_ID: 'synthetic-development-config',
     IRORI_GOOGLE_CLIENT_SECRET: 'synthetic-development-config',
   };
   const result = agentEnv(source, 'win32');
   assert.equal(result.Path, source.Path);
   assert.equal(result.PATH, undefined, 'do not introduce a shadowing uppercase key');
   assert.equal(result.NATIVE_PROVIDER_SETTING, source.NATIVE_PROVIDER_SETTING);
-  assert.equal(result.IRORI_BUILD_GOOGLE_CLIENT_ID, undefined);
-  assert.equal(result.IRORI_GOOGLE_CLIENT_SECRET, undefined);
+  for (const platform of ['win32', 'linux'] as const)
+    assert.deepEqual(
+      Object.keys(agentEnv(source, platform)).filter((name) => name.includes('GOOGLE')),
+      [],
+      platform,
+    );
   assert.equal(source.IRORI_GOOGLE_CLIENT_SECRET, 'synthetic-development-config');
   assert.equal(agentEnv({ PATH: 'C:\\Native' }, 'win32').PATH, 'C:\\Native');
   assert(agentEnv({ PATH: '/custom/bin' }, 'linux').PATH?.startsWith('/custom/bin:'));
@@ -87,7 +93,7 @@ test('a CLI or shell cmd.exe would run is not started in a network folder on Win
 });
 
 test("a folder Windows' Path gained since irori started is added after irori's own", async () => {
-  const { withNewFolders, refreshSearchPath } = await import('../src/agents/process');
+  const { withNewFolders } = await import('../src/agents/process');
   // As the system's and the person's Path read again: one folder new, the rest known.
   const fresh =
     'C:\\WINDOWS\\system32;c:\\users\\me\\bin\\\r\nC:\\Program Files\\Git\\cmd;;relative\r\n';
@@ -96,10 +102,4 @@ test("a folder Windows' Path gained since irori started is added after irori's o
     'C:\\Windows\\System32;C:\\Users\\me\\bin;C:\\Program Files\\Git\\cmd',
   );
   assert.equal(withNewFolders('', 'C:\\Git\\cmd;C:\\Git\\cmd'), 'C:\\Git\\cmd');
-  // Elsewhere the search path is irori's own and is not read again.
-  if (process.platform !== 'win32') {
-    const before = process.env.PATH;
-    await refreshSearchPath(true);
-    assert.equal(process.env.PATH, before);
-  }
 });

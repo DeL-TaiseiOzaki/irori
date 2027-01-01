@@ -22,120 +22,73 @@ function gate() {
   return { wait, release };
 }
 
-test('Checks coalesce by scope, queue fresh updates and retry failed walks', async (t) => {
+test('checks of a vault share one walk of its pages, an update walks them again, and neither holds up another vault', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-host-graph-'));
   t.after(() => rm(base, { recursive: true, force: true }));
   const files = new FileService(path.join(base, 'device'));
   await files.init();
+  const page = (title: string) => `---\ntype: concept\ntitle: ${title}\n---\nBody`;
   const spaces: Space[] = [];
   for (const name of ['First', 'Second']) {
     const root = path.join(base, name);
     await mkdir(path.join(root, 'Knowledge_Base/wiki'), { recursive: true });
-    await writeFile(path.join(root, 'Knowledge_Base/wiki/note.md'), '---\ntitle: Note\n---\nBody');
+    await writeFile(path.join(root, 'Knowledge_Base/wiki/note.md'), page('OriginalTitle'));
     await writeFile(path.join(root, 'Knowledge_Base/index.md'), okf);
     await mkdir(path.join(root, '.property'));
     await writeFile(path.join(root, '.property/property.json'), declaration);
     spaces.push(await files.register(root, name, 'personal'));
   }
+  const [first, second] = spaces;
+  const wiki = path.join(base, 'First', 'Knowledge_Base/wiki');
+  // The first walk of the first vault has read its pages and does not end yet.
   const search = new SearchService(files);
   const walk = search.walk.bind(search);
-  const started = gate(),
-    resume = gate();
-  t.after(resume.release);
-  const walks = new Map<string, number>();
-  let fail = false;
-  search.walk = async (...args) => {
-    walks.set(args[0], (walks.get(args[0]) ?? 0) + 1);
-    if (fail) {
-      fail = false;
-      throw Error('Temporary walk failure');
-    }
-    if (args[0] === spaces[0].scopeId && walks.get(args[0]) === 1) {
-      started.release();
-      await resume.wait;
-    }
-    return walk(...args);
-  };
-  const graph = new BundleService(files, search);
-  const building = graph as unknown as { build: (id: string, fresh?: boolean) => Promise<unknown> };
-  const build = building.build.bind(graph);
-  const updateStarted = gate();
-  let builds = 0;
-  const pages = async (id: string) => (await graph.ontology(id)).report!.pages;
-  const current = async (id: string) => {
-    const { indexes } = await graph.ontology(id);
-    return !!indexes && !indexes.added && !indexes.changed;
-  };
-  building.build = (id, fresh) => {
-    if (id === spaces[0].scopeId && ++builds === 2) updateStarted.release();
-    return build(id, fresh);
-  };
-  const first = pages(spaces[0].scopeId);
-  await started.wait;
-  const burst = Array.from({ length: 20 }, () => pages(spaces[0].scopeId));
-  const updating = graph.update(spaces[0].scopeId);
-  await updateStarted.wait;
-  assert.equal(await pages(spaces[1].scopeId), 1);
-  resume.release();
-  assert.ok((await Promise.all([first, ...burst])).every((count) => count === 1));
-  assert.deepEqual((await updating).written, [
-    'Knowledge_Base/index.md',
-    'Knowledge_Base/wiki/index.md',
-  ]);
-  assert.equal(walks.get(spaces[0].scopeId), 2);
-  assert.equal(await current(spaces[0].scopeId), true);
-  assert.equal(walks.get(spaces[0].scopeId), 3);
-  fail = true;
-  await assert.rejects(graph.ontology(spaces[0].scopeId), /Temporary walk failure/);
-  assert.equal(await current(spaces[0].scopeId), true);
-});
-
-test('An explicit update rereads pages edited after a coalesced check walked them', async (t) => {
-  const base = await mkdtemp(path.join(tmpdir(), 'irori-host-graph-update-'));
-  t.after(() => rm(base, { recursive: true, force: true }));
-  const files = new FileService(path.join(base, 'device'));
-  await files.init();
-  const root = path.join(base, 'KB');
-  await mkdir(path.join(root, 'Knowledge_Base/wiki'), { recursive: true });
-  const note = path.join(root, 'Knowledge_Base/wiki/note.md');
-  const page = (title: string) => `---\ntype: concept\ntitle: ${title}\n---\nBody`;
-  await writeFile(note, page('OriginalTitle'));
-  await writeFile(path.join(root, 'Knowledge_Base/index.md'), okf);
-  await mkdir(path.join(root, '.property'));
-  await writeFile(path.join(root, '.property/property.json'), declaration);
-  const space = await files.register(root, 'Fixture', 'personal');
-  const search = new SearchService(files);
-  const walk = search.walk.bind(search);
-  const started = gate(),
+  const walked = gate(),
     resume = gate();
   t.after(resume.release);
   let walks = 0;
+  let fail = false;
   search.walk = async (...args) => {
+    if (args[0] !== first.scopeId) return walk(...args);
+    const held = ++walks === 1;
+    if (fail) throw Error('Temporary walk failure');
     const result = await walk(...args);
-    if (++walks === 1) {
-      started.release();
+    if (held) {
+      walked.release();
       await resume.wait;
     }
     return result;
   };
-  const graph = new BundleService(files, search);
-  const building = graph as unknown as { build: (id: string, fresh?: boolean) => Promise<unknown> };
-  const build = building.build.bind(graph);
-  const updateStarted = gate();
-  building.build = (id, fresh) => {
-    if (fresh) updateStarted.release();
-    return build(id, fresh);
-  };
-  const checking = graph.ontology(space.scopeId);
-  await started.wait;
-  await writeFile(note, page('UpdatedTitleWithMoreText'));
-  const updating = graph.update(space.scopeId);
-  await updateStarted.wait;
+  const bundle = new BundleService(files, search);
+  const pages = async (id: string) => (await bundle.ontology(id)).report!.pages;
+  const checks = [pages(first.scopeId)];
+  await walked.wait;
+  checks.push(...Array.from({ length: 20 }, () => pages(first.scopeId)));
+  await writeFile(path.join(wiki, 'note.md'), page('UpdatedTitleWithMoreText'));
+  const updating = bundle.update(first.scopeId);
+  // The second vault is checked and updated meanwhile; by the end of an update of its own,
+  // the first vault's waits for the walk that is held.
+  assert.equal(await pages(second.scopeId), 1);
+  const indexes = ['Knowledge_Base/index.md', 'Knowledge_Base/wiki/index.md'];
+  assert.deepEqual((await bundle.update(second.scopeId)).written, indexes);
+  assert.equal(walks, 1);
   resume.release();
-  await checking;
-  assert.equal((await updating).written.length, 2);
+  assert.deepEqual(
+    await Promise.all(checks),
+    checks.map(() => 1),
+  );
+  // What was edited after that walk read it is in the indexes: the update read the pages itself.
+  assert.deepEqual((await updating).written, indexes);
   assert.equal(walks, 2);
-  const index = await readFile(path.join(root, 'Knowledge_Base/wiki/index.md'), 'utf8');
+  const index = await readFile(path.join(wiki, 'index.md'), 'utf8');
   assert.match(index, /UpdatedTitleWithMoreText/);
   assert.doesNotMatch(index, /OriginalTitle/);
+  const current = async () => (await bundle.ontology(first.scopeId)).indexes;
+  assert.deepEqual(await current(), { folders: 2, added: 0, changed: 0 });
+  assert.equal(walks, 3);
+  // A walk that fails is not the answer of the next check.
+  fail = true;
+  await assert.rejects(bundle.ontology(first.scopeId), /Temporary walk failure/);
+  fail = false;
+  assert.deepEqual(await current(), { folders: 2, added: 0, changed: 0 });
 });

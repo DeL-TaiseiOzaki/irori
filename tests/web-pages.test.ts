@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { WebPreferences } from 'electron';
+import type { Session, WebPreferences } from 'electron';
 import { webPageText } from '../prompts';
 import { deviceSettingsPatchSchema, deviceSettingsSchema } from '../src/domain/settings';
 import {
@@ -13,7 +13,7 @@ import {
   webPartition,
   webTabLimit,
 } from '../src/domain/web-pages';
-import { admitPage, browserAgent } from '../src/host/web-pages';
+import { WebPages, admitPage, browserAgent } from '../src/host/web-pages';
 
 const tab = (id: string, url = `https://${id}.example/`) => ({ id, url, title: id });
 
@@ -105,6 +105,16 @@ test('A page is told of Chromium, not of irori', () => {
     chromium,
   );
   assert.equal(browserAgent(chromium), chromium);
+  // The session every page shares is given that name.
+  let given = '';
+  const session = {
+    getUserAgent: () => chromium.replace('Chrome/', 'irori/0.3.93 Chrome/'),
+    setUserAgent: (agent: string) => (given = agent),
+    setPermissionRequestHandler() {},
+    setPermissionCheckHandler() {},
+  } as unknown as Session;
+  new WebPages(session, () => {});
+  assert.equal(given, chromium);
 });
 
 test('Closing the page on show brings the one after it, or the last', () => {

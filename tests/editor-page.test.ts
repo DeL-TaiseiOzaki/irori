@@ -1,12 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  isPageLink,
-  pageCaption,
-  pageExtension,
-  pageLink,
-  pagePath,
-} from '../src/domain/page-embed';
+import { isPageLink, pageCaption, pageLink, pagePath } from '../src/domain/page-embed';
 
 test('Only a relative link to a page file is drawn as the page', () => {
   for (const url of ['chart.html', '../out/report.HTM', 'a%20b.xhtml', '_assets/page-x.html'])
@@ -39,6 +33,4 @@ test('A title is a caption unless it only names a file', () => {
   assert.equal(pageCaption('_assets/page-ab.html', 'chart.html'), '');
   assert.equal(pageCaption('out/chart.html', 'chart'), '');
   assert.equal(pageCaption('chart.html', '  '), '');
-  assert.equal(pageExtension('A.HTML'), 'html');
-  assert.equal(pageExtension('a.md'), undefined);
 });

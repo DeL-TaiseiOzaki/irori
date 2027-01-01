@@ -1,4 +1,4 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,7 @@ import { WorkspaceService } from '../src/host/workspaces';
 import { SettingsService } from '../src/host/settings';
 import { fakeDeviceCode, fakeGh, git, remote } from '../tests/fixtures/github';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // The environment kept on the GitHub account (ADR 026): one device saves its
 // vaults, workspaces, preferences and the irori agent's routines (ADR 043) from
@@ -98,7 +99,7 @@ const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 let app = await launch(filesA.dataDir, homeA);
 try {
-  let page = await app.firstWindow();
+  let page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('button', { name: /^設定/ }).click();
   const parts = page.getByRole('navigation', { name: '設定の項目' });
@@ -180,28 +181,7 @@ try {
   await page.getByRole('button', { name: /^設定/ }).click();
   // The part last shown opens again.
   await expect(account).toContainText('環境を保存：');
-  await expect(part('更新')).toBeVisible();
-  await part('共通').click();
-  await expect(page.locator('.settings-sheet')).not.toContainText('要ワークスペース');
-  const saved = JSON.parse(await fake.stored());
-  if (saved.vaults[0]?.repository !== 'octo/kb' || saved.preferences.theme !== 'dark')
-    throw Error(`Unexpected saved environment: ${JSON.stringify(saved)}`);
-  if (JSON.stringify(saved).includes(base)) throw Error('A device path reached GitHub');
-  const routines = JSON.parse(await fake.stored('routines.json'));
-  if (routines.routines[0]?.files[0]?.text !== routineYaml)
-    throw Error(`Unexpected saved routines: ${JSON.stringify(routines)}`);
-  const agentFiles = JSON.parse(await fake.stored('irori-agent.json'));
-  if (
-    agentFiles.files.map((file: { path: string }) => file.path).join() !==
-    '.irori/shared/AGENTS.md,AGENTS.md'
-  )
-    throw Error(`Unexpected saved irori agent files: ${JSON.stringify(agentFiles)}`);
-  const keys = await fake.stored('routine-keys.json');
-  if (JSON.parse(keys).names?.join() !== 'SLACK_TOKEN')
-    throw Error(`Unexpected saved secrets: ${keys}`);
-  if ([token, sealedHere(token), passphrase].some((value) => keys.includes(value)))
-    throw Error('A secret value or the passphrase reached GitHub');
-  await app.close();
+  await quit(app);
 
   // Device B starts empty and restores from the start screen, read in Japanese like device A.
   // Its first-run guide is put aside, as "Set up later" does (ADR 080).
@@ -213,7 +193,7 @@ try {
     windowItems: { version: true },
   });
   app = await launch(path.join(base, 'device-b'), homeB);
-  page = await app.firstWindow();
+  page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await expect(page.locator('.workspace-card')).toHaveCount(0);
   await page.getByRole('button', { name: 'GitHub から環境を復元' }).click();
@@ -242,53 +222,19 @@ try {
   await expect(sheet.getByRole('status')).toHaveText(
     'vault 1 件・ワークスペース 1 件・irori agent のファイル 1 件・ルーティン 1 件・シークレット 1 件を取り込みました。',
   );
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await sheet.getByRole('button', { name: '閉じる' }).click();
   await expect(sheet).toHaveCount(0);
-  // These choices were mounted before restore. Their visible values,
-  // effective CSS and the workspace that opens next must agree.
+  // The window had these choices on before the restore.
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.locator('html')).toHaveAttribute('data-text-size', 'large');
-  await page.getByRole('button', { name: /^設定/ }).click();
-  const restored = page.locator('.settings-sheet');
-  await restored.getByRole('button', { name: '言語とテーマ', exact: true }).click();
-  await expect(restored.getByRole('radio', { name: 'ダーク', exact: true })).toBeChecked();
-  await restored.getByRole('button', { name: 'ノートの表示', exact: true }).click();
-  await expect(
-    restored
-      .getByRole('group', { name: '文字の大きさ' })
-      .getByRole('radio', { name: '大', exact: true }),
-  ).toBeChecked();
-  await expect(restored.getByRole('switch', { name: 'コード支援' })).not.toBeChecked();
-  await expect(restored.getByRole('switch', { name: 'プロパティを折りたたむ' })).toBeChecked();
-  await restored.getByRole('button', { name: '画面に出すもの' }).click();
-  await expect(restored.getByRole('switch', { name: 'バージョン' })).not.toBeChecked();
-  expect((await page.evaluate(() => window.irori.deviceSettings())).windowItems).toEqual({});
-  await page.keyboard.press('Escape');
   const card = page.locator('.workspace-card').filter({ hasText: 'Lab' });
   await expect(card).toContainText('Research');
-  const cloned = await readFile(path.join(homeB, 'irori', 'kb', 'knowledge', 'note.md'), 'utf8');
-  if (cloned !== '# Note\n') throw Error('The vault was not cloned');
-  const added = await readFile(
-    path.join(homeB, 'irori', 'you', 'routines', 'Inbox', 'routine.yaml'),
-    'utf8',
-  );
-  if (added !== routineYaml) throw Error('The routine was not added');
-  const sharedB = await readFile(
-    path.join(homeB, 'irori', 'you', '.irori', 'shared', 'AGENTS.md'),
-    'utf8',
-  );
-  if (sharedB !== 'Be brief.\n') throw Error('The shared Schema was not restored');
-  const keptB = JSON.parse(await readFile(path.join(base, 'device-b', 'secrets.json'), 'utf8'));
-  if (keptB.values.SLACK_TOKEN !== sealedHere(token))
-    throw Error('The secret was not sealed on device B');
   await card.click();
   await expect(page.getByRole('navigation', { name: 'vault' })).toContainText('Research');
   await page.getByRole('button', { name: /^設定/ }).click();
-  await page
-    .locator('.settings-sheet')
-    .getByRole('button', { name: 'ノートの表示', exact: true })
-    .click();
-  await expect(page.getByRole('switch', { name: 'コード支援' })).not.toBeChecked();
+  const restored = page.locator('.settings-sheet');
+  await restored.getByRole('button', { name: 'ノートの表示', exact: true }).click();
+  await expect(restored.getByRole('switch', { name: 'コード支援' })).not.toBeChecked();
   // Restored over the settings, the account page behind reads this device again: it no longer
   // says that the next save leaves the routine out.
   await rm(path.join(homeB, 'irori', 'you', 'routines', 'Inbox'), { recursive: true });
@@ -306,6 +252,6 @@ try {
   if (errors.length) throw Error(errors.join('\n'));
   console.log('Account UI smoke passed');
 } finally {
-  await app.close().catch(() => {});
+  await quit(app).catch(() => {});
   await rm(base, { recursive: true, force: true });
 }

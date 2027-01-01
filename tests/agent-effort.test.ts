@@ -22,7 +22,7 @@ const fixture = {
   timeout: 20000,
 };
 
-test('Vault defaults survive a restart, stay per CLI and yield to a recorded conversation', async (t) => {
+test('A vault starts each CLI with its fixed model and level, else the last ones, which another window cannot undo', async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), 'irori vault model settings '));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const settings = new SettingsService(directory);
@@ -46,7 +46,6 @@ test('Vault defaults survive a restart, stay per CLI and yield to a recorded con
   assert.deepEqual(vaultModelFor(vaultModels, first, 'antigravity'), {});
   assert.deepEqual(vaultModelFor(vaultModels, other, 'codex'), {});
   assert.deepEqual(yourAi.models, {});
-  assert.equal(conversationRun(undefined, { begun: true, value: 'before' }, fixed.model), 'before');
   // A fixed CLI default is distinct from following the last choice.
   const own = await settings.save({ vaultModels: { [key]: { fixed: {} } } });
   assert.deepEqual(vaultModelFor(own.vaultModels, first, 'codex'), {});
@@ -61,7 +60,7 @@ test('Vault defaults survive a restart, stay per CLI and yield to a recorded con
   assert.equal(valid({ [key]: { recent: { effort: 'bad level' } } }), false);
 });
 
-test('A model offers its own thinking levels, else its default model’s, else the CLI’s', () => {
+test('A model offers its own thinking levels, else its default model’s, else the CLI’s, and drops one it does not take', () => {
   const list = {
     models: [
       { id: 'fast', label: 'Fast', efforts: ['low', 'medium'], defaultEffort: 'low' },
@@ -85,15 +84,18 @@ test('A model offers its own thinking levels, else its default model’s, else t
   assert.equal(keptEffort(effortChoices(list, 'fast'), 'xhigh'), '');
   assert.equal(keptEffort(effortChoices(list, 'deep'), 'xhigh'), 'xhigh');
   assert.equal(keptEffort({ levels: [] }, 'max'), '');
+});
 
-  // A level is a plain word: never an option, never shell syntax.
-  const start = (effort: string) =>
+test('A model or a thinking level is never an option of the CLI, nor shell syntax', () => {
+  // The service reads what it is asked to start with the same schema (`startInput`).
+  const start = (chosen: { model?: string; effort?: string }) =>
     hostArguments.start.safeParse([
-      { scopeId: crypto.randomUUID(), agent: 'codex', prompt: 'x', effort },
+      { scopeId: crypto.randomUUID(), agent: 'codex', prompt: 'x', ...chosen },
     ]).success;
-  assert.equal(start('high'), true);
-  assert.equal(start('--yolo'), false);
-  assert.equal(start('high; rm -rf'), false);
+  assert.equal(start({ model: 'gpt-a', effort: 'high' }), true);
+  assert.equal(start({ model: '--yolo' }), false);
+  assert.equal(start({ effort: '--yolo' }), false);
+  assert.equal(start({ effort: 'high; rm -rf' }), false);
   assert.equal(
     hostArguments.saveDeviceSettings.safeParse([
       { yourAi: { agent: 'codex', models: {}, efforts: { codex: 'xhigh' } } },
@@ -135,7 +137,7 @@ const fs = require('node:fs');
 if (process.argv.includes('--version')) { console.log('2.1.300 (Claude Code)'); process.exit(0); }
 fs.appendFileSync(require('node:path').join(process.cwd(), 'claude-arguments.jsonl'), JSON.stringify(process.argv.slice(2)) + '\\n');
 const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
-const timer = setTimeout(() => process.exit(2), 8000);
+const timer = setTimeout(() => process.exit(2), 8000).unref();
 const models = [
   { value: 'default', displayName: 'Default', description: '', resolvedModel: 'claude-opus',
     supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
@@ -229,7 +231,7 @@ test(
 );
 
 test(
-  'Claude Code lists each model’s effort levels and starts with the chosen one',
+  'Claude Code lists each model’s effort levels and starts with the chosen model and level',
   fixture,
   async (t) => {
     const { root, execute } = await setup(t, 'claude', claudeFixture);
@@ -251,14 +253,16 @@ test(
     assert.deepEqual(effortChoices(list, 'haiku').levels, []);
     assert.deepEqual(effortChoices(list, 'claude-typed-in').levels, list.efforts);
 
-    await execute({ agent: 'claude', effort: 'max' });
+    await execute({ agent: 'claude', model: 'opus', effort: 'max' });
     await execute({ agent: 'claude' });
     const [first, second] = (await readFile(path.join(root, 'claude-arguments.jsonl'), 'utf8'))
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line) as string[]);
+    assert.equal(first[first.indexOf('--model') + 1], 'opus');
     assert.equal(first[first.indexOf('--effort') + 1], 'max');
-    assert.equal(second.includes('--effort'), false);
+    for (const option of ['--model', '--effort'])
+      assert.equal(second.includes(option), false, `${option}: the CLI’s own`);
   },
 );
 

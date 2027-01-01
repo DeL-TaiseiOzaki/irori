@@ -72,27 +72,33 @@ test('A link or wiki link to a page with an icon is drawn with it, once for a li
   ]);
 });
 
-test('A link to nothing is marked over all its words, and has no icon', () => {
+test('A link or wiki link to no page is marked over all its words, and says where its page would be', () => {
   const doc = schema.node('doc', null, [
     schema.node('paragraph', null, [
       schema.text('gone ', [link('no.md')]),
       schema.text('page', [link('no.md'), schema.mark('strong')]),
     ]),
+    schema.node('paragraph', null, [schema.node('irori_inline', { value: '[[next|Next]]' })]),
   ]);
-  const plugin = pageMentions(() => ({
-    from: 'x.md',
+  const mentions: Mentions = {
+    from: 'wiki/x.md',
     pages: [],
+    // An icon is not drawn for a page that is not there: it would mark the first letter alone.
     link: () => ({ missing: true, icon: '💡' }),
-    wiki: () => undefined,
-  }));
+    wiki: (target) => ({ missing: true, path: pageToBe('wiki/x.md', target) }),
+  };
+  const plugin = pageMentions(() => mentions);
   const drawn = plugin.getState(EditorState.create({ doc, plugins: [plugin] }))!.find();
   assert.deepEqual(
     drawn.map(({ from, to }) => [from, to]),
     [
       [1, 6],
       [6, 10],
+      [12, 13],
     ],
   );
+  assert.equal(wikiMention(mentions, '[[next|Next]]')?.path, 'wiki/next.md');
+  assert.equal(wikiMention(mentions, '![[next]]'), undefined, 'an embed is no link');
 });
 
 test('Pages are offered by title and file name, a name’s beginning first, then the newest', () => {
@@ -119,28 +125,6 @@ test('Pages are offered by title and file name, a name’s beginning first, then
   assert.deepEqual(paths('ｗｉｎｄｏｗ projects'), ['wiki/projects/context-window.md']);
   assert.deepEqual(paths('nothing'), []);
   assert.equal(pageName(pages[0]), 'note');
-});
-
-test('A wiki link to no page is marked, and says where its page would be', () => {
-  const doc = schema.node('doc', null, [
-    schema.node('paragraph', null, [schema.node('irori_inline', { value: '[[next|Next]]' })]),
-  ]);
-  const mentions: Mentions = {
-    from: 'wiki/x.md',
-    pages: [],
-    link: () => undefined,
-    wiki: (target) => ({ missing: true, path: pageToBe('wiki/x.md', target) }),
-  };
-  const plugin = pageMentions(() => mentions);
-  let state = EditorState.create({ doc, plugins: [plugin] });
-  state = state.apply(state.tr.setMeta(mentionsChanged, true));
-  const drawn = plugin.getState(state)!.find();
-  assert.deepEqual(
-    drawn.map((mark) => [mark.from, mark.to]),
-    [[1, 2]],
-  );
-  assert.equal(wikiMention(mentions, '[[next|Next]]')?.path, 'wiki/next.md');
-  assert.equal(wikiMention(mentions, '![[next]]'), undefined);
 });
 
 test('A page to be is named beside the note, never outside the vault or in a hidden folder', () => {

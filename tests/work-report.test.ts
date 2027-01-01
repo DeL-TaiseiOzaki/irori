@@ -116,24 +116,14 @@ test('A corrected report must name a durable file in an authorized root', async 
 test('Persistent files in the irori agent folder are durable, while temporary links stay unsafe', async (t) => {
   const { schema, scratch, inspect } = await fixture(t);
   const daily = path.join(schema, 'records', 'daily', '2026-12-22.md');
-  const latest = path.join(schema, 'records', 'code-sync', 'runs', 'latest.json');
-  const routine = path.join(schema, 'routines', 'sync', 'routine.yaml');
-  const plan = path.join(schema, 'plans', 'roadmap.md');
   await mkdir(path.dirname(daily), { recursive: true });
-  await mkdir(path.dirname(latest), { recursive: true });
-  await mkdir(path.dirname(routine), { recursive: true });
-  await mkdir(path.dirname(plan), { recursive: true });
   await writeFile(daily, '# Daily record\n');
-  await writeFile(latest, '{"ok":true}\n');
-  await writeFile(routine, 'name: sync\n');
-  await writeFile(plan, '# Plan\n');
-
-  for (const file of [daily, latest, routine, plan]) {
-    const asUrl = await inspect(`[file](${pathToFileURL(file).href})`);
-    assert.deepEqual(asUrl, { unsafe: false, saved: false, durable: true, missing: false }, file);
-    const asAbs = await inspect(`Updated \`${file}\``);
-    assert.deepEqual(asAbs, { unsafe: false, saved: false, durable: true, missing: false }, file);
-  }
+  for (const reply of [`[file](${pathToFileURL(daily).href})`, `Updated \`${daily}\``])
+    assert.deepEqual(
+      await inspect(reply),
+      { unsafe: false, saved: false, durable: true, missing: false },
+      reply,
+    );
 
   // A nonexistent absolute path inside the irori agent folder is flagged as missing.
   const missingRecord = path.join(schema, 'records', 'daily', 'missing.md');

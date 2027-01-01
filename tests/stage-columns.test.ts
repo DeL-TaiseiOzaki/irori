@@ -20,13 +20,20 @@ const shape = (set: StageSet) => ({
   columns: set.columns.map((column) => `${column.id}:${column.tabs.join(',')}@${column.on ?? ''}`),
 });
 
-test('A file opens in the focused column, after the tab on show', () => {
+test('A file opens after the tab on show, in the focused column or the one named, which takes the focus', () => {
   let set = place(firstStage, 'a.md');
   set = place(set, 'b.md');
   set = place(place(set, 'a.md'), 'c.md');
   assert.deepEqual(shape(set), { focus: '1', columns: ['1:a.md,c.md,b.md@c.md'] });
   // A file already open is brought on show, not opened twice.
   assert.deepEqual(shape(place(set, 'b.md')).columns, ['1:a.md,c.md,b.md@b.md']);
+  set = place(split(place(firstStage, 'a.md')), 'c.md', '1');
+  assert.deepEqual(shape(set), { focus: '1', columns: ['1:a.md,c.md@c.md', '2:a.md@a.md'] });
+  // An unknown column is the focused one.
+  assert.deepEqual(shape(place(firstStage, 'x.md', 'gone')), {
+    focus: '1',
+    columns: ['1:x.md@x.md'],
+  });
 });
 
 test('A new column shows the same file and takes the focus, up to the limit', () => {
@@ -46,19 +53,17 @@ test('A new column shows the same file and takes the focus, up to the limit', ()
   assert.deepEqual(shape(split(firstStage)).columns, ['1:@', '2:@']);
 });
 
-test('A file opened into a named column gives it the focus', () => {
-  const set = place(split(place(firstStage, 'a.md')), 'c.md', '1');
-  assert.deepEqual(shape(set), { focus: '1', columns: ['1:a.md,c.md@c.md', '2:a.md@a.md'] });
-  // An unknown column is the focused one.
-  assert.equal(place(firstStage, 'x.md', 'gone').focus, '1');
-});
-
 test('Closing the tab on show shows the next one, or the one before the last', () => {
   const set = ['a.md', 'b.md', 'c.md'].reduce((all, path) => place(all, path), firstStage);
   assert.equal(focused(closeTab(place(set, 'b.md'), '1', 'b.md')).on, 'c.md');
   assert.equal(focused(closeTab(set, '1', 'c.md')).on, 'b.md');
   assert.equal(focused(closeTab(set, '1', 'a.md')).on, 'c.md');
   assert.deepEqual(shape(closeTab(place(firstStage, 'a.md'), '1', 'a.md')).columns, ['1:@']);
+  // In a column without the focus, the focus stays where it is.
+  assert.deepEqual(shape(closeTab(split(set), '1', 'c.md')), {
+    focus: '2',
+    columns: ['1:a.md,b.md@b.md', '2:c.md@c.md'],
+  });
 });
 
 test('Closing a column moves the focus beside it; the last column stays', () => {

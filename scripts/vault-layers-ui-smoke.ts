@@ -1,4 +1,4 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,7 @@ import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // A vault chooses the layers it has (ADR 070): the settings leave Knowledge out
 // of a workspace for code, the panel and the home follow, nothing on disk moves,
@@ -21,9 +22,6 @@ await new SettingsService(files.dataDir).save({ vaultAgent: true });
 const root = path.join(base, 'Dev');
 await mkdir(path.join(root, 'Knowledge_Base'), { recursive: true });
 await mkdir(path.join(root, 'scripts'), { recursive: true });
-const agentFolders = ['.agents', '.claude', '.codex'];
-for (const name of agentFolders) await mkdir(path.join(root, name));
-await writeFile(path.join(root, '.codex', 'config.toml'), '# Dev settings\n');
 await writeFile(path.join(root, 'AGENTS.md'), '# Dev\n\nBuild with the scripts.\n');
 await writeFile(path.join(root, 'Knowledge_Base', 'note.md'), '# Note\n');
 await writeFile(path.join(root, 'scripts', 'build.sh'), 'echo build\n');
@@ -54,7 +52,7 @@ const app = await electron.launch({
   env,
 });
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   const panel = page.locator('.brain-panel');
@@ -69,11 +67,6 @@ try {
   const close = async () => {
     await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
     await expect(sheet).toHaveCount(0);
-  };
-  // A change applies as it is made; its row is ticked once the file holds it.
-  const closeSaved = async () => {
-    await expect(sheet.locator('.saved-mark')).toBeVisible();
-    await close();
   };
   const choice = sheet.getByRole('group', { name: 'この vault が持つ層', exact: true });
 
@@ -96,11 +89,8 @@ try {
   await expect(sheet.getByRole('textbox', { name: 'Knowledge のフォルダ' })).toBeDisabled();
   await expect(sheet.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeEnabled();
   await page.screenshot({ path: 'test-results/irori-vault-layers-settings.png' });
-  await closeSaved();
-  expect((await scope()).layers).toEqual(['contents']);
-  // The declaration's folders are as they were, and no file moved.
-  expect((await scope()).contents).toEqual(['contents']);
-  expect(await readFile(path.join(root, 'Knowledge_Base', 'note.md'), 'utf8')).toBe('# Note\n');
+  await expect.poll(async () => (await scope()).layers).toEqual(['contents']);
+  await close();
   await expect(section('Knowledge')).toHaveCount(0);
   await expect(section('Contents')).toBeVisible();
   await expect(page.locator('.home-kind')).toHaveText('Container');
@@ -117,31 +107,15 @@ try {
   await expect(contents.getByRole('button', { name: 'Knowledge_Base', exact: true })).toBeVisible();
   await expect(contents.getByRole('button', { name: 'AGENTS.md', exact: true })).toHaveCount(0);
   // What is connected heads the section, as in a Vault; the contents folder is no
-  // row of its own and has no heading (ADR 082).
+  // row of its own (ADR 082).
   await expect(contents.locator('.tree-row').first()).toHaveAttribute(
     'data-entry',
     'contents/papers',
   );
   await expect(contents.getByRole('button', { name: 'contents', exact: true })).toHaveCount(0);
-  await expect(contents.locator('.contents-root-name')).toHaveCount(0);
-  await expect(contents.locator('.tree-empty')).toHaveCount(0);
   await expect(section('Schema').getByRole('group', { name: 'Schema の指示' })).toContainText(
     'AGENTS.md',
   );
-  // The agent folders belong to Schema even while the section shows its settings.
-  const schema = section('Schema');
-  const showFiles = schema.getByRole('button', { name: 'ファイルとして表示', exact: true });
-  for (const name of agentFolders)
-    await expect(contents.getByRole('button', { name, exact: true })).toHaveCount(0);
-  await showFiles.click();
-  for (const name of agentFolders)
-    await expect(schema.getByRole('button', { name, exact: true })).toBeVisible();
-  await schema.getByRole('button', { name: '.codex', exact: true }).click();
-  await schema.getByRole('button', { name: 'config.toml', exact: true }).click();
-  await expect(page.locator('.crumbs .layer')).toHaveText('Schema');
-  await showFiles.click();
-  await expect(page.locator('.crumbs .layer')).toHaveText('Schema');
-  await panel.locator('.brain-home-link').click();
   await expect(page.locator('.home-card.contents')).toBeVisible();
   // A Contents-only vault can create files at its root without showing Knowledge.
   await expect(page.getByRole('button', { name: 'Knowledge に新規作成', exact: true })).toHaveCount(
@@ -176,11 +150,6 @@ try {
   await contents.getByRole('button', { name: 'scripts', exact: true }).click();
   await contents.getByRole('button', { name: 'build.sh', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('echo build');
-  // Its agent is called by the kind too: a container agent, not a vault agent.
-  await expect(page.getByRole('button', { name: 'エージェント', exact: true })).toHaveAttribute(
-    'title',
-    'container agent',
-  );
   await page.screenshot({ path: 'test-results/irori-vault-layers-workspace.png' });
   // The vault's own files take new entries at its root, as knowledge does at its
   // folder: from the section's heading and from the empty space below the rows.
@@ -197,13 +166,24 @@ try {
   await newFolder('drafts');
   await expect.poll(() => isFolder('drafts')).toBe(true);
   await expect(contents.getByRole('button', { name: 'drafts', exact: true })).toBeVisible();
-  // The empty space below the rows, in the section's body.
+  // The empty space below the rows, in the section's body once its height is steady.
   const space = contents.locator('.section-body');
-  const below = async () => ({ x: 40, y: (await space.boundingBox())!.height - 10 });
+  const below = async () => {
+    let height = 0;
+    await expect
+      .poll(async () => {
+        const before = height;
+        height = (await space.boundingBox())!.height;
+        return height === before;
+      })
+      .toBe(true);
+    return { x: 40, y: height - 10 };
+  };
   await space.click({ button: 'right', position: await below() });
   await page.getByRole('menuitem', { name: '新しいフォルダ', exact: true }).click();
   await newFolder('spare');
   await expect.poll(() => isFolder('spare')).toBe(true);
+  await expect(contents.getByRole('button', { name: 'spare', exact: true })).toBeVisible();
   // A file dropped on that space moves to the vault's root.
   await contents
     .locator('.tree-row[data-entry="scripts/build.sh"]')
@@ -214,73 +194,55 @@ try {
   // The panel's menu offers nothing that needs Knowledge (ADR 070 D7).
   const menu = async () => {
     await page.getByRole('button', { name: /^(vault|container|corpus) のメニュー$/ }).click();
+    await expect(
+      page.getByRole('menuitem', { name: /^(vault|container|corpus) の設定$/ }),
+    ).toBeVisible();
     const items = await page.getByRole('menuitem').allInnerTexts();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
     return items;
   };
   expect(await menu()).toEqual(
     expect.not.arrayContaining(['オントロジー', '削除したノートを復元']),
   );
   expect(await menu()).toContain('クラウド接続');
-  // Without Knowledge the vault's own files are Contents with no choice to make.
-  const own = sheet.getByRole('checkbox', { name: /直下のファイルも$/ });
-  await open();
-  await expect(own).toBeChecked();
-  await expect(own).toBeDisabled();
-  await close();
 
   // Contents is left out only once nothing is connected (ADR 070 D6).
-  await contents.getByRole('button', { name: 'Dev のクラウド接続', exact: true }).click();
-  const connect = page.getByRole('dialog', { name: 'クラウド接続' });
-  const card = connect.locator('.connection-card').filter({ hasText: 'papers' });
-  for (const action of ['接続を解除', '登録を解除']) {
-    await card.getByRole('button', { name: '接続先の操作' }).click();
-    await page.getByRole('menuitem', { name: action, exact: true }).click();
-  }
-  await expect(card).toHaveCount(0);
-  await connect.getByRole('button', { name: '閉じる', exact: true }).click();
-  await expect(connect).toHaveCount(0);
-
-  // Schema and Knowledge: notes alone.
+  await page.evaluate(async (scopeId) => {
+    for (const { mountId } of await window.irori.cloudConnections(scopeId)) {
+      await window.irori.disconnectCloud(scopeId, mountId);
+      await window.irori.removeCloud(scopeId, mountId);
+    }
+  }, dev.scopeId);
+  // Notes alone, a Corpus: nothing that needs Contents is offered.
   await open();
   await choice.getByRole('checkbox', { name: 'Knowledge' }).check();
   await choice.getByRole('checkbox', { name: 'Contents' }).uncheck();
-  await expect(sheet.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeDisabled();
-  await expect(choice.locator('.layer-kind')).toHaveText('Corpus');
-  await closeSaved();
-  expect((await scope()).layers).toEqual(['Knowledge_Base']);
-  await expect(lamps.nth(1)).toHaveClass('on');
-  await expect(lamps.nth(2)).not.toHaveClass('on');
-  await expect(section('Knowledge')).toBeVisible();
-  await expect(section('Contents')).toHaveCount(0);
-  // A note shows by its title again, as in every knowledge tree.
-  await expect(section('Knowledge').getByText('note', { exact: true })).toBeVisible();
-  // Nothing that needs Contents is offered.
+  await expect.poll(async () => (await scope()).layers).toEqual(['Knowledge_Base']);
+  await close();
   expect(await menu()).not.toContain('クラウド接続');
   expect(await menu()).toContain('オントロジー');
 
-  // All three again: the declaration keeps no field for it.
+  // All three again. With nothing connected, Contents keeps only its heading, its height
+  // going to Knowledge.
   await open();
   await choice.getByRole('checkbox', { name: 'Contents' }).check();
-  await closeSaved();
-  expect('layers' in (await scope())).toBe(false);
-  for (const index of [0, 1, 2]) await expect(lamps.nth(index)).toHaveClass('on');
-  for (const name of ['Schema', 'Knowledge', 'Contents']) await expect(section(name)).toBeVisible();
-  // Nothing is connected now: Contents keeps only its heading, its height going to Knowledge.
+  await expect.poll(async () => (await scope()).layers).toBeUndefined();
+  await close();
   await expect(
     section('Contents').getByRole('button', { name: 'Contents', exact: true }),
   ).toHaveAttribute('aria-expanded', 'false');
-  // With both, the vault's own files are Knowledge until chosen otherwise.
+
+  // Its own files in Contents beside the Knowledge folder.
+  const own = sheet.getByRole('checkbox', { name: /直下のファイルも$/ });
   await expect(
     section('Knowledge').getByRole('button', { name: 'scripts', exact: true }),
   ).toBeVisible();
-
-  // Its own files in Contents beside the Knowledge folder.
   await open();
   await expect(own).not.toBeChecked();
   await own.check();
-  await closeSaved();
-  expect((await scope()).rootLayer).toBe('contents');
+  await expect.poll(async () => (await scope()).rootLayer).toBe('contents');
+  await close();
   await expect(
     section('Contents').getByRole('button', { name: 'scripts', exact: true }),
   ).toBeVisible();
@@ -301,10 +263,8 @@ try {
   await expect(own).toBeDisabled();
   await close();
   expect(errors).toEqual([]);
-  console.log(
-    'Vault layers UI passed: all three by default, Schema and Contents as a Container with its lamps, its connected folder heading Contents as in a Vault, the vault’s own files in Contents below it taking new folders and drops at its root, its home creating a plain file and its menu offering no ontology or deleted notes, Schema and Knowledge with no cloud connection offered, all three again with nothing moved and the empty Contents folded to its heading, and the vault’s own files in Contents beside its Knowledge folder, opening it again.',
-  );
+  console.log('Vault layers UI passed.');
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

@@ -300,7 +300,8 @@ test('A page never has a hidden file, except beside itself in the folder it stan
 
 test('Reading a page takes time by its length, whatever it is made of', () => {
   const many = (text: string) => text.repeat(Math.ceil(500_000 / text.length));
-  const start = performance.now();
+  // The process's own time, so a busy machine does not count.
+  const start = process.cpuUsage();
   for (const text of [
     many('<!--'),
     many('<a '),
@@ -327,5 +328,6 @@ test('Reading a page takes time by its length, whatever it is made of', () => {
   }
   withPageScript(many('<!-- -->'), 'x');
   // Some hundred milliseconds; what grew with the square of the length took minutes.
-  assert.ok(performance.now() - start < 20_000, String(performance.now() - start));
+  const { user } = process.cpuUsage(start);
+  assert.ok(user < 20_000_000, `${user} µs`);
 });

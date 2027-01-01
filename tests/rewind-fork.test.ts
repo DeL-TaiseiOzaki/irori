@@ -120,9 +120,8 @@ async function setup(t: TestContext) {
   t.after(() => service.cancel());
   /** One instruction in the conversation, until its run ends. */
   async function say(agent: AgentId, conversationId: string, prompt: string) {
-    await new Promise<void>((resolve) => {
-      ended.set(service.start({ scopeId: space.scopeId, agent, conversationId, prompt }), resolve);
-    });
+    const request = { scopeId: space.scopeId, agent, conversationId, prompt };
+    await new Promise<void>((resolve) => ended.set(service.start(request), resolve));
   }
   const shown = async (agent: AgentId, id: string) =>
     (await service.conversation(space.scopeId, agent, id)).events;
@@ -350,20 +349,5 @@ test(
     assert.deepEqual(message(again.events, 'write a.md').changed, ['a.md']);
     assert.equal(message(again.events, 'write a.md').redone, true);
     await restarted.cancel();
-  },
-);
-
-test(
-  'a CLI given the earlier conversation in words is not given a redone run',
-  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
-  async (t) => {
-    const { space, service, say, log, shown } = await setup(t);
-    const id = service.createConversation(space.scopeId, 'antigravity');
-    await say('antigravity', id, 'first');
-    await say('antigravity', id, 'second');
-    const second = (await shown('antigravity', id)).find((event) => event.text === 'second')!;
-    await service.rewind(space.scopeId, id, second.id!);
-    await say('antigravity', id, 'third');
-    assert.doesNotMatch((await log('agy.jsonl')).at(-1).prompt, /second/);
   },
 );

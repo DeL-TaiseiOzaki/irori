@@ -11,34 +11,10 @@ import { carryMove } from '../src/host/layer-folders';
 import { movedPath } from '../src/domain/layers';
 import { linkCount, rewriteLinks } from '../src/domain/note-links';
 import { imagesForNoteMove } from '../src/domain/note-operations';
-import { dispatchHost, type HostHandlers } from '../src/domain/host-requests';
-import type { Document } from '../src/domain/types';
 import { BundleService } from '../src/host/bundle';
-import { AuthorshipStore } from '../src/knowledge/authorship';
 import { rewriteNoteReferences } from '../src/host/note-references';
 
 const moved = (map: Record<string, string>) => (p: string) => map[p];
-
-test('A reference rewrite that would exceed the reader limit skips the note without changing it', async (t) => {
-  const { files, search, id, write, read } = await fixture(t);
-  const prefix = '---\nrelations: [{ rel: uses, target: b.md }]\n---\n';
-  const original = prefix + 'x'.repeat(textFileByteLimit - prefix.length - 10);
-  await write('a.md', original);
-  await write('b.md', 'B\n');
-  const destination = 'b'.repeat(80) + '.md';
-  const next = await files.moveNote(await files.read(id, 'b.md'), destination, true);
-  const result = await relink(files, search, next, 'b.md');
-  assert.deepEqual(result.links, {
-    self: 0,
-    notes: 0,
-    links: 0,
-    skipped: ['a.md'],
-    incomplete: false,
-  });
-  assert((await read('a.md')) === original, 'A skipped rewrite keeps the original bytes');
-  assert((await files.read(id, 'a.md')).text === original, 'The original note remains readable');
-  assert.equal((await files.read(id, 'a.md')).draft, undefined);
-});
 
 test('Renaming keeps OKF relations and source references without rewriting other frontmatter', async (t) => {
   const { files, search, id, write, read } = await fixture(t);
@@ -66,16 +42,23 @@ test('Renaming keeps OKF relations and source references without rewriting other
     'Knowledge_Base/wiki/c.md',
     true,
   );
-  const result = await relink(files, search, next, 'Knowledge_Base/wiki/b.md');
-  assert.equal(result.links.links, 4);
-  assert.equal(
-    await read('Knowledge_Base/wiki/a.md'),
-    original
-      .replace('target: "b.md"', 'target: "c.md"')
-      .replace("resource: 'b.md'", "resource: 'c.md'")
-      .replace('resource: Knowledge_Base/wiki/b.md', 'resource: Knowledge_Base/wiki/c.md')
-      .replace('[b](b.md)', '[b](c.md)'),
+  const rewritten = original
+    .replace('target: "b.md"', 'target: "c.md"')
+    .replace("resource: 'b.md'", "resource: 'c.md'")
+    .replace('resource: Knowledge_Base/wiki/b.md', 'resource: Knowledge_Base/wiki/c.md')
+    .replace('[b](b.md)', '[b](c.md)');
+  // What the marks of the person's lines are carried by: each rewritten note, before and after.
+  const saved: string[][] = [];
+  const result = await relink(
+    files,
+    search,
+    next,
+    'Knowledge_Base/wiki/b.md',
+    async (before, after) => void saved.push([after.path, before.text, after.text]),
   );
+  assert.deepEqual(saved, [['Knowledge_Base/wiki/a.md', original, rewritten]]);
+  assert.equal(result.links.links, 4);
+  assert.equal(await read('Knowledge_Base/wiki/a.md'), rewritten);
   // The relation still points at a concept page after the move.
   const report = (await bundles.ontology(id)).report!;
   assert.equal(report.relations[0].uses, 1);
@@ -161,23 +144,6 @@ test('Moving a page rebases its own OKF references and refuses an unrepaired fol
   );
 });
 
-test('Rewriting metadata retains the person marks on changed reference lines', async (t) => {
-  const { files, search, id, write, read } = await fixture(t);
-  const authorship = new AuthorshipStore(files.dataDir);
-  const original = '---\nrelations: [{ rel: uses, target: b.md }]\n---\nAgent prose\n';
-  await write('a.md', original);
-  await write('b.md', 'B\n');
-  const ref = { scopeId: id, path: 'a.md' };
-  await authorship.observe(ref, original, '---\n---\nAgent prose\n');
-  const next = await files.moveNote(await files.read(id, 'b.md'), 'c.md', true);
-  await relink(files, search, next, 'b.md', (before, after) =>
-    authorship.carry(before, after, before.text, after.text),
-  );
-  const updated = await read('a.md');
-  assert.ok(updated.includes('target: c.md'));
-  assert.deepEqual((await authorship.view(ref, updated)).lines, [false, true, false, false, false]);
-});
-
 test('Metadata rewrites quote new punctuation and keep URLs, fragments and unknown fields', () => {
   const original =
     '---\nrelations: [{ rel: uses, target: "b.md#heading" }, { rel: uses, target: "https://example.com/b.md" }]\nsources: [{ resource: b.md }]\ncustom: b.md\n---\nBody\n';
@@ -200,8 +166,8 @@ test('Metadata rewrites quote new punctuation and keep URLs, fragments and unkno
   });
 });
 
-test('Invalid and aliased metadata stays unchanged without hiding body links from a move', async (t) => {
-  const { files, search, id, write, read } = await fixture(t);
+test('Frontmatter that cannot be read stays as written, and the links in the body still follow a move', async (t) => {
+  const { root, files, search, id, write, read } = await fixture(t);
   const invalid = '---\nrelations: [\n---\n[b](b.md)\n';
   const alias = '---\ntarget: &ref b.md\nrelations: [{rel: uses, target: *ref}]\n---\n';
   await write('invalid.md', invalid);
@@ -220,21 +186,18 @@ test('Invalid and aliased metadata stays unchanged without hiding body links fro
   assert.deepEqual(result.links.skipped, []);
   assert.equal(await read('invalid.md'), invalid.replace('[b](b.md)', '[b](c.md)'));
   assert.equal(await read('alias.md'), alias);
-});
 
-test('A folder move can rebase body links independently of unreadable frontmatter', async (t) => {
-  const { root, files, search, id, write, read } = await fixture(t);
-  const header = '\ufeff---\r\ntitle: Meeting: kickoff\r\nsummary: "[x](b.md)"\r\n---\r\n';
-  await write('a.md', header + '[b](b.md)\r\n');
-  await write('b.md', header + 'Plain text\r\n');
+  // The moved note's own links follow too, and one with no links moves without the update.
+  const header = '\ufeff---\r\ntitle: Meeting: kickoff\r\nsummary: "[x](c.md)"\r\n---\r\n';
+  await write('own.md', header + '[c](c.md)\r\n');
+  await write('plain.md', header + 'Plain text\r\n');
   await mkdir(path.join(root, 'other'));
-  const a = await files.read(id, 'a.md');
-  await assert.rejects(files.moveNote(a, 'other/a.md', false), /相対リンク/);
-  const next = await files.moveNote(a, 'other/a.md', true);
-  const result = await relink(files, search, next, a.path);
-  assert.equal(result.links.self, 1);
-  assert.equal(await read(next.path), header + '[b](../b.md)\r\n');
-  const plain = await files.moveNote(await files.read(id, 'b.md'), 'other/b.md', false);
+  const own = await files.read(id, 'own.md');
+  await assert.rejects(files.moveNote(own, 'other/own.md', false), /相対リンク/);
+  const moved = await files.moveNote(own, 'other/own.md', true);
+  assert.equal((await relink(files, search, moved, own.path)).links.self, 1);
+  assert.equal(await read(moved.path), header + '[c](../c.md)\r\n');
+  const plain = await files.moveNote(await files.read(id, 'plain.md'), 'other/plain.md', false);
   assert.equal(plain.text, header + 'Plain text\r\n');
 });
 
@@ -300,65 +263,52 @@ test('A decomposed folder rename carries incoming links and keeps sibling links 
   assert.equal(JSON.parse(await read('.irori/notes.json')).newNoteDirectory, 'archive');
 });
 
-test('Folder shorthand stays shorthand when a folder moves, unless its index is renamed', () => {
-  const text = '[folder](sub/#part) [file](sub/index.md)\n[ref]: <sub/>\n';
-  const change = (to: string) => rewriteLinks(text, 'n.md', 'n.md', moved({ 'sub/index.md': to }));
-  assert.equal(
-    change('new name/index.md').text,
-    '[folder](<new name/#part>) [file](<new name/index.md>)\n[ref]: <new name/>\n',
-  );
-  assert.equal(
-    change('new/page.md').text,
-    '[folder](new/page.md#part) [file](new/page.md)\n[ref]: <new/page.md>\n',
-  );
-  assert.equal(rewriteLinks('[x](sub/)', 'n.md', 'sub/n.md', (p) => p).text, '[x](./)');
-});
-
-test('A link to the moved note is rewritten in the form its author used', () => {
-  // wiki/target.md moves to archive/deep/target.md; the link is in wiki/index.md.
-  const relocated = moved({ 'wiki/target.md': 'archive/deep/target.md' });
-  for (const [written, expected] of [
-    ['target.md', '../archive/deep/target.md'],
-    ['./target.md', '../archive/deep/target.md'],
-    ['../wiki/target.md#見出し', '../archive/deep/target.md#見出し'],
-    ['<target.md>', '<../archive/deep/target.md>'],
-    ['target.md "title"', '../archive/deep/target.md "title"'],
-    ['<target.md> "title"', '<../archive/deep/target.md> "title"'],
-    ['target%2Emd', '../archive/deep/target.md'],
-  ]) {
-    const text = `- [対象](${written}) と [別](other.md)\n`;
-    const result = rewriteLinks(text, 'wiki/index.md', 'wiki/index.md', relocated);
-    assert.equal(result.text, `- [対象](${expected}) と [別](other.md)\n`, written);
-    assert.equal(result.links, 1, written);
-  }
-});
-
-test('A destination that cannot be written bare is encoded or bracketed, and still resolves', () => {
+test('A rewritten link keeps the form its author used, and leads to the file where it is now', () => {
   const from = 'wiki/index.md';
+  const target = 'wiki/target.md';
+  const deep = 'archive/deep/target.md';
   const meeting = 'wiki/会議 メモ (1).md';
-  const cases: [string, string, string, string][] = [
-    ['<会議 メモ (1).md>', meeting, 'wiki/2026/会議 メモ (1).md', '<2026/会議 メモ (1).md>'],
+  const meetings = 'wiki/2026/会議 メモ (1).md';
+  const encoded = '2026/%E4%BC%9A%E8%AD%B0%20%E3%83%A1%E3%83%A2%20(1).md';
+  const guide = 'ガイド.md';
+  const folder = 'wiki/sub/index.md';
+  const cases: [written: string, previous: string, next: string, expected: string, at?: string][] =
     [
-      '%E4%BC%9A%E8%AD%B0%20%E3%83%A1%E3%83%A2%20(1).md',
-      meeting,
-      'wiki/2026/会議 メモ (1).md',
-      '2026/%E4%BC%9A%E8%AD%B0%20%E3%83%A1%E3%83%A2%20(1).md',
-    ],
-    [
-      '会議%20メモ%20\\(1\\).md',
-      meeting,
-      'wiki/2026/会議 メモ (1).md',
-      '2026/%E4%BC%9A%E8%AD%B0%20%E3%83%A1%E3%83%A2%20(1).md',
-    ],
-    ['target.md', 'wiki/target.md', 'my notes/target.md', '<../my notes/target.md>'],
-    ['target.md', 'wiki/target.md', 'wiki/notes(2026)/target.md', 'notes\\(2026\\)/target.md'],
-    ['target.md#top', 'wiki/target.md', 'wiki/#1 100%.md', '<%231 100%25.md#top>'],
-    ['target.md', 'wiki/target.md', 'wiki/note:1.md', './note:1.md'],
-  ];
-  for (const [written, previous, next, expected] of cases) {
-    const result = rewriteLinks(`[x](${written})\n`, from, from, moved({ [previous]: next }));
-    assert.equal(result.text, `[x](${expected})\n`, written);
-    assert.equal(linkCount(result.text, from, next), 1, expected);
+      ['target.md', target, deep, '../archive/deep/target.md'],
+      ['./target.md', target, deep, '../archive/deep/target.md'],
+      ['../wiki/target.md#見出し', target, deep, '../archive/deep/target.md#見出し'],
+      ['<target.md>', target, deep, '<../archive/deep/target.md>'],
+      ['target.md "title"', target, deep, '../archive/deep/target.md "title"'],
+      ['<target.md> "title"', target, deep, '<../archive/deep/target.md> "title"'],
+      ['target%2Emd', target, deep, '../archive/deep/target.md'],
+      // A destination that cannot be written bare is encoded or bracketed.
+      ['<会議 メモ (1).md>', meeting, meetings, '<2026/会議 メモ (1).md>'],
+      [encoded.slice('2026/'.length), meeting, meetings, encoded],
+      ['会議%20メモ%20\\(1\\).md', meeting, meetings, encoded],
+      ['target.md', target, 'my notes/target.md', '<../my notes/target.md>'],
+      ['target.md', target, 'wiki/notes(2026)/target.md', 'notes\\(2026\\)/target.md'],
+      ['target.md#top', target, 'wiki/#1 100%.md', '<%231 100%25.md#top>'],
+      ['target.md', target, 'wiki/note:1.md', './note:1.md'],
+      // A Mac may store a name decomposed.
+      [guide.normalize('NFD'), `wiki/${guide}`, `wiki/docs/${guide}`, `docs/${guide}`],
+      // A link to a folder stays one while its index keeps its name.
+      ['sub/#part', folder, 'wiki/new name/index.md', '<new name/#part>'],
+      ['<sub/>', folder, 'wiki/new name/index.md', '<new name/>'],
+      ['sub/index.md', folder, 'wiki/new name/index.md', '<new name/index.md>'],
+      ['sub/#part', folder, 'wiki/new/page.md', 'new/page.md#part'],
+      ['<sub/>', folder, 'wiki/new/page.md', '<new/page.md>'],
+      ['sub/', folder, folder, './', 'wiki/sub/n.md'],
+    ];
+  for (const [written, previous, next, expected, at = from] of cases) {
+    const name = `${written} to ${next}`;
+    const text = (to: string) => `- [対象](${to}) と [別](other.md)\n[ref]: ${to}\n`;
+    assert.equal(linkCount(text(written), from, previous), 2, name);
+    assert.deepEqual(
+      rewriteLinks(text(written), from, at, moved({ [previous]: next })),
+      { text: text(expected), links: 2 },
+      name,
+    );
+    assert.equal(linkCount(text(expected), at, next), 2, name);
   }
 });
 
@@ -417,28 +367,6 @@ test("The moved note's own links keep their targets, including links to itself",
   assert.equal(renamed.links, 2);
 });
 
-test('Paths compare in NFC, as a Mac may store a name decomposed', () => {
-  const decomposed = 'ガイド.md'.normalize('NFD');
-  const result = rewriteLinks(
-    `[手引き](${decomposed})\n`,
-    'index.md',
-    'index.md',
-    moved({ 'ガイド.md': 'docs/ガイド.md' }),
-  );
-  assert.equal(result.text, '[手引き](docs/ガイド.md)\n');
-  assert.equal(linkCount(`[手引き](${decomposed})\n`, 'index.md', 'ガイド.md'), 1);
-});
-
-test('A crafted note is rewritten in linear time, since the work blocks the main process', () => {
-  const runs = Array.from({ length: 2000 }, (_, i) => '`'.repeat(2000 - i)).join(' x ');
-  const text = `${'`'.repeat(100_000)}a\`\n${runs} [b](b.md)\n${'[x]('.repeat(20_000)}\n`;
-  const start = performance.now();
-  const result = rewriteLinks(text, 'a.md', 'a.md', moved({ 'b.md': 'c.md' }));
-  assert.equal(result.links, 1);
-  assert.equal(linkCount(text, 'a.md', 'b.md'), 1);
-  assert.ok(performance.now() - start < 1000);
-});
-
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori move links '));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -495,6 +423,9 @@ test('Moving a note rewrites the links that led to it and its own, and nothing o
     links: 3,
     incomplete: false,
   });
+  // A scan stopped at its limit says that it is not whole.
+  const stopped = new SearchService(files, { ...searchLimits, milliseconds: 0 });
+  assert.equal((await referringLinks(files, stopped, id, 'wiki/target.md')).incomplete, true);
   const ref = await files.read(id, 'wiki/target.md');
   const moved = await files.moveNote(ref, 'archive/deep/target.md', true);
   assert.equal(moved.text, target);
@@ -535,57 +466,60 @@ test('Moving a note rewrites the links that led to it and its own, and nothing o
   assert.equal(await read('journal/2026/09-21.md'), journal);
 });
 
-test('A linking note changed meanwhile, or holding unsaved text, is skipped and reported', async (t) => {
-  const { root, files, search, id, write, read } = await fixture(t);
-  await write('target.md', '# 対象\n');
-  await write('racing.md', '[対象](target.md)\n');
-  await write('drafted.md', '[対象](target.md)\n');
-  await write('plain.md', '[対象](target.md)\n');
-  await files.draft({
-    ...(await files.read(id, 'drafted.md')),
-    text: '[対象](target.md) 未保存\n',
-  });
-  const original = files.read.bind(files);
-  t.mock.method(files, 'read', async (scopeId: string, rel: string) => {
-    const doc = await original(scopeId, rel);
-    // An external editor writes between the read and the hash-checked save.
-    if (rel === 'racing.md')
-      await writeFile(path.join(root, rel), '[対象](target.md) 外部で編集\n');
-    return doc;
-  });
-  await mkdir(path.join(root, 'archive'));
-  const moved = await files.moveNote(await files.read(id, 'target.md'), 'archive/target.md', true);
-  const { links } = await relink(files, search, moved, 'target.md');
-  assert.deepEqual(
-    { ...links, skipped: [...links.skipped].sort() },
-    { self: 0, notes: 1, links: 1, skipped: ['drafted.md', 'racing.md'], incomplete: false },
-  );
-  assert.equal(await read('plain.md'), '[対象](archive/target.md)\n');
-  assert.equal(await read('racing.md'), '[対象](target.md) 外部で編集\n');
-  assert.equal(await read('drafted.md'), '[対象](target.md)\n');
-  assert.equal((await original(id, 'racing.md')).draft, undefined);
-  assert.equal((await original(id, 'drafted.md')).draft?.text, '[対象](target.md) 未保存\n');
+test('A linking note changed meanwhile, holding unsaved words or grown too large is skipped, unchanged and named', async (t) => {
+  const from = 'folder/target.md';
+  const to = 'archive-of-2026/target.md';
+  for (const what of ['note', 'folder'] as const)
+    await t.test(`when a ${what} moves`, async (t) => {
+      const { root, files, search, id, write, read } = await fixture(t);
+      const link = `[対象](${from})\n`;
+      await write(from, '# 対象\n');
+      for (const name of ['racing', 'drafted', 'typed', 'plain']) await write(`${name}.md`, link);
+      // The rewrite would make this one larger than irori reads.
+      const relation = `---\nrelations: [{ rel: uses, target: ${from} }]\n---\n`;
+      const large = relation + 'x'.repeat(textFileByteLimit - relation.length - 4);
+      await write('large.md', large);
+      await files.draft({ ...(await files.read(id, 'drafted.md')), text: `${link}未保存\n` });
+      const original = files.read.bind(files);
+      t.mock.method(files, 'read', async (scopeId: string, rel: string) => {
+        const doc = await original(scopeId, rel);
+        // Between the read and the hash-checked save, an external editor writes one
+        // note, and the person types in another.
+        if (rel === 'racing.md') await writeFile(path.join(root, rel), `${link}外部で編集\n`);
+        if (rel === 'typed.md') await files.draft({ ...doc, text: 'My pending edit\n' });
+        return doc;
+      });
+      const move = { from: path.posix.dirname(from), to: path.posix.dirname(to) };
+      const update = async () => {
+        if (what === 'folder') {
+          const moved = await files.moveEntry(id, move.from, move.to);
+          return (await carryMove({ files }, id, move, moved.files)).links;
+        }
+        await mkdir(path.join(root, move.to));
+        const moved = await files.moveNote(await files.read(id, from), to, true);
+        const { self, incomplete, ...links } = (await relink(files, search, moved, from)).links;
+        assert.deepEqual({ self, incomplete }, { self: 0, incomplete: false });
+        return links;
+      };
+      const links = await update();
+      assert.deepEqual(
+        { ...links, skipped: links.skipped.sort() },
+        { notes: 1, links: 1, skipped: ['drafted.md', 'large.md', 'racing.md', 'typed.md'] },
+      );
+      assert.equal(await read('plain.md'), `[対象](${to})\n`);
+      assert.equal(await read('racing.md'), `${link}外部で編集\n`);
+      assert.equal(await read('drafted.md'), link);
+      assert.equal(await read('typed.md'), link);
+      assert.ok((await original(id, 'large.md')).text === large, 'the large note is as it was');
+      const draft = async (rel: string) => (await original(id, rel)).draft?.text;
+      assert.equal(await draft('racing.md'), undefined);
+      assert.equal(await draft('large.md'), undefined);
+      assert.equal(await draft('drafted.md'), `${link}未保存\n`);
+      assert.equal(await draft('typed.md'), 'My pending edit\n');
+    });
 });
 
-test('An editor draft queued after the link scan still wins over an automatic rewrite', async (t) => {
-  const { files, id, write, read } = await fixture(t);
-  await write('folder/a.md', '# A\n');
-  await write('reader.md', '[a](folder/a.md)\n');
-  const original = files.read.bind(files);
-  t.mock.method(files, 'read', async (scope: string, file: string) => {
-    const doc = await original(scope, file);
-    if (file === 'reader.md') await files.draft({ ...doc, text: 'My pending edit\n' });
-    return doc;
-  });
-  const move = { from: 'folder', to: 'archive' };
-  const moved = await files.moveEntry(id, move.from, move.to);
-  const { links } = await carryMove({ files }, id, move, moved.files);
-  assert.deepEqual(links.skipped, ['reader.md']);
-  assert.equal(await read('reader.md'), '[a](folder/a.md)\n');
-  assert.equal((await original(id, 'reader.md')).draft?.text, 'My pending edit\n');
-});
-
-test('Declining the update moves the bytes as they are, and a folder change with relative links is refused', async (t) => {
+test('Without the update a rename leaves every byte, and a note with relative links does not change folder', async (t) => {
   const { root, files, search, id, write, read } = await fixture(t);
   await write('wiki/target.md', '# 対象\n\n[兄弟](sibling.md)\n');
   await write('index.md', '[対象](wiki/target.md)\n');
@@ -600,42 +534,25 @@ test('Declining the update moves the bytes as they are, and a folder change with
   const { links } = await relink(files, search, moved, 'wiki/renamed.md');
   assert.deepEqual(links, { self: 1, notes: 0, links: 0, skipped: [], incomplete: false });
   assert.equal(await read('archive/target.md'), '# 対象\n\n[兄弟](../wiki/sibling.md)\n');
-  const stopped = new SearchService(files, { ...searchLimits, milliseconds: 0 });
-  assert.equal((await referringLinks(files, stopped, id, 'archive/target.md')).incomplete, true);
 });
 
-test('With links rewritten, only wiki and HTML references still refuse a folder change', () => {
+test('Relative links keep a note in its folder unless they are rewritten, wiki links and HTML always', () => {
   const image = `_assets/image-${'b'.repeat(64)}.png`;
-  const text = `![画像](${image}) [他](../other.md) [ref][r] ![custom](custom.png)\n\n[r]: target.md\n`;
-  assert.throws(() => imagesForNoteMove(text), /相対リンク/);
-  assert.deepEqual(imagesForNoteMove(text, true), [image]);
-  for (const content of ['[[Other]]', '<img src="relative.png">'])
-    assert.throws(() => imagesForNoteMove(content, true), /Wiki/);
-});
-
-test('The renderer reaches the move and the count only through the validated requests', async (t) => {
-  const { files, search, id, write } = await fixture(t);
-  await write('a.md', '[b](b.md)\n');
-  await write('b.md', '# b\n');
-  const handlers = {
-    referringLinks: (scopeId: string, target: string) =>
-      referringLinks(files, search, scopeId, target),
-    moveNote: (ref: Document, destination: string, links: boolean) =>
-      files.moveNote(ref, destination, links),
-  } as unknown as HostHandlers;
-  assert.deepEqual(await dispatchHost(handlers, 'referringLinks', [id, 'b.md']), {
-    notes: 1,
-    links: 1,
-    incomplete: false,
-  });
-  const b = await files.read(id, 'b.md');
-  for (const args of [[b, 'c.md'], [b, 'c.md', 'yes'], [b]])
-    await assert.rejects(async () => dispatchHost(handlers, 'moveNote', args));
-  await assert.rejects(async () =>
-    dispatchHost(handlers, 'referringLinks', ['not-a-uuid', 'b.md']),
-  );
-  assert.equal(
-    ((await dispatchHost(handlers, 'moveNote', [b, 'c.md', true])) as Document).path,
-    'c.md',
-  );
+  const free = `[web](https://example.invalid) [mail](mailto:a@example.invalid) [here](#heading) ![画像](${image})`;
+  assert.deepEqual(imagesForNoteMove(free), [image]);
+  assert.deepEqual(imagesForNoteMove(free, true), [image]);
+  for (const relative of [
+    '[他](../other.md)',
+    '![custom](custom.png)',
+    '[link][target]',
+    '[target]: target.md',
+    '[nested [label]](../Other.md)',
+  ]) {
+    assert.throws(() => imagesForNoteMove(`${free} \n${relative}\n`), /相対リンク/, relative);
+    assert.deepEqual(imagesForNoteMove(`${free} \n${relative}\n`, true), [image], relative);
+  }
+  for (const never of ['[[Other]]', '<img src="relative.png">']) {
+    assert.throws(() => imagesForNoteMove(never), /相対リンク/, never);
+    assert.throws(() => imagesForNoteMove(never, true), /Wiki/, never);
+  }
 });

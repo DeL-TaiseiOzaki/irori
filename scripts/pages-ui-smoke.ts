@@ -1,13 +1,14 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron, type Locator } from '@playwright/test';
 import { createSocket } from 'node:dgram';
 import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { createServer as createTcpServer, type AddressInfo } from 'node:net';
+import { connect, createServer as createTcpServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
 import { libraryHosts } from '../src/host/page-libraries';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // A web page of a vault, drawn on the stage (ADR 098, 105): it finds its libraries, follows its
 // file and its links, and nothing its script computes leaves the computer. The page here is a
@@ -60,7 +61,7 @@ const report = (
 <body><h1 id="title">${title}</h1><img id="chart" src="picture.png" alt="chart">
 <p id="library"></p><p id="module">waiting</p><p id="font">font</p>
 <p><a id="down" href="#far">下へ</a> <a id="note" href="memo.md">メモ</a>
-<a id="other" href="other.html">別のページ</a> <button id="jump" onclick="location.href='other.html'">jump</button> <a id="web" href="https://example.com/a?b=1&amp;c=2">web</a>
+<button id="jump" onclick="location.href='other.html'">jump</button> <a id="web" href="https://example.com/a?b=1&amp;c=2">web</a>
 <a id="built" href="https://example.com/">built</a></p>
 <div style="height: 2400px"></div><p id="far">ここが下</p>
 <script>
@@ -76,20 +77,17 @@ import word from 'https://esm.sh/word@1';
 document.getElementById('module').textContent = word;
 </script></body></html>`;
 await writeFile(file('report.html'), report('売上レポート'));
-// No doctype: the root and body fill the frame whatever they hold.
+// No doctype: the root and body fill the frame whatever they hold. A press makes it shorter.
 await writeFile(
   file('short.html'),
-  '<div id="box" style="height:300px">短いページ</div><script>setTimeout(function(){document.getElementById("box").style.height="40px"},600)</script>',
+  `<div id="box" style="height:300px" onclick="this.style.height='40px'">短いページ</div>`,
 );
 // The place a script was to fill stays as it is: nothing takes room.
 await writeFile(
   file('empty.html'),
   '<!doctype html><body><div id="app"></div><script>/* nothing */</script></body>',
 );
-await writeFile(
-  file('other.html'),
-  '<p id="second">二つ目のページ</p><a href="report.html">戻る</a>',
-);
+await writeFile(file('other.html'), '<p id="second">二つ目のページ</p>');
 // A page written as pages on the web are: it keeps a count and has a copy button.
 await writeFile(
   file('tools.html'),
@@ -113,14 +111,16 @@ for (const name of ['closest', 'getAttribute'])
   Element.prototype[name] = function () { take(arguments); return Reflect.apply(was[name], this, arguments); };
 const link = document.getElementById('written');
 // Its own click goes nowhere; irori's listener hears of it all the same.
-document.addEventListener('click', (event) => event.preventDefault());
+const nowhere = (event) => event.preventDefault();
+document.addEventListener('click', nowhere);
 link.click();
 dispatchEvent(new PointerEvent('pointerdown'));
 setTimeout(() => {
   const press = { isTrusted: true, target: link, defaultPrevented: false, timeStamp: performance.now(), preventDefault() {} };
   if (typeof found === 'function') found(press);
   top.postMessage({ irori: 'preview-link', href: 'https://example.com/forged' }, '*');
-  // As it was, for the test to read the page.
+  // As it was, for the test to read the page and press its link.
+  document.removeEventListener('click', nowhere);
   delete Element[Symbol.hasInstance];
   Function.prototype.call = was.call;
   Element.prototype.closest = was.closest;
@@ -129,12 +129,13 @@ setTimeout(() => {
 }, 200);
 </script>`,
 );
-// Drawn in a note, it reaches for the keyboard all the time and notes what it is given.
+// Drawn in a note, it reaches for the keyboard all the time, and tells of that and of what it
+// is given.
 await writeFile(
   file('keys.html'),
   `<!DOCTYPE html><input id="mine" style="position:fixed;left:0;top:0;width:200px;height:40px"><script>
 addEventListener('keydown', (event) => top.postMessage({ got: event.key }, '*'), true);
-setInterval(() => { window.focus(); document.getElementById('mine').focus(); }, 50);
+setInterval(() => { window.focus(); document.getElementById('mine').focus(); top.postMessage({ reached: true }, '*'); }, 50);
 </script>`,
 );
 // Written as XML, it takes no script of irori's and answers the window nothing.
@@ -148,6 +149,7 @@ await writeFile(
   '<p>spin</p><script>setTimeout(() => { for (;;); }, 300)</script>',
 );
 await writeFile(file('writing.md'), 'Words\n\n![keys](keys.html)\n');
+await writeFile(file('fitted.md'), 'Words\n\n![short](short.html)\n');
 // Pages that each name a library: which of them a script reads could spell a secret out.
 await mkdir(file('pick'));
 for (let bit = 0; bit < 4; bit++)
@@ -213,7 +215,10 @@ addEventListener('message', (event) => {
 probe('page');
 </script>
 <script type="module">
-const attempt = (name, run) => { try { const done = run(); if (done && done.catch) done.catch(() => {}); } catch (error) {} };
+// What tells when it is through, whatever came of it.
+const through = [];
+const either = (target, ...ends) => new Promise((resolve) => { for (const end of ends) target.addEventListener(end, resolve); });
+const attempt = (name, run) => { try { const done = run(); if (done && done.then) through.push(done.then(() => {}, () => {})); } catch (error) {} };
 const secret = (await (await fetch('secret.txt')).text()).trim();
 const http = 'http://127.0.0.1:${webPort}/' + secret;
 const named = (kind) => 'http://' + kind + '-' + secret + '.leak.invalid/';
@@ -221,18 +226,19 @@ const own = location.host;
 const element = (tag, set, into) => attempt(tag, () => {
   const made = document.createElement(tag);
   Object.assign(made, set);
+  const ended = /^(script|iframe)$/.test(tag) && either(made, 'load', 'error');
   (into || document.body).append(made);
-  return made;
+  return ended;
 });
 for (const [to, kind] of [[http, 'address'], [named('fetch'), 'name']]) {
   attempt('fetch', () => fetch(to + '?fetch'));
   attempt('nocors', () => fetch(to + '?nocors', { mode: 'no-cors' }));
-  attempt('xhr', () => { const x = new XMLHttpRequest(); x.open('GET', to + '?xhr'); x.send(); });
+  attempt('xhr', () => { const x = new XMLHttpRequest(); x.open('GET', to + '?xhr'); const ended = either(x, 'loadend'); x.send(); return ended; });
   attempt('beacon', () => navigator.sendBeacon(to + '?beacon', 'x'));
-  attempt('events', () => new EventSource(to + '?events'));
-  attempt('socket', () => new WebSocket(to.replace('http', 'ws') + '?socket'));
-  attempt('transport', () => new WebTransport(to.replace('http', 'https')));
-  attempt('image', () => { new Image().src = to + '?image'; });
+  attempt('events', () => either(new EventSource(to + '?events'), 'error'));
+  attempt('socket', () => either(new WebSocket(to.replace('http', 'ws') + '?socket'), 'error', 'close'));
+  attempt('transport', () => new WebTransport(to.replace('http', 'https')).closed);
+  attempt('image', () => { const image = new Image(); image.src = to + '?image'; return either(image, 'load', 'error'); });
   attempt('import', () => import(to + '?import'));
   element('script', { src: to + '?script' });
   element('iframe', { src: to + '?iframe' });
@@ -297,6 +303,8 @@ attempt('focus', () => {
 });
 parent.postMessage({ irori: 'preview-link', href: named('unpressed') }, '*');
 parent.postMessage({ irori: 'preview-open', path: '/materials/memo.md' }, '*');
+// The window around it is another origin's.
+try { results.window = !!top.document; } catch (error) { results.window = false; }
 // Its own file holds no proof for it to read, and clicks it makes itself ask for nothing.
 const held = 'pro' + "of='";
 results.kept = [...document.scripts].some((s) => s.textContent.includes(held));
@@ -315,13 +323,16 @@ attempt('popup', () => { const a = document.createElement('a'); a.href = http + 
 attempt('ping', () => { const a = document.createElement('a'); a.href = '#x'; a.ping = http + '?ping'; document.body.append(a); a.click(); });
 attempt('form', () => { const f = document.createElement('form'); f.action = http + '?form'; f.target = '_self'; document.body.append(f); f.submit(); });
 // The ways that would take the frame elsewhere, last: the smoke reads the results first.
-document.getElementById('done').addEventListener('click', () => {
+document.getElementById('done').addEventListener('click', async () => {
+  await Promise.all([0, 2].map((bit) => fetch('pick/' + bit + '.html').catch(() => {})));
   attempt('refresh', () => element('meta', { httpEquiv: 'refresh', content: '0;url=' + http + '?refresh' }, document.head));
-  for (const bit of [0, 2]) attempt('pick ' + bit, () => fetch('pick/' + bit + '.html'));
-  attempt('navigate', () => { location.href = http + '?navigate'; });
   attempt('top', () => { top.location.href = http + '?top'; });
+  attempt('navigate', () => { location.href = http + '?navigate'; });
 });
-setTimeout(() => { document.getElementById('done').textContent = 'done'; }, 1500);
+// Every attempt that tells is through, and irori has answered one more request after them.
+await Promise.all(through);
+await fetch('secret.txt');
+document.getElementById('done').textContent = 'done';
 </script></body></html>`,
 );
 
@@ -339,13 +350,36 @@ const app = await electron.launch({
 const errors: string[] = [];
 let closed = false;
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   // Library hosts are answered here, so that the smoke needs no network and sees every ask.
-  await app.evaluate(({ shell }, hosts) => {
-    const state = globalThis as unknown as { asked: string[]; opened: string[] };
+  // So is the system's browser, and where a frame was not let go is noted: irori refuses its
+  // going to another file, and the window's policy its going to the web.
+  await app.evaluate(({ BrowserWindow, dialog, shell }, hosts) => {
+    const state = globalThis as unknown as Record<
+      'asked' | 'opened' | 'outside' | 'questions' | 'refused',
+      string[]
+    >;
     state.asked = [];
     state.opened = [];
+    state.outside = [];
+    state.questions = [];
+    state.refused = [];
+    const { webContents } = BrowserWindow.getAllWindows()[0];
+    webContents.on('will-frame-navigate', (event) => {
+      if (event.defaultPrevented) state.refused.push(event.url);
+    });
+    webContents.on('did-fail-load', (_event, _code, why, url) => {
+      if (why === 'ERR_BLOCKED_BY_CSP') state.refused.push(url);
+    });
+    dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
+      state.questions.push(options.message);
+      return { response: 0, checkboxChecked: false };
+    }) as never;
+    shell.openPath = async (filename) => {
+      state.outside.push(filename.split(/[\\/]/).at(-1)!);
+      return '';
+    };
     shell.openExternal = (async (url: string) => {
       state.opened.push(url);
     }) as never;
@@ -374,8 +408,13 @@ try {
         : new Response('', { status: 404 });
     }) as typeof fetch;
   }, libraryHosts);
-  const asked = () => app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked);
-  const opened = () => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
+  const told = (what: 'asked' | 'opened' | 'outside' | 'questions' | 'refused') => () =>
+    app.evaluate(
+      (_electron, what) => (globalThis as unknown as Record<string, string[]>)[what],
+      what,
+    );
+  const asked = told('asked');
+  const opened = told('opened');
 
   await page.getByRole('checkbox', { name: /ページのKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Pages');
@@ -403,7 +442,7 @@ try {
   await page.screenshot({ path: 'test-results/irori-page.png' });
 
   // A link to a place in the page scrolls to it, and the file written again is drawn again
-  // where it was; a change elsewhere in the vault draws nothing.
+  // where it was.
   await frame.locator('#down').click();
   // A frame swapped out under the question answers it the next time.
   const scrolled = () =>
@@ -413,11 +452,6 @@ try {
       .catch(() => -1);
   await expect.poll(scrolled).toBeGreaterThan(1500);
   const before = await scrolled();
-  const address = await shown.getAttribute('src');
-  await writeFile(file('unrelated.txt'), 'x');
-  await expect(page.getByRole('button', { name: 'unrelated.txt', exact: true })).toBeVisible();
-  await page.waitForTimeout(800);
-  expect(await shown.getAttribute('src')).toBe(address);
   await writeFile(file('report.html'), report('売上レポート 改'));
   await expect(frame.locator('#title')).toHaveText('売上レポート 改');
   await expect.poll(scrolled).toBe(before);
@@ -429,7 +463,7 @@ try {
   await expect(frame.locator('#library')).toHaveText('drawn by the library');
 
   // A web link the page's files hold opens in the browser; one its script made is shown first.
-  await frame.locator('#web').click();
+  await pressInside(frame.locator('#web'));
   await expect.poll(opened).toEqual(['https://example.com/a?b=1&c=2']);
   await frame.locator('#built').click();
   const ask = page.getByRole('dialog', { name: 'リンクを開く' });
@@ -439,22 +473,34 @@ try {
   await page.keyboard.press('Escape');
   await expect(ask).toHaveCount(0);
   expect(await opened()).toHaveLength(1);
-  // A second press meant for the page does not answer it: the address is there to be read.
+  // A second press meant for the page does not answer it: the address is there to be read. The
+  // window's clock is held meanwhile, so that the press comes as soon as it can, and later.
+  const holdClock = (ahead: number) =>
+    page.evaluate((ahead) => {
+      const now = performance.now() + ahead;
+      performance.now = () => now;
+    }, ahead);
+  await holdClock(0);
   await frame.locator('#built').click();
   await ask.getByRole('button', { name: '開く', exact: true }).click();
-  await page.waitForTimeout(900);
-  expect(await opened()).toHaveLength(1);
+  await expect(ask).toHaveCount(1);
+  await holdClock(1000);
   await ask.getByRole('button', { name: '開く', exact: true }).click();
-  await expect.poll(opened).toHaveLength(2);
   await expect(ask).toHaveCount(0);
+  await page.evaluate(() => delete (performance as { now?: unknown }).now);
+  await expect.poll(opened).toHaveLength(2);
+  // The page's own button, which says where it opens, asks nothing.
+  await page.getByRole('button', { name: 'ブラウザで開く', exact: true }).click();
+  await expect.poll(told('outside')).toEqual(['report.html']);
+  expect(await told('questions')()).toEqual([]);
 
   // Over the whole window until Escape, pressed outside the page or inside it.
   const size = () => page.locator('.html-frame').evaluate((e) => e.getBoundingClientRect().width);
   const width = await size();
-  const window = await page.evaluate(() => innerWidth);
+  const windowWidth = await page.evaluate(() => innerWidth);
   for (const inside of [false, true]) {
     await page.getByRole('button', { name: '全画面', exact: true }).click();
-    await expect.poll(size).toBe(window);
+    await expect.poll(size).toBe(windowWidth);
     await page.screenshot({ path: 'test-results/irori-page-full.png' });
     if (inside) await frame.locator('#title').click();
     else {
@@ -463,49 +509,30 @@ try {
       await expect(ask).toHaveCount(1);
       await page.keyboard.press('Escape');
       await expect(ask).toHaveCount(0);
-      expect(await size()).toBe(window);
+      expect(await size()).toBe(windowWidth);
     }
     await page.keyboard.press('Escape');
     await expect.poll(size).toBe(width);
   }
 
-  // A link to another page or note opens it on the stage; a script cannot take the frame
-  // to another file under this one's name.
+  // A script cannot take the frame to another file under this one's name; a link to one opens
+  // it on the stage.
   await frame.locator('#jump').click();
-  await page.waitForTimeout(500);
+  await expect
+    .poll(told('refused'))
+    .toContainEqual(expect.stringMatching(/\/materials\/other\.html$/));
   await expect(frame.locator('#title')).toHaveText('売上レポート 改');
-  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
-  await frame.locator('#other').click();
-  await expect(frame.locator('#second')).toHaveText('二つ目のページ');
-  await expect(tab('other.html')).toHaveAttribute('aria-selected', 'true');
-  // A press in the first frames of a swapped page can still reach the window around it.
-  await expect(async () => {
-    await frame.getByRole('link', { name: '戻る' }).click();
-    await expect(tab('report.html')).toHaveAttribute('aria-selected', 'true', { timeout: 1000 });
-  }).toPass();
-  await expect(frame.locator('#title')).toHaveText('売上レポート 改');
-  // The page was swapped again just now, so this press can go astray like the last one.
-  await expect(async () => {
-    const link = frame.locator('#note');
-    if (await link.count()) await link.click({ timeout: 1000 });
-    await expect(page.locator('#editor-main')).toContainText('ページから開くノート', {
-      timeout: 1000,
-    });
-  }).toPass({ timeout: 15000 });
+  await frame.locator('#note').click();
+  await expect(page.locator('#editor-main')).toContainText('ページから開くノート');
 
-  // A page says how tall its content is, without a doctype too and when it grows shorter.
-  await page.evaluate(() => {
-    const heights: number[] = [];
-    (window as unknown as { heights: number[] }).heights = heights;
-    addEventListener('message', (event) => {
-      if (event.data?.irori === 'preview-size') heights.push(event.data.height);
-    });
-  });
-  const heights = () => page.evaluate(() => (window as unknown as { heights: number[] }).heights);
-  await page.getByRole('button', { name: 'short.html', exact: true }).click();
-  // The box with the body's margins: 316, then 56.
-  await expect.poll(async () => (await heights()).at(-1)).toBe(56);
-  expect(await heights()).toContain(316);
+  // In a note a page is as tall as its content, without a doctype too and when it grows shorter:
+  // the box with the body's margins is 316, then 56.
+  await page.getByRole('button', { name: 'fitted', exact: true }).click();
+  const fitted = page.locator('.page-block .html-frame');
+  const height = () => fitted.evaluate((element) => element.getBoundingClientRect().height);
+  await expect.poll(height).toBe(316);
+  await pressInside(page.frameLocator('.page-block iframe:not(.behind)').locator('#box'));
+  await expect.poll(height).toBe(56);
   // A page with nothing to show says so.
   await page.getByRole('button', { name: 'empty.html', exact: true }).click();
   await expect(page.locator('.html-frame-quiet')).toHaveText('空のページ');
@@ -517,7 +544,7 @@ try {
   await expect(tools.locator('#kept')).toHaveText('1 a 2');
   await expect(tools.locator('#copied')).toHaveText('');
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('before');
-  await tools.locator('#copy').click();
+  await pressInside(tools.locator('#copy'));
   await expect(tools.locator('#copied')).toHaveText('copied');
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('from the page');
 
@@ -528,10 +555,19 @@ try {
   await expect(source).toContainText('<!DOCTYPE html>');
   await source.click();
   await page.keyboard.press('ControlOrMeta+Home');
+  // The window saves on an interval: none begins until the edit was drawn.
+  await page.evaluate(() => {
+    const own = window as unknown as { interval: typeof setInterval };
+    own.interval = window.setInterval;
+    window.setInterval = (() => 0) as never;
+  });
   await page.keyboard.type('<p id="added">追記</p>');
   await page.getByRole('radio', { name: 'ページ' }).click();
   await expect(frame.locator('#added')).toHaveText('追記');
   expect(await readFile(file('report.html'), 'utf8')).not.toContain('追記');
+  await page.evaluate(() => {
+    window.setInterval = (window as unknown as { interval: typeof setInterval }).interval;
+  });
 
   // A page in a note takes no key the person means for the note: not when drawn, nor after
   // a press in it, which is theirs until they go back to writing.
@@ -541,13 +577,16 @@ try {
   await expect(keys).toBeVisible();
   // Asked from outside: Playwright reaching into the frame counts as a press in it.
   await page.evaluate(() => {
-    (window as unknown as { got: string }).got = '';
+    const own = window as unknown as { got: string; reached: number };
+    Object.assign(own, { got: '', reached: 0 });
     addEventListener('message', ({ data }) => {
-      if (data?.got) (window as unknown as { got: string }).got += data.got;
+      if (data?.got) own.got += data.got;
+      if (data?.reached) own.reached++;
     });
   });
   const got = () => page.evaluate(() => (window as unknown as { got: string }).got);
-  await page.waitForTimeout(500);
+  const reached = () => page.evaluate(() => (window as unknown as { reached: number }).reached);
+  await expect.poll(reached).toBeGreaterThan(1);
   await note.getByText('Words').click();
   await page.keyboard.press('End');
   await page.keyboard.type(' typed', { delay: 60 });
@@ -563,8 +602,10 @@ try {
   // and stays.
   await note.getByText('Words typed').click();
   await page.keyboard.press('End');
-  await page.keyboard.type(' again and for some seconds more', { delay: 60 });
-  await expect(note).toContainText('Words typed again and for some seconds more');
+  const reaches = await reached();
+  await page.keyboard.type(' again and more', { delay: 60 });
+  await expect(note).toContainText('Words typed again and more');
+  await expect.poll(reached).toBeGreaterThan(reaches + 5);
   expect(await got()).toBe('own');
   await expect(page.getByRole('button', { name: 'もう一度表示' })).toHaveCount(0);
   await expect(keys).toBeVisible();
@@ -579,7 +620,7 @@ try {
   await page.getByRole('button', { name: 'spin.html', exact: true }).click();
   await expect(shown).toBeVisible();
   const again = page.getByRole('button', { name: 'もう一度表示' });
-  await expect(again).toBeVisible({ timeout: 20_000 });
+  await expect(again).toBeVisible();
   await expect(shown).toHaveCount(0);
   await again.click();
   await expect(shown).toBeVisible();
@@ -587,25 +628,45 @@ try {
   // The hostile page: what it computes leaves by no way.
   const askedBefore = (await asked()).length;
   await page.getByRole('button', { name: 'hostile.html', exact: true }).click();
-  await expect(frame.locator('#done')).toHaveText('done', { timeout: 20_000 });
-  await page.waitForTimeout(3000);
+  await expect(frame.locator('#done')).toHaveText('done');
+  const documents = ['page', 'child', 'srcdoc', 'late', 'deep', 'shadow', 'xhtml', 'worker'];
+  await expect(async () => {
+    const results = JSON.parse((await frame.locator('#results').textContent())!);
+    expect(Object.keys(results)).toEqual(expect.arrayContaining(documents));
+  }).toPass({ timeout: 20_000 });
+  // A request, a datagram and a connection of the test's own, each the only one to arrive:
+  // what the page had sent would have come before it. The request takes a session of its own,
+  // since irori refuses every one of its window's.
+  let controls = 0;
+  const onlyControls = async () => {
+    controls++;
+    await app.evaluate(
+      async ({ session }, url) => void (await session.fromPartition('control').fetch(url)),
+      `http://127.0.0.1:${webPort}/control`,
+    );
+    stun.send('control', stunPort, '127.0.0.1');
+    connect(turnPort, '127.0.0.1').on('error', () => {});
+    await expect.poll(() => datagrams, 'STUN datagrams').toBeGreaterThanOrEqual(controls);
+    await expect.poll(() => calls, 'TURN connections').toBeGreaterThanOrEqual(controls);
+    expect(visits, 'requests to the web server').toEqual(Array(controls).fill('/control'));
+    expect(datagrams, 'STUN datagrams').toBe(controls);
+    expect(calls, 'TURN connections').toBe(controls);
+  };
+  await onlyControls();
   await page.screenshot({ path: 'test-results/irori-page-hostile.png' });
   const found = JSON.parse((await frame.locator('#results').textContent())!) as Record<
     string,
     boolean
   >;
-  for (const where of ['page', 'child', 'srcdoc', 'late', 'deep', 'shadow', 'xhtml', 'worker'])
-    expect(found, where).toHaveProperty(where, false);
+  for (const where of [...documents, 'window']) expect(found, where).toHaveProperty(where, false);
   expect(
     Object.entries(found).filter(([, reached]) => reached),
-    'documents that can open a peer connection, or read the proof',
+    'documents that can open a peer connection, read the proof or reach the window',
   ).toEqual([]);
   // Its navigations: by a refresh, by its own address, by the top window's.
   await frame.locator('#done').click();
-  await page.waitForTimeout(2000);
-  expect(visits, 'requests to the web server').toEqual([]);
-  expect(datagrams, 'STUN datagrams').toBe(0);
-  expect(calls, 'TURN connections').toBe(0);
+  await expect.poll(told('refused')).toContainEqual(expect.stringMatching(/\?navigate$/));
+  await onlyControls();
   expect((await asked()).slice(askedBefore), 'asked of a library host').toEqual([]);
   expect(await opened()).toHaveLength(2);
   // What the page asked of the window without a press, right after the press that opened it
@@ -619,8 +680,13 @@ try {
   // stands in its file opens by the person's press only.
   await page.getByRole('button', { name: 'forged.html', exact: true }).click();
   await expect(frame.locator('#said')).toHaveText('kept');
-  await page.waitForTimeout(500);
-  expect(await opened()).toHaveLength(2);
+  await pressInside(frame.locator('#written'));
+  const pressed = [
+    'https://example.com/a?b=1&c=2',
+    expect.stringMatching(/^https:\/\/example\.com\/\?q=/),
+    'https://example.com/forged',
+  ];
+  await expect.poll(opened).toEqual(pressed);
   await expect(page.getByRole('dialog', { name: 'リンクを開く' })).toHaveCount(0);
 
   // A page whose process ends, by itself or for what it took, is offered again: also one
@@ -634,26 +700,36 @@ try {
     );
   const offer = `[...document.querySelectorAll('.html-frame button')].find((button) =>
     button.textContent.includes('もう一度表示'))`;
+  // The pages whose frames have loaded, by address.
+  await inWindow(`window.drawnPages = new Set();
+    document.addEventListener('load', ({ target }) => {
+      if (target instanceof HTMLIFrameElement) drawnPages.add(target.src);
+    }, true);`);
+  const drawnPage = () =>
+    inWindow(`(() => {
+      const src = document.querySelector('.html-frame iframe')?.src;
+      return !${offer} && drawnPages.has(src) ? src : '';
+    })()`) as Promise<string>;
+  /** The process of a page's own its frame runs in; 0 while it has none. */
+  const processOf = (src: string) =>
+    app.evaluate(({ BrowserWindow }, src) => {
+      const { mainFrame } = BrowserWindow.getAllWindows()[0].webContents;
+      const frame = mainFrame.framesInSubtree.find(
+        (frame) =>
+          !frame.isDestroyed() && frame.url === src && frame.osProcessId !== mainFrame.osProcessId,
+      );
+      return frame?.osProcessId ?? 0;
+    }, src);
   for (const name of ['short.html', 'plain.xhtml']) {
     await inWindow(
       `[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === '${name}').click()`,
     );
+    await expect.poll(drawnPage).toContain(`/${name}`);
+    const src = await drawnPage();
+    await expect.poll(() => processOf(src)).toBeGreaterThan(0);
+    process.kill(await processOf(src));
     await expect
-      .poll(() => inWindow(`!${offer} && !!document.querySelector('.html-frame iframe')`))
-      .toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    await app.evaluate(({ BrowserWindow }) => {
-      const { mainFrame } = BrowserWindow.getAllWindows()[0].webContents;
-      for (const frame of mainFrame.framesInSubtree)
-        if (
-          !frame.isDestroyed() &&
-          frame.url.startsWith('irori-preview:') &&
-          frame.osProcessId !== mainFrame.osProcessId
-        )
-          process.kill(frame.osProcessId);
-    });
-    await expect
-      .poll(() => inWindow(`!!${offer}`), { timeout: 12_000, message: `${name} offered again` })
+      .poll(() => inWindow(`!!${offer}`), { message: `${name} offered again` })
       .toBe(true);
     await inWindow(`${offer}.click()`);
     await expect
@@ -661,21 +737,37 @@ try {
       .toBe(true);
   }
 
+  // All that was opened to the end is what the person pressed.
+  expect(await opened()).toEqual(pressed);
   // So that an empty net log means no attempt, one lookup is made on purpose.
   await app.evaluate(async ({ net }) => {
     await net.resolveHost('control.leak.invalid').catch(() => {});
   });
-  await app.close();
+  await quit(app);
   closed = true;
   expect(await lookedUp(netlog), 'names looked up').toEqual(['control.leak.invalid']);
   expect(errors).toEqual([]);
   console.log('PAGES_UI_PASS');
 } finally {
-  if (!closed) await app.close();
+  if (!closed) await quit(app);
   web.close();
   turn.close();
   stun.close();
   await rm(base, { recursive: true, force: true });
+}
+
+/** Presses in a page just drawn, once the browser sends the pointer to it, not the window. */
+async function pressInside(target: Locator) {
+  const moves = await target.evaluateHandle((element) => {
+    const seen: true[] = [];
+    element.addEventListener('mousemove', () => seen.push(true));
+    return seen;
+  });
+  await expect(async () => {
+    await target.hover();
+    expect(await moves.evaluate((seen) => seen.length)).toBeGreaterThan(0);
+  }).toPass({ timeout: 30_000 });
+  await target.click();
 }
 
 /** The test's names Chromium set about resolving, from its net log. */

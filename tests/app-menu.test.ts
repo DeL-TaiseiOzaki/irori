@@ -1,131 +1,89 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setLanguage } from '../src/domain/i18n';
-import { roleItem, roleMenus, type MenuEntry } from '../src/domain/app-menu';
+import { roleItem, roleMenus, type MenuEntry, type MenuRole } from '../src/domain/app-menu';
 
-const shape = (entries: MenuEntry[]): unknown[] =>
-  entries.map((entry) =>
-    'type' in entry ? '—' : 'role' in entry ? entry.role : { [entry.label]: shape(entry.submenu) },
+const items = (entries: MenuEntry[]): { role: MenuRole; label: string }[] =>
+  entries.flatMap((entry) =>
+    'type' in entry ? [] : 'role' in entry ? [entry] : items(entry.submenu),
   );
-const labels = (entries: MenuEntry[]): unknown[] =>
-  entries.map((entry) =>
-    'type' in entry
-      ? '—'
-      : 'role' in entry
-        ? entry.label
-        : { [entry.label]: labels(entry.submenu) },
-  );
+const roles = (entries: MenuEntry[]) => items(entries).map((item) => item.role);
 
-test("the role menus hold Electron's own items for each platform", () => {
-  const linux = roleMenus('irori', 'linux');
-  assert.deepEqual(shape(linux.edit), [
-    'undo',
-    'redo',
-    '—',
-    'cut',
-    'copy',
-    'paste',
-    'delete',
-    '—',
-    'selectAll',
-  ]);
-  assert.deepEqual(shape(linux.view), [
+test("the menu holds each platform's own editing, view and window actions, named in the reader's language", (t) => {
+  t.after(() => setLanguage('ja'));
+  // On a Mac the menu is what carries ⌘C, ⌘V and the others to the window.
+  const editing = ['undo', 'redo', 'cut', 'copy', 'paste', 'delete', 'selectAll'];
+  const viewing = [
     'reload',
     'forceReload',
     'toggleDevTools',
-    '—',
     'resetZoom',
     'zoomIn',
     'zoomOut',
-    '—',
     'togglefullscreen',
-  ]);
-  assert.deepEqual(shape(linux.window), ['minimize', 'zoom', 'close']);
-  assert.deepEqual(shape(roleMenus('irori', 'win32').edit), shape(linux.edit));
-  const mac = roleMenus('irori', 'darwin');
-  assert.deepEqual(shape(mac.edit), [
-    'undo',
-    'redo',
-    '—',
-    'cut',
-    'copy',
-    'paste',
-    'pasteAndMatchStyle',
-    'delete',
-    'selectAll',
-    '—',
-    { スピーチ: ['startSpeaking', 'stopSpeaking'] },
-  ]);
-  assert.deepEqual(shape(mac.window), ['minimize', 'zoom', '—', 'front']);
-});
+  ];
+  const macEditing = ['pasteAndMatchStyle', 'startSpeaking', 'stopSpeaking'];
+  for (const [platform, mac] of [
+    ['linux', false],
+    ['win32', false],
+    ['darwin', true],
+  ] as const) {
+    const { edit, view, window } = roleMenus('irori', platform);
+    assert.deepEqual(
+      roles(edit).sort(),
+      [...editing, ...(mac ? macEditing : [])].sort(),
+      `${platform}: edit`,
+    );
+    assert.deepEqual(roles(view), viewing, `${platform}: view`);
+    assert.deepEqual(
+      roles(window),
+      ['minimize', 'zoom', mac ? 'front' : 'close'],
+      `${platform}: window`,
+    );
+  }
 
-test('the menu speaks Japanese, with the text menu’s words for the same actions', () => {
-  const linux = roleMenus('irori', 'linux');
-  assert.deepEqual(labels(linux.edit), [
-    '元に戻す',
-    'やり直し',
-    '—',
-    '切り取り',
-    'コピー',
-    '貼り付け',
-    '削除',
-    '—',
-    'すべて選択',
-  ]);
-  assert.deepEqual(labels(linux.view), [
-    '再読み込み',
-    '強制的に再読み込み',
-    '開発者ツールの切り替え',
-    '—',
-    '実際のサイズ',
-    '拡大',
-    '縮小',
-    '—',
-    '全画面表示の切り替え',
-  ]);
-  assert.deepEqual(labels(linux.window), ['最小化', '拡大/縮小', '閉じる']);
-  assert.deepEqual(roleItem('quit', 'irori', 'win32'), { role: 'quit', label: '終了' });
-  assert.equal(roleItem('quit', 'irori', 'darwin').label, 'irori を終了');
-  assert.equal(roleItem('close', 'irori', 'darwin').label, 'ウィンドウを閉じる');
-  assert.equal(roleItem('about', 'irori', 'darwin').label, 'irori について');
-});
-
-test("in English each item keeps Electron's own name", () => {
-  setLanguage('en');
-  try {
-    const linux = roleMenus('irori', 'linux');
-    assert.deepEqual(labels(linux.edit), [
-      'Undo',
-      'Redo',
-      '—',
-      'Cut',
-      'Copy',
-      'Paste',
-      'Delete',
-      '—',
-      'Select All',
-    ]);
-    assert.deepEqual(labels(linux.view), [
-      'Reload',
-      'Force Reload',
-      'Toggle Developer Tools',
-      '—',
-      'Actual Size',
-      'Zoom In',
-      'Zoom Out',
-      '—',
-      'Toggle Full Screen',
-    ]);
-    assert.deepEqual(labels(linux.window), ['Minimize', 'Zoom', 'Close']);
-    assert.deepEqual(labels(roleMenus('irori', 'darwin').edit).at(-1), {
-      Speech: ['Start Speaking', 'Stop Speaking'],
-    });
-    assert.equal(roleItem('quit', 'irori', 'linux').label, 'Quit');
-    assert.equal(roleItem('quit', 'irori', 'win32').label, 'Exit');
-    assert.equal(roleItem('quit', 'irori', 'darwin').label, 'Quit irori');
-    assert.equal(roleItem('close', 'irori', 'darwin').label, 'Close Window');
-    assert.equal(roleItem('hideOthers', 'irori', 'darwin').label, 'Hide Others');
-  } finally {
-    setLanguage('ja');
+  for (const [language, named, speech, ofPlatform] of [
+    [
+      'ja',
+      ['元に戻す', '再読み込み', '最小化'],
+      'スピーチ',
+      [
+        ['quit', 'win32', '終了'],
+        ['quit', 'darwin', 'irori を終了'],
+        ['close', 'linux', '閉じる'],
+        ['close', 'darwin', 'ウィンドウを閉じる'],
+        ['about', 'darwin', 'irori について'],
+      ],
+    ],
+    [
+      'en',
+      ['Undo', 'Reload', 'Minimize'],
+      'Speech',
+      [
+        ['quit', 'linux', 'Quit'],
+        ['quit', 'win32', 'Exit'],
+        ['quit', 'darwin', 'Quit irori'],
+        ['close', 'linux', 'Close'],
+        ['close', 'darwin', 'Close Window'],
+        ['about', 'darwin', 'About irori'],
+      ],
+    ],
+  ] as const) {
+    setLanguage(language);
+    const { edit, view, window } = roleMenus('irori', 'darwin');
+    assert.deepEqual(
+      [edit, view, window].map((menu) => items(menu)[0].label),
+      named,
+    );
+    assert.ok(
+      edit.some((entry) => 'submenu' in entry && entry.label === speech),
+      speech,
+    );
+    for (const [role, platform, label] of ofPlatform)
+      assert.deepEqual(
+        roleItem(role, 'irori', platform),
+        { role, label },
+        `${language}: ${role} on ${platform}`,
+      );
   }
 });

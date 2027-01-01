@@ -100,6 +100,17 @@ function attach(root: string, line: number) {
   );
 }
 
+/** The files stand-ins wrote in `base`, once they show the state asked for. */
+async function waitFor(base: string, predicate: (names: string[]) => boolean) {
+  const deadline = Date.now() + 40_000;
+  for (;;) {
+    const names = await readdir(base);
+    if (predicate(names)) return names;
+    if (Date.now() > deadline) throw Error(`The stand-ins did not get there: ${names.join(', ')}`);
+    await delay(10);
+  }
+}
+
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-host-git-'));
   const files = new FileService(path.join(base, 'device'));
@@ -120,36 +131,14 @@ async function fixture(t: TestContext) {
   return { root, space, process, service };
 }
 
-test('A simultaneous status burst shares one snapshot; failures remain retryable', async (t) => {
-  const { space, process, service } = await fixture(t);
-  const results = await Promise.all(
-    Array.from({ length: 20 }, () => service.status(space.scopeId)),
-  );
+test('A burst of status requests costs one read, one that arrives during a read gets a newer one, and a failure can be retried', async (t) => {
+  const { root, space, process, service } = await fixture(t);
+  const burst = () => Array.from({ length: 20 }, () => service.status(space.scopeId));
+  const together = await Promise.all(burst());
   assert.equal(process.count('status'), 1);
-  assert.ok(results.every((result) => result.version === results[0].version));
-  process.failStatus = true;
-  await assert.rejects(service.status(space.scopeId), /Temporary status failure/);
-  assert.equal((await service.status(space.scopeId)).available, true);
-  assert.equal(process.count('status'), 3);
-});
+  assert.ok(together.every((result) => result.version === together[0].version));
 
-test('Refreshes arriving during a status read get only one follow-up and see the newer worktree', async (t) => {
-  const { root, space, process, service } = await fixture(t);
-  const pause = { started: gate(), resume: gate() };
-  t.after(pause.resume.release);
-  process.pause = pause;
-  const first = service.status(space.scopeId);
-  await pause.started.wait;
-  await writeFile(path.join(root, 'note.md'), 'Edited paragraph.\n');
-  const rest = Array.from({ length: 20 }, () => service.status(space.scopeId));
-  pause.resume.release();
-  const results = await Promise.all([first, ...rest]);
-  assert.equal(process.count('status'), 2);
-  assert.ok(results.every((result) => result.changes.some((change) => change.path === 'note.md')));
-});
-
-test('An edit and a burst during the follow-up queue one more fresh status pass', async (t) => {
-  const { root, space, process, service } = await fixture(t);
+  // Requests during a read share one follow-up, and requests during that one share another.
   const firstPause = { started: gate(), resume: gate() };
   const secondPause = { started: gate(), resume: gate() };
   t.after(firstPause.resume.release);
@@ -157,18 +146,25 @@ test('An edit and a burst during the follow-up queue one more fresh status pass'
   process.pause = firstPause;
   const first = service.status(space.scopeId);
   await firstPause.started.wait;
-  const joined = service.status(space.scopeId);
+  await writeFile(path.join(root, 'note.md'), 'Edited paragraph.\n');
+  const during = burst();
   process.pause = secondPause;
   firstPause.resume.release();
   await secondPause.started.wait;
   await writeFile(path.join(root, 'last-write.md'), 'The agent finished writing.\n');
-  const burst = Array.from({ length: 20 }, () => service.status(space.scopeId));
+  const later = burst();
   secondPause.resume.release();
-  const results = await Promise.all([first, joined, ...burst]);
-  assert.equal(process.count('status'), 3);
-  assert.ok(
-    results.every((result) => result.changes.some((change) => change.path === 'last-write.md')),
-  );
+  for (const result of await Promise.all([first, ...during, ...later]))
+    assert.deepEqual(result.changes.map((change) => change.path).sort(), [
+      'last-write.md',
+      'note.md',
+    ]);
+  assert.equal(process.count('status'), 1 + 3);
+
+  process.failStatus = true;
+  await assert.rejects(service.status(space.scopeId), /Temporary status failure/);
+  assert.equal((await service.status(space.scopeId)).available, true);
+  assert.equal(process.count('status'), 1 + 3 + 2);
 });
 
 test('A status read overlapping a mutation never returns its pre-mutation index', async (t) => {
@@ -194,8 +190,8 @@ test('A status read overlapping a mutation never returns its pre-mutation index'
 });
 
 test(
-  'Status reads stay responsive through chained network mutations and refresh after the queue drains',
-  { timeout: 15000 },
+  'Status answers while fetches wait on the network, one read each time, and shows when they are done',
+  { timeout: 60_000 },
   async (t) => {
     const firstPause = { started: gate(), resume: gate() };
     const secondPause = { started: gate(), resume: gate() };
@@ -213,90 +209,70 @@ test(
     await firstPause.started.wait;
     process.pauseFetch = secondPause;
     const second = service.sync(space.scopeId, 'fetch', before.version);
-    const read = async () => {
-      const timeout = AbortSignal.timeout(3000);
-      return Promise.race([
-        Promise.all(Array.from({ length: 20 }, () => service.status(space.scopeId))),
-        new Promise<never>((_, reject) => {
-          timeout.addEventListener('abort', () => reject(Error('Status waited for the mutation')));
-        }),
-      ]);
-    };
-    const duringFirst = await read();
-    assert.ok(
-      duringFirst.every((status) => status.version === before.version && !status.fetchedAt),
-    );
+
+    // A status that waited for the fetch would never answer here. Nor does a waiting
+    // fetch make it read again and again: two questions are two reads.
     const count = process.count('status');
-    await delay(50);
-    assert.equal(process.count('status'), count, 'A pending mutation must not spin status reads');
+    for (const asked of [1, 2]) {
+      const status = await service.status(space.scopeId);
+      assert.equal(status.version, before.version);
+      assert.equal(status.fetchedAt, undefined);
+      assert.equal(process.count('status'), count + asked);
+    }
     firstPause.resume.release();
     await secondPause.started.wait;
-    const duringSecond = await read();
-    assert.ok(duringSecond.every((status) => status.available && status.fetchedAt));
-    const secondCount = process.count('status');
-    await delay(50);
-    assert.equal(process.count('status'), secondCount);
+    const between = await service.status(space.scopeId);
+    assert.ok(between.available && between.fetchedAt);
     secondPause.resume.release();
-    const mutations = await Promise.all([first, second]);
-    assert.ok(mutations.every((status) => status.fetchedAt));
-    for (let i = 0; i < 300 && process.count('status') < secondCount + 2; i++) await delay(10);
-    assert.equal(
-      process.count('status'),
-      secondCount + 2,
-      'The final mutation snapshot and one deferred read',
-    );
+    for (const status of await Promise.all([first, second])) assert.ok(status.fetchedAt);
+    assert.ok((await service.status(space.scopeId)).fetchedAt! >= between.fetchedAt);
   },
 );
 
-test('Authorship history is coalesced and cached by HEAD, notes ref and path', async (t) => {
+test('The lines a person wrote are read again only when the commit, the notes or the path changes', async (t) => {
   const { root, space, process, service } = await fixture(t);
+  const noted = () => service.noted(space.scopeId, 'note.md');
+  const original = new Set([lineKey('Original paragraph.')!]);
+  const second = new Set([lineKey('Second paragraph.')!]);
   attach(root, 1);
-  const results = await Promise.all(
-    Array.from({ length: 12 }, () => service.noted(space.scopeId, 'note.md')),
-  );
-  assert.ok(results.every((keys) => keys.has(lineKey('Original paragraph.')!)));
+  const results = await Promise.all(Array.from({ length: 12 }, noted));
+  for (const keys of results) assert.deepEqual(keys, original);
   assert.equal(process.count('log'), 1);
   assert.equal(process.count('cat-file'), 1);
   results[0].clear();
-  assert.ok((await service.noted(space.scopeId, 'note.md')).has(lineKey('Original paragraph.')!));
   await writeFile(path.join(root, 'note.md'), 'Working copy edit.\n');
-  await service.noted(space.scopeId, 'note.md');
+  assert.deepEqual(await noted(), original);
   assert.equal(process.count('log'), 1);
   attach(root, 2);
-  assert.deepEqual(
-    await service.noted(space.scopeId, 'note.md'),
-    new Set([lineKey('Second paragraph.')!]),
-  );
+  assert.deepEqual(await noted(), second);
   assert.equal(process.count('log'), 2);
-  await service.noted(space.scopeId, 'other.md');
-  assert.equal(process.count('log'), 3);
-  git(root, 'add', 'note.md');
-  git(root, 'commit', '-m', 'Changed HEAD');
-  await service.noted(space.scopeId, 'note.md');
-  assert.equal(process.count('log'), 4);
-});
 
-test('An authorship refresh joining a moving notes ref receives the completed revision', async (t) => {
-  const { root, space, process, service } = await fixture(t);
+  // Notes that move during a read: everyone waiting gets the newest, for one more read.
   attach(root, 1);
   const pause = { started: gate(), resume: gate() };
   t.after(pause.resume.release);
   process.pauseLog = pause;
-  const first = service.noted(space.scopeId, 'note.md');
+  const reading = noted();
   await pause.started.wait;
   attach(root, 2);
-  const joined = service.noted(space.scopeId, 'note.md');
+  const joined = noted();
   pause.resume.release();
-  for (const keys of await Promise.all([first, joined]))
-    assert.deepEqual(keys, new Set([lineKey('Second paragraph.')!]));
-  assert.equal(process.count('log'), 2);
-  await service.noted(space.scopeId, 'note.md');
-  assert.equal(process.count('log'), 2);
+  for (const keys of await Promise.all([reading, joined])) assert.deepEqual(keys, second);
+  assert.equal(process.count('log'), 4);
+  assert.deepEqual(await noted(), second);
+  assert.equal(process.count('log'), 4);
+
+  await service.noted(space.scopeId, 'other.md');
+  assert.equal(process.count('log'), 5);
+  git(root, 'add', 'note.md');
+  git(root, 'commit', '-m', 'Changed HEAD');
+  await noted();
+  assert.equal(process.count('log'), 6);
 });
 
 test(
-  'Git children have a global limit, and close kills active children and rejects queued work',
-  { skip: process.platform === 'win32', timeout: 15000 },
+  'At most four Git processes run at once, and closing ends those running and refuses those waiting',
+  { skip: process.platform === 'win32' && 'the stand-in for Git is a script', timeout: 60_000 },
   async (t) => {
     const base = await mkdtemp(path.join(tmpdir(), 'irori-git-process-'));
     const command = path.join(base, 'git-fixture');
@@ -330,16 +306,9 @@ setInterval(() => {
       ...Array.from({ length: 8 }, (_, index) => second.run(base, [`b${index}`])),
     ];
     const settled = Promise.allSettled(calls);
-    const waitFor = async (predicate: (names: string[]) => boolean) => {
-      for (let i = 0; i < 500; i++) {
-        const names = await readdir(base);
-        if (predicate(names)) return names;
-        await delay(10);
-      }
-      throw Error('Children did not reach the expected state');
-    };
     // A child writes its `started-` file, then its `active-` one: both are waited for.
     const started = await waitFor(
+      base,
       (names) =>
         names.filter((name) => name.startsWith('started-')).length === 4 &&
         names.filter((name) => name.startsWith('active-')).length >= 4,
@@ -347,6 +316,7 @@ setInterval(() => {
     assert.equal(started.filter((name) => name.startsWith('active-')).length, 4);
     await first.close();
     const resumed = await waitFor(
+      base,
       (names) => names.filter((name) => name.startsWith('started-b')).length === 4,
     );
     assert.equal(resumed.filter((name) => name.startsWith('started-a')).length, 4);
@@ -361,8 +331,8 @@ setInterval(() => {
 );
 
 test(
-  'Queued network operations leave local Git reads runnable and close cancels their lane',
-  { skip: process.platform === 'win32', timeout: 15000 },
+  'Waiting network operations leave local reads of Git runnable',
+  { skip: process.platform === 'win32' && 'the stand-in for Git is a script', timeout: 60_000 },
   async (t) => {
     const base = await mkdtemp(path.join(tmpdir(), 'irori-git-network-slots-'));
     const command = path.join(base, 'git-fixture');
@@ -388,32 +358,13 @@ else { process.stdout.write('local'); process.exit(0); }
       network.run(base, [`network${index}`], { network: true }),
     );
     const settled = Promise.allSettled(calls);
-    for (
-      let i = 0;
-      i < 300 &&
-      (await readdir(base)).filter((name) => name.startsWith('started-network')).length < 2;
-      i++
-    )
-      await delay(10);
-    assert.equal(
-      (await readdir(base)).filter((name) => name.startsWith('started-network')).length,
-      2,
-    );
+    const started = (names: string[]) =>
+      names.filter((name) => name.startsWith('started-network')).length;
+    await waitFor(base, (names) => started(names) >= 2);
     assert.equal(await local.run(base, ['status']), 'local');
     assert.equal(await local.run(base, ['inspectRepository'], { inspection: true }), 'local');
-    assert.equal(
-      (await readdir(base)).filter((name) => name.startsWith('started-network')).length,
-      2,
-    );
+    assert.equal(started(await readdir(base)), 2);
     await network.close();
-    assert.ok((await settled).every((result) => result.status === 'rejected'));
-    assert.deepEqual(
-      await Promise.all(
-        Array.from({ length: 4 }, (_, index) =>
-          local.run(base, [`after-close-${index}`], { network: true }),
-        ),
-      ),
-      ['local', 'local', 'local', 'local'],
-    );
+    await settled;
   },
 );

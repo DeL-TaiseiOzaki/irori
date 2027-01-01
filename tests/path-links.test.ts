@@ -6,166 +6,111 @@ import {
   pathCandidates,
   pathsInside,
   writtenPath,
+  type WrittenPath,
 } from '../src/domain/path-links';
 import { lineTarget, sourceMatch } from '../src/editor/search-navigation';
 
-const roots = [
-  { scopeId: 'a', root: '/home/me/vaults/notes' },
-  { scopeId: 'b', root: '/home/me/vaults/notes-work/' },
-  { scopeId: 'nested', root: '/home/me/vaults/notes/projects/inner' },
-  { scopeId: 'win', root: 'C:\\Users\\me\\Vault' },
-];
-
-test('link destinations name files with the line Claude Code or Codex points at', () => {
-  assert.deepEqual(writtenPath('src/app/main.tsx#L42', 'href'), {
-    path: 'src/app/main.tsx',
-    line: 42,
-  });
-  assert.deepEqual(writtenPath('src/a.ts#L42-L51', 'href'), { path: 'src/a.ts', line: 42 });
-  assert.deepEqual(writtenPath('/home/me/x.md:7', 'href'), { path: '/home/me/x.md', line: 7 });
-  assert.deepEqual(writtenPath('/home/me/x.md:7:3', 'href'), {
-    path: '/home/me/x.md',
-    line: 7,
-    column: 3,
-  });
-  assert.deepEqual(writtenPath('wiki/My%20Page.md', 'href'), { path: 'wiki/My Page.md' });
-  assert.deepEqual(writtenPath('file:///home/me/x.md#L3', 'href'), {
-    path: '/home/me/x.md',
-    line: 3,
-  });
-  assert.deepEqual(writtenPath('file:///C:/Users/me/Vault/a.md', 'href'), {
-    path: 'C:/Users/me/Vault/a.md',
-  });
-  assert.deepEqual(writtenPath('C:\\Users\\me\\Vault\\a.md:2', 'href'), {
-    path: 'C:/Users/me/Vault/a.md',
-    line: 2,
-  });
-  assert.deepEqual(writtenPath('wiki/a.md#heading', 'href'), { path: 'wiki/a.md' });
-  // A name without a folder, with its line, is not a scheme such as `agents.md:`.
-  assert.deepEqual(writtenPath('AGENTS.md:12', 'href'), { path: 'AGENTS.md', line: 12 });
-  assert.deepEqual(writtenPath('README.md:3:5', 'href'), {
-    path: 'README.md',
-    line: 3,
-    column: 5,
-  });
+test('a path an agent writes is read with the line it points at, and anything else is no path', () => {
+  const href: [string, WrittenPath?][] = [
+    ['src/app/main.tsx#L42', { path: 'src/app/main.tsx', line: 42 }],
+    ['src/a.ts#L42-L51', { path: 'src/a.ts', line: 42 }],
+    ['/home/me/x.md:7', { path: '/home/me/x.md', line: 7 }],
+    ['/home/me/x.md:7:3', { path: '/home/me/x.md', line: 7, column: 3 }],
+    ['wiki/My%20Page.md', { path: 'wiki/My Page.md' }],
+    ['wiki/a.md#heading', { path: 'wiki/a.md' }],
+    ['file:///home/me/x.md#L3', { path: '/home/me/x.md', line: 3 }],
+    ['file:///C:/Users/me/Vault/a.md', { path: 'C:/Users/me/Vault/a.md' }],
+    ['C:\\Users\\me\\Vault\\a.md:2', { path: 'C:/Users/me/Vault/a.md', line: 2 }],
+    // A name without a folder, with its line, is not a scheme such as `agents.md:`.
+    ['AGENTS.md:12', { path: 'AGENTS.md', line: 12 }],
+    ['README.md:3:5', { path: 'README.md', line: 3, column: 5 }],
+    // A file of a Windows share, however it is written (#929).
+    ['\\\\nas\\share\\Vault\\notes\\a.md', { path: '//nas/share/Vault/notes/a.md' }],
+    ['//nas/share/Vault/notes/a.md', { path: '//nas/share/Vault/notes/a.md' }],
+    ['file://nas/share/Vault/notes/a.md', { path: '//nas/share/Vault/notes/a.md' }],
+    ['\\\\NAS\\Share\\vault\\notes\\a.md', { path: '//NAS/Share/vault/notes/a.md' }],
+    // Web addresses, other schemes, a home folder and folders.
+    ['https://example.com/a.md'],
+    ['mailto:me@example.com'],
+    ['javascript:alert(1)'],
+    ['//example.com/a.md'],
+    ['//server'],
+    ['~/notes/a.md'],
+    ['wiki/'],
+    ['#heading'],
+    [''],
+  ];
+  const code: [string, WrittenPath?][] = [
+    ['wiki/topic.md:12', { path: 'wiki/topic.md', line: 12 }],
+    ['AGENTS.md', { path: 'AGENTS.md' }],
+    ['journal/2026-10-13.md', { path: 'journal/2026-10-13.md' }],
+    ['src/foo.custom', { path: 'src/foo.custom' }],
+    ['AGENTS.md:12', { path: 'AGENTS.md', line: 12 }],
+    ['index.md:3-9', { path: 'index.md', line: 3 }],
+    ['\\\\nas\\share\\Vault\\a.md:4', { path: '//nas/share/Vault/a.md', line: 4 }],
+    // Commands, names and versions stay code.
+    ['npm run build'],
+    ['irori.app'],
+    ['example.com'],
+    ['v0.2.13'],
+    ['e.g.'],
+    ['foo(bar.md)'],
+    ['--file=a.md'],
+    ['src/app'],
+    ['$HOME/a.md'],
+    ['wiki/My%20Page.md x'],
+  ];
+  for (const [written, path] of href)
+    assert.deepEqual(writtenPath(written, 'href'), path, `link ${written}`);
+  for (const [written, path] of code)
+    assert.deepEqual(writtenPath(written, 'code'), path, `code ${written}`);
 });
 
-test('web addresses and other schemes are not paths', () => {
-  for (const value of [
-    'https://example.com/a.md',
-    'mailto:me@example.com',
-    'javascript:alert(1)',
-    '//example.com/a.md',
-    '//server',
-    '~/notes/a.md',
-    'wiki/',
-    '#heading',
-    '',
-  ])
-    assert.equal(writtenPath(value, 'href'), undefined, value);
-});
-
-test('inline code is a path only when it reads as a file', () => {
-  assert.deepEqual(writtenPath('wiki/topic.md:12', 'code'), { path: 'wiki/topic.md', line: 12 });
-  assert.deepEqual(writtenPath('AGENTS.md', 'code'), { path: 'AGENTS.md' });
-  assert.deepEqual(writtenPath('journal/2026-10-13.md', 'code'), {
-    path: 'journal/2026-10-13.md',
-  });
-  assert.deepEqual(writtenPath('src/foo.custom', 'code'), { path: 'src/foo.custom' });
-  assert.deepEqual(writtenPath('AGENTS.md:12', 'code'), { path: 'AGENTS.md', line: 12 });
-  assert.deepEqual(writtenPath('index.md:3-9', 'code'), { path: 'index.md', line: 3 });
-  for (const value of [
-    'npm run build',
-    'irori.app',
-    'example.com',
-    'v0.2.13',
-    'e.g.',
-    'foo(bar.md)',
-    '--file=a.md',
-    'src/app',
-    '$HOME/a.md',
-    'wiki/My%20Page.md x',
-  ])
-    assert.equal(writtenPath(value, 'code'), undefined, value);
-});
-
-test('a relative path is read from the writing vault, an absolute one from any vault', () => {
+test('a relative path is read from the writing vault, an absolute one from the innermost vault that holds it', () => {
+  // macOS may give a folder's name decomposed, where a reply has it composed.
+  const drive = '/Users/me/Library/CloudStorage/GoogleDrive-me/マイドライブ';
+  const roots = [
+    { scopeId: 'a', root: '/home/me/vaults/notes' },
+    { scopeId: 'b', root: '/home/me/vaults/notes-work/' },
+    { scopeId: 'nested', root: '/home/me/vaults/notes/projects/inner' },
+    { scopeId: 'win', root: 'C:\\Users\\me\\Vault' },
+    // Node gives a mapped network drive's folder as the share it maps (#929).
+    { scopeId: 'nas', root: '\\\\nas\\share\\Vault' },
+    { scopeId: 'mac', root: drive.normalize('NFD'), prefix: 'contents/team' },
+  ];
+  const cases: [written: string, from: string | undefined, vault?: string, path?: string][] = [
+    ['wiki/a.md', 'a', 'a', 'wiki/a.md'],
+    ['./wiki/../journal/b.md', 'a', 'a', 'journal/b.md'],
+    ['../notes-work/c.md', 'a', 'b', 'c.md'],
+    ['/home/me/vaults/notes-work/c.md', undefined, 'b', 'c.md'],
+    ['/home/me/vaults/notes/projects/inner/d.md', undefined, 'nested', 'd.md'],
+    ['c:/users/me/vault/wiki/e.md', undefined, 'win', 'wiki/e.md'],
+    ['//nas/share/Vault/notes/a.md', undefined, 'nas', 'notes/a.md'],
+    ['//NAS/Share/vault/notes/a.md', undefined, 'nas', 'notes/a.md'],
+    ['notes/../b.md', 'nas', 'nas', 'b.md'],
+    [`${drive}/資料.pptx`, undefined, 'mac', 'contents/team/資料.pptx'],
+    // Outside every vault, a vault's own folder, or relative with no vault to read it from.
+    ['/etc/passwd', undefined],
+    ['/home/me/vaults/notes', undefined],
+    ['/home/me/vaults/notesx/a.md', undefined],
+    ['//nas/share/Other/a.md', undefined],
+    ['//nas/share/Vault', undefined],
+    ['wiki/a.md', undefined],
+    ['../../../../../etc/passwd', 'a'],
+    ['../../outside.md', 'a'],
+  ];
+  for (const [written, from, scopeId, path] of cases)
+    assert.deepEqual(
+      locatePath({ path: written }, roots, from),
+      scopeId && { scopeId, path },
+      `${written} from ${from}`,
+    );
+  // The line it points at goes with it.
   assert.deepEqual(locatePath({ path: 'wiki/a.md', line: 3 }, roots, 'a'), {
     scopeId: 'a',
     path: 'wiki/a.md',
     line: 3,
   });
-  assert.deepEqual(locatePath({ path: './wiki/../journal/b.md' }, roots, 'a'), {
-    scopeId: 'a',
-    path: 'journal/b.md',
-  });
-  assert.deepEqual(locatePath({ path: '../notes-work/c.md' }, roots, 'a'), {
-    scopeId: 'b',
-    path: 'c.md',
-  });
-  assert.deepEqual(locatePath({ path: '/home/me/vaults/notes-work/c.md' }, roots), {
-    scopeId: 'b',
-    path: 'c.md',
-  });
-  // The innermost vault holding the file takes it.
-  assert.deepEqual(locatePath({ path: '/home/me/vaults/notes/projects/inner/d.md' }, roots), {
-    scopeId: 'nested',
-    path: 'd.md',
-  });
-  assert.deepEqual(locatePath({ path: 'c:/users/me/vault/wiki/e.md' }, roots), {
-    scopeId: 'win',
-    path: 'wiki/e.md',
-  });
-});
-
-test('a vault on a network share or a mapped drive takes the paths its agent writes (#929)', () => {
-  // Node gives a mapped network drive's folder as the share it maps.
-  const shared = [
-    { scopeId: 'nas', root: '\\\\nas\\share\\Vault' },
-    { scopeId: 'local', root: 'C:\\Users\\me\\Vault' },
-  ];
-  for (const written of [
-    '\\\\nas\\share\\Vault\\notes\\a.md',
-    '//nas/share/Vault/notes/a.md',
-    'file://nas/share/Vault/notes/a.md',
-    '\\\\NAS\\Share\\vault\\notes\\a.md',
-  ]) {
-    const found = writtenPath(written, 'href');
-    assert.deepEqual(found, { path: found!.path }, written);
-    assert.deepEqual(locatePath(found!, shared), { scopeId: 'nas', path: 'notes/a.md' }, written);
-  }
-  assert.deepEqual(writtenPath('\\\\nas\\share\\Vault\\a.md:4', 'code'), {
-    path: '//nas/share/Vault/a.md',
-    line: 4,
-  });
-  // Relative paths are read from the share's folder, and `..` stays inside it.
-  assert.deepEqual(locatePath({ path: 'notes/../b.md' }, shared, 'nas'), {
-    scopeId: 'nas',
-    path: 'b.md',
-  });
-  assert.equal(locatePath({ path: '//nas/share/Other/a.md' }, shared), undefined);
-  assert.equal(locatePath({ path: '//nas/share/Vault' }, shared), undefined);
-});
-
-test('a folder named decomposed, as macOS may give it, takes a path written composed', () => {
-  const drive = '/Users/me/Library/CloudStorage/GoogleDrive-me/マイドライブ'.normalize('NFD');
-  const linked = [{ scopeId: 'a', root: drive, prefix: 'contents/team' }];
-  assert.deepEqual(
-    locatePath(
-      { path: '/Users/me/Library/CloudStorage/GoogleDrive-me/マイドライブ/資料.pptx' },
-      linked,
-    ),
-    { scopeId: 'a', path: 'contents/team/資料.pptx' },
-  );
-});
-
-test('paths outside every vault, or relative without a vault, lead nowhere', () => {
-  assert.equal(locatePath({ path: '/etc/passwd' }, roots), undefined);
-  assert.equal(locatePath({ path: '/home/me/vaults/notes' }, roots), undefined);
-  assert.equal(locatePath({ path: '/home/me/vaults/notesx/a.md' }, roots), undefined);
-  assert.equal(locatePath({ path: 'wiki/a.md' }, roots), undefined);
-  assert.equal(locatePath({ path: '../../../../../etc/passwd' }, roots, 'a'), undefined);
-  assert.equal(locatePath({ path: '../../outside.md' }, roots, 'a'), undefined);
 });
 
 test('a pointed line is selected by its words, past the marks a rich view hides', () => {
@@ -188,7 +133,7 @@ test('a pointed line is selected by its words, past the marks a rich view hides'
   assert.equal(text.slice(match.from, match.to), whole.query);
 });
 
-test("a relative path is looked for where its writer works, then in the workspace's other folders", () => {
+test("a relative path is looked for where its writer works, then in the workspace's other folders, then as the end of a file's path", () => {
   const folders = [
     { scopeId: 'a', root: '/home/me/vaults/notes' },
     { scopeId: 'b', root: '/home/me/vaults/notes-work' },
@@ -225,14 +170,15 @@ test("a relative path is looked for where its writer works, then in the workspac
       (found) => !found.path.startsWith('contents/Drive'),
     ),
   );
-});
-
-test('a name, or the tail of a path, matches a file whose path ends with it', () => {
-  assert.equal(endsWithWritten('wiki/topic.md', 'topic.md'), true);
-  assert.equal(endsWithWritten('knowledge/wiki/topic.md', 'wiki/topic.md'), true);
-  assert.equal(endsWithWritten('topic.md', './topic.md'), true);
-  assert.equal(endsWithWritten('wiki/my-topic.md', 'topic.md'), false);
-  assert.equal(endsWithWritten('wiki/topic.md', '../topic.md'), false);
+  // A name, or the tail of a path, is a file whose path ends with it in whole names.
+  for (const [file, written, matches] of [
+    ['wiki/topic.md', 'topic.md', true],
+    ['knowledge/wiki/topic.md', 'wiki/topic.md', true],
+    ['topic.md', './topic.md', true],
+    ['wiki/my-topic.md', 'topic.md', false],
+    ['wiki/topic.md', '../topic.md', false],
+  ] as const)
+    assert.equal(endsWithWritten(file, written), matches, `${written} in ${file}`);
 });
 
 test("a target's paths read from their vault's folder, and any other stays whole", () => {

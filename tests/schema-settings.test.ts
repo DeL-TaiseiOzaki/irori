@@ -12,6 +12,7 @@ import {
   writeSkillText,
   yamlString,
 } from '../src/domain/schema-settings';
+import type { HookEvent } from '../src/agents/schema-hooks';
 import { hostArguments } from '../src/domain/host-requests';
 import { FileService, hash } from '../src/host/files';
 import { SearchService, searchLimits } from '../src/host/search';
@@ -45,6 +46,9 @@ test('Only the paths behind the Schema settings are settings', () => {
     '.agents/hooks.json',
     '.agents/rules/nested/tone.md',
     '.gemini/skills/review/SKILL.md',
+    '.claude/skills/Review/SKILL.md',
+    '.claude/commands/x.md',
+    '.codex/rules/default.rules',
     '.claude/settings.local.json',
     '.claude/rules/nested/tone.md',
     '.claude/rules/tone.txt',
@@ -101,24 +105,6 @@ test('A skill form writes name, description and instructions and keeps other met
   assert.equal(yamlString('Plain words, and more'), 'Plain words, and more');
 });
 
-test('Schema settings offer every hook event irori runs', () => {
-  for (const event of [
-    'PreToolUse',
-    'PostToolUse',
-    'PostToolUseFailure',
-    'PermissionRequest',
-    'SubagentStart',
-    'PostCompact',
-    'UserPromptSubmit',
-    'Stop',
-    'SessionStart',
-  ] as const) {
-    assert.ok(hookEvents.includes(event), event);
-    const json = writeHooks(undefined, [{ event, type: 'command', command: 'echo ok', extra: {} }]);
-    assert.deepEqual(readHooks(json), [{ event, type: 'command', command: 'echo ok', extra: {} }]);
-  }
-});
-
 test('Hooks are read from and written to .claude/settings.json without touching other keys', () => {
   const settings = JSON.stringify({
     permissions: { allow: ['Bash(npm test)'] },
@@ -154,6 +140,23 @@ test('Hooks are read from and written to .claude/settings.json without touching 
     },
     { event: 'Stop', type: 'prompt', command: '', extra: { prompt: 'Check the work' } },
   ]);
+  // The form offers every event irori runs.
+  const run: Record<HookEvent, true> = {
+    PreToolUse: true,
+    PostToolUse: true,
+    PostToolUseFailure: true,
+    PermissionRequest: true,
+    UserPromptSubmit: true,
+    Stop: true,
+    SubagentStart: true,
+    SubagentStop: true,
+    SessionStart: true,
+    SessionEnd: true,
+    Notification: true,
+    PreCompact: true,
+    PostCompact: true,
+  };
+  assert.deepEqual([...hookEvents].sort(), Object.keys(run).sort());
   // Unchanged entries write back the same structure.
   assert.deepEqual(JSON.parse(writeHooks(settings, hooks)), JSON.parse(settings));
   const edited = writeHooks(settings, [
@@ -286,6 +289,8 @@ test('The host lists, writes and removes Schema settings only inside the brain',
       'README.md',
       '.git/config',
       '.claude/settings.local.json',
+      // A sub-agent's definition is not a setting.
+      '.claude/agents/vault-p.md',
       '.agents/skills/distill/.env',
       '.agents/skills/distill/RETIRED.md',
       '.irori/scope.json',

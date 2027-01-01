@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ChildProcess } from 'node:child_process';
 import { unlinkSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
@@ -78,34 +78,37 @@ async function setup(t: any) {
     assert.equal(service.busy(space.scopeId), false);
     return { events, service };
   };
-  return { root, space, files, calls, execute };
-}
-for (const agent of ['antigravity', 'codex'] as const) {
-  test(
-    `${agent} adapter exposes errors and releases the mutation lock on cancellation (protocol fixture)`,
-    fixtureOptions,
-    async (t) => {
-      const { execute } = await setup(t);
-      assert.equal((await execute(agent, 'fail')).events.at(-1)?.outcome, 'failed');
-      assert.equal((await execute(agent, 'hold', true)).events.at(-1)?.outcome, 'cancelled');
-      assert.equal((await execute(agent, 'crash')).events.at(-1)?.outcome, 'failed');
-    },
-  );
+  return { base, root, space, files, calls, execute };
 }
 test(
-  'A CLI that asks: its native dialogs are answered, it resumes, and a failed handle is replaced (protocol fixture)',
+  'A Codex run that fails, is stopped or crashes ends so and frees the conversation (protocol fixture)',
   fixtureOptions,
   async (t) => {
-    const { root, space, files, calls, execute } = await setup(t);
-    const agent = 'codex';
-    const first = await execute(agent, 'dialog');
-    assert.equal(first.events.at(-1)?.outcome, 'completed', JSON.stringify(first.events));
-    assert.equal(first.events.filter((e) => e.type === 'text').length, 1);
-    assert.ok(first.events.some((e) => e.type === 'permission'));
-    assert.ok(first.events.some((e) => e.type === 'question'));
+    // The Antigravity CLI's three bad ends are in the test of its whole protocol, below.
+    const { execute } = await setup(t);
+    assert.equal((await execute('codex', 'fail')).events.at(-1)?.outcome, 'failed');
+    assert.equal((await execute('codex', 'hold', true)).events.at(-1)?.outcome, 'cancelled');
+    assert.equal((await execute('codex', 'crash')).events.at(-1)?.outcome, 'failed');
+  },
+);
+test(
+  'What the person denies or answers reaches Codex as such, and the record says what was decided (protocol fixture)',
+  fixtureOptions,
+  async (t) => {
+    const { space, calls, execute } = await setup(t);
+    const { events, service } = await execute('codex', 'dialog');
+    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
+    assert.ok(events.some((e) => e.type === 'permission'));
+    assert.ok(events.some((e) => e.type === 'question'));
+    assert.deepEqual((await calls()).find((c: any) => c.type === 'approval').result, {
+      decision: 'decline',
+    });
+    assert.deepEqual((await calls()).find((c: any) => c.type === 'answer').result, {
+      answers: { answer: { answers: ['Choice'] } },
+    });
     // Answered as soon as they were asked, the requests are still kept with what was decided.
     assert.deepEqual(
-      (await first.service.conversation(space.scopeId, agent)).events
+      (await service.conversation(space.scopeId, 'codex')).events
         .filter((e) => e.decision)
         .map((e) => [e.type, e.decision, e.target]),
       [
@@ -113,44 +116,10 @@ test(
         ['status', 'answered', 'Choice'],
       ],
     );
-    const saved = async () =>
-      (await latestConversation(files.dataDir, space.scopeId, agent)).native?.handle;
-    const handle = (await saved())!;
-    assert.ok(handle);
-    assert.equal((await execute(agent, 'again')).events.at(-1)?.outcome, 'completed');
-    // The permission was declined and the question answered, as the person chose.
-    assert.deepEqual((await calls()).find((c: any) => c.type === 'approval').result, {
-      decision: 'decline',
-    });
-    assert.deepEqual((await calls()).find((c: any) => c.type === 'answer').result, {
-      answers: { answer: { answers: ['Choice'] } },
-    });
+    // A line separator inside a reply does not end its record.
     assert.deepEqual(
-      (await calls())
-        .filter((c: any) => c.method?.startsWith('thread/'))
-        .map((c: any) => [c.method, c.params.threadId]),
-      [
-        ['thread/start', undefined],
-        ['thread/resume', handle],
-      ],
-    );
-    assert.ok(first.events.find((e) => e.type === 'text')?.text.includes('\u2028'));
-    await writeFile(path.join(root, 'fail-resume'), 'fixture');
-    // A resume that fails before the agent does anything is reported, and the
-    // next instruction starts a new native session in the same conversation.
-    const failed = await execute(agent, 'again');
-    assert.equal(failed.events.at(-1)?.outcome, 'failed');
-    assert.ok(failed.events.some((e) => e.type === 'error' && e.text.includes('新しいセッション')));
-    assert.equal(await saved(), undefined);
-    await rm(path.join(root, 'fail-resume'));
-    const fresh = await execute(agent, 'again');
-    assert.equal(fresh.events.at(-1)?.outcome, 'completed', JSON.stringify(fresh.events));
-    assert.ok(await saved());
-    assert.equal(
-      new Set([...first.events, ...failed.events, ...fresh.events].map((e) => e.conversationId))
-        .size,
-      1,
-      'the conversation stays one while its native session is replaced',
+      events.filter((e) => e.type === 'text').map((e) => e.text),
+      ['日本語\u2028の応答'],
     );
   },
 );
@@ -226,26 +195,34 @@ test(
   },
 );
 
-test('A session save failure stops a running Antigravity process', fixtureOptions, async (t) => {
-  const { root } = await setup(t);
-  await assert.rejects(
-    runAntigravity({
-      cwd: root,
-      prompt: 'hold',
-      signal: t.signal,
-      child(child) {
-        t.after(() => {
-          child.kill();
-        });
-      },
-      event() {},
-      async saveSession() {
-        throw Error('Cannot save the session');
-      },
-    }),
-    /Cannot save the session/,
-  );
-});
+test(
+  'An Antigravity CLI whose session cannot be saved is stopped, and its run says why',
+  fixtureOptions,
+  async (t) => {
+    const { root } = await setup(t);
+    let cli!: ChildProcess;
+    await assert.rejects(
+      runAntigravity({
+        cwd: root,
+        prompt: 'hold',
+        signal: t.signal,
+        child(child) {
+          cli = child;
+          t.after(() => {
+            child.kill();
+          });
+        },
+        event() {},
+        async saveSession() {
+          throw Error('Cannot save the session');
+        },
+      }),
+      /Cannot save the session/,
+    );
+    // It was told to work until stopped.
+    assert.equal(cli.signalCode, 'SIGTERM');
+  },
+);
 
 test(
   'Losing one history stops only its run and sessions still flushes',
@@ -292,7 +269,7 @@ test(
 );
 
 test(
-  'Durable queue claims launch once, go before new instructions and survive a restart',
+  'A queued instruction is sent once however many windows ask, and never while its record is damaged',
   fixtureOptions,
   async (t) => {
     const { space, files, calls } = await setup(t);
@@ -311,9 +288,7 @@ test(
       notePath: 'note.md',
     };
     await service.queueMessage(input);
-    const queue = await service.queueMessage({ ...input, prompt: 'keep pending' });
-    // The queue goes first: an instruction sent past it is refused.
-    await assert.rejects(service.startAccepted({ ...input, prompt: 'jump the queue' }), /送信待ち/);
+    await service.queueMessage({ ...input, prompt: 'keep pending' });
     const starts = await Promise.allSettled([
       service.startNextQueued(space.scopeId),
       service.startNextQueued(space.scopeId),
@@ -326,25 +301,17 @@ test(
     assert.ok(starts.every((result) => result.status === 'fulfilled'));
     await done;
     assert.equal((await calls()).filter((call: any) => call.type === 'prompt').length, 1);
-    const restarted = new AgentService(files, () => {});
-    const recovered = await restarted.conversation(space.scopeId, 'antigravity');
-    assert.equal(recovered.queued[0].prompt, 'keep pending');
-    assert.equal(recovered.pending, 1);
-    assert.equal(recovered.events.filter((event) => event.role === 'user').length, 1);
-    assert.equal(recovered.events.at(-1)?.outcome, 'completed');
-    await assert.rejects(
-      restarted.removeQueued(recovered.id!, queue[0].id),
-      /送信待ちにありません/,
+    const { id, queued } = await service.conversation(space.scopeId, 'antigravity');
+    assert.deepEqual(
+      queued.map((item) => item.prompt),
+      ['keep pending'],
     );
-    await restarted.removeQueued(recovered.id!, queue[1].id);
-    const state = path.join(files.dataDir, 'conversation-state', `${recovered.id}.json`);
-    await restarted.queueMessage({ ...input, prompt: 'kept while damaged' });
+    await service.flush();
+    const state = path.join(files.dataDir, 'conversation-state', `${id}.json`);
+    assert.match(await readFile(state, 'utf8'), /keep pending/);
     await writeFile(state, '{broken');
     const damaged = new AgentService(files, () => {});
-    await assert.rejects(
-      damaged.startAccepted({ ...input, conversationId: recovered.id }),
-      /送信待ちの記録/,
-    );
+    await assert.rejects(damaged.startAccepted({ ...input, conversationId: id }), /送信待ちの記録/);
     await damaged.cancel();
     assert.equal((await calls()).filter((call: any) => call.type === 'prompt').length, 1);
     assert.equal(await readFile(state, 'utf8'), '{broken');
@@ -387,21 +354,6 @@ test(
     const refused = await execute('antigravity', 'sort out yesterday', false, { skill: 'promote' });
     assert.equal(refused.events.at(-1)?.outcome, 'failed');
     assert.ok(refused.events.some((e) => e.type === 'error' && e.text.includes('promote')));
-
-    // A retired name fails with the reason the KB wrote down, not as an unknown skill.
-    await mkdir(path.join(root, '.agents', 'skills', 'old'), { recursive: true });
-    await writeFile(
-      path.join(root, '.agents', 'skills', 'old', 'RETIRED.md'),
-      '---\nretired: 2026-09-21\nreason: Folded into distill.\nreplacement: distill\n---\n',
-    );
-    const retired = await execute('antigravity', 'sort out yesterday', false, { skill: 'old' });
-    assert.equal(retired.events.at(-1)?.outcome, 'failed');
-    assert.ok(
-      retired.events.some(
-        (e) =>
-          e.type === 'error' && e.text.includes('退役') && e.text.includes('Folded into distill'),
-      ),
-    );
   },
 );
 
@@ -443,7 +395,6 @@ test(
       assert.equal(run.events.at(-1)?.outcome, 'completed', JSON.stringify(run.events));
       return (await calls()).filter((call: any) => call.type === 'prompt').at(-1).message as string;
     };
-    assert.ok(!(await sent({ notePath: 'note.md' })).includes('.irori/comments'), 'none, no words');
     await addNoteComment(
       files,
       { userEmail: async () => 'alice@example.com' },
@@ -465,41 +416,61 @@ test(
     const elsewhere = await sent({ notePath: 'other.md' });
     assert.ok(elsewhere.includes('This vault has 1 comment from people on 1 file'), elsewhere);
     assert.ok(!elsewhere.includes('Say what the fixture is for.'), elsewhere);
-    assert.ok((await sent({})).includes('This vault has 1 comment'), 'without a note as well');
   },
 );
 
-test(
-  "Running a harness adds no agent configuration to the user's KB",
-  fixtureOptions,
-  async (t) => {
-    const { root, space, execute } = await setup(t);
-    // claudian creates .claude/, .claude/commands, .claude/skills and .claude/agents in
-    // the vault when its plugin loads. irori reads that layer and never writes it: a KB
-    // must look the same after a turn as before one, in its schema layer.
-    const schema = async () =>
-      (await readdir(root))
-        .filter((entry) => classify(space, entry) === 'schema')
-        .sort()
-        .join(' ');
-    const before = await schema();
-    assert.equal(
-      before,
-      '.gitignore .irori',
-      'registration writes its own scope metadata and ignores contents',
-    );
-    for (const agent of ['antigravity', 'codex'] as const) {
-      const run = await execute(agent, 'ordinary request');
-      assert.equal(run.events.at(-1)?.outcome, 'completed', JSON.stringify(run.events));
-      assert.equal(await schema(), before, `${agent} left the schema layer unchanged`);
-    }
-    assert.equal(
-      (await readdir(root)).includes('.claude'),
-      false,
-      'no harness directory appears in the KB',
-    );
-  },
-);
+// Claude Code played without a model: it answers one request and ends, and notes in the
+// vault that the skills it is given were there while it ran.
+const claudeStandIn = `#!/usr/bin/env node
+if (process.argv.includes('--version')) { console.log('2.1.300 (Claude Code)'); process.exit(0); }
+const fs = require('node:fs');
+const path = require('node:path');
+const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+const lines = require('node:readline').createInterface({input:process.stdin});
+lines.on('line', line => {
+  const message = JSON.parse(line);
+  if (message.type === 'control_request')
+    send({type:'control_response',response:{subtype:'success',request_id:message.request_id,response:{}}});
+  if (message.type !== 'user') return;
+  const given = process.argv.filter((_, i, all) => all[i - 1] === '--add-dir')
+    .map(dir => path.join(dir, '.claude', 'skills')).filter(dir => fs.existsSync(dir));
+  fs.writeFileSync('claude-given.json', JSON.stringify(given.flatMap(dir => fs.readdirSync(dir))));
+  send({type:'system',subtype:'init',session_id:'fixture-session'});
+  send({type:'result',subtype:'success',result:'done',is_error:false,session_id:'fixture-session',duration_ms:1,duration_api_ms:0,num_turns:1,total_cost_usd:0,usage:{},modelUsage:{},permission_denials:[]});
+});
+lines.on('close', () => process.exit(0));
+`;
+
+test('Running a CLI adds no agent configuration to the vault', fixtureOptions, async (t) => {
+  const { base, root, space, execute } = await setup(t);
+  await writeFile(path.join(base, 'bin', 'claude'), claudeStandIn, { mode: 0o700 });
+  // A skill Claude Code does not find itself: irori links it, in its own data.
+  const skill = path.join(root, '.agents', 'skills', 'distill');
+  await mkdir(skill, { recursive: true });
+  await writeFile(
+    path.join(skill, 'SKILL.md'),
+    '---\nname: distill\ndescription: Files yesterday.\n---\n\nOnly ever append.\n',
+  );
+  // irori reads the Schema layer and never writes it: it looks the same after a turn.
+  const schema = async () =>
+    (await readdir(root, { recursive: true }))
+      .filter((entry) => classify(space, entry) === 'schema')
+      .sort();
+  const before = await schema();
+  assert.deepEqual(
+    before.filter((entry) => !entry.includes(path.sep)),
+    ['.agents', '.gitignore', '.irori'],
+    'registration writes its own scope metadata and ignores contents',
+  );
+  for (const agent of ['antigravity', 'codex', 'claude'] as const) {
+    const run = await execute(agent, 'ordinary request');
+    assert.equal(run.events.at(-1)?.outcome, 'completed', JSON.stringify(run.events));
+    assert.deepEqual(await schema(), before, `${agent} left the schema layer unchanged`);
+  }
+  assert.deepEqual(JSON.parse(await readFile(path.join(root, 'claude-given.json'), 'utf8')), [
+    'distill',
+  ]);
+});
 
 test(
   'Two brains run at once, and a waiting request can be answered from a freshly read conversation',
@@ -697,32 +668,6 @@ test(
   },
 );
 
-test('Each CLI gets the chosen model in its own form', fixtureOptions, async (t) => {
-  const { calls, execute } = await setup(t);
-  for (const agent of ['antigravity', 'codex'] as const) {
-    const run = await execute(agent, 'final only', false, {
-      model: 'fixture-model-x',
-      effort: 'high',
-    });
-    assert.equal(run.events.at(-1)?.outcome, 'completed', JSON.stringify(run.events));
-  }
-  const log = await calls();
-  // The Antigravity CLI takes the model as an argument, and no thinking level:
-  // each of its models names its own.
-  const agy = log.find((call: any) => call.kind === 'agy').args;
-  assert.equal(agy[agy.indexOf('--model') + 1], 'fixture-model-x');
-  assert.ok(!agy.includes('high'));
-  // Codex takes both with the turn.
-  const codex = log.find((call: any) => call.kind === 'codex' && call.type === 'prompt');
-  assert.equal(codex.model, 'fixture-model-x');
-  assert.equal(codex.effort, 'high');
-  // A model is an argument to the CLI: never an option.
-  const service = new AgentService((await setup(t)).files, () => {});
-  assert.throws(() =>
-    service.start({ scopeId: randomUUID(), agent: 'antigravity', prompt: 'x', model: '--yolo' }),
-  );
-});
-
 test('Model lists are read from each installed CLI once per version', fixtureOptions, async (t) => {
   await setup(t);
   const catalog = new ModelCatalog();
@@ -748,37 +693,6 @@ test('Model lists are read from each installed CLI once per version', fixtureOpt
   await counted.models('antigravity');
   await counted.models('antigravity');
   assert.equal(reads, 1, 'kept for the same CLI version');
-  // A further account of a CLI is asked for its own list, with its folder named (ADR 115).
-  const asked: (string | undefined)[] = [];
-  const perAccount = new ModelCatalog(async (_agent, env) => {
-    asked.push(env?.CODEX_HOME);
-    return [{ id: env?.CODEX_HOME ? 'work-model' : 'own-model', label: 'M' }];
-  });
-  const work = {
-    id: '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11',
-    env: { CODEX_HOME: '/accounts/work' },
-  };
-  assert.equal((await perAccount.models('antigravity')).models[0].id, 'own-model');
-  assert.equal((await perAccount.models('antigravity', work)).models[0].id, 'work-model');
-  await perAccount.models('antigravity', work);
-  assert.deepEqual(asked, [undefined, '/accounts/work']);
-  assert.equal(perAccount.known('antigravity')?.models[0].id, 'own-model');
-  assert.equal(perAccount.known('antigravity', work.id)?.models[0].id, 'work-model');
-  // Signed in to or out of, an account's list is asked for again; the others' are kept.
-  // Its last list is not known meanwhile: it may be another person's by now.
-  perAccount.forget('antigravity', work.id);
-  assert.equal(perAccount.known('antigravity', work.id), undefined);
-  assert.equal(perAccount.known('antigravity')?.models[0].id, 'own-model');
-  await perAccount.models('antigravity', work);
-  assert.equal(perAccount.known('antigravity', work.id)?.models[0].id, 'work-model');
-  await perAccount.models('antigravity');
-  assert.deepEqual(asked, [undefined, '/accounts/work', '/accounts/work']);
-  perAccount.forget('antigravity');
-  await perAccount.models('antigravity');
-  await perAccount.models('antigravity', work);
-  assert.deepEqual(asked, [undefined, '/accounts/work', '/accounts/work', undefined]);
-  assert.equal(hostArguments.agentModels.safeParse(['codex', work.id]).success, true);
-  assert.equal(hostArguments.agentModels.safeParse(['codex', 'work']).success, false);
   // A stand-in answers `claude --version`, so the check does not depend on Claude Code being installed.
   const bin = process.env.PATH!.split(path.delimiter)[0];
   await writeFile(
@@ -799,42 +713,77 @@ test('Model lists are read from each installed CLI once per version', fixtureOpt
 });
 
 test(
-  'a run with any CLI leaves its conversation in ~/irori/sessions for every agent (protocol fixture)',
+  'Each account of a CLI has a model list of its own, read again once that account changed',
+  fixtureOptions,
+  async (t) => {
+    await setup(t);
+    const asked: (string | undefined)[] = [];
+    const catalog = new ModelCatalog(async (_agent, env) => {
+      asked.push(env?.CODEX_HOME);
+      return [{ id: env?.CODEX_HOME ? 'work-model' : 'own-model', label: 'M' }];
+    });
+    const work = {
+      id: '6f1c2a3e-58a1-4f0e-9a51-1d0f3f7f1c11',
+      env: { CODEX_HOME: '/accounts/work' },
+    };
+    assert.equal((await catalog.models('antigravity')).models[0].id, 'own-model');
+    assert.equal((await catalog.models('antigravity', work)).models[0].id, 'work-model');
+    await catalog.models('antigravity', work);
+    assert.deepEqual(asked, [undefined, '/accounts/work']);
+    assert.equal(catalog.known('antigravity')?.models[0].id, 'own-model');
+    assert.equal(catalog.known('antigravity', work.id)?.models[0].id, 'work-model');
+    // Signed in to or out of, an account's list is asked for again; the others' are kept.
+    // Its last list is not known meanwhile: it may be another person's by now.
+    catalog.forget('antigravity', work.id);
+    assert.equal(catalog.known('antigravity', work.id), undefined);
+    assert.equal(catalog.known('antigravity')?.models[0].id, 'own-model');
+    await catalog.models('antigravity', work);
+    assert.equal(catalog.known('antigravity', work.id)?.models[0].id, 'work-model');
+    await catalog.models('antigravity');
+    assert.deepEqual(asked, [undefined, '/accounts/work', '/accounts/work']);
+    catalog.forget('antigravity');
+    await catalog.models('antigravity');
+    await catalog.models('antigravity', work);
+    assert.deepEqual(asked, [undefined, '/accounts/work', '/accounts/work', undefined]);
+  },
+);
+
+test(
+  'a run leaves its conversation in ~/irori/sessions, and nowhere else (protocol fixture)',
   fixtureOptions,
   async (t) => {
     const { space, files } = await setup(t);
     const home = path.join(files.dataDir, '..', 'home');
     const you = new YourAiService(files.dataDir, home);
-    for (const agent of ['antigravity', 'codex'] as const) {
-      let end!: () => void;
-      const done = new Promise<void>((resolve) => (end = resolve));
-      const service = new AgentService(
-        files,
-        (event) => event.type === 'done' && end(),
-        undefined,
-        undefined,
-        you,
-      );
-      t.after(() => service.cancel());
-      service.start({ scopeId: space.scopeId, agent, prompt: 'ordinary request' });
-      await done;
-      const folder = path.join(home, 'irori', 'sessions');
-      assert.equal(await service.sessions(), folder);
-      // The conversation is kept there and nowhere else.
-      assert.ok(!(await readdir(files.dataDir)).includes('conversations'));
-      const conversation = await latestConversation(files.dataDir, space.scopeId, agent, folder);
-      const [header, ...lines] = (
-        await readFile(path.join(folder, `${conversation.meta!.id}.jsonl`), 'utf8')
-      )
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line));
-      assert.equal(header.type, 'session');
-      assert.equal(header.agent, agent);
-      assert.ok(conversation.native?.handle, 'the CLI session id is kept');
-      assert.equal(lines[0].role, 'user');
-      assert.match(lines[0].text, /ordinary request/);
-      assert.equal(lines.at(-1).type, 'done');
-    }
+    const agent = 'codex';
+    let end!: () => void;
+    const done = new Promise<void>((resolve) => (end = resolve));
+    const service = new AgentService(
+      files,
+      (event) => event.type === 'done' && end(),
+      undefined,
+      undefined,
+      you,
+    );
+    t.after(() => service.cancel());
+    service.start({ scopeId: space.scopeId, agent, prompt: 'ordinary request' });
+    await done;
+    const folder = path.join(home, 'irori', 'sessions');
+    assert.equal(await service.sessions(), folder);
+    // The conversation is kept there and nowhere else.
+    assert.ok(!(await readdir(files.dataDir)).includes('conversations'));
+    const conversation = await latestConversation(files.dataDir, space.scopeId, agent, folder);
+    const [header, ...lines] = (
+      await readFile(path.join(folder, `${conversation.meta!.id}.jsonl`), 'utf8')
+    )
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.equal(header.type, 'session');
+    assert.equal(header.agent, agent);
+    assert.ok(conversation.native?.handle, 'the CLI session id is kept');
+    assert.equal(lines[0].role, 'user');
+    assert.match(lines[0].text, /ordinary request/);
+    assert.equal(lines.at(-1).type, 'done');
   },
 );

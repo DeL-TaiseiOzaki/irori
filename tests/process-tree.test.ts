@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -40,67 +40,112 @@ async function until(check: () => Promise<boolean> | boolean, ms: number) {
   }
   return check();
 }
-/** A child that starts a grandchild in its own session and prints its pid, then waits. */
-const parentScript = (ignoreTerm: boolean) => `
+/**
+ * A child that starts a grandchild in its own session, which prints its pid, and then waits.
+ * With `ignores`, neither ends when asked to, and the child prints that it was asked.
+ */
+const parentScript = (ignores: boolean) => `
   const { spawn } = require('node:child_process');
-  ${ignoreTerm ? "process.on('SIGTERM', () => {});" : ''}
-  const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
-  grandchild.unref();
-  process.stdout.write(String(grandchild.pid) + '\\n');
+  ${ignores ? "process.on('SIGTERM', () => console.log('asked to stop'));" : ''}
+  const script = ${JSON.stringify(`${ignores ? "trap '' TERM; " : ''}echo $$; exec sleep 600`)};
+  spawn('/bin/sh', ['-c', script], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] }).unref();
   setInterval(() => {}, 1000);
 `;
-function firstLine(child: ReturnType<typeof launch>) {
+/** Launches `parentScript` and gives the grandchild's pid; neither outlives the test. */
+async function family(t: TestContext, ignores: boolean) {
+  const child = launch(process.execPath, ['-e', parentScript(ignores)], process.cwd());
+  const grandchild = Number(await line(child, /^\d+$/));
+  t.after(() => {
+    for (const pid of [child.pid!, grandchild])
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // Ended, as it should have.
+      }
+  });
+  assert.ok(await running(grandchild));
+  return { child, grandchild };
+}
+/** The first line the child prints that matches. */
+function line(child: ReturnType<typeof launch>, pattern: RegExp) {
   return new Promise<string>((resolve) => {
     let text = '';
     child.stdout!.on('data', (chunk) => {
       text += chunk;
-      if (text.includes('\n')) resolve(text.split('\n')[0]);
+      const found = text
+        .split('\n')
+        .slice(0, -1)
+        .find((item) => pattern.test(item));
+      if (found) resolve(found);
     });
   });
 }
 
-test('Descendants are read from a ps listing, children before grandchildren', () => {
-  const listing = '  1 0\n 10 1\n 11 10\n 12 10\n 20 11\n 30 2\n';
-  assert.deepEqual(descendantsOf(10, listing), [11, 12, 20]);
-  assert.deepEqual(descendantsOf(30, listing), []);
-  assert.deepEqual(descendantsOf(99, ''), []);
-});
-
 test(
-  'Stopping a child also stops a grandchild that moved to its own session, soon after the child exits',
+  'What a process started is found in a ps listing, each with the start time that tells it from a later one with its pid',
   posix,
   async () => {
-    const child = launch(process.execPath, ['-e', parentScript(false)], process.cwd());
-    const grandchild = Number(await firstLine(child));
-    assert.ok(grandchild > 0);
-    assert.ok(liveChildren().includes(child), 'a launched child is registered until it exits');
-    assert.ok(await running(grandchild));
-    const started = Date.now();
+    const listing = parseListing(
+      '  1 0 Tue Oct  7 05:00:00 2026\n 10 1 Tue Oct  7 05:01:00 2026\n 11 10 Tue Oct  7 05:02:00 2026\n 12 10 Tue Oct  7 05:02:00 2026\n 20 11 Tue Oct  7 05:03:00 2026\n 30 2 Tue Oct  7 05:04:00 2026\n',
+    );
+    assert.deepEqual(listing.get(11), { ppid: 10, start: 'Tue Oct  7 05:02:00 2026' });
+    // A ps that cannot print the start time still says what started what.
+    const without = parseListing('  1 0\n 10 1\n 11 10\n 12 10\n 20 11\n 30 2\n');
+    assert.deepEqual(without.get(11), { ppid: 10, start: '' });
+    for (const [pid, under] of [
+      [10, [11, 12, 20]],
+      [30, []],
+      [99, []],
+    ] as const)
+      for (const text of [listing, without])
+        assert.deepEqual(
+          descendantsOf(pid, text).sort((a, b) => a - b),
+          under,
+          `under ${pid}`,
+        );
+    // The ps of this system gives this process a start time.
+    const { stdout } = await promisify(execFile)('ps', ['-A', '-o', 'pid=,ppid=,lstart=']);
+    const me = parseListing(stdout).get(process.pid);
+    assert.ok(me && me.start.length > 0, stdout.slice(0, 200));
+  },
+);
+
+// The grace period passes only when a test lets it: `killTree` waits on the clock below.
+test(
+  'Stopping a child also stops a grandchild that moved to its own session, without waiting once the child has ended',
+  { ...posix, timeout: 15000 },
+  async (t) => {
+    const { child, grandchild } = await family(t, false);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     await killTree(child);
-    assert.ok(
-      Date.now() - started < 2000,
-      'a child that exits on SIGTERM is not waited on for the grace period',
-    );
-    assert.ok(
-      await until(async () => !(await running(grandchild)), 2000),
-      'the grandchild is gone',
-    );
-    assert.ok(await until(() => !liveChildren().includes(child), 2000));
+    t.mock.timers.reset();
+    assert.ok(child.exitCode !== null || child.signalCode !== null, 'the child has ended');
+    assert.ok(await until(async () => !(await running(grandchild)), 5000), 'the grandchild too');
+    assert.ok(!liveChildren().includes(child), 'its pid is not killed again when irori ends');
   },
 );
 
 test(
   'A child that ignores SIGTERM is killed when the grace period ends, with what it started',
   { ...posix, timeout: 15000 },
-  async () => {
-    const child = launch(process.execPath, ['-e', parentScript(true)], process.cwd());
-    const grandchild = Number(await firstLine(child));
-    const started = Date.now();
-    await killTree(child);
-    const took = Date.now() - started;
-    assert.ok(took >= 2000 && took < 6000, `waited ${took} ms`);
-    assert.ok(await until(() => child.exitCode !== null || child.signalCode !== null, 2000));
-    assert.ok(await until(async () => !(await running(grandchild)), 2000));
+  async (t) => {
+    const { child, grandchild } = await family(t, true);
+    const asked = line(child, /^asked to stop$/);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const stopped = killTree(child);
+    await asked;
+    // It has two seconds at least to end by itself.
+    t.mock.timers.tick(2000);
+    assert.ok(await running(child.pid!), 'not killed within the grace period');
+    assert.ok(await running(grandchild));
+    t.mock.timers.tick(4000);
+    await stopped;
+    t.mock.timers.reset();
+    assert.ok(await until(async () => !(await running(child.pid!)), 5000), 'the child is gone');
+    assert.ok(
+      await until(async () => !(await running(grandchild)), 5000),
+      'the grandchild is gone',
+    );
   },
 );
 
@@ -111,10 +156,8 @@ test(
     const script = `
       import { launch } from ${JSON.stringify(new URL('../src/agents/process.ts', import.meta.url).href)};
       const child = launch(process.execPath, ['-e', ${JSON.stringify(parentScript(true))}], process.cwd());
-      child.stdout.on('data', (chunk) => {
-        process.stdout.write(child.pid + ' ' + chunk);
-        setTimeout(() => process.exit(0), 50);
-      });
+      child.stdout.once('data', (chunk) =>
+        process.stdout.write(child.pid + ' ' + chunk, () => process.exit(0)));
     `;
     const { stdout } = await promisify(execFile)(
       process.execPath,
@@ -151,8 +194,7 @@ test('A CLI is asked its version once per installed executable', posix, async (t
   assert.equal(await version('irori-fixture-cli'), '1.0.0');
   assert.equal(await version('irori-fixture-cli'), '1.0.0');
   assert.equal((await readFile(log, 'utf8')).trim().split('\n').length, 1, 'asked once');
-  // An updated executable is asked again.
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // An updated executable, here one of another size, is asked again.
   await install('1.1.0-updated');
   assert.equal(await version('irori-fixture-cli'), '1.1.0-updated');
   assert.equal((await readFile(log, 'utf8')).trim().split('\n').length, 2);
@@ -163,7 +205,7 @@ test('A CLI is asked its version once per installed executable', posix, async (t
   assert.equal(await version('irori-fixture-cli'), '2.0.0');
 });
 
-test('A text tail keeps its last characters without copying the whole on every addition', () => {
+test('However much a program printed, its last characters are kept, in order', () => {
   const tail = new Tail(10);
   tail.add('abc');
   assert.equal(tail.toString(), 'abc');
@@ -175,20 +217,3 @@ test('A text tail keeps its last characters without copying the whole on every a
   tail.clear();
   assert.equal(tail.toString(), '');
 });
-
-test(
-  'A ps listing with start times tells a process from a later one with its pid',
-  posix,
-  async () => {
-    const listing = parseListing(
-      ' 1 0 Tue Oct  7 05:00:00 2026\n 10 1 Tue Oct  7 05:01:00 2026\n 11 10 Tue Oct  7 05:02:00 2026\n',
-    );
-    assert.deepEqual(listing.get(11), { ppid: 10, start: 'Tue Oct  7 05:02:00 2026' });
-    assert.deepEqual(descendantsOf(1, listing), [10, 11]);
-    assert.deepEqual(parseListing(' 5 1\n').get(5), { ppid: 1, start: '' });
-    // The real ps gives this process a start time.
-    const { stdout } = await promisify(execFile)('ps', ['-A', '-o', 'pid=,ppid=,lstart=']);
-    const me = parseListing(stdout).get(process.pid);
-    assert.ok(me && me.start.length > 0, stdout.slice(0, 200));
-  },
-);

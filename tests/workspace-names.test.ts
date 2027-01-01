@@ -2,22 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freeName } from '../src/domain/workspace-names';
 
-test('A name offered for a new workspace is never one already saved', () => {
-  assert.equal(freeName('Research', []), 'Research');
-  assert.equal(freeName(' Research ', ['Notes']), 'Research');
-  assert.equal(freeName('マイワークスペース', ['マイワークスペース']), 'マイワークスペース (2)');
-  assert.equal(
-    freeName('マイワークスペース', ['マイワークスペース', 'マイワークスペース (2)']),
-    'マイワークスペース (3)',
-  );
-  // Names differ only as the host compares them: exactly.
-  assert.equal(freeName('research', ['Research']), 'research');
-});
-
-test('A long name is cut to what the host keeps, its number included', () => {
+test('A name offered for a workspace is one none has, cut to what the host keeps, its number included', () => {
   const long = 'あ'.repeat(130);
-  assert.equal(freeName(long, []), 'あ'.repeat(120));
-  const numbered = freeName(long, ['あ'.repeat(120)]);
-  assert.equal(numbered, `${'あ'.repeat(110)} (2)`);
-  assert.ok(numbered.length <= 120);
+  for (const [name, taken, offered] of [
+    ['Research', [], 'Research'],
+    [' Research ', ['Notes'], 'Research'],
+    ['仕事', ['仕事'], '仕事 (2)'],
+    ['仕事', ['仕事', '仕事 (2)'], '仕事 (3)'],
+    // Names differ only as the host compares them: exactly.
+    ['research', ['Research'], 'research'],
+    // The host keeps 120 characters.
+    [long, [], 'あ'.repeat(120)],
+    [long, ['あ'.repeat(120)], `${'あ'.repeat(110)} (2)`],
+  ] as [string, string[], string][])
+    assert.equal(freeName(name, taken), offered, `${name} beside ${taken.join()}`);
 });

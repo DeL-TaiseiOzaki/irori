@@ -12,6 +12,7 @@ import {
   noteProblems,
   notesDeclaration,
   notesDeclarationFile,
+  type NotesDeclaration,
 } from '../src/domain/notes';
 import {
   noteDirectory,
@@ -21,6 +22,10 @@ import {
   renameInNotesDeclaration,
   saveNoteSettings,
 } from '../src/host/notes';
+
+const posix = {
+  skip: process.platform === 'win32' && 'POSIX symlinks; the Linux test job runs this',
+};
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-notes-'));
@@ -48,33 +53,6 @@ test('Date tokens use local time and leave unknown tokens as written', () => {
   );
 });
 
-test('Declaration accepts knowledge paths with date tokens and rejects the rest', () => {
-  const declaration = notesDeclaration.parse({
-    schemaVersion: 1,
-    newNoteDirectory: 'Knowledge_Base/journal',
-    daily: {
-      path: 'Knowledge_Base/journal/{{yyyy}}/{{date}}.md',
-      template: '.irori/templates/daily.md',
-    },
-  });
-  assert.equal(
-    dailyNotePath(declaration, new Date(2026, 0, 2)),
-    'Knowledge_Base/journal/2026/2026-01-02.md',
-  );
-  for (const daily of [
-    { path: 'Knowledge_Base/journal/today.md' },
-    { path: 'Knowledge_Base/{{typo}}/{{date}}.md' },
-    { path: 'Knowledge_Base/{{date}}-{{datetime}}.md' },
-    { path: 'Knowledge_Base/journal/{{date}}' },
-    { path: '/tmp/{{date}}.md' },
-    { path: 'Knowledge_Base/../{{date}}.md' },
-    { path: 'Knowledge_Base/{{date}}.md', template: 'C:\\daily.md' },
-  ])
-    assert.throws(() => notesDeclaration.parse({ schemaVersion: 1, daily }));
-  assert.throws(() => notesDeclaration.parse({ schemaVersion: 2 }));
-  assert.throws(() => dailyNotePath({ schemaVersion: 1 }, new Date()), /宣言/);
-});
-
 test('A bad daily path leaves the ordinary destination intact and can be corrected without losing other fields', async (t) => {
   const { files, id, declare, root } = await fixture(t);
   const original = {
@@ -86,17 +64,6 @@ test('A bad daily path leaves the ordinary destination intact and can be correct
   await declare(original);
   const current = await readNoteSettings(files, id);
   assert.ok(current);
-  assert.match(noteProblems(files.get(id), current.fields).daily!, /daily\.path/);
-  // The form says it under the field, where the key would mean nothing.
-  assert.equal(
-    noteFieldProblems(files.get(id), { schemaVersion: 1, newNoteDirectory: '../outside' })
-      .directory,
-    'Knowledge の中の場所を vault からの相対パスで指定してください。',
-  );
-  assert.equal(
-    noteProblems(files.get(id), { schemaVersion: 1, newNoteDirectory: '../outside' }).directory,
-    'newNoteDirectory — Knowledge の中の場所を vault からの相対パスで指定してください。',
-  );
   assert.equal(await noteDirectory(files, id), 'Knowledge_Base/journal');
   await assert.rejects(openDailyNote(files, id), /daily\.path/);
   const daily = { path: 'Knowledge_Base/{{date}}.md' };
@@ -130,17 +97,15 @@ test('Settings only write a validated note declaration, protecting drafts, exist
   assert.equal((await openDailyNote(files, id, new Date(2026, 8, 2))).text, '# 2026-09-02\n');
   await assert.rejects(saveNoteSettings(files, id, fields, null));
   const existing = await files.read(id, notesDeclarationFile);
-  for (const newNoteDirectory of [
-    'contents/elsewhere',
-    'other/.hidden',
-    '.agents',
-    '../outside',
-    'invalid?name',
-  ]) {
-    await assert.rejects(
-      saveNoteSettings(files, id, { ...fields, newNoteDirectory }, existing.hash),
-    );
-  }
+  await assert.rejects(
+    saveNoteSettings(
+      files,
+      id,
+      { ...fields, newNoteDirectory: 'contents/elsewhere' },
+      existing.hash,
+    ),
+    /Knowledge の中の場所/,
+  );
   await files.draft({ ...existing, text: 'unfinished' });
   await assert.rejects(saveNoteSettings(files, id, { schemaVersion: 1 }, existing.hash), /下書き/);
   assert.equal((await files.read(id, notesDeclarationFile)).draft?.text, 'unfinished');
@@ -171,7 +136,7 @@ test('Following a renamed knowledge folder leaves the draft of the declaration a
   assert.deepEqual(followed.draft, draft);
 });
 
-test('An alias at the declaration cannot redirect a settings write', async (t) => {
+test('An alias at the declaration cannot redirect a settings write', posix, async (t) => {
   const { files, id, root } = await fixture(t);
   const target = path.join(root, 'alias.json');
   const original = '{"schemaVersion":1}';
@@ -230,84 +195,124 @@ test("Today's note is created once from the template at the declared path and re
 test('Each notes field names the rule its value breaks, in the layer names of the vault', async (t) => {
   const { files, id } = await fixture(t);
   const space = files.get(id);
-  const problems = (path: string, template?: string) =>
-    noteFieldProblems(space, { schemaVersion: 1, daily: { path, template } });
+  const problems = (fields: Omit<NotesDeclaration, 'schemaVersion'>) =>
+    noteFieldProblems(space, { schemaVersion: 1, ...fields });
+  const daily = 'Knowledge_Base/{{date}}.md';
+  const good: NotesDeclaration = {
+    schemaVersion: 1,
+    newNoteDirectory: 'Knowledge_Base/journal',
+    daily: {
+      path: 'Knowledge_Base/journal/{{yyyy}}/{{date}}.md',
+      template: '.irori/templates/daily.md',
+    },
+  };
+  assert.deepEqual(notesDeclaration.parse(good), good);
+  assert.deepEqual(noteFieldProblems(space, good), {});
+  assert.equal(
+    dailyNotePath(good, new Date(2026, 0, 2)),
+    'Knowledge_Base/journal/2026/2026-01-02.md',
+  );
+  assert.throws(() => dailyNotePath({ schemaVersion: 1 }, new Date()), /宣言/);
+  assert.throws(() => notesDeclaration.parse({ schemaVersion: 2 }));
+
   const destination = 'Knowledge の中の場所を vault からの相対パスで指定してください。';
+  for (const newNoteDirectory of [
+    '../outside',
+    'contents/elsewhere',
+    'other/.hidden',
+    '.agents',
+    'invalid?name',
+  ])
+    assert.deepEqual(problems({ newNoteDirectory }), { directory: destination }, newNoteDirectory);
   // A path that leaves the vault or starts at the root says so, whatever its date tokens.
-  for (const path of ['../daily/{{date}}.md', '/etc/{{date}}.md', 'contents/{{date}}.md'])
-    assert.equal(problems(path).daily, destination, path);
+  for (const path of [
+    '../daily/{{date}}.md',
+    'Knowledge_Base/../{{date}}.md',
+    '/etc/{{date}}.md',
+    'contents/{{date}}.md',
+    'schema/{{date}}.md',
+  ])
+    assert.deepEqual(problems({ daily: { path } }), { daily: destination }, path);
   // The date tokens and .md are asked for only when they are what is missing.
   for (const path of [
     'Knowledge_Base/today.md',
     'Knowledge_Base/{{date}}',
     'Knowledge_Base/{{typo}}/{{date}}.md',
-  ])
-    assert.equal(
-      problems(path).daily,
-      '{{date}} または {{yyyy}}・{{MM}}・{{dd}} を使って .md ファイルを指定してください。',
+    'Knowledge_Base/{{date}}-{{datetime}}.md',
+  ]) {
+    assert.deepEqual(
+      problems({ daily: { path } }),
+      {
+        daily: '{{date}} または {{yyyy}}・{{MM}}・{{dd}} を使って .md ファイルを指定してください。',
+      },
       path,
     );
-  const daily = 'Knowledge_Base/{{date}}.md';
-  assert.deepEqual(problems(daily), {});
+    assert.ok(!notesDeclaration.safeParse({ schemaVersion: 1, daily: { path } }).success, path);
+  }
   // A template outside the vault, absolute or not Markdown is told the whole rule;
   // contents is named only when it is in contents.
-  for (const template of ['../../tmpl.md', '../tmpl.md', '/etc/passwd', 'Knowledge_Base/daily.txt'])
-    assert.equal(
-      problems(daily, template).template,
-      'Knowledge か Schema の .md ファイルを vault からの相対パスで指定してください。',
+  for (const template of [
+    '../../tmpl.md',
+    '../tmpl.md',
+    '/etc/passwd',
+    'C:\\daily.md',
+    'Knowledge_Base/daily.txt',
+  ])
+    assert.deepEqual(
+      problems({ daily: { path: daily, template } }),
+      {
+        template: 'Knowledge か Schema の .md ファイルを vault からの相対パスで指定してください。',
+      },
       template,
     );
-  assert.equal(
-    problems(daily, 'contents/tmpl.md').template,
-    'Contents は使えません。Knowledge か Schema の .md ファイルを指定してください。',
-  );
-  assert.equal(problems(daily, '.irori/templates/daily.md').template, undefined);
+  const bad = {
+    schemaVersion: 1 as const,
+    newNoteDirectory: '../outside',
+    daily: { path: daily, template: 'contents/tmpl.md' },
+  };
+  const contents = 'Contents は使えません。Knowledge か Schema の .md ファイルを指定してください。';
+  assert.deepEqual(noteFieldProblems(space, bad), { directory: destination, template: contents });
+  // Said of the file, each names its key, which would mean nothing under the form's field.
+  assert.deepEqual(noteProblems(space, bad), {
+    directory: `newNoteDirectory — ${destination}`,
+    template: `daily.template — ${contents}`,
+  });
   // The vault's own names for its layers, as its settings show them.
   const named = { ...space, labels: { Knowledge_Base: 'Wiki', contents: 'Sources' } };
-  assert.deepEqual(
-    noteFieldProblems(named, {
-      schemaVersion: 1,
-      newNoteDirectory: '../outside',
-      daily: { path: daily, template: 'contents/tmpl.md' },
-    }),
-    {
-      directory: 'Wiki の中の場所を vault からの相対パスで指定してください。',
-      template: 'Sources は使えません。Wiki か Schema の .md ファイルを指定してください。',
-    },
-  );
+  assert.deepEqual(noteFieldProblems(named, bad), {
+    directory: 'Wiki の中の場所を vault からの相対パスで指定してください。',
+    template: 'Sources は使えません。Wiki か Schema の .md ファイルを指定してください。',
+  });
 });
 
-test("Declared locations stay inside this KB's knowledge layer, and a template must be a real file of this KB", async (t) => {
-  const { files, id, root, base, declare } = await fixture(t);
-  for (const declaration of [
-    { schemaVersion: 1, newNoteDirectory: 'contents/drive' },
-    { schemaVersion: 1, newNoteDirectory: '.agents' },
-    { schemaVersion: 1, daily: { path: 'schema/{{date}}.md' } },
-    { schemaVersion: 1, daily: { path: 'contents/{{date}}.md' } },
-  ]) {
-    await declare(declaration);
+test(
+  "Declared locations stay inside this KB's knowledge layer, and a template must be a real file of this KB",
+  posix,
+  async (t) => {
+    const { files, id, root, base, declare } = await fixture(t);
+    await declare({ schemaVersion: 1, newNoteDirectory: 'contents/drive' });
     await assert.rejects(readNotesDeclaration(files, id), /Knowledge の中の場所/);
-  }
-  await mkdir(path.join(root, 'contents'));
-  await writeFile(path.join(root, 'contents/daily.md'), '# x\n');
-  await declare({
-    schemaVersion: 1,
-    daily: { path: 'Knowledge_Base/{{date}}.md', template: 'contents/daily.md' },
-  });
-  await assert.rejects(openDailyNote(files, id), /Contents は使えません/);
-  const outside = path.join(base, 'outside.md');
-  await writeFile(outside, '# outside\n');
-  await symlink(outside, path.join(root, 'linked.md'));
-  await declare({
-    schemaVersion: 1,
-    daily: { path: 'Knowledge_Base/{{date}}.md', template: 'linked.md' },
-  });
-  await assert.rejects(openDailyNote(files, id), /alias/);
-  await declare({
-    schemaVersion: 1,
-    daily: { path: 'Knowledge_Base/{{date}}.md', template: 'missing.md' },
-  });
-  await assert.rejects(openDailyNote(files, id), { code: 'ENOENT' });
-  await declare({ schemaVersion: 1 });
-  await assert.rejects(openDailyNote(files, id), /宣言/);
-});
+    await mkdir(path.join(root, 'contents'));
+    await writeFile(path.join(root, 'contents/daily.md'), '# x\n');
+    await declare({
+      schemaVersion: 1,
+      daily: { path: 'Knowledge_Base/{{date}}.md', template: 'contents/daily.md' },
+    });
+    await assert.rejects(openDailyNote(files, id), /Contents は使えません/);
+    const outside = path.join(base, 'outside.md');
+    await writeFile(outside, '# outside\n');
+    await symlink(outside, path.join(root, 'linked.md'));
+    await declare({
+      schemaVersion: 1,
+      daily: { path: 'Knowledge_Base/{{date}}.md', template: 'linked.md' },
+    });
+    await assert.rejects(openDailyNote(files, id), /alias/);
+    await declare({
+      schemaVersion: 1,
+      daily: { path: 'Knowledge_Base/{{date}}.md', template: 'missing.md' },
+    });
+    await assert.rejects(openDailyNote(files, id), { code: 'ENOENT' });
+    await declare({ schemaVersion: 1 });
+    await assert.rejects(openDailyNote(files, id), /宣言/);
+  },
+);

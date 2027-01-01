@@ -5,7 +5,6 @@ import { keymap } from '@codemirror/view';
 import { HighlightStyle, getIndentUnit, highlightingFor, syntaxTree } from '@codemirror/language';
 import { historyField, insertNewlineAndIndent, undoDepth, undo, redo } from '@codemirror/commands';
 import { tags } from '@lezer/highlight';
-import { gotoLine } from '@codemirror/search';
 import {
   assistanceExtensions,
   detectIndentUnit,
@@ -132,26 +131,24 @@ test("Ctrl+Alt+G opens no go-to-line panel: irori's find bar stands in for CodeM
       extensions: [editingCore, assistanceExtensions(enabled, HighlightStyle.define([]))],
     });
     const binding = boundTo(state, 'Mod-Alt-g');
-    assert.ok(binding?.run);
-    assert.notEqual(binding.run, gotoLine);
-    assert.equal(binding.run({ state, dispatch: () => {} } as never), true);
+    const dispatch = () => assert.fail('something opens');
+    assert.equal(binding?.run?.({ state, dispatch } as never), true, 'the key is taken');
   }
 });
 
-test('The indent unit is the one the text already uses', () => {
+test('Enter and Tab indent by the unit the text already uses', async () => {
   const lines = (text: string) => text.split('\n');
   assert.equal(detectIndentUnit(lines('def f():\n    if True:\n        return 1\n')), '    ');
   assert.equal(detectIndentUnit(lines('a:\n  b:\n    c: 1\n  d: 2\n')), '  ');
   assert.equal(detectIndentUnit(lines('func f() {\n\tif x {\n\t\treturn\n\t}\n}\n')), '\t');
   // A comment aligned by one space is no step.
   assert.equal(
-    detectIndentUnit(lines('/**\n * note\n */\nclass A {\n    m() {\n        x();\n    }\n}\n')),
+    detectIndentUnit(lines('/**\n * a\n */\n/**\n * b\n */\nclass A {\n    m() {}\n}\n')),
     '    ',
   );
   assert.equal(detectIndentUnit(lines('one\ntwo\n')), undefined);
-});
 
-test('Enter in a file indented by four spaces indents the new line by four more', async () => {
+  // In the editor, below a line that opens a block.
   let state = EditorState.create({
     doc: 'def f():\n    if True:\n        return 1\n',
     selection: { anchor: 'def f():\n    if True:'.length },
