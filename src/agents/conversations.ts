@@ -232,7 +232,10 @@ export const unconfirmedRun = () =>
 function noted(meta: ConversationMeta, files?: { scopeId: string; path: string }[]) {
   if (!files?.length) return {};
   const all = new Map((meta.notes ?? []).map((file) => [`${file.scopeId}/${file.path}`, file]));
-  for (const { scopeId, path } of files) all.set(`${scopeId}/${path}`, { scopeId, path });
+  for (const { scopeId, path } of files) {
+    const key = `${scopeId}/${path}`;
+    all.set(key, { ...all.get(key), scopeId, path });
+  }
   return { notes: [...all.values()].slice(-200) };
 }
 
@@ -1752,10 +1755,12 @@ export class ConversationStore {
       const deviceId = await this.device.id();
       const point = [...copied].reverse().find(({ line }) => line.type === 'done')?.line.native;
       const at = this.now();
+      const { kind, id: ownerId, name } = meta.owner;
       const created = await this.writeMeta(
         newMeta({
+          // A first line of its own, without what a later version added to this one's.
           id: newId,
-          owner: meta.owner,
+          owner: { kind, id: ownerId, name },
           agent: meta.agent,
           model: meta.model,
           ...(meta.effort && { effort: meta.effort }),
@@ -1763,7 +1768,7 @@ export class ConversationStore {
           titleSource: meta.titleSource,
           createdAt: at,
           linkedNote: meta.linkedNote,
-          ...(meta.notes && { notes: meta.notes }),
+          ...(meta.notes && { notes: meta.notes.map(({ scopeId, path }) => ({ scopeId, path })) }),
           vaults: meta.vaults,
           ...(meta.centerId && { centerId: meta.centerId }),
           ...(meta.workspace !== undefined && { workspace: meta.workspace }),

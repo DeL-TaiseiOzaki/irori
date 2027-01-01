@@ -366,15 +366,47 @@ test('Rewriting a conversation’s file keeps every line irori cannot read, and 
   );
 });
 
-test('What a later version adds to the first line is kept when this one rewrites it', async (t) => {
-  const { open, store, placement, input, file } = await fixture(t);
+test('What a later version adds to the first line, or inside an entry of it, is kept when this one rewrites it', async (t) => {
+  const { open, store, owner, placement, input, file } = await fixture(t);
   const id = randomUUID();
-  await store.enqueue(id, placement, input('from a later version'));
-  const added = { folder: '研究', later: { nested: [1, 2] } };
+  const about = { notePath: 'note.md' };
+  await store.enqueue(id, placement, input('from a later version', about));
+  const later = { nested: [1, 2] };
+  const device = randomUUID();
+  const added = {
+    folder: '研究',
+    later,
+    owner: { ...owner, later },
+    notes: [{ scopeId: owner.id, path: 'note.md', later }],
+    forkedFrom: { conversationId: randomUUID(), eventId: randomUUID(), later },
+    routine: { runId: randomUUID(), step: 0, later },
+    handedBy: { conversationId: randomUUID(), later },
+    // Another device's session.
+    native: {
+      [device]: {
+        handle: 'session',
+        access: 'default',
+        root: 'a'.repeat(64),
+        branch: { at: 'turn', later },
+        later,
+      },
+    },
+  };
   await writeFile(file(id), JSON.stringify({ ...(await header(file(id))), ...added }) + '\n');
-  await open().rename(id, 'renamed');
-  const { title, folder, later } = await header(file(id));
-  assert.deepEqual({ title, folder, later }, { title: 'renamed', ...added });
+  const kept = async () => {
+    const meta = await header(file(id));
+    return Object.fromEntries(Object.keys(added).map((key) => [key, meta[key]]));
+  };
+  const restarted = open();
+  await restarted.rename(id, 'renamed');
+  assert.equal((await header(file(id))).title, 'renamed');
+  assert.deepEqual(await kept(), added);
+  // A run about the same note, too.
+  const [item] = await restarted.queuedItems(id);
+  const run = { runId: randomUUID(), eventId: randomUUID() };
+  await restarted.begin(id, placement, run, input(item.prompt, about), item.id);
+  await restarted.finish(id, { runId: run.runId, type: 'done', text: '', outcome: 'completed' });
+  assert.deepEqual(await kept(), added);
 });
 
 test('What a later version adds to an event is kept when it is set aside, and in a copy', async (t) => {

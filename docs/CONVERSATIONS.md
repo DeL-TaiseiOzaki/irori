@@ -96,9 +96,9 @@ file.
   hand-offs reached, pin and archive, `forkedFrom` (null until stage 3), a
   routine step's `routine` or a hand-off's `handedBy`, the irori agent's
   `workspace` (the id of the workspace it began in), `access` (the access its
-  last run used, from 0.2.57) and `native`. Keys a later version adds are read
-  and kept. A change to it (a run's start and end, a rename, a pin) rewrites
-  the file once, atomically, the events byte for byte.
+  last run used, from 0.2.57) and `native`. Keys a later version adds, also
+  inside one of these, are read and kept. A change to it (a run's start and end,
+  a rename, a pin) rewrites the file once, atomically, the events byte for byte.
 - **Every later line** is an event (`storedEvent` in
   `src/agents/conversations.ts`): each line
   has an id, the run's id, a time, a role (`user` or `agent`), a type and the
