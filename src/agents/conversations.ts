@@ -970,11 +970,11 @@ export class ConversationStore {
       const cached = this.counted.get(id);
       const kept = cached && cached.offset <= start ? cached : undefined;
       const count = kept ? { ...kept } : { offset: first, events: 0, damaged: 0 };
-      // A reply can straddle the window's edge or the counted part's. The text id
-      // on the newer side (the unwritten lines, when the window has nothing from
-      // the file) joins its lines here; the newest line counted here is kept, so
+      // A reply can straddle the window's edge or the counted part's. An unwritten reply
+      // that did not fit the window joins its lines here, also past damaged ones: the
+      // window then has nothing from the file. The newest line counted here is kept, so
       // the lines a later turn adds to its reply join it then.
-      let lastText = start === size ? newerText : undefined;
+      let lastText = newerText;
       let newest: string | undefined;
       let oldest: { id: string; type: string } | undefined;
       for await (const { line } of linesBackward(handle, count.offset, start)) {
