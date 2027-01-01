@@ -206,9 +206,15 @@ test('a host finds a written path in the vault asked about, by its folder or the
   }
   const vault = await files.register(path.join(base, 'Code'), 'Code');
   const located = (written: string) => locateInVault(files, vault.scopeId, written);
-  // A path comes here read as `writtenPath` reads it: with `/`, on Windows too.
+  // A reply's path comes here read as `writtenPath` reads it: with `/`, on Windows too.
   const whole = (folder: string) => path.join(folder, 'notes/train.md').replaceAll('\\', '/');
   for (const written of ['notes/train.md', 'train.md', whole(vault.root)])
+    assert.deepEqual(await located(written), ['notes/train.md'], written);
+  // An edit step's path comes as the CLI wrote it: on Windows with `\`, whole or from the folder.
+  for (const written of [
+    path.join(vault.root, 'notes', 'train.md'),
+    path.join('notes', 'train.md'),
+  ])
     assert.deepEqual(await located(written), ['notes/train.md'], written);
   assert.deepEqual(await located('notes'), [], 'a folder');
   assert.deepEqual(await located(whole(path.join(base, 'Beside'))), [], 'outside');

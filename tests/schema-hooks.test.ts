@@ -618,6 +618,8 @@ test('a hook `if` takes a call as a Claude Code permission rule does', async (t)
     const grep = (place: string) => ({ name: 'Grep', input: { path: at(place) } });
     assert.equal(ruleTakes(`Read(/${etc}/**)`, grep('/etc/hosts'), root, home), true);
     assert.equal(ruleTakes(`Read(/${etc}/**)`, grep('/srv/hosts'), root, home), false);
+    // Two stars for the drive take a file of any drive.
+    assert.equal(ruleTakes('Read(//**/hosts)', grep('/etc/hosts'), root, home), true);
   });
   assert.equal(
     ruleTakes(
