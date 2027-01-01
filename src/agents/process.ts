@@ -10,8 +10,9 @@ import { Tail } from './tail';
 import type { AgentId } from '../domain/types';
 import { t } from '../domain/i18n';
 /**
- * What irori tells one run, one routine step or one hook, and nothing else: its work
- * folder, its Schema root, the address of its `irori` command and a step's folders.
+ * What irori tells one run, one routine step or one hook, and nothing else: a run's work
+ * folder, its Schema root and the address of its `irori` command, a step's folders and the
+ * file its secrets come back in, and the CLI a hook runs for.
  * irori may itself be started by a run of another irori, as a test or an agent starts
  * it. What that run was told is not passed on to what this irori starts: a run with
  * no work folder of its own would otherwise be told the other session's.
