@@ -17,6 +17,7 @@ import { FileService } from '../src/host/files';
 import { ImageService } from '../src/host/images';
 import { newNoteFilename } from '../src/domain/note-operations';
 import { connectedFixture, connectionRoot } from './fixtures/cloud';
+import { symbolicLinks } from './fixtures/links';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-note-operations-'));
@@ -148,7 +149,7 @@ test('Changes or unresolved drafts block move and trash without deleting the not
 
 test(
   'Create, move, trash and restore reject aliases, whether they lead out of the vault or stay in it',
-  { skip: process.platform === 'win32' && 'POSIX symlinks; the Linux test job runs this' },
+  symbolicLinks,
   async (t) => {
     const { files, id, root, base } = await fixture(t);
     const note = await files.createNote(id, 'Safe');
@@ -460,7 +461,9 @@ test('A move refuses a name taken in another case, on a disk that folds case', a
     .then(() => true)
     .catch(() => false);
   if (!aliases) {
-    t.skip('This disk tells the cases of a name apart; the Windows job of the workflow runs this');
+    t.skip(
+      'This disk tells the cases of a name apart; the package job runs this on Windows and macOS',
+    );
     return;
   }
   await assert.rejects(files.moveNote(note, variant));

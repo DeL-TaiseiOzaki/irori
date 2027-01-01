@@ -204,8 +204,8 @@ manual dispatch runs the full workflow.
 The full workflow runs Linux build, behavior and website checks, three groups of
 the complete Electron UI suite, and native package jobs in parallel. The native
 jobs build and launch Linux x64, Windows x64 and macOS arm64 packages. Windows
-also runs focused SSH and filesystem behavior tests. Windows and macOS test
-applying an update with their platform tools. Local `npm run test:ui` still runs
+and macOS also run the tests of notes, drafts, files and folders, SSH logins and
+CLI installers, and test applying an update with their platform tools. Local `npm run test:ui` still runs
 the entire suite. Pass a group number after `--` to reproduce one CI group.
 
 The **Desktop CI** check succeeds only when the plan and every applicable job

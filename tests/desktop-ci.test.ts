@@ -93,6 +93,22 @@ test('every Electron UI smoke is in exactly one CI group', () => {
   );
 });
 
+test('the tests of a person’s files, drafts and folders run on Windows and macOS too', () => {
+  const { strategy, steps } = parse(
+    readFileSync(path.join(project, '.github/workflows/app.yml'), 'utf8'),
+  ).jobs.package;
+  assert.deepEqual(
+    strategy.matrix.include.map(({ platform }: { platform: string }) => platform),
+    ['linux', 'win32', 'darwin'],
+  );
+  const step = steps.find(({ run }: { run?: string }) => run?.startsWith('node --import tsx'));
+  // Linux runs every unit file in the job beside it.
+  assert.equal(step.if, "runner.os != 'Linux'");
+  const named = step.run.split(' ').slice(4);
+  for (const file of ['note-operations', 'drafts', 'files', 'folder-entries'])
+    assert.ok(named.includes(`tests/${file}.test.ts`), file);
+});
+
 test('test:ui runs every smoke, a CI group, or the smokes named', () => {
   const all = uiSmokeGroups.flat();
   assert.deepEqual(chooseSmokes([]), { scripts: all, keepGoing: false });

@@ -27,6 +27,7 @@ import {
   type DraftRecord,
   type DraftValue,
 } from '../src/domain/drafts';
+import { symbolicLinks } from './fixtures/links';
 
 async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori drafts '));
@@ -136,22 +137,26 @@ test('Every column, CLI, vault, repository, conflict file and form keeps a draft
   }
 });
 
-test("A vault's draft stays with its folder, on this computer or on an SSH host", async (t) => {
-  const { base, files, space, service, key } = await fixture(t);
-  await service.write(key, { text: 'Claude draft' }, null);
-  const from = (root: string) =>
-    new DraftService({ dataDir: files.dataDir, get: () => ({ ...space, root }) });
-  await mkdir(path.join(base, 'copied-checkout'));
-  assert.equal(await from(path.join(base, 'copied-checkout')).read(key), null);
-  await symlink(space.root, path.join(base, 'alias'), 'dir');
-  assert.equal((await from(path.join(base, 'alias')).read(key))?.text, 'Claude draft');
+test(
+  "A vault's draft stays with its folder, on this computer or on an SSH host",
+  symbolicLinks,
+  async (t) => {
+    const { base, files, space, service, key } = await fixture(t);
+    await service.write(key, { text: 'Claude draft' }, null);
+    const from = (root: string) =>
+      new DraftService({ dataDir: files.dataDir, get: () => ({ ...space, root }) });
+    await mkdir(path.join(base, 'copied-checkout'));
+    assert.equal(await from(path.join(base, 'copied-checkout')).read(key), null);
+    await symlink(space.root, path.join(base, 'alias'), 'dir');
+    assert.equal((await from(path.join(base, 'alias')).read(key))?.text, 'Claude draft');
 
-  // A vault on an SSH host keeps them here, under its host and folder there.
-  const schema: DraftKey = { kind: 'schema', scopeId: space.scopeId };
-  await service.write(schema, { text: '{"rule:":{"name":"tone"}}' }, null);
-  service.elsewhere = () => 'ssh:host:/srv/notes';
-  for (const vault of [key, schema]) assert.equal(await service.read(vault), null, vault.kind);
-});
+    // A vault on an SSH host keeps them here, under its host and folder there.
+    const schema: DraftKey = { kind: 'schema', scopeId: space.scopeId };
+    await service.write(schema, { text: '{"rule:":{"name":"tone"}}' }, null);
+    service.elsewhere = () => 'ssh:host:/srv/notes';
+    for (const vault of [key, schema]) assert.equal(await service.read(vault), null, vault.kind);
+  },
+);
 
 test('A draft too large, of an unknown vault or path, or without its Git version is refused, and a damaged one is never written over', async (t) => {
   const { files, service, key, space } = await fixture(t);
@@ -187,28 +192,32 @@ test('A draft too large, of an unknown vault or path, or without its Git version
   assert.equal(await readFile(filename, 'utf8'), '{broken JSON');
 });
 
-test('Device draft reads and writes refuse aliased records and preserve their previous bytes on storage failure', async (t) => {
-  const { files, service, key } = await fixture(t);
-  const first = await service.write(key, { text: 'Keep the durable original' }, null);
-  const dir = path.join(files.dataDir, 'drafts');
-  const filename = path.join(dir, (await readdir(dir))[0]);
-  const saved = `${filename}.saved`;
-  await rename(filename, saved);
-  await mkdir(filename);
-  await assert.rejects(
-    service.write(key, { text: 'Cannot persist' }, first.revision),
-    /Invalid draft/,
-  );
-  assert.equal(JSON.parse(await readFile(saved, 'utf8')).text, 'Keep the durable original');
-  await rm(filename, { recursive: true });
-  await symlink(saved, filename);
-  await assert.rejects(service.read(key), /Invalid draft/);
-  await assert.rejects(
-    service.write(key, { text: 'Cannot follow alias' }, first.revision),
-    /Invalid draft/,
-  );
-  assert.equal(JSON.parse(await readFile(saved, 'utf8')).text, 'Keep the durable original');
-});
+test(
+  'Device draft reads and writes refuse aliased records and preserve their previous bytes on storage failure',
+  symbolicLinks,
+  async (t) => {
+    const { files, service, key } = await fixture(t);
+    const first = await service.write(key, { text: 'Keep the durable original' }, null);
+    const dir = path.join(files.dataDir, 'drafts');
+    const filename = path.join(dir, (await readdir(dir))[0]);
+    const saved = `${filename}.saved`;
+    await rename(filename, saved);
+    await mkdir(filename);
+    await assert.rejects(
+      service.write(key, { text: 'Cannot persist' }, first.revision),
+      /Invalid draft/,
+    );
+    assert.equal(JSON.parse(await readFile(saved, 'utf8')).text, 'Keep the durable original');
+    await rm(filename, { recursive: true });
+    await symlink(saved, filename);
+    await assert.rejects(service.read(key), /Invalid draft/);
+    await assert.rejects(
+      service.write(key, { text: 'Cannot follow alias' }, first.revision),
+      /Invalid draft/,
+    );
+    assert.equal(JSON.parse(await readFile(saved, 'utf8')).text, 'Keep the durable original');
+  },
+);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
