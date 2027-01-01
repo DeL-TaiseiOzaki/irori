@@ -271,8 +271,7 @@ test('Text that would read as syntax is still escaped', () => {
   assert.equal(String(withDefinitions).trimEnd(), '\\[docs] here');
 });
 
-test('A link stays the link it is when [ is typed right before it', () => {
-  // `!` typed there is written as an embed's: what it is to mean is not decided.
+test('A link stays the link it is with a [ or a ! right before it', () => {
   for (const [before, link, after, note = ''] of [
     ['Look[', '[[Page]]', ' here'],
     ['Look[', '[[Page]]', '] here'],
@@ -281,6 +280,14 @@ test('A link stays the link it is when [ is typed right before it', () => {
     ['[', '[[Page]]', ''],
     // Where the note defines links, every `[` is escaped.
     ['Look[', '[[Page]]', ' here', '[x]: y\n'],
+    // A `!` typed there makes an embed (editor-pieces.test.ts); one that came to stand there
+    // otherwise, as when the space between them is taken out, is a character.
+    ['Look!', '[[Page#Part|its name]]', ' here'],
+    ['!', '[[Page]]', ''],
+    ['Look!!', '[[Page]]', '!'],
+    ['Look\\!', '[[Page]]', ''],
+    ['Look![', '[[Page]]', ''],
+    ['Look！', '[[Page]]', ''],
   ]) {
     const text = (value: string) => (value ? [{ type: 'text', value }] : []);
     const children = [...text(before), { type: 'iroriInline', value: link }, ...text(after)];
@@ -294,9 +301,12 @@ test('A link stays the link it is when [ is typed right before it', () => {
     assert.equal(shown.join(''), before + link + after, written);
     assert.equal(rewrite(written), written);
   }
-  // A space between them, or a `[` elsewhere, needs no escape.
-  const apart = 'Look [ [[Page]] and [draft [[Page]].\n';
-  assert.equal(rewrite(apart), apart);
+  // A space between them, or one elsewhere, needs no escape, and an embed is one.
+  for (const apart of [
+    'Look [ [[Page]] and [draft [[Page]].\n',
+    'Look! [[Page]] ! and ![[Page]], !![[Page]].\n',
+  ])
+    assert.equal(rewrite(apart), apart);
 });
 
 test('A reference reads as what its definition says, and one without a definition as text', () => {

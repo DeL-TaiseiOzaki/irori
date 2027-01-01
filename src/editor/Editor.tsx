@@ -43,7 +43,7 @@ import {
 } from './search-navigation';
 import { $prose } from '@milkdown/kit/utils';
 import { inlinePiece, literalBlock, preserveBlocks, documentEncoding } from './preservation';
-import { pieceTyping } from './piece-editing';
+import { embedTyping, pieceTyping } from './piece-editing';
 import { foldAgain, folding, foldsOf, unfoldAt } from './folding';
 import { callouts } from './callouts';
 import { toggle } from './toggle';
@@ -1125,6 +1125,7 @@ export function Editor({
       .use(tablePress)
       .use(taskTyping)
       .use(pieceTyping)
+      .use(embedTyping)
       .use($prose(ownUndo))
       .use(lineBreak)
       .use(linkTyping)
