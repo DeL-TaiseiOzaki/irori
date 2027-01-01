@@ -76,6 +76,24 @@ test('only a shell found on this computer opens, only in a registered vault, and
   assert(!hostArguments.writeTerminal.safeParse([session.id, 'x'.repeat(65537)]).success);
 });
 
+test('four terminals are open at most, and one that is closed gives its place to another', async (t) => {
+  const { scopeId, shell, terminals } = await fixture(t);
+  const open = () => terminals.open(scopeId, shell, 80, 24);
+  // Asked for at once, as two windows may: each counts those before it.
+  const asked = await Promise.allSettled([open(), open(), open(), open(), open()]);
+  assert.deepEqual(
+    asked.map(({ status }) => status),
+    ['fulfilled', 'fulfilled', 'fulfilled', 'fulfilled', 'rejected'],
+  );
+  await assert.rejects(open(), /ターミナルは同時に4つまで開けます/);
+  const [first] = asked;
+  assert(first.status === 'fulfilled');
+  await terminals.close(first.value.id);
+  const another = await open();
+  assert(terminals.isOpen(another.id));
+  await assert.rejects(open(), /ターミナルは同時に4つまで開けます/);
+});
+
 test("what is typed runs in the vault's folder at the terminal's size, and large output arrives whole", async (t) => {
   const { vault, scopeId, shell, terminals, shown } = await fixture(t);
   const { id } = await terminals.open(scopeId, shell, 80, 24);

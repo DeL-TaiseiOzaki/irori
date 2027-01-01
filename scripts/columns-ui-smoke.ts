@@ -266,10 +266,34 @@ try {
   await column(page, '2').getByRole('button', { name: 'この列を閉じる' }).click();
   await stand(page, 'main', 'page', 'files', 'sessions');
   await page.keyboard.press('ControlOrMeta+Shift+KeyE');
-  await page
+  const web = page
     .getByRole('navigation', { name: 'vault' })
-    .getByRole('button', { name: 'Web ページ', exact: true })
-    .click();
+    .getByRole('button', { name: 'Web ページ', exact: true });
+  // Without room for both they take the page's place, and give it back when they close, or
+  // when the page is asked for. A page the person folded stays away (ADR 102 D5).
+  await resize(1000);
+  await stand(page, 'main', 'page', 'sessions');
+  await web.click();
+  await stand(page, 'main', 'web', 'sessions');
+  await web.click();
+  await stand(page, 'main', 'page', 'sessions');
+  await web.click();
+  await stand(page, 'main', 'web', 'sessions');
+  await press('P');
+  await stand(page, 'main', 'page', 'sessions');
+  await press('P');
+  // The files are folded too: the handles of both leave more than the hairline `stand` allows.
+  const shown = async () => (await seen(page)).map((item) => item.column);
+  await expect.poll(shown).toEqual(['main', 'sessions']);
+  await web.click();
+  await expect.poll(shown).toEqual(['main', 'web', 'sessions']);
+  await web.click();
+  await expect.poll(shown).toEqual(['main', 'sessions']);
+  await press('P');
+  await stand(page, 'main', 'page', 'sessions');
+  await untouched();
+  await resize(1400);
+  await web.click();
   await stand(page, 'main', 'page', 'web', 'sessions');
   await expect(page.getByRole('region', { name: 'Web ページ' })).toBeVisible();
   const inWeb = (script: string) =>

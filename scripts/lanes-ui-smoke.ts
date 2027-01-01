@@ -288,6 +288,43 @@ try {
   const currentParts = again
     .locator('.focused-lane')
     .getByRole('group', { name: 'Research に出すもの' });
+  // A column moved in the lane in focus moves in the lane beside it too (ADR 102 D8): the
+  // files go right of the page, and the buttons of both lanes follow.
+  const beside = again.locator('.other-lane');
+  const besideParts = beside.getByRole('group', { name: 'Paper に出すもの' });
+  // Without its agents a lane has room for its files and its page.
+  for (const parts of [currentParts, besideParts])
+    for (const [name, on] of [
+      ['エージェント', 'false'],
+      ['ページ', 'true'],
+      ['ツリー', 'true'],
+    ]) {
+      const part = parts.getByRole('button', { name, exact: true });
+      if ((await part.getAttribute('aria-pressed')) !== on) await part.click();
+      await expect(part).toHaveAttribute('aria-pressed', on);
+    }
+  const orders = async () => ({
+    focused: await currentParts.getByRole('button').allInnerTexts(),
+    beside: await besideParts.getByRole('button').allInnerTexts(),
+    filesFirst: await beside.evaluate((lane) => {
+      const [files, note] = ['.lane-files', '.lane-page'].map(
+        (part) => lane.querySelector(part)!.getBoundingClientRect().left,
+      );
+      return files < note;
+    }),
+  });
+  const usual = ['ツリー', 'ページ', 'エージェント'];
+  await expect.poll(orders).toEqual({ focused: usual, beside: usual, filesFirst: true });
+  await again.getByRole('button', { name: 'ページの列を動かす', exact: true }).focus();
+  await again.keyboard.press('Enter');
+  await again.getByRole('menuitem', { name: '左へ移動' }).click();
+  // The agents, which are not on show, keep their place behind the page.
+  const moved = ['ページ', 'エージェント', 'ツリー'];
+  await expect.poll(orders).toEqual({ focused: moved, beside: moved, filesFirst: false });
+  const keptOrder = async () =>
+    (await again.evaluate(() => window.irori.deviceSettings())).columnOrder;
+  await expect.poll(async () => (await keptOrder())[0]).toBe('page');
+  await currentParts.getByRole('button', { name: 'エージェント', exact: true }).click();
   await again.keyboard.press('ControlOrMeta+,');
   await again
     .getByRole('navigation', { name: '設定の項目' })
@@ -300,6 +337,9 @@ try {
   await again.keyboard.press('Escape');
   await expect(again.locator('.other-lane')).toHaveCount(0);
   await expect.poll(() => shownParts(currentParts)).toEqual(['true', 'true', 'false']);
+  // The columns are back in their usual order, on the screen and on the device (ADR 102 D4).
+  await expect.poll(() => currentParts.getByRole('button').allInnerTexts()).toEqual(usual);
+  await expect.poll(keptOrder).toEqual([]);
   await expect
     .poll(
       async () =>
@@ -343,7 +383,6 @@ try {
   await requests.release();
   await expect(focused.locator('.conflict')).toContainText('From another program.');
   await focused.locator('.brain-panel').getByRole('button', { name: '横に vault を開く' }).click();
-  const beside = again.locator('.other-lane');
   await expect(beside.locator('.lane-name')).toHaveText('Paper');
   const banner = again.locator('div.error[role="alert"]');
   for (const way of [

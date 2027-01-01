@@ -524,6 +524,22 @@ test('downloads follow HTTPS redirects only, and not endlessly', async () => {
   assert(hops <= 6, `followed ${hops} redirects`);
 });
 
+test('a download that failed can be tried again, and then finishes', async () => {
+  const altered = Buffer.from(publishedBytes);
+  altered[1000] ^= 1;
+  // The connection damages the first download; the second arrives as it was published.
+  const arriving = [altered, publishedBytes];
+  const { fetch } = publication({ body: () => new Response(chunked(arriving.shift()!)) });
+  const { service, staged } = await installation({ fetch });
+  await service.check();
+  assert.equal(await service.install(), false);
+  assert.equal(service.state().install.phase, 'failed');
+  assert.equal(await service.install(), true);
+  assert.deepEqual(service.state().install, { phase: 'ready', version: '0.1.4' });
+  assert.equal(staged.length, 1);
+  assert(staged[0].bytes.equals(publishedBytes));
+});
+
 test('a download can be cancelled, and one that stops receiving is abandoned', async (t) => {
   const stalled = () =>
     new Response(
