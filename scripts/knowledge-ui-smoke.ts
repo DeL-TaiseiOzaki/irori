@@ -118,7 +118,9 @@ try {
   await expect(panel.getByRole('alert')).toHaveCount(0);
   await writeFile(restored, 'written since\n');
   await restore.click();
-  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByRole('alert')).toHaveText(
+    '同じ名前のファイルまたはフォルダが既にあります。',
+  );
   expect(await readFile(restored, 'utf8')).toBe('written since\n');
   await search().fill(second.id);
   await panel.locator('summary').click();
