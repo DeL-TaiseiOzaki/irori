@@ -189,6 +189,31 @@ try {
   await expect(pages.nth(1).locator('.html-frame-quiet')).toHaveText('gone.html');
   await expect(page.locator('.image-errors')).toHaveCount(0);
 
+  // The page's own buttons: over the whole window until Escape, and on the stage by its path
+  // from the note.
+  const width = () =>
+    pages
+      .first()
+      .locator('.html-frame')
+      .evaluate((e) => e.clientWidth);
+  const inNote = await width();
+  await pages.first().hover();
+  await pages.first().getByRole('button', { name: '全画面', exact: true }).click();
+  await expect.poll(width).toBe(await page.evaluate(() => innerWidth));
+  await page.keyboard.press('Escape');
+  await expect.poll(width).toBe(inNote);
+  await pages.first().hover();
+  await pages.first().getByRole('button', { name: 'ステージで開く', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'chart.html' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const onStage = page.locator('#editor-main .html-frame');
+  await expect(onStage.frameLocator('iframe').locator('h3')).toHaveText('Monthly');
+  await expect(pages).toHaveCount(0);
+  await page.getByRole('button', { name: 'pages', exact: true }).click();
+  await expect(pages.first().frameLocator('iframe').locator('h3')).toHaveText('Monthly');
+
   // An edit elsewhere keeps the links as written, and a pasted .html file is kept in
   // `_assets/` and drawn where it was pasted.
   await editor.getByText('End').click();
@@ -212,7 +237,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Images UI smoke passed: embeds shown beside the note and from _assets at a width, a missing one as text, an image shown whole on a click and closed again, alt text kept through an edit, a link made an embed by the ! typed before it, a pasted image saved in a new _assets/ beside its note and shown where it was pasted, and page files drawn in a note, a pasted one kept in _assets/.',
+    'Images UI smoke passed: embeds shown beside the note and from _assets at a width, a missing one as text, an image shown whole on a click and closed again, alt text kept through an edit, a link made an embed by the ! typed before it, a pasted image saved in a new _assets/ beside its note and shown where it was pasted, page files drawn in a note, one of them over the whole window and on the stage, and a pasted one kept in _assets/.',
   );
 } finally {
   await quit(app);
