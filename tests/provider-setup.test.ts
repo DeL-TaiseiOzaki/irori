@@ -1423,16 +1423,20 @@ test(
       return;
     }
     // A home of its own, and no history kept: a shell that is typed in reads `!` as a line of
-    // its history, and writes what it was given there.
+    // its history, and writes what it was given there. The letters are a terminal's: without
+    // them, the bash of macOS drops what is not ASCII from a line it is given.
     const home = await realpath(await mkdtemp(path.join(tmpdir(), 'irori typed ')));
     t.after(() => rm(home, { recursive: true, force: true }));
+    const env = {
+      HOME: home,
+      PATH: process.env.PATH,
+      HISTFILE: '/dev/null',
+      LC_ALL: process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8',
+    };
     const typed = (shell: string, args: string[], line: string) =>
       new Promise<string>((resolve, reject) => {
-        const child = execFile(
-          shell,
-          args,
-          { env: { HOME: home, PATH: process.env.PATH, HISTFILE: '/dev/null' }, timeout: 30_000 },
-          (error, stdout) => (error ? reject(error) : resolve(stdout)),
+        const child = execFile(shell, args, { env, timeout: 30_000 }, (error, stdout) =>
+          error ? reject(error) : resolve(stdout),
         );
         child.stdin!.end(`${line}\n`);
       });
