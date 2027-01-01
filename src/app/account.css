@@ -2,16 +2,16 @@
 .settings-account p {
   margin: 0 0 var(--spacing-1-5);
   font-size: var(--type-body);
-  color: var(--tx-2);
+  color: var(--ink-2);
 }
 .settings-account .account-name {
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
-  color: var(--tx);
+  color: var(--ink);
 }
 .settings-account .account-hint {
-  color: var(--tx-3);
+  color: var(--ink-3);
 }
 .account-actions {
   display: flex;
@@ -27,7 +27,7 @@
   border: 0;
   margin: var(--spacing-2) 0 0;
   font-size: var(--type-label);
-  color: var(--tx-2);
+  color: var(--ink-2);
 }
 .restore-unavailable {
   display: block;
@@ -76,10 +76,10 @@
   margin-top: var(--spacing-2);
 }
 /* Signing gh in from the window, and the device's Git author (ADR 062). The words take
-   the colours of the surface they are on: the settings' graphite, or a dialog's paper. */
+   the colours of the surface they are on: the guide's graphite, or a dialog's paper. */
 .settings-account .account-signed-in {
   margin-bottom: var(--spacing-2-5);
-  color: var(--tx);
+  color: var(--ink);
 }
 .github-sign-in p {
   margin: 0 0 var(--spacing-1-5);
@@ -113,7 +113,7 @@
   margin: 0;
   font-size: var(--type-body);
   font-weight: 600;
-  color: var(--tx);
+  color: var(--ink);
 }
 .settings-account .account-author p {
   margin: 0;
@@ -122,7 +122,7 @@
   display: grid;
   gap: var(--spacing-1);
   font-size: var(--type-label);
-  color: var(--tx-2);
+  color: var(--ink-2);
 }
 .account-author .account-actions {
   margin-top: var(--spacing-0-5);

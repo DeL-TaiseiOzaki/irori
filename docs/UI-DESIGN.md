@@ -197,10 +197,12 @@ What holds for one place, beyond the parts above.
   session board hides with its own button and Ctrl/⌘+Shift+B; it is a window item, not a
   collapsible pane.
 - **Settings** ([ADR 055](decisions/055-settings-sheet.md),
-  [ADR 057](decisions/057-settings-by-part.md)). A modal sheet. The side lists groups,
-  each entry with its current value; the entry chosen shows its part alone. A choice is
-  tiles with the chosen one in the focus colour and a check, on/off is a switch, and a
-  setting kept elsewhere is **開く** with a chevron.
+  [ADR 057](decisions/057-settings-by-part.md)). A modal sheet on the dialog's own
+  surface, in the stage's roles
+  ([ADR 116](decisions/116-one-set-of-interface-rules.md), decision 9). The side lists
+  groups, each entry with its current value; the entry chosen shows its part alone. A
+  choice is tiles with the chosen one in the focus colour and a check, on/off is a switch,
+  and a setting kept elsewhere is **開く** with a chevron.
 - **The agent's column** (ADR 059 decision 9). The instruction box is the column's one
   lifted surface (`--composer`, `--composer-shadow`, `--radius-chat`), with a ring in the
   focus colour while it is written in. What sits on it is round and quiet: chips for

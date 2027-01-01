@@ -189,13 +189,22 @@ body {
     color: var(--ink-3);
   }
   /* The interface is not text to copy, as in other desktop apps: select all or a drag
-     leaves the chrome, the stage's bar and tabs, and every button's caption unmarked.
-     What people copy stays selectable: the paper stage, conversations and queued
+     leaves the chrome, the settings, the stage's bar and tabs, and every button's caption
+     unmarked. What people copy stays selectable: the paper stage, conversations and queued
      instructions, code, paths and messages, and every field. */
-  :where(.chrome, .stage-bar, .stage-tabs, .skip-to-editor, button, [role='tab'], label) {
+  :where(
+    .chrome,
+    .settings-sheet,
+    .stage-bar,
+    .stage-tabs,
+    .skip-to-editor,
+    button,
+    [role='tab'],
+    label
+  ) {
     user-select: none;
   }
-  :where(.chrome)
+  :where(.chrome, .settings-sheet)
     :where(.on-stage, .conversation, .message-queue, pre, code, .mono, [role='alert'], .error) {
     user-select: text;
   }

@@ -22,8 +22,9 @@ an editor's preferences do, and asked for that.
    sheet in the middle of the window (up to 900 × 640 px, always clear of the
    title bar of ADR 054); the window behind it, title bar included, is blurred
    and dimmed. Escape, the sheet's close button and a press on the backdrop
-   close it. Settings are chrome, so the sheet is graphite in hearth and dark
-   and paper in light.
+   close it. The sheet has the surface of every other dialog, paper in hearth and
+   light ([ADR 116](116-one-set-of-interface-rules.md), decision 9; until 2027-01-01
+   it was chrome, graphite in hearth).
 2. **Its parts at the side, all in one column.** The side lists 一般 (language,
    theme), ノート (Markdown font, text size, line spacing, side margins),
    エージェント (vault agent, Schema), ルーティン, アカウント and 更新; choosing

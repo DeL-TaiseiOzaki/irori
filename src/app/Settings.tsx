@@ -1233,7 +1233,7 @@ function SettingsSheet({
     body.current?.scrollTo({ top: 0 });
   }, [current]);
   return (
-    <div className="settings-sheet chrome">
+    <div className="settings-sheet on-stage">
       <aside className="settings-side">
         <div className="settings-side-head">
           <h2>{t('設定', 'Settings')}</h2>

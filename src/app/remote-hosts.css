@@ -8,7 +8,7 @@
   gap: var(--spacing-1-5);
   min-width: 0;
   font-size: var(--type-label);
-  color: var(--tx-2);
+  color: var(--ink-2);
 }
 .remote-state > span {
   min-width: 0;
@@ -25,7 +25,7 @@
   background: currentColor;
 }
 .remote-state.error {
-  color: var(--attn-tx);
+  color: var(--attn-ink);
 }
 .remote-spin {
   flex: none;
@@ -67,7 +67,7 @@
   gap: var(--spacing-2-5);
   padding: var(--spacing-2) var(--spacing-2-5);
   border-radius: var(--radius-element);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
 .remote-vault-name {
   flex: 1;
@@ -82,7 +82,7 @@
 }
 .remote-vault-name small {
   font-size: var(--type-caption);
-  color: var(--tx-3);
+  color: var(--ink-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -150,13 +150,12 @@
   color: var(--ink);
   text-align: left;
 }
-/* In the settings the rows are on graphite, in its raised surface and text. */
+/* In the settings the rows lie on a group's fill. */
 .settings-body .remote-choice-host {
-  background: var(--raised-2);
-  color: var(--tx);
+  background: var(--stage);
 }
 .settings-body .remote-choice-host:hover:not(:disabled) {
-  box-shadow: inset 0 0 0 1px var(--hair-3);
+  box-shadow: inset 0 0 0 1px var(--rule-2);
 }
 .remote-choice-host > span {
   flex: 1;
@@ -221,16 +220,6 @@
   font-size: var(--type-label);
   line-height: 1.6;
   color: var(--ink-2);
-}
-/* In the settings the part is on graphite, in its text roles. */
-.settings-body :is(.remote-note, .remote-config h5) {
-  color: var(--tx-2);
-}
-.settings-body :is(.remote-choice-host small, .remote-config h5 small, .remote-config-action) {
-  color: var(--tx-3);
-}
-.settings-body .remote-config .remote-choice-host:hover:not(:disabled) .remote-config-action {
-  color: var(--tx);
 }
 .modal .remote-host-form {
   margin-top: var(--spacing-2);
