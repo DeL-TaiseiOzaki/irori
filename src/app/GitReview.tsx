@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
 import type { GitDiff } from '../domain/git';
-import { parsePatch, type PatchRow } from '../domain/git-patch';
+import { parsePatch, unchanged, type PatchRow } from '../domain/git-patch';
 import { diffReviewNote, readReviewNotes, type DiffReviewNote } from '../domain/git-review';
 import type { Space } from '../domain/types';
 import { t } from '../domain/i18n';
@@ -15,12 +15,15 @@ export function Patch({
   text,
   path,
   added = false,
+  commit = false,
   onComment,
   commentDisabled = false,
 }: {
   text: string;
   path?: string;
   added?: boolean;
+  /** The text is a commit's: its header is who made it, when and why, not what it changed. */
+  commit?: boolean;
   onComment?: (path: string, row: PatchRow) => void;
   commentDisabled?: boolean;
 }) {
@@ -35,7 +38,9 @@ export function Patch({
       aria-label={t('差分', 'Diff')}
     >
       {header && <pre className="git-commit-header">{header}</pre>}
-      {!files.length && !header && <p className="git-empty">{NONE}</p>}
+      {!files.length && (!header || (commit && unchanged(header))) && (
+        <p className="git-empty">{NONE}</p>
+      )}
       {files.map((file, index) => (
         <section className="diff-card" key={index}>
           <header>

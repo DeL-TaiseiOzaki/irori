@@ -266,7 +266,8 @@ function RepositoryPanel({
   const [history, setHistory] = useState<GitCommit[]>([]),
     [more, setMore] = useState(false),
     [commit, setCommit] = useState<GitCommit>(),
-    [commitPatch, setCommitPatch] = useState('');
+    // Not there until the answer is, and `null` when the read failed.
+    [commitPatch, setCommitPatch] = useState<string | null>();
   const [revision, setRevision] = useState(0);
   const [loadingReview, setLoadingReview] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -507,12 +508,15 @@ function RepositoryPanel({
   async function showCommit(value: GitCommit) {
     const generation = ++commitReads.current;
     setCommit(value);
-    setCommitPatch('');
+    setCommitPatch(undefined);
     try {
       const patch = await host.gitCommitDiff(target, value.oid);
       if (generation === commitReads.current && alive.current) setCommitPatch(patch);
     } catch (e) {
-      if (generation === commitReads.current && alive.current) setError(errorText(e));
+      if (generation === commitReads.current && alive.current) {
+        setCommitPatch(null);
+        setError(errorText(e));
+      }
     }
   }
   if (!status)
@@ -1245,10 +1249,10 @@ function RepositoryPanel({
             <div className="git-detail-body">
               {tab === 'history' ? (
                 commit ? (
-                  commitPatch ? (
-                    <Patch text={commitPatch} />
-                  ) : (
+                  commitPatch === undefined ? (
                     <p className="git-empty">{t('差分を読み込み中…', 'Loading the diff…')}</p>
+                  ) : (
+                    commitPatch !== null && <Patch text={commitPatch} commit />
                   )
                 ) : (
                   <div className="git-empty">
@@ -1410,7 +1414,9 @@ function RepositoryPanel({
                   onDraft={onDraftReview}
                 />
               ) : (
-                <p className="git-empty">{t('差分を読み込み中…', 'Loading the diff…')}</p>
+                loadingReview && (
+                  <p className="git-empty">{t('差分を読み込み中…', 'Loading the diff…')}</p>
+                )
               )}
             </div>
           </section>,

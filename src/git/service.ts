@@ -1164,6 +1164,8 @@ export class GitService {
       '--format=fuller',
       '--no-show-signature',
       '--first-parent',
+      // A commit with nothing in these paths still says who made it, when and why.
+      '--sparse',
       ...diffOptions,
       oid,
       '--',
