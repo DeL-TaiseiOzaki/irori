@@ -60,7 +60,11 @@ What irori does now (0.3.102):
 4. **The agent says where the result will go.** In the reply in which the task
    begins, the agent states the destination, such as "I plan to put this in
    Contents at …". irori keeps the stated destinations with the task and shows
-   them beside the Sandbox's files (ADR 113 decision 10).
+   them beside the Sandbox's files (ADR 113 decision 10). The agent declares a
+   destination with a form of the `irori` command, and irori records it with
+   the task and in the log, so that at closing it can show which results were
+   taken out (the owner, 2027-01-01, asked against reading the reply's words).
+   The command's form is not designed and nothing of this is built.
 5. **Where the Sandbox lives is settled when the session starts.** A session
    with one vault works in that vault. A session with several chooses before the
    first send, as **作業の中心** does today, and the first send fixes it. The
@@ -116,8 +120,6 @@ The owner has not confirmed these. Numbers are those of the prototype's notes
 
 ## Not decided
 
-- How the agent's stated destination reaches irori as data: a form of the
-  `irori` command, or reading the reply.
 - How the closing skill reaches every CLI's agent: as one of the standard
   skills, or through the shared Schema.
 - Whether one device-wide log needs a size limit or an archive of its own.
@@ -259,7 +261,8 @@ What follows was settled by whoever built it, where the decisions left it open.
   reads it as it is, and irori reads back what it wrote: the request is quoted
   line by line, a name has its Markdown marks escaped, and a path or an id is a
   code span, so nothing an entry holds is taken for a part of the form. The
-  words of the form are English whatever language irori shows. An entry ends
+  words of the form are English whatever language irori shows, which the
+  owner confirmed on 2027-01-01. An entry ends
   with a rule, so one cut short as it was written, wherever the cut fell, is
   not taken for a whole one. An entry a person changed, or one cut short, is
   passed over when irori reads the log, and what stands before the first entry
