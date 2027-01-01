@@ -1,6 +1,6 @@
 import { _electron as electron, type Locator } from '@playwright/test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -133,6 +133,17 @@ try {
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const missing = page.locator('.agent-panel').getByText(/^CLI が見つかりません/);
   await expect(missing).toBeVisible();
+  // So does a second window's, which is left as it is while the first one installs.
+  const [beside] = await Promise.all([
+    app.waitForEvent('window'),
+    app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById('new-window')!.click()),
+  ]);
+  beside.on('pageerror', (error) => errors.push(String(error)));
+  await beside.locator('.workspace-card').filter({ hasText: '画面のKB' }).click();
+  await beside.getByRole('button', { name: 'エージェント', exact: true }).click();
+  const missingBeside = beside.locator('.agent-panel').getByText(/^CLI が見つかりません/);
+  await expect(missingBeside).toBeVisible();
+  await page.bringToFront();
 
   await page.getByRole('button', { name: /^設定（/ }).click();
   const sheet = page.getByRole('dialog', { name: '設定', exact: true });
@@ -193,6 +204,9 @@ try {
   await expect(failure).toHaveCount(0);
   await expect(row('Codex')).toContainText('0.1.0');
   await expect(row('Codex')).not.toContainText('codex-cli');
+  // The second window, whose column is on Codex, offers it too, with nothing done there.
+  await expect(missingBeside).toHaveCount(0);
+  await beside.close();
 
   // Codex says that nobody is signed in: its row says so and offers its own sign-in, whose
   // hint is the command. A CLI that says nothing of an account is offered none.
@@ -417,6 +431,19 @@ try {
   await hold();
   await button('Claude Code', '更新').click();
   await expect(button('Claude Code', '更新中…')).toBeDisabled();
+  // Its files come and go meanwhile. Read again while the program is away, and another CLI
+  // there, which shows that it was read, the row stays as it was.
+  const installed = (name: string) => path.join(home, '.local', 'bin', name);
+  await rename(installed('claude'), path.join(home, 'claude-away'));
+  await writeFile(installed('agy'), cli('3.0.0', 'exit 1'), { mode: 0o700 });
+  await nav.getByRole('button', { name: '言語とテーマ' }).click();
+  await nav.getByRole('button', { name: '共通' }).click();
+  await expect(row('Antigravity CLI')).toContainText('3.0.0');
+  await expect(row('Claude Code')).toContainText('1.0.0');
+  await expect(row('Claude Code').getByRole('status')).toHaveText('使えます');
+  await expect(button('Claude Code', '更新中…')).toBeDisabled();
+  await rm(installed('agy'));
+  await rename(path.join(home, 'claude-away'), installed('claude'));
   await letGo();
   await expect(row('Claude Code').getByRole('status')).toHaveText('更新しました');
   await expect(row('Claude Code')).toContainText('2.0.0');
@@ -461,6 +488,18 @@ try {
   await expect(row('Antigravity CLI').getByRole('status')).toHaveText('起動できません');
   await expect(button('Antigravity CLI', '更新')).toHaveAttribute('title', 'agy update');
   await expect(button('Antigravity CLI', 'インストール')).toHaveCount(0);
+  // One a package manager keeps works as any, and has no button: irori could not update it.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  const managed = path.join(home, 'WinGet', 'agy');
+  await mkdir(path.dirname(managed));
+  await writeFile(managed, cli('3.2.0', 'exit 1'), { mode: 0o700 });
+  await rm(installed('agy'));
+  await symlink(managed, installed('agy'));
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await expect(row('Antigravity CLI')).toContainText('3.2.0');
+  await expect(row('Antigravity CLI').getByRole('status')).toHaveText('使えます');
+  await expect(row('Antigravity CLI').getByRole('button')).toHaveCount(0);
 
   // An update that fails after the settings were closed is said by the window, and the
   // row says it, with the program's own words, when the settings are opened.
@@ -483,7 +522,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Providers UI passed: three CLIs not found, installed by stand-in installers, a failed installer shown after another part was on show and tried again, a CLI nobody is signed in to, an update of it that changes nothing, a double click that signs in, a sign-out, a sign-in given up and one that fails, a further account added under a name, a sign-in to it given up and one that ends apart from the CLI’s own, a name already there refused, another account named again, an account chosen in the menu of a conversation, taken by the vault’s next conversation and kept by it while the first took another, and removed after a question turned back from once, an update that changes the version, closing the window during an installer asking first, the column offering the CLI at once, a sign-in made elsewhere shown on opening, a CLI that does not start offered its update, a failure after the settings closed said by the window and then by its row. Nothing real installed or signed in to; no model inference.',
+    'Providers UI passed: three CLIs not found, installed by stand-in installers, one of them offered at once in a second window, a failed installer shown after another part was on show and tried again, a CLI nobody is signed in to, an update of it that changes nothing, a double click that signs in, a sign-out, a sign-in given up and one that fails, a further account added under a name, a sign-in to it given up and one that ends apart from the CLI’s own, a name already there refused, another account named again, an account chosen in the menu of a conversation, taken by the vault’s next conversation and kept by it while the first took another, and removed after a question turned back from once, an update that changes the version and shows nothing else of itself meanwhile, closing the window during an installer asking first, the column offering the CLI at once, a sign-in made elsewhere shown on opening, a CLI that does not start offered its update, one a package manager keeps offered none, a failure after the settings closed said by the window and then by its row. Nothing real installed or signed in to; no model inference.',
   );
 } finally {
   // A stand-in still held would have irori ask before it closes.
