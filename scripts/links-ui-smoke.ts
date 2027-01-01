@@ -153,7 +153,7 @@ try {
   await page.getByRole('button', { name: 'topic', exact: true }).click();
   await expect(editor).toContainText('出発点');
   await backlinksButton.click();
-  await expect(backlinks).toContainText('このノートへのリンクはありません。');
+  await expect(backlinks).toContainText('None');
   await backlinks.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(backlinks).toBeHidden();
 

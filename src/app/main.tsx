@@ -5102,9 +5102,9 @@ function App() {
         />
       </Suspense>
     ) : (
-      <p className="hint lane-hint">
-        {t('このレーンで開いているページはありません。', 'No page is open in this lane.')}
-      </p>
+      <div className="lane-hint" role="img" aria-label={t('ページ未選択', 'No page open')}>
+        <Icon name="file" size={24} />
+      </div>
     );
   }
   function laneAgentName(space: Space) {

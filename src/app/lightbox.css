@@ -5,7 +5,7 @@
   max-width: none;
   max-height: none;
   margin: 0;
-  padding: 32px 16px 12px;
+  padding: var(--spacing-8) var(--spacing-4) var(--spacing-3);
   border: 0;
   background: transparent;
   color: #fff;
@@ -15,7 +15,7 @@
 .lightbox[open] {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .lightbox:focus {
   outline: none;
@@ -30,7 +30,7 @@
   align-items: center;
   justify-content: center;
   /* Room for the arrows, which stand at the window's edges. */
-  padding: 0 44px;
+  padding: 0 var(--spacing-11);
 }
 .lightbox img {
   min-width: 0;
@@ -43,9 +43,9 @@
   align-self: center;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   max-width: 100%;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .lightbox footer > span {
   overflow: hidden;

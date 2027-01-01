@@ -38,7 +38,7 @@
 .remote-device-name {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 .remote-live {
   flex: none;
@@ -52,13 +52,13 @@
 }
 .remote-link > summary {
   width: fit-content;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-2);
   cursor: pointer;
 }
 .remote-link-url {
   margin: var(--spacing-1) 0 0;
-  font-size: 11.5px;
+  font-size: var(--type-label);
   color: var(--tx-2);
   overflow-wrap: anywhere;
   user-select: text;

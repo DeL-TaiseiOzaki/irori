@@ -3,7 +3,7 @@
 .schema-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 .schema-group {
   display: flex;
@@ -14,8 +14,8 @@
   display: flex;
   align-items: center;
   height: 26px;
-  padding-left: 10px;
-  font-size: 11px;
+  padding-left: var(--spacing-2-5);
+  font-size: var(--type-caption);
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--tx-3);
@@ -24,17 +24,17 @@
   flex: 1;
 }
 .chrome .schema-group .tree-row {
-  padding-left: 10px;
+  padding-left: var(--spacing-2-5);
 }
 
 .schema-form {
   width: 100%;
   max-width: 820px;
   margin: 0 auto;
-  padding: 22px 24px 48px;
+  padding: var(--spacing-5) var(--spacing-6) var(--spacing-12);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--spacing-4);
 }
 .schema-form > .hint {
   margin: 0;
@@ -46,8 +46,8 @@
 .schema-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 18px 20px;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4) var(--spacing-5);
   border-radius: var(--radius-container);
   background: var(--card);
   box-shadow: var(--card-shadow);
@@ -62,18 +62,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--spacing-3);
 }
 .schema-card-heading h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--type-strong);
   font-weight: 700;
 }
 .schema-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
+  gap: var(--spacing-1-5);
+  font-size: var(--type-label);
   color: var(--ink-3);
 }
 .schema-field > span {
@@ -82,22 +82,22 @@
 .schema-field input,
 .schema-field select {
   height: 34px;
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 .schema-text {
   width: 100%;
   min-height: 120px;
   resize: vertical;
-  padding: 10px 12px;
+  padding: var(--spacing-2-5) var(--spacing-3);
   border-radius: var(--radius-element);
-  font: 12.5px/1.65 var(--font-mono);
+  font: var(--type-body)/1.65 var(--font-mono);
   tab-size: 2;
 }
 .schema-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .schema-actions .danger {
   margin-right: auto;
@@ -109,21 +109,21 @@
   list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 .schema-attachment {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-top: 12px;
+  gap: var(--spacing-3);
+  padding-top: var(--spacing-3);
   border-top: 1px solid var(--rule);
 }
 .schema-import {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 12px;
+  gap: var(--spacing-2-5);
+  font-size: var(--type-label);
   color: var(--ink-3);
   cursor: pointer;
 }

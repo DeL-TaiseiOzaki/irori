@@ -28,7 +28,7 @@ import { Dialog } from './Dialog';
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 import { Icon } from './Icon';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 import { chooseRoutineRuntimes, currentRoutineRuntimes } from './device-settings';
 import { openRequest, useBrainAi } from './useBrainAi';
 import { useAction } from './useAction';
@@ -710,7 +710,7 @@ export function RoutinesView({
         </p>
       )}
       {list.loading && <p className="routines-note">{t('読み込み中…', 'Loading…')}</p>}
-      {list.data && !routines.length && <p className="routines-empty">—</p>}
+      {list.data && !routines.length && <p className="routines-empty">{NONE}</p>}
       {groups.map((group) => (
         <section
           key={group.id}

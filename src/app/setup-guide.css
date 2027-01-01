@@ -1,22 +1,22 @@
 /* The first-run guide (ADR 080): the start screen's column, one question at a
    time, each answered by a large choice. */
 .setup-main {
-  gap: 24px;
+  gap: var(--spacing-6);
 }
 .setup-steps {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 18px;
+  gap: var(--spacing-1-5) var(--spacing-4);
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-3);
 }
 .setup-steps li {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--spacing-2);
 }
 .setup-steps li[aria-current='step'] {
   color: var(--tx);
@@ -28,10 +28,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   box-shadow: inset 0 0 0 1px var(--hair-3);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--type-caption);
 }
 .setup-steps li[aria-current='step'] .setup-step-mark {
   background: var(--solid);
@@ -46,21 +46,21 @@
 .setup-step {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--spacing-4);
 }
 .start-main .setup-step h2 {
   margin-bottom: 0;
 }
 .setup-lead {
-  font-size: 13px;
+  font-size: var(--type-body);
   line-height: 1.7;
   color: var(--tx-2);
 }
 .setup-quiet {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: var(--spacing-1-5);
+  font-size: var(--type-body);
   color: var(--tx-3);
 }
 
@@ -68,22 +68,22 @@
 .setup-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .start .setup-choice {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--spacing-3);
   min-height: 72px;
-  padding: 14px 16px;
+  padding: var(--spacing-3) var(--spacing-4);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: inset 0 0 0 1px var(--hair-2);
   color: var(--tx);
   text-align: left;
   transition:
-    background-color 120ms ease,
-    box-shadow 120ms ease;
+    background-color var(--quick) var(--ease),
+    box-shadow var(--quick) var(--ease);
 }
 .start .setup-choice:hover:not(:disabled, [aria-pressed='true']) {
   background: var(--raised);
@@ -108,15 +108,15 @@
 .setup-choice-text {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--spacing-1);
   min-width: 0;
 }
 .setup-choice-text strong {
-  font-size: 14px;
-  font-weight: 650;
+  font-size: var(--type-strong);
+  font-weight: 600;
 }
 .setup-choice-text small {
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.6;
   color: var(--tx-3);
   overflow-wrap: anywhere;
@@ -130,8 +130,8 @@
 }
 .setup-check {
   display: flex;
-  gap: 12px;
-  padding: 14px 4px;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-1);
   border-bottom: 1px solid var(--hair);
 }
 .setup-lamp {
@@ -142,7 +142,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   box-shadow: inset 0 0 0 1.5px var(--hair-3);
   color: var(--tx-3);
 }
@@ -159,17 +159,17 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .setup-check-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 12px;
-  font-size: 13.5px;
+  gap: var(--spacing-1) var(--spacing-3);
+  font-size: var(--type-strong);
 }
 .setup-check-head span {
-  font-size: 12.5px;
+  font-size: var(--type-body);
   color: var(--tx-3);
   overflow-wrap: anywhere;
 }
@@ -177,7 +177,7 @@
   color: var(--attn-tx);
 }
 .setup-check .github-sign-in p {
-  font-size: 12.5px;
+  font-size: var(--type-body);
   line-height: 1.7;
   color: var(--tx-2);
 }
@@ -185,7 +185,7 @@
 .setup-author {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 /* Sizes only: a field's look and its focus are every field's (style.css). */
 .setup-author input,
@@ -193,8 +193,8 @@
 .setup-field select,
 .setup-repositories input {
   height: 32px;
-  padding: 0 10px;
-  font-size: 13px;
+  padding: 0 var(--spacing-2-5);
+  font-size: var(--type-body);
 }
 .setup-author input {
   flex: 1 1 180px;
@@ -205,19 +205,19 @@
 .setup-choices.sources {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .start .setup-source {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   height: 36px;
-  padding: 0 14px;
+  padding: 0 var(--spacing-3);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: inset 0 0 0 1px var(--hair-2);
   color: var(--tx);
-  font-size: 13px;
+  font-size: var(--type-body);
   font-weight: 500;
 }
 .start .setup-source:hover:not(:disabled, [aria-checked='true']) {
@@ -229,36 +229,36 @@
 .setup-form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--spacing-3);
 }
 .setup-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: var(--spacing-1-5);
+  font-size: var(--type-body);
   color: var(--tx-2);
 }
 .setup-field input,
 .setup-field select {
   max-width: 420px;
   height: 36px;
-  font-size: 14px;
+  font-size: var(--type-strong);
 }
 .setup-location {
   display: flex;
   align-items: center;
-  gap: 8px 10px;
-  font-size: 12.5px;
+  gap: var(--spacing-2) var(--spacing-2-5);
+  font-size: var(--type-body);
   color: var(--tx-2);
 }
 /* A long path gives way at its start: the folder's own name stays in sight. */
 .setup-location code {
   min-width: 0;
-  padding: 5px 8px;
+  padding: var(--spacing-1) var(--spacing-2);
   border-radius: var(--radius-element);
   background: var(--raised);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx);
   direction: rtl;
   text-align: left;
@@ -277,24 +277,24 @@
 .setup-publish {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .setup-publish .github-publish {
   border: 0;
   margin: 0;
-  padding: 0 0 0 16px;
+  padding: 0 0 0 var(--spacing-4);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--spacing-2);
   box-shadow: inset 2px 0 0 var(--hair-2);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   color: var(--tx-2);
 }
 .setup-publish .github-publish > label {
   display: grid;
   grid-template-columns: 9em minmax(0, 260px);
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .setup-publish .github-publish :is(input, select) {
   margin: 0;
@@ -304,16 +304,16 @@
 }
 .setup-more summary {
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: var(--type-body);
   color: var(--tx-2);
 }
 .setup-more[open] summary {
-  margin-bottom: 10px;
+  margin-bottom: var(--spacing-2-5);
 }
 .setup-repositories {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .setup-repository-list {
   max-height: 240px;
@@ -323,19 +323,23 @@
   border-radius: var(--radius-element);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
+/* A list with nothing in it says so where a row's text would stand, inside the frame. */
+.setup-repository-list > .start-note {
+  padding: var(--spacing-2) var(--spacing-3);
+}
 .start .setup-repository-list button {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  column-gap: 8px;
-  padding: 8px 12px;
+  column-gap: var(--spacing-2);
+  padding: var(--spacing-2) var(--spacing-3);
   border-radius: 0;
   border-bottom: 1px solid var(--hair);
   background: none;
   box-shadow: none;
   color: var(--tx);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 .start .setup-repository-list button:hover:not(:disabled, [aria-checked='true']) {
   background: var(--raised);
@@ -346,7 +350,7 @@
 }
 .setup-repository-list button small {
   grid-column: 2 / 4;
-  font-size: 11.5px;
+  font-size: var(--type-label);
   color: var(--tx-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -355,7 +359,7 @@
 .setup-repository-name {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-weight: 550;
+  font-weight: 500;
 }
 .setup-next {
   display: flex;

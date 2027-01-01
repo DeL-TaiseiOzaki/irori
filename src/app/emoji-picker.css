@@ -2,20 +2,20 @@
 .emoji-picker {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--spacing-2);
   width: 322px;
   max-width: 100%;
 }
 .emoji-picker-top {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
 }
 .emoji-picker-top input {
   flex: 1;
   min-width: 0;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--spacing-2);
   border: 1px solid var(--rule-2);
   border-radius: var(--radius-element);
   background: var(--card);
@@ -31,10 +31,10 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 4px 2px;
+  padding: var(--spacing-1) var(--spacing-0-5);
   background: var(--card);
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 .emoji-section {
   content-visibility: auto;
@@ -55,7 +55,7 @@
   background: transparent;
   box-shadow: none;
   font-family: var(--font-emoji);
-  font-size: 21px;
+  font-size: var(--type-heading);
   line-height: 1;
   cursor: pointer;
 }
@@ -64,6 +64,6 @@
   background: var(--stage-3);
 }
 .emoji-none {
-  margin: 12px 2px;
+  margin: var(--spacing-3) var(--spacing-0-5);
   color: var(--ink-3);
 }

@@ -13,7 +13,7 @@ import { CreateMenu, type Explorer } from './EntryActions';
 import { BrainTile } from './BrainTile';
 import { PageMark } from './PageMark';
 import { Icon, type IconName } from './Icon';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 import { SkillReach } from './SkillReach';
 import { RemoteVaultPlace } from './RemoteHosts';
 import { VaultRepositories } from './VaultRepositories';
@@ -357,7 +357,7 @@ export function BrainHome({
               {knowledge.shown.map((entry) => (
                 <EntryRow key={entry.path} entry={entry} onOpen={onOpen} />
               ))}
-              {!knowledge.shown.length && <small className="home-more">—</small>}
+              {!knowledge.shown.length && <small className="home-more">{NONE}</small>}
               {knowledge.more > 0 && (
                 <small className="home-more">
                   {t(`ほか ${knowledge.more} 件`, `${knowledge.more} more`)}
@@ -404,7 +404,7 @@ export function BrainHome({
                 </span>
               </button>
             ))}
-            {!runs.length && <small className="home-more">—</small>}
+            {!runs.length && <small className="home-more">{NONE}</small>}
           </Card>
           {!schemaLayer && rootFiles.shown.length > 0 && (
             <Card icon="folder" title={t('vault のルート', 'Vault root')}>
@@ -456,7 +456,7 @@ export function BrainHome({
                     </span>
                   ))
                 ) : (
-                  <small className="home-more">—</small>
+                  <small className="home-more">{NONE}</small>
                 )}
               </div>
             </Card>
@@ -507,7 +507,7 @@ export function BrainHome({
                   </div>
                 </div>
               ))}
-              {!connections.length && <small className="home-more">—</small>}
+              {!connections.length && <small className="home-more">{NONE}</small>}
             </Card>
           )}
         </aside>

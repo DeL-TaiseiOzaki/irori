@@ -55,8 +55,8 @@
 .document-editor .milkdown .ProseMirror blockquote.callout,
 .document-editor .literal-preview .callout {
   position: relative;
-  margin: 8px 0;
-  padding: 10px 14px 10px 48px;
+  margin: var(--spacing-2) 0;
+  padding: var(--spacing-2-5) var(--spacing-3) var(--spacing-2-5) var(--spacing-12);
   border: 0;
   border-radius: var(--radius-element);
   background: var(--callout-ground);
@@ -67,7 +67,7 @@
 .document-editor .milkdown .ProseMirror .callout p,
 .document-editor .literal-preview .callout p {
   margin: 0;
-  padding: 2px 0;
+  padding: var(--spacing-0-5) 0;
 }
 /* The icon stands on the first line, centred in its height. */
 .document-editor .callout-tools,
@@ -86,7 +86,7 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  margin: 0 0 0 -2px;
+  margin: 0 0 0 calc(var(--spacing-0-5) * -1);
   padding: 0;
   border: 0;
   border-radius: var(--radius-inner);
@@ -107,7 +107,7 @@
 }
 /* A foldable callout's chevron stands at the end of its first line. */
 .document-editor .callout[data-fold] {
-  padding-right: 44px;
+  padding-right: var(--spacing-11);
 }
 .document-editor .callout-tools .fold-toggle {
   position: absolute;
@@ -151,9 +151,9 @@
 /* A toggle: its chevron in the margin of its title, what it holds below, in line. */
 .document-editor .toggle {
   position: relative;
-  margin: 4px 0;
+  margin: var(--spacing-1) 0;
   /* As far in as a list's words. */
-  padding-left: 34px;
+  padding-left: var(--spacing-8);
 }
 .document-editor .toggle-tools {
   position: absolute;
@@ -163,7 +163,7 @@
   user-select: none;
 }
 .document-editor .toggle-summary {
-  padding: 4px 0;
+  padding: var(--spacing-1) 0;
   line-height: var(--markdown-line);
 }
 /* In place of the editor's placeholder, which would ask for body text. */
@@ -186,14 +186,14 @@
 }
 .document-editor .math-block {
   position: relative;
-  margin: 8px 0;
+  margin: var(--spacing-2) 0;
 }
 /* An empty one says so itself. */
 .document-editor .milkdown .ProseMirror .math-block.crepe-placeholder::before {
   content: none;
 }
 .document-editor .math-preview {
-  padding: 8px;
+  padding: var(--spacing-2);
   overflow-x: auto;
   overflow-y: hidden;
   border-radius: var(--radius-element);
@@ -223,12 +223,12 @@
 .document-editor .milkdown .ProseMirror .math-block.editing > .math-source,
 .document-editor .milkdown .ProseMirror .math-source:has(.find-hit) {
   height: auto;
-  margin-top: 4px;
-  padding: 8px 12px;
+  margin-top: var(--spacing-1);
+  padding: var(--spacing-2) var(--spacing-3);
   border: 1px solid var(--rule);
   border-radius: var(--radius-element);
   background: var(--card);
-  font: 13px/1.6 var(--font-mono);
+  font: var(--type-body)/1.6 var(--font-mono);
   white-space: pre-wrap;
   opacity: 1;
 }
@@ -257,12 +257,12 @@
   display: block;
   box-sizing: border-box;
   width: 100%;
-  padding: 6px 8px;
+  padding: var(--spacing-1-5) var(--spacing-2);
   border: 1px solid var(--rule);
   border-radius: var(--radius-element);
   background: transparent;
   color: inherit;
-  font: 13px/1.6 var(--font-mono);
+  font: var(--type-body)/1.6 var(--font-mono);
   resize: vertical;
 }
 .math-box textarea:focus-visible {
@@ -282,14 +282,14 @@
 /* In a box over the page whose place in the note is gone. */
 .place-gone {
   margin: 0;
-  padding: 6px 8px 2px;
+  padding: var(--spacing-1-5) var(--spacing-2) var(--spacing-0-5);
   color: var(--warn-ink);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 
 /* `==marked==` words, on the yellow of a highlighter in either theme. */
 .document-editor .milkdown mark {
-  border-radius: 2px;
+  border-radius: var(--radius-mark);
   background: var(--marker);
   color: inherit;
 }
@@ -321,11 +321,11 @@
 }
 .block-menu-key {
   color: var(--ink-3);
-  font: 11.5px var(--font-mono);
+  font: var(--type-label) var(--font-mono);
 }
 .slash-heading {
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 
 .document-editor .callout-space {

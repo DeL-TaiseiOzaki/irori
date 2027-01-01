@@ -16,7 +16,7 @@
 .reference-picker-body > header h2 {
   flex: 1;
   margin: 0;
-  font-size: 17px;
+  font-size: var(--type-title);
 }
 .reference-query {
   margin: var(--spacing-4) 0;
@@ -69,7 +69,7 @@
   margin-left: auto;
   flex: none;
   color: var(--ink-2);
-  font-size: 10px;
+  font-size: var(--type-caption);
 }
 .reference-candidate:hover,
 .reference-candidate[aria-pressed='true'] {
@@ -83,11 +83,11 @@
 }
 .reference-preview h3 {
   margin: 0 0 var(--spacing-3);
-  font-size: 15px;
+  font-size: var(--type-strong);
 }
 .reference-preview p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--type-body);
   line-height: 1.7;
 }
 .reference-preview .reference-excerpt {
@@ -96,11 +96,11 @@
 .reference-preview small,
 .reference-notice {
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .reference-error {
   color: var(--danger-tx);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .reference-picker-body > footer {
   justify-content: flex-end;
@@ -109,7 +109,7 @@
 .reference-picker-body > footer > span {
   margin-right: auto;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 @media (max-width: 640px) {
   .reference-picker-content {

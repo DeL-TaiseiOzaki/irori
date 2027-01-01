@@ -183,7 +183,7 @@ try {
   await expect.poll(() => draftOf('other.md')).toBeUndefined();
   await open('review');
   await showReview();
-  await expect(review).toContainText('変更はありません。');
+  await expect(review).toContainText('None');
   // A line far down among long ones is in view at the first press, and stays there while
   // the lines above it, not drawn until then, take their height.
   await open('wrapped');

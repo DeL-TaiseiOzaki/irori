@@ -37,10 +37,11 @@ import { Icon, type IconName } from './Icon';
 import { fileIcon, PageMark } from './PageMark';
 import { middleButton, tabUse } from './tab-use';
 import type { TabUse } from '../domain/stage-columns';
-import { IconButton, Segmented } from './controls';
+import { IconButton, NONE, Segmented } from './controls';
 import { VaultRepositories } from './VaultRepositories';
 import { usePanelLayout } from './usePanelLayout';
 import { useResource } from './useResource';
+import { useRowKeys } from './useRowKeys';
 import { useLanguage } from './useLanguage';
 import { RemoteVaultPlace, RemoteVaultState } from './RemoteHosts';
 import './brain-panel.css';
@@ -192,11 +193,13 @@ let dragged: { scopeId: string; entry: Entry } | undefined;
 /**
  * The folder a drag is over, and the closed folder about to open under it, shared by
  * every level of one tree: moving on to a row of another level cancels that opening.
+ * `settle` gives the whole tree its one Tab stop again after a level is drawn.
  */
 const DropTarget = createContext<{
   over?: string;
   setOver(path?: string): void;
   opening: RefObject<{ path: string; timer: number } | undefined>;
+  settle(): void;
 } | null>(null);
 
 export function Tree({
@@ -254,10 +257,11 @@ export function Tree({
   const shared = useContext(DropTarget);
   const [over, setOver] = useState<string>();
   const opening = useRef<{ path: string; timer: number }>(undefined);
-  const drop = shared ?? { over, setOver, opening };
+  const tree = useRef<HTMLDivElement>(null);
+  const keys = useRowKeys(tree, shared?.settle);
+  const drop = shared ?? { over, setOver, opening, settle: keys.settle };
   // The row or background the context menu was opened on; undefined keeps it shut.
   const [menu, setMenu] = useState<{ entry?: Entry }>();
-  const tree = useRef<HTMLDivElement>(null);
   const data =
     roots ??
     (listing.data || listing.error
@@ -488,6 +492,7 @@ export function Tree({
               } as CSSProperties)
             : undefined
         }
+        {...(!shared && keys.handlers)}
         onDragOver={(event) => {
           if (writable) dragOver(event, directory);
         }}
@@ -514,7 +519,7 @@ export function Tree({
         )}
         {data && !data.error && !entries.length && !quiet && (
           <small className="tree-empty" style={indent}>
-            —
+            {NONE}
           </small>
         )}
         {entries.map((entry) => {
@@ -781,7 +786,7 @@ function sectionsOf(space: Space, schema: boolean) {
 }
 /** What a panel says where a vault shows no layer: it left out those shown here. */
 function NoLayers() {
-  return <small className="tree-empty">—</small>;
+  return <small className="tree-empty">{NONE}</small>;
 }
 // A folded section keeps its heading line.
 const headingHeight = 30;

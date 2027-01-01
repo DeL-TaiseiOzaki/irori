@@ -20,7 +20,7 @@ import type {
   GitTarget,
 } from '../domain/git';
 import { Icon } from './Icon';
-import { Button, IconButton, Segmented } from './controls';
+import { Button, IconButton, Segmented, NONE } from './controls';
 import { useDraft } from './useDraft';
 import { displayLocale, t } from '../domain/i18n';
 import { ErrorMessage, errorText } from './ErrorMessage';
@@ -994,7 +994,7 @@ function RepositoryPanel({
                     {group.staged ? t('すべて解除', 'Unstage all') : t('すべて追加', 'Stage all')}
                   </button>
                 </h3>
-                {!group.entries.length && <p className="muted">—</p>}
+                {!group.entries.length && <p className="muted">{NONE}</p>}
                 {group.entries.map((entry) => {
                   const folder = entry.path.includes('/')
                     ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1)
@@ -1132,11 +1132,7 @@ function RepositoryPanel({
           </>
         ) : (
           <>
-            {!history.length && (
-              <p className="git-empty">
-                {t('commit はまだありません。', 'There are no commits yet.')}
-              </p>
-            )}
+            {!history.length && <p className="git-empty">{NONE}</p>}
             {history.map((item) => (
               <button
                 key={item.oid}

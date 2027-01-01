@@ -10,11 +10,11 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 20px;
+  gap: var(--spacing-2-5);
+  padding: var(--spacing-2) var(--spacing-5);
   background: var(--stage);
   border-bottom: 1px solid var(--rule);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   color: var(--ink-2);
 }
 .viewer-kind {
@@ -31,15 +31,15 @@
 .viewer-zoom {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 .viewer-zoom .zoom-level {
   min-width: 52px;
-  padding: 3px 6px;
+  padding: var(--spacing-1) var(--spacing-1-5);
   font-variant-numeric: tabular-nums;
 }
 .viewer-external {
-  padding: 4px 10px;
+  padding: var(--spacing-1) var(--spacing-2-5);
 }
 /* Over a picture, at the foot of the view: there with the pointer, the keyboard or a touch
    screen, and while the picture cannot be shown. */
@@ -48,10 +48,10 @@
   top: auto;
   bottom: 12px;
   align-self: center;
-  padding: 2px 6px 2px 12px;
+  padding: var(--spacing-0-5) var(--spacing-1-5) var(--spacing-0-5) var(--spacing-3);
   border: 1px solid var(--rule);
   border-radius: var(--radius-container);
-  transition: opacity 120ms;
+  transition: opacity var(--quick);
 }
 @media (hover: hover) {
   .file-viewer-image:not(:hover, :focus-within, :has(.viewer-failure)) .viewer-bar {
@@ -61,25 +61,25 @@
 .viewer-body {
   flex: 1;
   min-width: 0;
-  padding: 0 0 48px;
+  padding: 0 0 var(--spacing-12);
 }
 .viewer-body > .hint,
 .viewer-body > .error {
-  padding: 24px 28px;
+  padding: var(--spacing-6) var(--spacing-7);
 }
 .viewer-failure {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
-  padding: 28px;
+  gap: var(--spacing-3);
+  padding: var(--spacing-7);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 .viewer-failure button:not(:where(.astryx-button)) {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 
 /* PDF */
@@ -87,8 +87,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 20px 12px 0;
+  gap: var(--spacing-4);
+  padding: var(--spacing-5) var(--spacing-3) 0;
   width: max-content;
   min-width: 100%;
   box-sizing: border-box;
@@ -181,7 +181,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px 20px 0;
+  padding: var(--spacing-3) var(--spacing-5) 0;
 }
 .sheet-view .actions {
   flex: none;
@@ -198,9 +198,9 @@
 .sheet-tabs {
   flex: none;
   display: flex;
-  gap: 2px;
+  gap: var(--spacing-0-5);
   overflow-x: auto;
-  padding: 0 0 10px;
+  padding: 0 0 var(--spacing-2-5);
   scrollbar-width: thin;
 }
 .sheet-tabs button:not(:where(.astryx-button)) {
@@ -209,14 +209,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 5px 14px 6px;
+  padding: var(--spacing-1) var(--spacing-3) var(--spacing-1-5);
   border: 1px solid var(--rule);
   border-top: 0;
   border-radius: 0 0 var(--radius-element) var(--radius-element);
   background: var(--stage-2);
   box-shadow: none;
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .sheet-tabs button:not(:where(.astryx-button)):hover {
   background: var(--stage-3);
@@ -233,12 +233,12 @@
 }
 .sheet-scroll table {
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 .sheet-scroll th,
 .sheet-scroll td {
   border: 1px solid var(--rule);
-  padding: 4px 8px;
+  padding: var(--spacing-1) var(--spacing-2);
   white-space: pre-wrap;
   max-width: 360px;
   overflow-wrap: anywhere;
@@ -273,7 +273,7 @@
 .image-view {
   display: flex;
   justify-content: center;
-  padding: 20px 12px 0;
+  padding: var(--spacing-5) var(--spacing-3) 0;
   width: max-content;
   min-width: 100%;
   box-sizing: border-box;
@@ -289,7 +289,7 @@
 .video-view {
   display: flex;
   justify-content: center;
-  padding: 20px 12px;
+  padding: var(--spacing-5) var(--spacing-3);
   width: max-content;
   min-width: 100%;
   box-sizing: border-box;

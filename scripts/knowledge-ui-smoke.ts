@@ -103,7 +103,7 @@ try {
   await preview.getByRole('button', { name: '現在のファイルを開く', exact: true }).click();
   await expect(panel.getByRole('alert')).toContainText('ワークスペースにありません');
   await search().fill('not-present');
-  await expect(panel).toContainText('一致する実行はありません');
+  await expect(panel).toContainText('None');
   await search().fill(first.id);
   await panel.locator('summary').click();
   await panel

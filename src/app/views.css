@@ -16,13 +16,13 @@
 }
 .stage-view .error,
 .stage-view .hint {
-  margin-left: 18px;
-  margin-right: 18px;
+  margin-left: var(--spacing-4);
+  margin-right: var(--spacing-4);
 }
 .crumb.brain:is(button) {
   height: 28px;
-  padding: 0 7px 0 4px;
-  margin-left: -4px;
+  padding: 0 var(--spacing-2) 0 var(--spacing-1);
+  margin-left: calc(var(--spacing-1) * -1);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
@@ -44,7 +44,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: var(--spacing-3);
   padding: 0;
   background: none;
   box-shadow: none;
@@ -66,18 +66,18 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 32px clamp(16px, 8%, 40px) 48px;
+  padding: var(--spacing-8) clamp(var(--spacing-4), 8%, var(--spacing-10)) var(--spacing-12);
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: var(--spacing-7);
   container: home / inline-size;
 }
 .home-header {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--spacing-3);
   flex-wrap: wrap;
-  padding-bottom: 22px;
+  padding-bottom: var(--spacing-5);
   border-bottom: 1px solid var(--rule);
 }
 .home-title {
@@ -85,13 +85,13 @@
   min-width: min(220px, 100%);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--spacing-1);
 }
 .home-title h1 {
   margin: 0;
   min-width: 0;
   font-family: var(--font-jp);
-  font-size: 24px;
+  font-size: var(--type-display);
   line-height: 1.25;
   font-weight: 700;
   font-feature-settings: 'palt';
@@ -107,20 +107,20 @@
 .home-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--type-body);
   color: var(--ink-3);
 }
 .home-meta > span {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
   min-width: 0;
   flex: none;
 }
 .home-meta .mono {
-  font-size: 12px;
+  font-size: var(--type-label);
   font-variant-numeric: tabular-nums;
 }
 /* A path keeps its end in view: a long start gives way to an ellipsis. */
@@ -148,14 +148,14 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 /* The body follows the stage's width, which the panels beside it change: two
    columns where there is room, one below it, the main column first. */
 .home-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
-  gap: 28px 44px;
+  gap: var(--spacing-7) var(--spacing-11);
   align-items: start;
 }
 @container home (max-width: 760px) {
@@ -175,10 +175,10 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: var(--spacing-7);
 }
 .home-aside {
-  gap: 22px;
+  gap: var(--spacing-5);
 }
 .home-card {
   display: flex;
@@ -188,9 +188,9 @@
 .home-card > header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   min-height: 30px;
-  padding: 0 0 6px;
+  padding: 0 0 var(--spacing-1-5);
   color: var(--ink-3);
 }
 .home-card.schema > header > .ui-icon {
@@ -208,18 +208,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 15px;
-  font-weight: 650;
+  font-size: var(--type-strong);
+  font-weight: 600;
   color: var(--ink);
 }
 /* The quiet column: smaller headings, a rule above each section but the first. */
 .home-aside .home-card h2 {
-  font-size: 12.5px;
+  font-size: var(--type-body);
   font-weight: 600;
   color: var(--ink-2);
 }
 .home-aside .home-card + .home-card {
-  padding-top: 18px;
+  padding-top: var(--spacing-4);
   border-top: 1px solid var(--rule);
 }
 .home-card-space {
@@ -241,23 +241,23 @@
 .home-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   width: 100%;
   min-width: 0;
   min-height: 34px;
-  padding: 0 8px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
-  font-size: 13.5px;
+  font-size: var(--type-strong);
   font-weight: 400;
   color: var(--ink);
   text-align: left;
 }
 .home-aside .home-row {
   min-height: 30px;
-  padding: 0 4px;
-  font-size: 12.5px;
+  padding: 0 var(--spacing-1);
+  font-size: var(--type-body);
 }
 button.home-row:hover {
   background: var(--stage-2);
@@ -283,7 +283,7 @@ button.home-row:hover {
   white-space: nowrap;
 }
 .home-row-name.mono {
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .home-card.schema button:not(:where(.astryx-button)).home-row .home-row-icon {
   color: var(--schema-ink);
@@ -292,19 +292,19 @@ button.home-row:hover {
 .home-git-note {
   display: block;
   margin: 0;
-  padding: 6px 4px;
-  font-size: 12px;
+  padding: var(--spacing-1-5) var(--spacing-1);
+  font-size: var(--type-label);
   color: var(--ink-3);
   overflow-wrap: anywhere;
 }
 .home-main .home-more {
-  padding: 8px;
+  padding: var(--spacing-2);
 }
 .home-skills {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 2px 4px 4px 30px;
+  gap: var(--spacing-1);
+  padding: var(--spacing-0-5) var(--spacing-1) var(--spacing-1) var(--spacing-7);
 }
 .home-skills .home-more {
   padding: 0;
@@ -314,12 +314,12 @@ button.home-row:hover {
   align-items: center;
   max-width: 100%;
   height: 22px;
-  padding: 0 7px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-inner);
   background: var(--stage-2);
   color: var(--ink-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--type-caption);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -330,8 +330,8 @@ button.home-row:hover {
 .home-drive {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 4px;
+  gap: var(--spacing-0-5);
+  padding: var(--spacing-1-5) var(--spacing-1);
 }
 .home-drive + .home-drive {
   border-top: 1px solid var(--rule);
@@ -339,10 +339,10 @@ button.home-row:hover {
 .home-drive-name {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   min-height: 26px;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--type-body);
   font-weight: 600;
 }
 .home-drive-name > .ui-icon {
@@ -359,28 +359,28 @@ button.home-row:hover {
 .home-uploads {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
   height: 22px;
-  padding: 0 8px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
   background: var(--stage-2);
   color: var(--run-ink);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   font-weight: 600;
 }
 .home-drive-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   min-width: 0;
-  padding-left: 24px;
-  font-size: 12px;
+  padding-left: var(--spacing-6);
+  font-size: var(--type-label);
   color: var(--ink-3);
 }
 .home-drive-meta > span {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -388,17 +388,17 @@ button.home-row:hover {
    conflict in the attention colour, anything else plain. */
 .home-state {
   flex: none;
-  padding: 1px 7px;
+  padding: 1px var(--spacing-2);
   border-radius: var(--radius-inner);
   background: var(--stage-2);
   color: var(--ink-2);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   font-weight: 600;
 }
 .home-state.state-new,
 .home-state.state-A {
   background: var(--add-wash);
-  color: color-mix(in srgb, var(--add-ink) 82%, var(--ink));
+  color: var(--add-ink);
 }
 .home-state.state-D {
   background: var(--del-wash);
@@ -417,7 +417,7 @@ button.home-row:hover {
 }
 .home-run-date {
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--type-label);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -425,8 +425,8 @@ button.home-row:hover {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--spacing-1);
+  font-size: var(--type-label);
   color: var(--ink-3);
 }
 .home-outcome.failed {
@@ -438,14 +438,14 @@ button.home-row:hover {
 .index-state {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
   height: 28px;
-  padding: 0 10px;
-  margin-right: 4px;
+  padding: 0 var(--spacing-2-5);
+  margin-right: var(--spacing-1);
   border-radius: var(--radius-element);
   background: var(--warn-wash);
   color: var(--warn-ink);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -458,30 +458,30 @@ button.home-row:hover {
 }
 .graph-index-line {
   margin: 0;
-  padding: 8px 18px 0;
-  font-size: 12px;
+  padding: var(--spacing-2) var(--spacing-4) 0;
+  font-size: var(--type-label);
 }
 .ontology-metrics {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 10px 18px 2px;
+  gap: var(--spacing-2);
+  padding: var(--spacing-2-5) var(--spacing-4) var(--spacing-0-5);
 }
+/* A count or a state said in words: it may run to a second line in a narrow view. */
 .ontology-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border-radius: var(--radius-element);
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--hair);
-  font-size: 11.5px;
+  height: auto;
+  min-height: var(--target-min);
+  background: var(--stage-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
+  white-space: normal;
 }
 .ontology-chip.warn {
-  color: var(--warn);
+  background: var(--warn-wash);
+  box-shadow: none;
+  color: var(--warn-ink);
 }
 .graph-canvas {
   position: relative;
@@ -492,7 +492,7 @@ button.home-row:hover {
 }
 .graph-canvas > .hint,
 .graph-canvas > p {
-  padding: 16px 18px;
+  padding: var(--spacing-4) var(--spacing-4);
 }
 .ontology-graph {
   flex: 1;
@@ -505,34 +505,42 @@ button.home-row:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 10px;
+  padding: 0 var(--spacing-2-5);
   border: 0;
   border-radius: var(--radius-element);
   background: var(--card);
   color: var(--ink);
   box-shadow: var(--card-shadow);
-  font-size: 13px;
+  font-size: var(--type-body);
   line-height: 1.3;
   text-align: center;
 }
 .ontology-graph .react-flow__handle {
   opacity: 0;
 }
+/* React Flow's credit: its grey on a half-white plate is 2.9:1 on paper and 1.1:1 on graphite. */
+.react-flow .react-flow__attribution {
+  background: transparent;
+}
+.react-flow .react-flow__attribution a {
+  display: inline-block;
+  color: var(--ink-2);
+}
 .ontology-graph .react-flow__node-default.type {
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 14px;
+  gap: var(--spacing-2);
+  padding: 0 var(--spacing-3);
   cursor: default;
 }
 .ontology-graph .react-flow__node-default.type strong {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .ontology-graph .react-flow__node-default.type span {
-  font-size: 12px;
+  font-size: var(--type-label);
   opacity: 0.7;
 }
 /* An end that names no type, and a name the declaration uses without declaring. */
@@ -541,7 +549,7 @@ button.home-row:hover {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--rule);
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .ontology-graph .react-flow__node-default.undeclared {
   box-shadow: inset 0 0 0 1px var(--warn-ink);
@@ -557,7 +565,7 @@ button.home-row:hover {
 .ontology-graph .react-flow__edge-text {
   fill: var(--ink-3);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 .ontology-graph .react-flow__arrowhead polyline {
   stroke: var(--ink-3);
@@ -584,17 +592,17 @@ button.home-row:hover {
   flex: none;
   max-height: 52%;
   overflow: auto;
-  padding: 12px 18px 16px;
+  padding: var(--spacing-3) var(--spacing-4) var(--spacing-4);
   box-shadow: inset 0 1px 0 var(--rule);
   background: var(--stage);
 }
 .graph-table .ontology-list + .ontology-list,
 .graph-table .ontology-undeclared + .ontology-list {
-  margin-top: 14px;
+  margin-top: var(--spacing-3);
 }
 .graph-table .ontology-list > summary {
-  margin-bottom: 8px;
-  font-size: 12.5px;
+  margin-bottom: var(--spacing-2);
+  font-size: var(--type-body);
   font-weight: 600;
   color: var(--ink-2);
   cursor: pointer;
@@ -612,9 +620,9 @@ button.home-row:hover {
 .ontology-undeclared {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 14px 0 0;
-  font-size: 12.5px;
+  gap: var(--spacing-1) var(--spacing-3);
+  margin: var(--spacing-3) 0 0;
+  font-size: var(--type-body);
   color: var(--warn-ink);
 }
 .ontology-undeclared code {
@@ -622,12 +630,12 @@ button.home-row:hover {
 }
 .graph-table .actions {
   justify-content: flex-start;
-  margin-top: 10px;
+  margin-top: var(--spacing-2-5);
 }
 .graph-empty {
   margin: auto;
   max-width: 480px;
-  padding: 40px 24px;
+  padding: var(--spacing-10) var(--spacing-6);
 }
 
 /* Materials and outputs. */
@@ -637,9 +645,9 @@ button.home-row:hover {
 .records-search input {
   width: 260px;
   height: 34px;
-  margin-right: 6px;
+  margin-right: var(--spacing-1-5);
   border-radius: var(--radius-element);
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .records-layout {
   flex: 1;
@@ -658,35 +666,35 @@ button.home-row:hover {
   }
 }
 .records-main {
-  padding: 22px 24px 40px;
+  padding: var(--spacing-5) var(--spacing-6) var(--spacing-10);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--spacing-4);
   min-width: 0;
 }
 .records-main > p {
   margin: 0;
 }
 .records-side {
-  padding: 22px 22px 40px;
+  padding: var(--spacing-5) var(--spacing-5) var(--spacing-10);
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: var(--spacing-5);
   background: var(--stage-2);
   box-shadow: inset 1px 0 0 var(--rule);
 }
 .records-view section h3 {
-  margin: 0 0 12px;
-  font-size: 15px;
+  margin: 0 0 var(--spacing-3);
+  font-size: var(--type-strong);
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 .records-layout label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 10px;
-  font-size: 12px;
+  gap: var(--spacing-1-5);
+  margin-bottom: var(--spacing-2-5);
+  font-size: var(--type-label);
   color: var(--ink-3);
 }
 .records-side input,
@@ -695,31 +703,43 @@ button.home-row:hover {
   width: 100%;
 }
 .records-view details {
-  margin-bottom: 10px;
-  padding: 10px 16px;
+  margin-bottom: var(--spacing-2-5);
+  padding: var(--spacing-2-5) var(--spacing-4);
   border-radius: var(--radius-container);
   background: var(--card);
   box-shadow: var(--card-shadow);
 }
+/* A run's line is words in a row, so its chevron stands in the line (shell.css draws it). */
+/* A run's line breaks between its parts, not inside a word; a part too long for the line
+   still breaks. */
 .records-view summary {
+  list-style: none;
   cursor: pointer;
-  font-size: 13.5px;
+  font-size: var(--type-strong);
   font-weight: 600;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.records-view summary::before {
+  display: inline-block;
+  margin: 0 var(--spacing-2-5) var(--spacing-0-5) var(--spacing-0-5);
+  vertical-align: middle;
+  color: var(--ink-3);
 }
 .records-view ul {
-  margin: 8px 0 0;
-  padding-left: 18px;
-  font-size: 12.5px;
+  margin: var(--spacing-2) 0 0;
+  padding-left: var(--spacing-4);
+  font-size: var(--type-body);
 }
 .records-view li {
-  margin-bottom: 6px;
+  margin-bottom: var(--spacing-1-5);
   overflow-wrap: anywhere;
 }
 .records-view li button:not(:where(.astryx-button)),
 .records-view p button:not(:where(.astryx-button)) {
-  padding: 3px 9px;
-  margin: 2px 4px 2px 0;
-  font-size: 12px;
+  padding: var(--spacing-1) var(--spacing-2);
+  margin: var(--spacing-0-5) var(--spacing-1) var(--spacing-0-5) 0;
+  font-size: var(--type-label);
 }
 .records-view small {
   color: var(--ink-3);
@@ -728,19 +748,19 @@ button.home-row:hover {
 .records-view pre {
   max-height: 260px;
   overflow: auto;
-  padding: 10px 12px;
+  padding: var(--spacing-2-5) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--card);
   box-shadow: var(--card-shadow);
-  font: 12px/1.6 var(--font-mono);
+  font: var(--type-label)/1.6 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .records-feedback {
-  padding: 8px 12px;
+  padding: var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--stage-2);
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .records-feedback[role='alert'] {
   background: var(--del-wash);
@@ -751,7 +771,7 @@ button.home-row:hover {
 .search-palette {
   width: min(680px, calc(100vw - 48px));
   max-height: calc(100vh - 120px);
-  margin-top: 76px;
+  margin-top: calc(var(--spacing-10) * 2);
   border-radius: var(--radius-container);
   overflow: hidden;
   color: var(--tx);
@@ -773,18 +793,18 @@ button.home-row:hover {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   height: 52px;
-  padding: 0 14px 0 16px;
+  padding: 0 var(--spacing-3) 0 var(--spacing-4);
 }
 .palette-field {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   height: 36px;
-  padding: 0 12px;
+  padding: 0 var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--field);
   color: var(--tx-3);
@@ -792,7 +812,7 @@ button.home-row:hover {
 .palette-field > input {
   flex: 1;
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--type-strong);
   color: var(--tx);
 }
 .palette-field > input::-webkit-search-cancel-button {
@@ -802,8 +822,8 @@ button.home-row:hover {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 16px 12px;
+  gap: var(--spacing-2-5);
+  padding: 0 var(--spacing-4) var(--spacing-3);
   box-shadow: inset 0 -1px 0 var(--hair);
 }
 .palette-scopes fieldset {
@@ -811,7 +831,7 @@ button.home-row:hover {
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   margin: 0;
   padding: 0;
   border: 0;
@@ -820,17 +840,17 @@ button.home-row:hover {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   height: 28px;
-  padding: 0 10px 0 6px;
+  padding: 0 var(--spacing-2-5) 0 var(--spacing-1-5);
   border-radius: var(--radius-element);
   box-shadow: inset 0 0 0 1px var(--hair-2);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   color: var(--tx-2);
   cursor: pointer;
   transition:
-    background-color var(--medium) ease,
-    color var(--medium) ease;
+    background-color var(--medium) var(--ease),
+    color var(--medium) var(--ease);
 }
 .palette-scope:hover {
   background: var(--raised);
@@ -857,23 +877,23 @@ button.home-row:hover {
 .palette-where {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   flex: none;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-3);
 }
 .palette .search-error {
-  margin: 10px 20px 0;
+  margin: var(--spacing-2-5) var(--spacing-5) 0;
   color: var(--danger-on-nav);
 }
 .palette-results {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 6px 8px 10px;
+  padding: var(--spacing-1-5) var(--spacing-2) var(--spacing-2-5);
 }
 .palette-results .search-notice {
-  margin: 6px 12px;
+  margin: var(--spacing-1-5) var(--spacing-3);
   background: var(--attn-soft);
   color: var(--attn-tx);
 }
@@ -882,15 +902,15 @@ button.home-row:hover {
   color: var(--warn-ink);
 }
 .palette-empty {
-  margin: 10px 12px;
+  margin: var(--spacing-2-5) var(--spacing-3);
   color: var(--tx-3);
 }
 .palette-group {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 8px 12px 6px;
-  font-size: 12.5px;
+  gap: var(--spacing-2);
+  margin: var(--spacing-2) var(--spacing-3) var(--spacing-1-5);
+  font-size: var(--type-body);
   font-weight: 600;
   color: var(--tx);
 }
@@ -900,17 +920,17 @@ button.home-row:hover {
 }
 /* Cross-brain search groups results under one header per brain. */
 .palette-brain-group + .palette-brain-group {
-  margin-top: 6px;
-  padding-top: 4px;
+  margin-top: var(--spacing-1-5);
+  padding-top: var(--spacing-1);
   box-shadow: inset 0 1px 0 var(--hair);
 }
 .palette-group-empty {
-  margin: 0 12px 8px 38px;
-  font-size: 12px;
+  margin: 0 var(--spacing-3) var(--spacing-2) var(--spacing-9);
+  font-size: var(--type-label);
   color: var(--tx-3);
 }
 .palette-brain-group .search-error {
-  margin: 0 12px 8px 38px;
+  margin: 0 var(--spacing-3) var(--spacing-2) var(--spacing-9);
 }
 .search-results {
   list-style: none;
@@ -918,7 +938,7 @@ button.home-row:hover {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 /* A long title gives way before the folder that tells two alike apart. */
 .search-result-path {
@@ -926,7 +946,7 @@ button.home-row:hover {
   flex: 1;
   min-width: 0;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 .search-result-path > * {
   overflow: hidden;
@@ -937,7 +957,7 @@ button.home-row:hover {
   max-width: 40%;
   margin-left: var(--space-2, 8px);
   color: var(--tx-3);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .search-result-path strong {
   color: var(--tx);
@@ -948,13 +968,13 @@ button.home-row:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--type-body);
   color: var(--tx-2);
 }
 .search-result-path mark,
 .search-result-preview mark {
   padding: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   background: transparent;
   color: var(--tx);
   font-weight: 700;
@@ -964,23 +984,23 @@ button.home-row:hover {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--spacing-4);
   height: 42px;
-  padding: 0 18px;
+  padding: 0 var(--spacing-4);
   box-shadow: inset 0 1px 0 var(--hair);
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-3);
 }
 .palette-footer > span {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
 }
 .palette-footer-space {
   flex: 1;
 }
 .palette-footer small {
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 
 /* Brain settings: a paper sheet. */
@@ -1007,15 +1027,15 @@ button.home-row:hover {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--spacing-3);
   height: 64px;
-  padding: 0 18px 0 24px;
+  padding: 0 var(--spacing-4) 0 var(--spacing-6);
   box-shadow: inset 0 -1px 0 var(--rule);
 }
 .brain-sheet-header h2 {
   flex: 1;
   margin: 0;
-  font-size: 16px;
+  font-size: var(--type-title);
   font-weight: 700;
 }
 .brain-sheet-body {
@@ -1024,15 +1044,15 @@ button.home-row:hover {
   overflow: auto;
   /* A field that takes the focus comes into view with its label. */
   scroll-padding-block: var(--spacing-10);
-  padding: 26px 28px 20px;
+  padding: var(--spacing-6) var(--spacing-7) var(--spacing-5);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--spacing-6);
 }
 .brain-sheet-identity {
   display: flex;
   align-items: center;
-  gap: 26px;
+  gap: var(--spacing-6);
 }
 .brain-sheet-hero {
   position: relative;
@@ -1047,32 +1067,32 @@ button.home-row:hover {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--spacing-3);
 }
 .brain-sheet-fields > label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: var(--spacing-1-5);
+  font-size: var(--type-body);
   color: var(--ink-3);
 }
 .brain-sheet-fields input {
   height: 42px;
-  font-size: 15px;
+  font-size: var(--type-strong);
   font-weight: 600;
   color: var(--ink);
 }
 .brain-sheet-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--spacing-3);
   flex-wrap: wrap;
-  font-size: 12.5px;
+  font-size: var(--type-body);
   color: var(--ink-3);
 }
 .brain-sheet-row h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--type-strong);
   color: var(--ink);
 }
 /* A long path gives way at its start: the folder's own name stays in sight. */
@@ -1083,44 +1103,15 @@ button.home-row:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .brain-sheet-hint {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: var(--spacing-1-5);
+  font-size: var(--type-label);
 }
-.segments {
-  display: inline-flex;
-  gap: 3px;
-  margin: 0;
-  padding: 3px;
-  border: 0;
-  border-radius: var(--radius-element);
-  background: var(--stage-2);
-}
-.segments label {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 14px;
-  border-radius: var(--radius-element);
-  font-size: 12.5px;
-  color: var(--ink-2);
-  cursor: pointer;
-  transition:
-    background-color var(--medium) ease,
-    color var(--medium) ease;
-}
-.segments label[data-checked='true'] {
-  background: var(--ink-solid);
-  color: var(--on-ink-solid);
-  font-weight: 600;
-}
-.segments input,
 .glyph-grid input,
 .swatches input {
   position: absolute;
@@ -1131,7 +1122,6 @@ button.home-row:hover {
   opacity: 0;
   cursor: pointer;
 }
-.segments label:has(input:focus-visible),
 .glyph-grid label:has(input:focus-visible),
 .swatches label:has(input:focus-visible) .swatch {
   outline: 2px solid var(--focus);
@@ -1140,13 +1130,13 @@ button.home-row:hover {
 .brain-sheet-previews {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--spacing-3);
 }
 .brain-sheet-previews > div {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  font-size: 12px;
+  gap: var(--spacing-2);
+  font-size: var(--type-label);
   color: var(--ink-3);
 }
 .preview-rail,
@@ -1157,38 +1147,53 @@ button.home-row:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
+/* Forced narrow, a preview is cut inside its own card instead of lying over the next one. */
 .preview-rail,
 .preview-map {
   background: var(--bg);
   color: var(--tx);
+  overflow: hidden;
 }
 .preview-map {
   flex-direction: column;
-  gap: 7px;
+  gap: var(--spacing-2);
+  padding: 0 var(--spacing-2);
 }
 .preview-map strong {
-  font-size: 13px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-body);
 }
 .preview-note {
   background: var(--stage-2);
   color: var(--ink-2);
-  font-size: 13px;
-  gap: 7px;
-  padding: 0 10px;
+  font-size: var(--type-body);
+  gap: var(--spacing-2);
+  padding: 0 var(--spacing-2-5);
   white-space: nowrap;
   overflow: hidden;
+}
+.preview-note > svg {
+  flex: none;
+}
+.preview-note > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .brain-sheet-icons {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--spacing-3);
 }
 .glyph-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 46px));
-  gap: 6px;
+  gap: var(--spacing-1-5);
   margin: 0;
   padding: 0;
   border: 0;
@@ -1221,15 +1226,15 @@ button.home-row:hover {
 .brain-sheet-image {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   max-width: 320px;
-  font-size: 12.5px;
+  font-size: var(--type-body);
   color: var(--ink-3);
 }
 .brain-sheet-text input {
   width: 120px;
   height: 40px;
-  font-size: 18px;
+  font-size: var(--type-title);
   text-align: center;
 }
 .brain-sheet-image {
@@ -1246,13 +1251,13 @@ button.home-row:hover {
 .brain-sheet-work {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .brain-sheet-notes .note-location {
   display: grid;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   color: var(--ink-3);
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .brain-sheet-notes .note-location input {
   width: 100%;
@@ -1266,14 +1271,14 @@ button.home-row:hover {
 .brain-sheet-work-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .vault-model {
   display: grid;
   grid-template-columns: 118px minmax(108px, 1fr) minmax(0, 1.65fr) minmax(112px, 1fr);
   align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
+  gap: var(--spacing-2);
+  font-size: var(--type-body);
 }
 .vault-model :is(input, select) {
   width: 100%;
@@ -1296,14 +1301,14 @@ button.home-row:hover {
 }
 /* Why the folders cannot change now: a run works in the vault. */
 .brain-sheet-note {
-  margin: 0 0 8px;
+  margin: 0 0 var(--spacing-2);
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.5;
 }
 .brain-sheet-layers h3 {
-  margin: 0 0 12px;
-  font-size: 14px;
+  margin: 0 0 var(--spacing-3);
+  font-size: var(--type-strong);
 }
 /* The section's own heading says what these are; the legend keeps the kind they make. */
 .brain-sheet .layer-choice legend > span:first-child {
@@ -1353,21 +1358,21 @@ button.home-row:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 18px;
-  margin: 0 0 6px;
+  gap: var(--spacing-1-5) var(--spacing-4);
+  margin: 0 0 var(--spacing-1-5);
   padding: 0;
   border: 0;
 }
 .layer-choice legend {
   padding: 0;
-  margin-bottom: 6px;
-  font-size: 12px;
+  margin-bottom: var(--spacing-1-5);
+  font-size: var(--type-label);
   color: var(--ink-3);
 }
 /* The kind the chosen layers make (ADR 078). */
 .layer-choice .layer-kind {
-  margin-left: 8px;
-  padding: 1px 6px;
+  margin-left: var(--spacing-2);
+  padding: 1px var(--spacing-1-5);
   border-radius: var(--radius-element);
   background: var(--color-overlay-hover);
   color: var(--ink);
@@ -1375,7 +1380,7 @@ button.home-row:hover {
 }
 /* In a form that makes a vault, the form's own label rule gives way. */
 .modal .layer-choice {
-  margin: 15px 0;
+  margin: var(--spacing-4) 0;
 }
 :is(.layer-choice, .brain-sheet-layer, .vault-card) .layer-icon.schema {
   color: var(--schema-ink);
@@ -1406,14 +1411,14 @@ button.home-row:hover {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1fr) 84px;
   align-items: center;
-  gap: 8px 10px;
+  gap: var(--spacing-2) var(--spacing-2-5);
   max-width: 614px;
 }
 .brain-sheet-layer {
   display: contents;
 }
 .brain-sheet-layer-head {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--ink-3);
 }
 .brain-sheet-layer input {
@@ -1426,13 +1431,13 @@ button.home-row:hover {
   grid-column: 2 / -1;
 }
 .brain-sheet-colors h3 {
-  margin: 0 0 12px;
-  font-size: 14px;
+  margin: 0 0 var(--spacing-3);
+  font-size: var(--type-strong);
 }
 .swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: var(--spacing-3);
   margin: 0;
   padding: 0;
   border: 0;
@@ -1442,9 +1447,9 @@ button.home-row:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   width: 46px;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--ink-3);
   cursor: pointer;
 }
@@ -1471,7 +1476,7 @@ button.home-row:hover {
   display: flex;
   align-items: center;
   min-height: 56px;
-  padding: var(--spacing-2) 20px;
+  padding: var(--spacing-2) var(--spacing-5);
   box-shadow: inset 0 1px 0 var(--rule);
 }
 .brain-sheet-footer .danger {
@@ -1480,11 +1485,11 @@ button.home-row:hover {
 .home-title h1 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .home-edit {
   opacity: 0.6;
-  transition: opacity var(--quick) ease;
+  transition: opacity var(--quick) var(--ease);
 }
 .home-header:hover .home-edit,
 .home-edit:hover,
@@ -1494,5 +1499,5 @@ button.home-row:hover {
 .brain-sheet-row .category-field {
   width: 200px;
   height: 32px;
-  font-size: 13px;
+  font-size: var(--type-body);
 }

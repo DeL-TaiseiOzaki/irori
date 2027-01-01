@@ -31,7 +31,7 @@ import { Dialog } from './Dialog';
 import { errorText } from './ErrorMessage';
 import { useFieldProblems, type FieldCheck } from './FieldProblem';
 import { Icon } from './Icon';
-import { Button, IconButton, Segmented } from './controls';
+import { Button, IconButton, Segmented, NONE } from './controls';
 import { secretInput, validSecretName } from './RoutineKeys';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
@@ -299,7 +299,7 @@ function AgentFields({
                 });
               }}
             >
-              <option value="none">{t('なし', 'None')}</option>
+              <option value="none">{NONE}</option>
               <option value="all">{t('すべて', 'All')}</option>
               <option value="some" disabled={!choices.length}>
                 {t('選ぶ', 'Choose')}

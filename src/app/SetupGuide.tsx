@@ -29,7 +29,7 @@ import {
 import { languages, t, type Language } from '../domain/i18n';
 import { chooseLanguage } from './device-settings';
 import { appIcon, appVersion } from './branding';
-import { Button } from './controls';
+import { Button, NONE } from './controls';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { GitHubSignIn } from './GitHubSignIn';
 import { useFieldProblems, type FieldCheck } from './FieldProblem';
@@ -1013,7 +1013,7 @@ function RepositoryPicker({
               {item.description && <small>{item.description}</small>}
             </button>
           ))}
-          {!shown.length && <p className="start-note">—</p>}
+          {!shown.length && <p className="start-note">{NONE}</p>}
         </div>
       )}
       {error && <ErrorMessage text={error} />}

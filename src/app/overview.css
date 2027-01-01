@@ -26,20 +26,25 @@
 .overview-main-inner {
   display: contents;
 }
+/* Folded, the pane is a scroll container nothing wide, which the Tab key would still stop
+   at: hidden, it is out of the order as well as out of sight. */
+.overview-main:has(> .overview-main-inner[inert]) {
+  visibility: hidden;
+}
 /* The buttons that show or hide the main part and the agents, as a lane's header has. */
 .overview-parts {
   display: flex;
-  gap: 4px;
+  gap: var(--spacing-1);
 }
 /* One line however narrow the pane: the count goes first, then the labels
    give way to their icons, which keep the labels as their names. */
 .overview-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 46px;
+  gap: var(--spacing-2-5);
+  height: var(--bar-height);
   min-width: 0;
-  padding: 0 8px 0 14px;
+  padding: 0 var(--spacing-2) 0 var(--spacing-3);
   border-bottom: 1px solid var(--hair);
   overflow: hidden;
 }
@@ -47,10 +52,11 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
+/* The name of the place, in the size the other panes' heads give theirs. */
 .overview-header h1 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 650;
+  font-size: var(--type-strong);
+  font-weight: 600;
   letter-spacing: 0;
 }
 .overview-sub {
@@ -59,7 +65,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--tx-3);
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .overview-space {
   flex: 1;
@@ -72,7 +78,7 @@
 /* About 700 px holds every label with the buttons for the main part and the agents. */
 @container overview-main (max-width: 720px) {
   .overview-header {
-    gap: 8px;
+    gap: var(--spacing-2);
   }
   .overview-header .overview-label,
   .overview-header .overview-views .astryx-segmented-control-item > span:last-child {
@@ -81,6 +87,18 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+  /* A label that has given way takes its place in the button with it, so the icon stands
+     in the middle. */
+  .overview-header span:has(> .overview-label) {
+    display: contents;
+  }
+}
+/* Forced narrow, a button without its label is as wide as the icon buttons beside it, so
+   the last of them is not cut by the pane's edge. */
+@container overview-main (max-width: 360px) {
+  .overview-header .astryx-button:has(.overview-label) {
+    padding-inline: var(--spacing-1-5);
   }
 }
 .overview-empty {
@@ -93,14 +111,14 @@
 .ai-states {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 10px;
+  gap: 0 var(--spacing-2-5);
 }
 .ai-state {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   white-space: nowrap;
 }
 .ai-state > i {
@@ -145,7 +163,7 @@
   position: relative;
   flex: 1;
   min-height: 420px;
-  margin: 36px 48px 12px;
+  margin: var(--spacing-9) var(--spacing-12) var(--spacing-3);
 }
 /* The vaults of an SSH host stand in a box of their own, named at its top:
    another machine, told by the place and not by a colour. */
@@ -164,10 +182,10 @@
   right: 12px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   min-width: 0;
   color: var(--tx-2);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   white-space: nowrap;
 }
 .map-host-name strong {
@@ -178,7 +196,7 @@
 }
 .map-host-name small {
   color: var(--tx-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 .map-lines {
   position: absolute;
@@ -236,8 +254,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: var(--spacing-1-5);
+  padding: var(--spacing-1-5) var(--spacing-2);
 }
 .map-node:hover {
   background: none;
@@ -246,7 +264,7 @@
   transform: scale(1.04);
 }
 .map-node .brain-tile {
-  transition: transform 140ms ease;
+  transition: transform var(--quick) var(--ease);
 }
 .map-node.waiting .brain-tile-ring {
   stroke: var(--attn);
@@ -260,7 +278,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13.5px;
+  font-size: var(--type-strong);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -268,15 +286,15 @@
 .ai-card {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: var(--spacing-2);
   min-width: 0;
 }
 .ai-card > header {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--spacing-2);
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .ai-card-spark {
   color: var(--tx-3);
@@ -295,9 +313,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 7px;
+  gap: var(--spacing-1) var(--spacing-2);
   color: var(--tx-2);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -310,7 +328,7 @@
 }
 .ai-card-line .mono {
   color: var(--tx-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 .ai-card-queue {
   display: flex;
@@ -322,13 +340,13 @@
   background: var(--field);
   list-style: none;
   color: var(--tx-2);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .ai-card-queue > li {
   display: flex;
-  gap: 7px;
+  gap: var(--spacing-2);
 }
 .ai-card-line.error {
   color: var(--danger-tx);
@@ -336,7 +354,7 @@
 .ai-card-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .ai-card-queue > li > .ui-icon {
   flex: none;
@@ -349,7 +367,7 @@
   -webkit-line-clamp: 2;
 }
 .ai-card-queue .access-words {
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .ai-card .request {
   padding: var(--spacing-3);
@@ -369,8 +387,8 @@
 .overview-ai-head {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 13px 16px;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-4);
   box-shadow: inset 0 -1px 0 var(--hair);
 }
 .overview-ai-head > span:not(.overview-orb) {
@@ -379,7 +397,7 @@
   gap: 1px;
 }
 .overview-ai-head strong {
-  font-size: 14px;
+  font-size: var(--type-strong);
 }
 .overview-orb {
   width: 26px;
@@ -397,11 +415,11 @@
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--spacing-2);
+  padding: var(--spacing-3);
 }
 .overview-ai-list > .ai-card {
-  padding: 11px 12px;
+  padding: var(--spacing-3) var(--spacing-3);
   border-radius: var(--radius-container);
   background: var(--raised);
 }
@@ -412,9 +430,9 @@
 .overview-composer {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 0 12px 12px;
-  padding: 10px 10px 8px;
+  gap: var(--spacing-1-5);
+  margin: 0 var(--spacing-3) var(--spacing-3);
+  padding: var(--spacing-2-5) var(--spacing-2-5) var(--spacing-2);
   border-radius: var(--radius-element);
   background: var(--composer);
   --frame-lift: var(--composer-shadow);
@@ -422,7 +440,7 @@
 .overview-targets {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: var(--spacing-1);
   margin: 0;
   padding: 0;
   border: 0;
@@ -430,17 +448,11 @@
 }
 .target-chip {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 8px 0 4px;
-  border-radius: var(--radius-element);
+  padding-left: var(--spacing-1);
   color: var(--tx-2);
-  font-size: 11.5px;
   box-shadow: inset 0 0 0 1px var(--hair);
   cursor: pointer;
-  transition: background 140ms ease;
+  transition: background var(--quick) var(--ease);
 }
 .target-chip.on {
   background: var(--chip-2);
@@ -461,15 +473,15 @@
 .overview-composer textarea {
   resize: none;
   min-height: 54px;
-  padding: 4px 2px;
+  padding: var(--spacing-1) var(--spacing-0-5);
   color: var(--tx);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 /* What waits runs before the instruction written below it. */
 .overview-composer > .message-queue {
   --queue-ground: var(--composer);
-  padding: 4px 2px 8px;
+  padding: var(--spacing-1) var(--spacing-0-5) var(--spacing-2);
   border-bottom: 1px solid var(--hair);
   border-radius: 0;
 }
@@ -481,14 +493,14 @@
 .overview-composer > footer small {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .overview-error {
   margin: 0;
   color: var(--tx);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 
 /* Brains side by side, one row per layer. */
@@ -521,10 +533,10 @@
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 5px;
-  padding: 0 10px;
+  gap: var(--spacing-1);
+  padding: 0 var(--spacing-2-5);
   color: var(--tx-2);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 600;
 }
 .columns-gutter .layer-icon.schema,
@@ -547,15 +559,15 @@
   box-shadow: inset 0 2px 0 var(--attn);
 }
 .column-head {
-  padding: 10px 12px;
+  padding: var(--spacing-2-5) var(--spacing-3);
   box-shadow: inset 0 -1px 0 var(--hair);
 }
 .column-brain {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   width: 100%;
-  padding: 3px;
+  padding: var(--spacing-1);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
@@ -571,7 +583,7 @@
   min-width: 0;
 }
 .column-brain strong {
-  font-size: 14px;
+  font-size: var(--type-strong);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -579,16 +591,16 @@
 .column-brain small {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
   color: var(--tx-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 .column-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-0-5);
   min-width: 0;
-  padding: 12px;
+  padding: var(--spacing-3);
   box-shadow: inset 0 -1px 0 var(--hair);
 }
 .column-cell:last-child {
@@ -597,15 +609,15 @@
 .column-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   min-width: 0;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
   color: var(--tx);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
@@ -633,13 +645,13 @@ button.column-row:hover {
   border-radius: var(--radius-inner);
   background: var(--chip);
   color: var(--tx);
-  font-size: 11px;
+  font-size: var(--type-caption);
   font-weight: var(--font-weight-medium);
 }
 .column-note {
-  padding: 4px 8px;
+  padding: var(--spacing-1) var(--spacing-2);
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .column-skills {
   display: flex;
@@ -655,7 +667,7 @@ button.column-row:hover {
   border-radius: var(--radius-inner);
   background: var(--chip);
   color: var(--tx);
-  font: 11px var(--font-mono);
+  font: var(--type-caption) var(--font-mono);
 }
 /* Connecting a folder is the cell's secondary button, across its width. */
 .column-connect {
@@ -666,9 +678,13 @@ button.column-row:hover {
 }
 
 /* The island's two faces: your AI, or each brain's own AI. */
+/* As wide as a narrow column, and no wider in a wide one: a switch, not two large buttons.
+   It stands in a band as high as a pane's head, level with the buttons of the head beside
+   it; the control itself is 28px high. */
 .overview-island-tabs {
-  width: auto;
-  margin: 10px 12px 2px;
+  align-self: center;
+  width: min(calc(100% - var(--spacing-3) * 2), 360px);
+  margin: calc((var(--bar-height) - var(--spacing-7)) / 2) auto;
 }
 .your-ai-setup {
   flex: 1;
@@ -676,23 +692,23 @@ button.column-row:hover {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 24px 26px;
+  gap: var(--spacing-3);
+  padding: var(--spacing-6) var(--spacing-6);
   text-align: center;
 }
 .your-ai-setup h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--type-title);
 }
 .your-ai-setup p {
   margin: 0;
   color: var(--tx-2);
-  font-size: 13px;
+  font-size: var(--type-body);
   line-height: 1.7;
 }
 .your-ai-setup .your-ai-setup-error {
   max-width: 100%;
-  padding: 8px 12px;
+  padding: var(--spacing-2-5) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--del-wash);
   color: var(--del-ink);
@@ -704,7 +720,7 @@ button.column-row:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--tx-3) !important;
-  font-size: 11.5px !important;
+  font-size: var(--type-label) !important;
 }
 
 /* Your AI at the hearth of the map, and its hand-offs to the brains. */
@@ -714,8 +730,8 @@ button.column-row:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: var(--spacing-1-5);
+  padding: var(--spacing-1-5) var(--spacing-2-5);
   border-radius: var(--radius-container);
   background: none;
   box-shadow: none;
@@ -734,7 +750,7 @@ button.column-row:hover {
   background: var(--solid);
   color: var(--on-solid);
   box-shadow: 0 0 0 1px var(--hair-2);
-  transition: transform 140ms ease;
+  transition: transform var(--quick) var(--ease);
 }
 .map-hearth:hover .map-orb {
   transform: translateY(-1px);
@@ -745,15 +761,15 @@ button.column-row:hover {
     0 0 0 4.5px var(--brand);
 }
 .map-hearth strong {
-  font-size: 14px;
+  font-size: var(--type-strong);
   font-weight: 700;
 }
 .map-hearth small {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 /* A hand-off is a solid line, a reference a dashed one: the line's style, not
    a colour, tells them apart. One that waits for the person turns to the
@@ -771,8 +787,8 @@ button.column-row:hover {
   fill: var(--tx);
 }
 .map-pill.hand-off {
-  gap: 5px;
-  padding: 3px 10px 3px 8px;
+  gap: var(--spacing-1);
+  padding: var(--spacing-1) var(--spacing-2-5) var(--spacing-1) var(--spacing-2);
   background: var(--raised-2);
   box-shadow: inset 0 0 0 1px var(--hair-2);
   color: var(--tx);
@@ -866,7 +882,7 @@ button.column-row:hover {
   margin: auto;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: var(--spacing-6);
   color: var(--ink-3);
   opacity: 0.45;
 }

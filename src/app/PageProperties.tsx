@@ -38,6 +38,7 @@ import { PageIcon } from './PageIcon';
 import { pageIcon, withIcon } from '../domain/page-icon';
 import type { SearchShown, SearchTarget } from '../editor/search-navigation';
 import './page-properties.css';
+import { NONE } from './controls';
 
 /** Labels for keys pages commonly carry; any other key shows as written. */
 const knownLabels: Record<string, [string, string]> = {
@@ -763,7 +764,7 @@ function Value({
       ))}
     </ul>
   ) : (
-    <span className="properties-static empty">{t('なし', 'None')}</span>
+    <span className="properties-static empty">{NONE}</span>
   );
 }
 

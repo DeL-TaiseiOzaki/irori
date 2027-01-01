@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   max-width: 100%;
   min-width: 0;
 }
@@ -16,21 +16,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .agent-folder small[role='alert'] {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--danger-tx);
 }
 .agent-folder-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .you-folder-settings .agent-folder {
   align-items: flex-start;
-  padding: 0 14px 12px;
+  padding: 0 var(--spacing-3) var(--spacing-3);
 }
 .you-folder-settings .agent-folder-actions {
   justify-content: flex-start;

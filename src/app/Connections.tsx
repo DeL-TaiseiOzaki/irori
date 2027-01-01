@@ -11,7 +11,7 @@ import { useResource } from './useResource';
 import { t } from '../domain/i18n';
 import { BrainTile } from './BrainTile';
 import { Icon } from './Icon';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 import { HostFolderDialog } from './RemoteHosts';
 import { SwitchBranchDialog } from './SwitchBranch';
 import './connections.css';
@@ -494,7 +494,7 @@ export function Connections({
               {t('登録済み', 'Registered')}
               <span className="connect-count">{connections.length}</span>
             </h3>
-            {connections.length === 0 && <p className="connect-hint">—</p>}
+            {connections.length === 0 && <p className="connect-hint">{NONE}</p>}
             {connections.map((connection) => (
               <div className="connection-card" key={connection.mountId}>
                 <div className="connection-head">

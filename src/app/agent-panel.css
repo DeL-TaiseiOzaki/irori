@@ -10,24 +10,24 @@
 }
 .agent-header {
   position: relative;
-  height: 42px;
+  height: var(--bar-height);
   flex: none;
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 8px 0 10px;
+  gap: var(--spacing-1);
+  padding: 0 var(--spacing-2) 0 var(--spacing-2-5);
   box-shadow: inset 0 -1px 0 var(--hair);
 }
 .agent-picker {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   height: 30px;
-  padding: 0 7px 0 5px;
+  padding: 0 var(--spacing-2) 0 var(--spacing-1);
   border-radius: var(--radius-element);
   min-width: 0;
-  transition: background-color var(--quick) ease;
+  transition: background-color var(--quick) var(--ease);
 }
 .agent-picker:hover:not(:has(select:disabled)) {
   background: var(--raised);
@@ -46,13 +46,13 @@
   display: flex;
   flex: none;
   align-items: center;
-  padding: 5px;
+  padding: var(--spacing-1);
   border: 0;
   border-radius: var(--radius-element);
   background: none;
   color: inherit;
   cursor: pointer;
-  transition: background-color var(--quick) ease;
+  transition: background-color var(--quick) var(--ease);
 }
 .agent-owner:hover:not(:disabled) {
   background: var(--raised);
@@ -84,12 +84,12 @@
   appearance: none;
   field-sizing: content;
   min-width: 0;
-  padding: 0 16px 0 0;
-  margin-right: -16px;
+  padding: 0 var(--spacing-4) 0 0;
+  margin-right: calc(var(--spacing-4) * -1);
   border: 0;
   background: none;
   color: var(--tx);
-  font-size: 13.5px;
+  font-size: var(--type-strong);
   font-weight: 600;
   cursor: pointer;
 }
@@ -113,9 +113,9 @@
   flex: none;
   align-self: flex-start;
   max-width: calc(100% - 16px);
-  margin: 2px 8px;
+  margin: var(--spacing-0-5) var(--spacing-2);
   color: var(--tx-2);
-  font-size: 12px;
+  font-size: var(--type-label);
   white-space: nowrap;
 }
 .work-center select {
@@ -133,11 +133,11 @@
 .agent-state {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   height: 24px;
-  padding: 0 4px;
+  padding: 0 var(--spacing-1);
   color: var(--tx-2);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -192,7 +192,7 @@
 .conversation-tabs {
   flex: none;
   display: flex;
-  padding: 0 8px;
+  padding: 0 var(--spacing-2);
   overflow-x: auto;
   scrollbar-width: none;
   box-shadow: inset 0 -1px 0 var(--hair);
@@ -246,10 +246,10 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   height: 32px;
-  padding: 0 2px 0 10px;
-  font-size: 12px;
+  padding: 0 var(--spacing-0-5) 0 var(--spacing-2-5);
+  font-size: var(--type-label);
   font-weight: var(--font-weight-normal);
 }
 .conversation-tab.current > button:not(:where(.astryx-button))[role='tab'] {
@@ -286,14 +286,14 @@
   place-items: center;
   width: 18px;
   height: 18px;
-  margin-right: 6px;
+  margin-right: var(--spacing-1-5);
   padding: 0;
   border-radius: var(--radius-inner);
   color: var(--tx-3);
   opacity: 0;
   transition:
-    opacity 140ms var(--ease),
-    background-color 140ms var(--ease);
+    opacity var(--quick) var(--ease),
+    background-color var(--quick) var(--ease);
 }
 .conversation-tab:hover > .conversation-tab-close,
 .conversation-tab.current > .conversation-tab-close,
@@ -316,17 +316,17 @@
 }
 .agent-connection-error {
   margin: var(--spacing-2) var(--spacing-3) 0;
-  padding: var(--spacing-3) var(--spacing-4);
-  border-radius: var(--radius-container);
+  padding: var(--spacing-2-5) var(--spacing-3);
+  border-radius: var(--radius-element);
   box-shadow: inset 0 0 0 1px var(--danger-line);
   background: var(--danger-soft);
   color: var(--danger-tx);
-  font-size: 12px;
+  font-size: var(--type-label);
   overflow-wrap: anywhere;
 }
 .agent-panel .hint {
   color: var(--tx-3);
-  padding: 8px 16px;
+  padding: var(--spacing-2) var(--spacing-4);
 }
 .agent-panel .hint button:not(:where(.astryx-button)) {
   background: var(--raised);
@@ -336,8 +336,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 7px;
-  margin-top: 8px;
+  gap: var(--spacing-2);
+  margin-top: var(--spacing-2);
 }
 
 /* The log. */
@@ -346,28 +346,28 @@
   min-height: 0;
   overflow: auto;
   /* In a wide column the log and the composer keep a line one can read, in the middle. */
-  padding: 20px max(16px, (100% - var(--log-width)) / 2) 12px;
+  padding: var(--spacing-5) max(var(--spacing-4), (100% - var(--log-width)) / 2) var(--spacing-3);
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  font-size: 13.5px;
+  gap: var(--spacing-3);
+  font-size: var(--type-strong);
   line-height: 1.75;
 }
 /* Before anything is said: the agent's mark and name. */
 .conversation-empty {
   margin: auto;
   max-width: 240px;
-  padding: 12px 0 28px;
+  padding: var(--spacing-3) 0 var(--spacing-7);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   text-align: center;
 }
 .conversation-empty-mark {
   width: 38px;
   height: 38px;
-  margin-bottom: 2px;
+  margin-bottom: var(--spacing-0-5);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -378,7 +378,7 @@
 }
 .conversation-empty > strong {
   color: var(--tx-2);
-  font-size: 13px;
+  font-size: var(--type-body);
   font-weight: 600;
 }
 .message {
@@ -387,7 +387,7 @@
 .message.user {
   align-self: flex-end;
   max-width: 88%;
-  margin-top: 6px;
+  margin-top: var(--spacing-1-5);
   /* Astryx's compact chat bubble: the neutral fill. */
   padding: var(--spacing-3) var(--spacing-4);
   border-radius: var(--radius-container);
@@ -398,9 +398,9 @@
 .agent-label {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: -4px;
-  font-size: 11.5px;
+  gap: var(--spacing-1-5);
+  margin-bottom: calc(var(--spacing-1) * -1);
+  font-size: var(--type-label);
   font-weight: 500;
   color: var(--tx-3);
 }
@@ -421,7 +421,7 @@
   box-shadow: inset 0 0 0 1px var(--danger-line);
   background: var(--danger-soft);
   color: var(--danger-tx);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   overflow-wrap: anywhere;
 }
 .message.done {
@@ -445,20 +445,20 @@
 .agent-panel .message-action {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 6px;
+  gap: var(--spacing-1);
+  height: var(--target-min);
+  padding: 0 var(--spacing-1-5);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
   color: var(--tx-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
   white-space: nowrap;
   opacity: 0;
 }
 .agent-panel .message-action.edit {
   position: absolute;
-  top: 6px;
+  top: 5px;
   right: calc(100% + 4px);
 }
 .agent-panel .message:hover > .message-action,
@@ -472,12 +472,12 @@
 .composer-editing {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 6px 6px 10px;
+  gap: var(--spacing-2);
+  padding: var(--spacing-1-5) var(--spacing-1-5) var(--spacing-1-5) var(--spacing-2-5);
   border-radius: var(--radius-element);
   background: var(--raised);
   color: var(--tx-2);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .composer-editing > span {
   flex: 1;
@@ -503,12 +503,12 @@
 .steps {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 2px 0 0 2px;
+  gap: var(--spacing-0-5);
+  padding: var(--spacing-0-5) 0 0 var(--spacing-0-5);
 }
 .step {
   position: relative;
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .step:not(:last-of-type)::before {
   content: '';
@@ -555,7 +555,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   letter-spacing: 0;
   color: var(--tx-3);
 }
@@ -569,20 +569,20 @@
 .request-details > pre {
   max-height: 220px;
   overflow: auto;
-  margin: var(--spacing-1) 0 var(--spacing-1-5) 22px;
+  margin: var(--spacing-1) 0 var(--spacing-1-5) var(--spacing-5);
   padding: var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--field);
   color: var(--tx-2);
-  font: 11px/1.6 var(--font-mono);
+  font: var(--type-caption)/1.6 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .step > .step-result {
   display: block;
-  margin: 0 0 0 22px;
+  margin: 0 0 0 var(--spacing-5);
   color: var(--tx-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 /* A request that waits for the person arrives with a little overshoot and
    stays marked in the attention colour until it is answered. */
@@ -605,8 +605,8 @@
 .request-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13.5px;
+  gap: var(--spacing-2);
+  font-size: var(--type-strong);
   font-weight: 600;
   color: var(--tx);
   overflow-wrap: anywhere;
@@ -620,7 +620,7 @@
   border-radius: var(--radius-element);
   background: var(--field);
   color: var(--tx-2);
-  font: 11.5px/1.5 var(--font-mono);
+  font: var(--type-label)/1.5 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -635,7 +635,7 @@
 }
 .request-details > summary {
   width: fit-content;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-3);
   cursor: pointer;
 }
@@ -653,12 +653,12 @@
 .request.resolved {
   flex-direction: row;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   padding: 0;
   background: none;
   box-shadow: none;
   animation: none;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--tx-3);
   white-space: nowrap;
 }
@@ -684,21 +684,21 @@
   border: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   min-width: 0;
 }
 .agent-question legend {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px;
-  margin-bottom: 4px;
-  font-size: 12.5px;
+  gap: var(--spacing-1-5);
+  margin-bottom: var(--spacing-1);
+  font-size: var(--type-body);
   color: var(--tx);
 }
 .agent-question legend small {
   color: var(--tx-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 .question-number {
   color: var(--tx-3);
@@ -722,20 +722,20 @@
 .choices {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--spacing-1);
 }
 .choices .choice {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: var(--spacing-2);
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--spacing-2) var(--spacing-2-5);
   border-radius: var(--radius-element);
   background: var(--field);
   box-shadow: inset 0 0 0 1px var(--hair-2);
   color: var(--tx);
   text-align: left;
-  font-size: 12.5px;
+  font-size: var(--type-body);
   cursor: pointer;
 }
 .choices .choice:hover:not(:disabled) {
@@ -767,7 +767,7 @@
 .choice-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-0-5);
   min-width: 0;
 }
 .choice-label {
@@ -776,7 +776,7 @@
 }
 .choice-description {
   color: var(--tx-2);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -794,20 +794,20 @@
 .attachment-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .message.user .attachment-list {
   justify-content: flex-end;
-  margin-bottom: 6px;
+  margin-bottom: var(--spacing-1-5);
 }
 .attachment,
 .attachment > button:not(:where(.astryx-button)) {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   max-width: 100%;
   min-width: 0;
 }
@@ -817,7 +817,7 @@
   border-radius: var(--radius-inner);
   background: var(--chip);
   color: var(--tx);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: var(--font-weight-medium);
 }
 .attachment.pending {
@@ -833,7 +833,7 @@
   cursor: pointer;
 }
 .composer-attachments .attachment > button:not(:where(.astryx-button)) {
-  padding: 2px;
+  padding: var(--spacing-0-5);
   border-radius: var(--radius-full);
 }
 .composer-attachments .attachment > button:not(:where(.astryx-button)):hover {
@@ -842,7 +842,7 @@
 }
 .attachment small {
   color: var(--tx-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
   white-space: nowrap;
 }
 .attachment-name {
@@ -862,8 +862,8 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 6px;
-  margin: 0 0 6px;
+  gap: var(--spacing-1-5);
+  margin: 0 0 var(--spacing-1-5);
   padding: 0;
   list-style: none;
 }
@@ -907,13 +907,14 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 0 max(12px, (100% - var(--log-width)) / 2 - 4px) 12px;
+  gap: var(--spacing-2);
+  padding: 0 max(var(--spacing-3), (100% - var(--log-width)) / 2 - var(--spacing-1))
+    var(--spacing-3);
 }
 .composer > small {
-  font-size: 11px;
+  font-size: var(--type-caption);
   line-height: 1.5;
-  padding: 0 4px;
+  padding: 0 var(--spacing-1);
 }
 .composer > small:empty {
   display: none;
@@ -928,14 +929,14 @@
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 4px;
-  font-size: 12px;
+  gap: var(--spacing-2);
+  padding: 0 var(--spacing-1);
+  font-size: var(--type-label);
   color: var(--tx-2);
 }
 .agent-panel .new-session button:not(:where(.astryx-button)) {
-  padding: 2px 9px;
-  font-size: 12px;
+  padding: var(--spacing-0-5) var(--spacing-2);
+  font-size: var(--type-label);
 }
 /* The instruction box is the one lifted surface of the column: it floats over the
    conversation, and the focus colour rings it while the person writes there. */
@@ -943,7 +944,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   /* Astryx's chat composer: the chat radius around its padding. */
   gap: var(--spacing-2);
   padding: calc(var(--spacing-3) - var(--border-width));
@@ -961,20 +962,20 @@
   max-height: 260px;
   overflow-y: auto;
   margin: 0;
-  padding: 5px;
+  padding: var(--spacing-1);
   list-style: none;
   border-radius: var(--radius-container);
   background: var(--panel);
   color: var(--tx);
   box-shadow: var(--pop);
-  font-size: 12.5px;
+  font-size: var(--type-body);
 }
 .command-menu [role='option'] {
   display: grid;
   grid-template-columns: auto auto auto 1fr;
   align-items: baseline;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: var(--spacing-2);
+  padding: var(--spacing-1-5) var(--spacing-2-5);
   border-radius: var(--radius-element);
   cursor: default;
 }
@@ -998,7 +999,7 @@
   color: var(--tx-2);
 }
 .command-menu .command-menu-note {
-  padding: 6px 10px;
+  padding: var(--spacing-1-5) var(--spacing-2-5);
   color: var(--tx-3);
 }
 .composer-context {
@@ -1007,18 +1008,9 @@
   gap: var(--spacing-1);
 }
 .context-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-1);
-  height: 24px;
-  max-width: 100%;
-  padding: 0 var(--spacing-2);
-  border-radius: var(--radius-inner);
   background: var(--chip);
   color: var(--tx);
-  font-size: 11.5px;
   font-weight: var(--font-weight-medium);
-  white-space: nowrap;
   overflow: hidden;
 }
 .context-chip-label {
@@ -1070,7 +1062,7 @@
   background: none;
   box-shadow: inset 0 0 0 1px var(--hair-2);
   color: var(--tx-2);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   font-weight: var(--font-weight-medium);
 }
 .agent-panel .context-add:hover:not(:disabled) {
@@ -1079,12 +1071,12 @@
 }
 .composer textarea {
   resize: none;
-  padding: 4px 3px 2px;
+  padding: var(--spacing-1) var(--spacing-1) var(--spacing-0-5);
   width: 100%;
   min-height: 56px;
   max-height: 240px;
   field-sizing: content;
-  font-size: 13.5px;
+  font-size: var(--type-strong);
   line-height: 1.6;
   color: var(--tx);
 }
@@ -1094,7 +1086,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
 }
 .composer-selects {
   flex: 0 1 auto;
@@ -1102,7 +1094,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 /* The skill and the person's lines are compact tags; the selects keep their native menus. */
 .composer-selects select,
@@ -1110,7 +1102,7 @@
   height: 26px;
   max-width: 100%;
   border-radius: var(--radius-element);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 500;
   color: var(--tx-2);
 }
@@ -1118,7 +1110,7 @@
   appearance: none;
   field-sizing: content;
   max-width: 180px;
-  padding: 0 20px 0 8px;
+  padding: 0 var(--spacing-5) 0 var(--spacing-2);
   border: 0;
   background: transparent
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%23838990' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
@@ -1136,11 +1128,11 @@
 .composer-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding-left: 8px;
+  gap: var(--spacing-1);
+  padding-left: var(--spacing-2);
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color var(--quick) ease;
+  transition: background-color var(--quick) var(--ease);
 }
 .composer-pill:hover {
   background: var(--chip);
@@ -1152,26 +1144,26 @@
   background-color: transparent;
 }
 .composer-pill.toggle {
-  padding: 0 9px 0 8px;
+  padding: 0 var(--spacing-2) 0 var(--spacing-2);
 }
 /* A model name or a thinking level typed in where the CLI lists none. */
 .composer-typed {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   min-width: 0;
   height: 30px;
-  padding: 0 4px 0 10px;
+  padding: 0 var(--spacing-1) 0 var(--spacing-2-5);
   border-radius: var(--radius-full);
   background: var(--chip);
   color: var(--tx-3);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .composer-typed input {
   width: 150px;
   min-width: 0;
   height: 22px;
-  padding: 0 8px;
+  padding: 0 var(--spacing-2);
   border: 1px solid var(--hair-2);
   border-radius: var(--radius-full);
   background: var(--panel);
@@ -1202,12 +1194,12 @@
 }
 .agent-panel .composer-selects > button:not(:where(.astryx-button)) {
   height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
   color: var(--tx-3);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .agent-panel .composer-selects > button:not(:where(.astryx-button)):hover:not(:disabled) {
   background: var(--raised);
@@ -1220,7 +1212,7 @@
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 /* How the conversation runs, in a few words: the model and its level, and full
    access in the attention colour wherever it is in use (ADR 053). */
@@ -1229,19 +1221,19 @@
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   height: 28px;
-  padding: 0 7px 0 9px;
+  padding: 0 var(--spacing-2) 0 var(--spacing-2);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
   color: var(--tx-2);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 500;
   white-space: nowrap;
   transition:
-    background-color var(--quick) ease,
-    color var(--quick) ease;
+    background-color var(--quick) var(--ease),
+    color var(--quick) var(--ease);
 }
 /* A name is being typed in its place. */
 .agent-panel .composer-settings[hidden] {
@@ -1256,7 +1248,7 @@
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 /* The name breaks anywhere, so the controls need no room for it before they wrap, and shows
    one line of it. */
@@ -1271,19 +1263,19 @@
 }
 .composer-settings-model > i {
   flex: none;
-  padding: 1px 6px;
+  padding: 1px var(--spacing-1-5);
   border-radius: var(--radius-full);
   background: var(--chip);
   color: var(--tx-3);
   font-style: normal;
-  font-size: 10.5px;
+  font-size: var(--type-caption);
   font-weight: 500;
 }
 .composer-settings-access {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
   color: var(--attn-tx);
   font-weight: 600;
 }
@@ -1308,7 +1300,7 @@
 }
 .composer-settings-access + .composer-settings-account::before {
   display: inline-block;
-  margin-right: 6px;
+  margin-right: var(--spacing-1-5);
   vertical-align: -1px;
 }
 .agent-panel .composer-settings.full {
@@ -1329,7 +1321,7 @@
 .stop-mark {
   width: 10px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: var(--radius-mark);
   background: currentColor;
 }
 .agent-panel .send-button {
@@ -1345,8 +1337,8 @@
   color: var(--on-solid);
   box-shadow: none;
   transition:
-    filter var(--quick) ease,
-    background-color var(--quick) ease;
+    filter var(--quick) var(--ease),
+    background-color var(--quick) var(--ease);
 }
 .agent-panel .send-button:hover:not(:disabled) {
   background: var(--solid);
@@ -1379,7 +1371,7 @@
 .message-markdown h5,
 .message-markdown h6 {
   margin: 1.5em 0 0.5em;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.4;
   font-feature-settings: 'palt';
   text-wrap: pretty;
@@ -1407,7 +1399,7 @@
   margin-top: 0.6em;
 }
 .message-markdown strong {
-  font-weight: 650;
+  font-weight: 600;
 }
 .message-markdown ul,
 .message-markdown ol {
@@ -1463,11 +1455,11 @@
 .reply-code-bar {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--spacing-0-5);
   min-height: 30px;
-  padding: 0 4px 0 12px;
+  padding: 0 var(--spacing-1) 0 var(--spacing-3);
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   line-height: 1;
 }
 .reply-code-name {
@@ -1482,7 +1474,7 @@
   position: absolute;
   top: 0;
   right: 0;
-  padding: 0 4px;
+  padding: 0 var(--spacing-1);
   opacity: 0;
 }
 .reply-code.unnamed:is(:hover, :focus-within) > .reply-code-bar {
@@ -1494,12 +1486,12 @@
   justify-content: center;
   min-width: 24px;
   height: 24px;
-  padding: 0 6px;
+  padding: 0 var(--spacing-1-5);
   border-radius: var(--radius-inner);
   background: none;
   box-shadow: none;
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .agent-panel .reply-code.unnamed .reply-code-bar button {
   background: var(--panel);
@@ -1510,17 +1502,17 @@
 }
 .message-markdown pre {
   margin: 0;
-  padding: 2px 12px 11px;
+  padding: var(--spacing-0-5) var(--spacing-3) var(--spacing-3);
   overflow-x: auto;
   line-height: 1.6;
 }
 .message-markdown .unnamed > pre {
-  padding-top: 11px;
+  padding-top: var(--spacing-3);
 }
 .message-markdown pre code {
   padding: 0;
   background: none;
-  font-size: 12px;
+  font-size: var(--type-label);
   white-space: pre;
 }
 /* Marked by weight and grey, as the editor's source is: a hue would read as a state. */
@@ -1529,7 +1521,7 @@
   font-style: italic;
 }
 .reply-code :is(.tok-keyword, .tok-heading, .tok-strong) {
-  font-weight: 650;
+  font-weight: 600;
 }
 .reply-code :is(.tok-string, .tok-string2, .tok-meta, .tok-propertyName) {
   color: var(--tx-2);
@@ -1549,15 +1541,15 @@
   display: block;
 }
 .reply-code .patch-add {
-  background: var(--color-success-muted);
-  color: var(--color-text-success);
+  background: var(--add-soft);
+  color: var(--add-tx);
 }
 .reply-code .patch-del {
-  background: var(--color-error-muted);
-  color: var(--color-text-error);
+  background: var(--del-soft);
+  color: var(--del-tx);
 }
 .reply-code .patch-file {
-  font-weight: 650;
+  font-weight: 600;
 }
 .reply-code .patch-hunk {
   color: var(--tx-3);
@@ -1575,7 +1567,7 @@
   line-height: 1.6;
 }
 .reply-table :is(th, td) {
-  padding: 6px 12px;
+  padding: var(--spacing-1-5) var(--spacing-3);
   border: 0 solid var(--hair-2);
   text-align: left;
   vertical-align: top;
@@ -1661,20 +1653,27 @@
   border-radius: var(--radius-element);
   background: var(--raised);
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .reply-image-caption {
   display: block;
-  margin-top: 5px;
+  margin-top: var(--spacing-1);
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   line-height: 1.5;
 }
+/* A diagram is drawn on the stage's surface, so its bar and the bar's buttons take that
+   surface's inks. They reach them as the block's own properties: a rule with `:has()`
+   ahead of a descendant made Tab leave the visual order of the window's columns, which
+   the markdown smoke watches. */
 .reply-code:has(> .reply-diagram) {
+  --tx: var(--ink);
+  --tx-3: var(--ink-2);
+  --raised-2: var(--stage-3);
   background: var(--stage);
 }
 .reply-diagram {
-  padding: 4px 12px 14px;
+  padding: var(--spacing-1) var(--spacing-3) var(--spacing-3);
   overflow-x: auto;
 }
 .reply-diagram img {
@@ -1684,9 +1683,9 @@
 }
 .message-markdown .reply-diagram-wait {
   margin: 0;
-  padding: 24px 12px 32px;
+  padding: var(--spacing-6) var(--spacing-3) var(--spacing-8);
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   text-align: center;
 }
 .message-markdown > :first-child {
@@ -1699,7 +1698,7 @@
 .message-link {
   display: inline;
   padding: 0;
-  border-radius: 2px;
+  border-radius: var(--radius-mark);
   background: none;
   box-shadow: none;
   font: inherit;
@@ -1729,14 +1728,14 @@
 .path-choices {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-left: 8px;
-  font-size: 11.5px;
+  gap: var(--spacing-1) var(--spacing-2-5);
+  margin-left: var(--spacing-2);
+  font-size: var(--type-label);
 }
 .message-markdown .message-link-error {
-  margin: 6px 0 0;
+  margin: var(--spacing-1-5) 0 0;
   color: var(--danger-on-nav);
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .message-image {
   color: var(--tx-3);
@@ -1747,9 +1746,9 @@
 .task-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin: 2px 0;
-  padding: 6px;
+  gap: var(--spacing-0-5);
+  margin: var(--spacing-0-5) 0;
+  padding: var(--spacing-1-5);
   border-radius: var(--radius-container);
   background: var(--raised);
   list-style: none;
@@ -1757,9 +1756,9 @@
 .task {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   min-width: 0;
-  padding: 7px 8px;
+  padding: var(--spacing-2) var(--spacing-2);
   border-radius: var(--radius-element);
 }
 .task.waiting {
@@ -1772,12 +1771,12 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  font-size: 13px;
+  font-size: var(--type-body);
   line-height: 1.45;
 }
 .task-text small {
   color: var(--tx-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 .task-text > span {
   overflow-wrap: anywhere;
@@ -1785,10 +1784,10 @@
 .task-state {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
   flex: none;
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   white-space: nowrap;
 }
 .task-state > i {
@@ -1826,8 +1825,8 @@
   box-shadow: none;
 }
 .message.report {
-  margin-left: 6px;
-  padding: 2px 0 2px 12px;
+  margin-left: var(--spacing-1-5);
+  padding: var(--spacing-0-5) 0 var(--spacing-0-5) var(--spacing-3);
   border-left: 2px solid var(--hair-2);
 }
 .message.report.failed {
@@ -1836,17 +1835,17 @@
 .report-from {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
+  gap: var(--spacing-1-5);
+  margin-bottom: var(--spacing-1);
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .request-brain {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   color: var(--tx-2);
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .step-brain {
   flex: none;
@@ -1859,14 +1858,14 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 10px 10px 16px;
-  font-size: 12.5px;
+  padding: var(--spacing-2-5) var(--spacing-2-5) var(--spacing-4);
+  font-size: var(--type-body);
 }
 .conversation-history h3,
 .conversation-history summary {
-  margin: 12px 6px 4px;
+  margin: var(--spacing-3) var(--spacing-1-5) var(--spacing-1);
   color: var(--tx-3);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   font-weight: 600;
 }
 .conversation-history summary {
@@ -1879,16 +1878,16 @@
 }
 .history-tools {
   display: flex;
-  gap: 6px;
-  padding: 0 6px 4px;
+  gap: var(--spacing-1-5);
+  padding: 0 var(--spacing-1-5) var(--spacing-1);
 }
 .history-tools button:not(:where(.astryx-button)) {
-  padding: 3px 10px;
+  padding: var(--spacing-1) var(--spacing-2-5);
   border-radius: var(--radius-full);
   background: var(--raised);
   color: var(--tx-2);
   box-shadow: none;
-  font-size: 11.5px;
+  font-size: var(--type-label);
 }
 .history-tools button:not(:where(.astryx-button))[aria-pressed='true'] {
   background: var(--raised-2);
@@ -1898,7 +1897,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: var(--spacing-0-5);
   border-radius: var(--radius-element);
 }
 .history-row:hover,
@@ -1912,7 +1911,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
-  padding: 7px 8px;
+  padding: var(--spacing-2) var(--spacing-2);
   border-radius: var(--radius-element);
   background: none;
   color: var(--tx);
@@ -1926,7 +1925,7 @@
 .history-title {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
   max-width: 100%;
 }
 .history-title > span {
@@ -1942,7 +1941,7 @@
   max-width: 100%;
   overflow: hidden;
   color: var(--tx-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1952,8 +1951,8 @@
 .history-rename {
   flex: 1;
   display: flex;
-  gap: 6px;
-  padding: 5px 6px;
+  gap: var(--spacing-1-5);
+  padding: var(--spacing-1) var(--spacing-1-5);
 }
 .history-rename input {
   flex: 1;
@@ -1964,8 +1963,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px 8px;
+  gap: var(--spacing-1-5);
+  padding: var(--spacing-1) var(--spacing-2) var(--spacing-2);
   color: var(--tx-2);
 }
 .history-confirm span {
@@ -1977,7 +1976,7 @@
 /* A narrow column keeps its controls and drops the words beside them. */
 @container (max-width: 360px) {
   .agent-header {
-    gap: 2px;
+    gap: var(--spacing-0-5);
   }
   .agent-state {
     font-size: 0;

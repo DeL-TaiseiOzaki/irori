@@ -11,7 +11,7 @@ import type { Space } from '../domain/types';
 import { pageName } from '../domain/note-pages';
 import { Item } from '@astryxdesign/core/Item';
 import { Dialog } from './Dialog';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 import { Icon } from './Icon';
 import { PageMark } from './PageMark';
 import { usePageIndexes } from './page-index';
@@ -444,9 +444,7 @@ export function SearchPanel({
             )}
             {totalFound === 0 && !failed && (
               <p className="palette-empty">
-                {incomplete
-                  ? t('検索した範囲に一致なし', 'No matches in the scanned range')
-                  : t('一致する本文はありません。', 'No matching body text.')}
+                {incomplete ? t('検索した範囲に一致なし', 'No matches in the scanned range') : NONE}
               </p>
             )}
             <div
@@ -489,9 +487,7 @@ export function SearchPanel({
                           />
                         ) : (
                           entry.result &&
-                          totalFound > 0 && (
-                            <p className="palette-group-empty">{t('該当なし', 'No matches')}</p>
-                          )
+                          totalFound > 0 && <p className="palette-group-empty">{NONE}</p>
                         )}
                       </section>
                     ),
