@@ -6,6 +6,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AgentService } from '../src/agents/service';
 import { FileService } from '../src/host/files';
+import { boundedResponse } from '../src/host/http';
+import { readLocalJson } from '../src/host/local-json';
+import { readNoteSettings } from '../src/host/notes';
 import { readSkills } from '../src/host/skills';
 import { readHooks } from '../src/domain/schema-settings';
 import type { AgentEvent } from '../src/domain/types';
@@ -35,6 +38,30 @@ test('interface text follows the chosen language and tells subscribers once per 
     stop();
     setLanguage('ja');
   }
+});
+
+test('What irori says of a damaged record, an answer too long and a question already closed is Japanese in Japanese', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori seldom said '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const root = path.join(base, 'KB');
+  await mkdir(root);
+  const { scopeId } = await files.register(root, '資料', 'personal');
+  // The schema library's words follow irori's own.
+  await writeFile(path.join(root, '.irori', 'notes.json'), '{"schemaVersion":2}');
+  await assert.rejects(readNoteSettings(files, scopeId), {
+    message: /^\.irori\/notes\.json の項目が正しくありません: schemaVersion: ./,
+  });
+  const record = path.join(base, 'record.json');
+  await writeFile(record, ' '.repeat(2 * 1024 * 1024 + 1));
+  await assert.rejects(readLocalJson(record, {}), { message: 'irori の記録が大きすぎます。' });
+  await assert.rejects(boundedResponse(new Response('long'), 3).text(), {
+    message: 'サービスの応答が大きすぎます。',
+  });
+  assert.throws(() => new AgentService(files, () => {}).respond('closed', true), {
+    message: 'この確認はもう終わっています。',
+  });
 });
 
 const posix = {

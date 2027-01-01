@@ -2366,7 +2366,8 @@ export class AgentService {
     // A run on an SSH host asked: its host answers it, and says when it is resolved.
     if (!pending && this.remote && this.remoteAsked.has(id))
       return this.remote.respond(id, allow, answers);
-    if (!pending) throw Error('This request has already ended');
+    if (!pending)
+      throw Error(t('この確認はもう終わっています。', 'This request has already ended'));
     this.close(
       id,
       { allow, answers },

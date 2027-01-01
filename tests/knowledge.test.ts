@@ -250,7 +250,7 @@ test('A record is reconnected only to a file of its own vault that is not regist
     {
       name: 'a link out of the vault',
       to: { scopeId, path: 'alias/source.md' },
-      error: /boundary/,
+      error: /リンク先がこの vault の中にありません/,
     },
   ])
     await assert.rejects(store.rebind(from, to), error, name);

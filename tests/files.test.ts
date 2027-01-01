@@ -75,7 +75,7 @@ test('A file belongs to the innermost vault, and no path of a vault reaches anot
   const nested = await add(parent.root, files, 'team');
   assert.equal(owner(files.list(), path.join(nested.root, 'AGENTS.md'))?.scopeId, nested.scopeId);
   assert(!(await files.entries(parent.scopeId, '')).some((e) => e.path === 'team'));
-  await assert.rejects(files.resolve(parent.scopeId, 'team'), /another space/);
+  await assert.rejects(files.resolve(parent.scopeId, 'team'), /別の vault の中です/);
   await mkdir(path.join(base, 'selected folder'));
   await assert.rejects(files.resolve(parent.scopeId, '../selected folder'), /Path|Invalid|パス/);
 });
@@ -151,7 +151,10 @@ test(
     await writeFile(outside, 'outside');
     await rm(path.join(s.root, d.path));
     await symlink(outside, path.join(s.root, d.path));
-    await assert.rejects(files.save({ ...d, text: 'changed' }), /alias/);
+    await assert.rejects(
+      files.save({ ...d, text: 'changed' }),
+      /リンク先がこの vault の中にありません/,
+    );
     assert.equal(await readFile(outside, 'utf8'), 'outside');
   },
 );
@@ -165,7 +168,7 @@ test('Text over 2 MiB in UTF-8 or holding NUL is refused with the file and its d
   assert(oversized.length < textFileByteLimit, 'The limit counts UTF-8 bytes, not characters');
   for (const [text, error] of [
     [oversized, /2 MiB/],
-    ['Binary\0text', /Binary/],
+    ['Binary\0text', /バイナリファイル/],
   ] as const) {
     await assert.rejects(files.save({ ...note, text }), error);
     assert(

@@ -39,7 +39,13 @@ class BundledData {
     const load = Object.entries(bundled[kind] ?? {}).find(([key]) =>
       key.endsWith(`/${filename}`),
     )?.[1];
-    if (!load) throw Error(`pdf.js data is not bundled: ${filename}`);
+    if (!load)
+      throw Error(
+        t(
+          `PDF の表示に使うデータがありません: ${filename}`,
+          `pdf.js data is not bundled: ${filename}`,
+        ),
+      );
     const url = String(await load());
     const binary = atob(url.slice(url.indexOf(',') + 1));
     const bytes = new Uint8Array(binary.length);

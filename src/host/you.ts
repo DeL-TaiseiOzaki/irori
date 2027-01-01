@@ -398,17 +398,33 @@ export class YourAiService {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
         }
       if (!(stat ?? (await fs.lstat(dir))).isDirectory())
-        throw Error(`${dir} is not a folder inside the irori agent’s folder`);
+        throw Error(
+          t(
+            `${dir} は irori agent のフォルダの中にあるフォルダではありません。`,
+            `${dir} is not a folder inside the irori agent’s folder`,
+          ),
+        );
     }
   }
   private async resolve(rel: string, root?: string) {
     root ??= await this.root();
     relative.parse(rel);
     const requested = path.resolve(root, rel);
-    if (!within(root, requested)) throw Error('Path is outside the irori agent’s folder');
+    if (!within(root, requested))
+      throw Error(
+        t(
+          'この場所は irori agent のフォルダの外です。',
+          'Path is outside the irori agent’s folder',
+        ),
+      );
     const actual = await fs.realpath(requested);
     if (!within(await fs.realpath(root), actual))
-      throw Error('Path alias leaves the irori agent’s folder');
+      throw Error(
+        t(
+          'リンク先が irori agent のフォルダの中にありません。',
+          'Path alias leaves the irori agent’s folder',
+        ),
+      );
     return actual;
   }
   /** One folder's entries, folders first, links marked. */
@@ -417,7 +433,13 @@ export class YourAiService {
     const found = (await fs.readdir(dir, { withFileTypes: true })).filter(
       (entry) => !['.git', 'node_modules'].includes(entry.name),
     );
-    if (found.length > 4000) throw Error('This folder exceeds the 4,000-entry limit');
+    if (found.length > 4000)
+      throw Error(
+        t(
+          'このフォルダの項目が上限の 4,000 件を超えています。',
+          'This folder exceeds the 4,000-entry limit',
+        ),
+      );
     return found
       .map((entry) => ({
         path: rel ? `${rel}/${entry.name}` : entry.name,
@@ -484,7 +506,10 @@ export class YourAiService {
     const root = path.join(await fs.realpath(home), sharedSchemaFolder);
     const resolve = async (rel: string) => {
       const actual = await this.resolve(inside(rel), home);
-      if (!within(root, actual)) throw Error('Path alias leaves the shared Schema');
+      if (!within(root, actual))
+        throw Error(
+          t('リンク先が共通 Schema の中にありません。', 'Path alias leaves the shared Schema'),
+        );
       return actual;
     };
     return {

@@ -109,17 +109,37 @@ async function privateDirectory(directory: string) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const info = await lstat(directory);
   if (!info.isDirectory() || info.isSymbolicLink())
-    throw Error('External connection storage must be an ordinary directory.');
+    throw Error(
+      t(
+        '外部接続の保存先が通常のフォルダではありません。',
+        'External connection storage must be an ordinary directory.',
+      ),
+    );
   if (process.platform !== 'win32' && ((info.mode & 0o077) !== 0 || info.uid !== process.getuid!()))
-    throw Error('External connection storage must be private to the current user.');
+    throw Error(
+      t(
+        '外部接続の保存先は、自分だけが使える権限にしてください。',
+        'External connection storage must be private to the current user.',
+      ),
+    );
 }
 
 async function privateJson(filename: string, limit = 1024 * 1024): Promise<unknown> {
   const info = await lstat(filename);
   if (!info.isFile() || info.size > limit)
-    throw Error('External connection metadata must be a bounded ordinary file.');
+    throw Error(
+      t(
+        '外部接続の記録が通常のファイルではないか、大きすぎます。',
+        'External connection metadata must be a bounded ordinary file.',
+      ),
+    );
   if (process.platform !== 'win32' && ((info.mode & 0o077) !== 0 || info.uid !== process.getuid!()))
-    throw Error('External connection metadata must be private to the current user.');
+    throw Error(
+      t(
+        '外部接続の記録は、自分だけが使える権限にしてください。',
+        'External connection metadata must be private to the current user.',
+      ),
+    );
   const file = await open(
     filename,
     constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
@@ -127,11 +147,18 @@ async function privateJson(filename: string, limit = 1024 * 1024): Promise<unkno
   try {
     const opened = await file.stat();
     if (!opened.isFile() || opened.size > limit)
-      throw Error('External connection metadata must be a bounded ordinary file.');
+      throw Error(
+        t(
+          '外部接続の記録が通常のファイルではないか、大きすぎます。',
+          'External connection metadata must be a bounded ordinary file.',
+        ),
+      );
     try {
       return JSON.parse(await file.readFile('utf8')) as unknown;
     } catch {
-      throw Error('External connection metadata could not be read.');
+      throw Error(
+        t('外部接続の記録を読み取れません。', 'External connection metadata could not be read.'),
+      );
     }
   } finally {
     await file.close();
@@ -268,23 +295,39 @@ export class ExternalAccessService {
       raw = { version: 1, connections: [] };
     }
     const parsed = storedConnections.safeParse(raw);
-    if (!parsed.success) throw Error('External connection metadata is invalid.');
+    if (!parsed.success)
+      throw Error(
+        t('外部接続の記録が正しくありません。', 'External connection metadata is invalid.'),
+      );
     this.records.clear();
     for (const record of parsed.data.connections) {
       if (this.records.has(record.id))
-        throw Error('External connection metadata has duplicate identifiers.');
+        throw Error(
+          t(
+            '外部接続の記録で ID が重複しています。',
+            'External connection metadata has duplicate identifiers.',
+          ),
+        );
       if (
         !record.revokedAt &&
         [...this.records.values()].some((other) => !other.revokedAt && other.name === record.name)
       )
-        throw Error('External connection metadata has duplicate active names.');
+        throw Error(
+          t(
+            '外部接続の記録で名前が重複しています。',
+            'External connection metadata has duplicate active names.',
+          ),
+        );
       this.records.set(record.id, record);
     }
     this.jobRecords.clear();
     const files = (await readdir(path.join(this.directory, 'jobs'))).filter((name) =>
       /^[a-f0-9-]{36}\.json$/.test(name),
     );
-    if (files.length > jobLimit) throw Error('External job storage exceeds its limit.');
+    if (files.length > jobLimit)
+      throw Error(
+        t('外部ジョブの保存件数が上限を超えています。', 'External job storage exceeds its limit.'),
+      );
     for (const name of files) {
       const parsedJob = jobRecord.safeParse(
         await privateJson(path.join(this.directory, 'jobs', name)),
@@ -294,14 +337,19 @@ export class ExternalAccessService {
         name !== `${parsedJob.data.id}.json` ||
         !this.records.has(parsedJob.data.connectionId)
       )
-        throw Error('External job metadata is invalid.');
+        throw Error(t('外部ジョブの記録が正しくありません。', 'External job metadata is invalid.'));
       const job = parsedJob.data;
       if (
         [...this.jobRecords.values()].some(
           (other) => other.connectionId === job.connectionId && other.requestKey === job.requestKey,
         )
       )
-        throw Error('External job metadata has duplicate request keys.');
+        throw Error(
+          t(
+            '外部ジョブの記録でリクエストキーが重複しています。',
+            'External job metadata has duplicate request keys.',
+          ),
+        );
       if (!terminal.has(job.state)) {
         job.state = 'interrupted';
         job.error = 'irori stopped before this job completed.';
@@ -409,7 +457,11 @@ export class ExternalAccessService {
     const generation = this.generation;
     const parsed = externalConnectionInput.safeParse(value);
     if (!parsed.success)
-      problem('INVALID_REQUEST', 400, 'The external connection could not be read.');
+      problem(
+        'INVALID_REQUEST',
+        400,
+        t('外部接続の入力を読み取れませんでした。', 'The external connection could not be read.'),
+      );
     const input = parsed.data;
     const catalog = await this.host.catalog();
     const workspace = catalog.workspaces.find((item) => item.id === input.workspaceId);
@@ -420,11 +472,25 @@ export class ExternalAccessService {
           !workspace.scopeIds.includes(id) || !catalog.vaults.some((vault) => vault.scopeId === id),
       )
     )
-      problem('FORBIDDEN', 403, 'Choose local vaults of the selected workspace.');
+      problem(
+        'FORBIDDEN',
+        403,
+        t(
+          '選んだワークスペースにある、このパソコンの vault を選んでください。',
+          'Choose local vaults of the selected workspace.',
+        ),
+      );
     return this.queue.run(async () => {
       this.checkReady();
       if (generation !== this.generation)
-        problem('OFFLINE', 503, 'irori restarted before the connection could be created.');
+        problem(
+          'OFFLINE',
+          503,
+          t(
+            'irori が再起動したため、接続を作成できませんでした。',
+            'irori restarted before the connection could be created.',
+          ),
+        );
       if (this.records.size >= connectionLimit)
         problem(
           'CAPACITY',
@@ -460,7 +526,10 @@ export class ExternalAccessService {
           problem(
             'CONFLICT',
             409,
-            'That name already has a local connection file. Choose another name.',
+            t(
+              'この名前の接続ファイルがすでにあります。別の名前にしてください。',
+              'That name already has a local connection file. Choose another name.',
+            ),
           );
         throw error;
       }

@@ -215,11 +215,21 @@ export class CloudService {
     const space = await this.files.get(scopeId);
     const dir = await this.files.resolve(scopeId, '.irori');
     if (dir !== path.join(space.root, '.irori'))
-      throw Error('Cloud metadata directory must not be an alias');
+      throw Error(
+        t(
+          '.irori フォルダに alias / シンボリックリンクは使えません。',
+          'Cloud metadata directory must not be an alias',
+        ),
+      );
     const filename = path.join(dir, name);
     try {
       if ((await fs.lstat(filename)).isSymbolicLink())
-        throw Error('Cloud metadata must not be a symlink');
+        throw Error(
+          t(
+            'クラウド接続の記録に alias / シンボリックリンクは使えません。',
+            'Cloud metadata must not be a symlink',
+          ),
+        );
     } catch (error) {
       if (!isMissing(error)) throw error;
     }
@@ -399,18 +409,26 @@ export class CloudService {
       // The registered vault is a real path. Never follow a replacement alias to its links.
       const actual = await ifPresent(fs.realpath(current));
       if (!actual) return undefined;
-      if (path.relative(current, actual) !== '') throw Error('Path alias crosses a space boundary');
+      if (path.relative(current, actual) !== '')
+        throw Error(
+          t(
+            'vault のフォルダが alias / シンボリックリンクに置き換わっています。',
+            'Path alias crosses a space boundary',
+          ),
+        );
     }
     for (const part of record.contentsRoot.split('/')) {
       if (!part || part === '.' || part === '..' || part.includes('\\'))
-        throw Error('Invalid contents root');
+        throw Error(t('Contents のフォルダの指定が正しくありません。', 'Invalid contents root'));
       current = path.join(current, part);
       const roots = await this.files.list();
       if (
         owner([...roots.filter((root) => root.scopeId !== space.scopeId), space], current)
           ?.scopeId !== space.scopeId
       )
-        throw Error('Contents belongs to another scope');
+        throw Error(
+          t('Contents のフォルダが別の vault のものです。', 'Contents belongs to another scope'),
+        );
       let stat;
       try {
         stat = await fs.lstat(current);
@@ -808,7 +826,8 @@ export class CloudService {
   }
   private async repository(scopeId: string, mountId: string) {
     const record = (await this.localDeclarations(scopeId)).find((item) => item.mountId === mountId);
-    if (record?.provider !== 'github') throw Error('Unknown repository connection');
+    if (record?.provider !== 'github')
+      throw Error(t('リポジトリの接続が見つかりません。', 'Unknown repository connection'));
     return record;
   }
   /**
@@ -1550,7 +1569,10 @@ export class CloudService {
     return this.mutate(async () => {
       const filename = newNoteFilename(name);
       const folder = await this.target(scopeId, directory, filename);
-      if (!(await fs.stat(folder)).isDirectory()) throw Error('Choose a folder for the new note');
+      if (!(await fs.stat(folder)).isDirectory())
+        throw Error(
+          t('新しいノートを置くフォルダを選んでください。', 'Choose a folder for the new note'),
+        );
       await writeExclusive(
         path.join(folder, filename),
         `# ${filename.slice(0, -3)}\n\n`,
@@ -1611,7 +1633,9 @@ export class CloudService {
     for (const part of path.relative(entry.entry, target).split(path.sep).filter(Boolean)) {
       actual = path.join(actual, part);
       if ((await fs.lstat(actual)).isSymbolicLink())
-        throw Error('Cloud path alias escapes its mount');
+        throw Error(
+          t('リンク先が接続したフォルダの中にありません。', 'Cloud path alias escapes its mount'),
+        );
     }
     return { mounted: entry, filename: actual };
   }

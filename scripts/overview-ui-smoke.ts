@@ -380,7 +380,7 @@ try {
   await link.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'ファイルマネージャーで表示', exact: true }).click();
   const failed = page.locator('.window-error');
-  await expect(failed).toContainText('Path alias crosses a space boundary');
+  await expect(failed).toContainText('リンク先がこの vault の中にありません。');
   await failed.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(failed).toHaveCount(0);
   // Another vault's trees, and a file chosen in them.

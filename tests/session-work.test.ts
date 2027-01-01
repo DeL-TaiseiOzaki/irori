@@ -403,9 +403,9 @@ test('Work of an SSH vault over 64 MiB, 2,048 entries or 32 levels is not sent, 
     ['64 MiB', sized(limit), 'large'],
     ['one byte over 64 MiB', sized(limit + 1), 'large', /64 MiB/],
     ['2,048 entries', many(2048), '0'],
-    ['2,049 entries', many(2049), '0', /2048 entries/],
+    ['2,049 entries', many(2049), '0', /2048 件/],
     ['32 levels', deep(32), levels(32)],
-    ['33 levels', deep(33), levels(33), /portable relative paths/],
+    ['33 levels', deep(33), levels(33), /送れない名前/],
   ];
   for (const [name, make, file, why] of cases) {
     const session = await work.acquire(base, randomUUID());

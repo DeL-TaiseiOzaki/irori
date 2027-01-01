@@ -66,7 +66,10 @@ test(
     await mkdir(outside);
     await symlink(outside, path.join(target, '_assets'), 'dir');
     const images = new ImageService(files, cloud);
-    await assert.rejects(images.save(space.scopeId, notePath, png), /escapes its mount/);
+    await assert.rejects(
+      images.save(space.scopeId, notePath, png),
+      /接続したフォルダの中にありません/,
+    );
     assert.deepEqual(await readdir(outside), []);
   },
 );

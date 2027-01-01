@@ -87,7 +87,7 @@ test('Workspace groups persist, follow the vaults that stay, and reject invalid 
     { id: g1, name: 'Lab', scopeIds: [other.scopeId], open: false },
   ]);
   assert.equal((await service.saveGroups(profile.id, [])).groups, undefined);
-  await assert.rejects(service.saveGroups(randomUUID(), []), /Unknown workspace/);
+  await assert.rejects(service.saveGroups(randomUUID(), []), /ワークスペースが見つかりません/);
 
   const handlers = { saveWorkspaceGroups: () => undefined } as unknown as HostHandlers;
   assert.ok(hostArguments.saveWorkspaceGroups);

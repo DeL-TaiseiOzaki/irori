@@ -159,7 +159,7 @@ test('No link is removed through a link that stands in for the vault or its cont
     await rename(target, `${target}-away`);
     assert.equal((await cloud.connections(space.scopeId))[0].state, 'waiting');
     const putRight = await standIn(space.root);
-    await assert.rejects(cloud.suspend(space.scopeId), /Path alias/);
+    await assert.rejects(cloud.suspend(space.scopeId), /シンボリックリンクに置き換わっています/);
     assert.equal(await readlink(entry), target);
     await putRight();
     assert.deepEqual(await cloud.suspend(space.scopeId), [connection.mountId]);
@@ -212,7 +212,10 @@ test('A replaced link or folder is refused, and links inside the folder are not 
   await symlink(outside, path.join(folder, 'escape'));
   const inner = await files.entries(space.scopeId, 'contents/Research');
   assert(inner.find((item) => item.name === 'escape')?.blocked);
-  await assert.rejects(files.read(space.scopeId, 'contents/Research/escape/secret.md'), /alias/);
+  await assert.rejects(
+    files.read(space.scopeId, 'contents/Research/escape/secret.md'),
+    /接続したフォルダの中にありません/,
+  );
   // The folder moved and another took its place: nothing is read from the newcomer
   // until the connection is checked and linked again to the folder now at its path,
   // as a sync app's drive mounted again gives its folders new identities.

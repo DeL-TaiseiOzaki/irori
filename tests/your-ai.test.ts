@@ -231,7 +231,7 @@ test('the Your AI screen reads only inside the folder', async (t) => {
   );
   assert.equal((await you.read('AGENTS.md')).text, yourAiStarter['AGENTS.md']);
   await assert.rejects(you.read('../secret.txt'));
-  await assert.rejects(you.read('link.txt'), /leaves/);
+  await assert.rejects(you.read('link.txt'), /irori agent のフォルダの中にありません/);
 });
 
 test('an irori agent whose AGENTS.md the disk cannot finish is not set up, and is by the next try', async (t) => {

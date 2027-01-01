@@ -69,7 +69,8 @@ export class WorkspaceService {
     forVault?: boolean,
   ) {
     scopeIds = [...new Set(scopeIds)];
-    if (id && !current.some((item) => item.id === id)) throw Error('Unknown workspace');
+    if (id && !current.some((item) => item.id === id))
+      throw Error(t('ワークスペースが見つかりません。', 'Unknown workspace'));
     const previous = current.find((item) => item.id === id);
     // Editing a name must not discard temporarily unavailable repositories.
     scopeIds.forEach((scopeId) => {
@@ -102,7 +103,7 @@ export class WorkspaceService {
     return this.queue.run(async () => {
       const current = await this.list();
       const previous = current.find((item) => item.id === id);
-      if (!previous) throw Error('Unknown workspace');
+      if (!previous) throw Error(t('ワークスペースが見つかりません。', 'Unknown workspace'));
       const kept = normalizeGroups(z.array(group).max(100).parse(groups), previous.scopeIds);
       const { name, scopeIds, made } = previous;
       const value = workspaceProfile.parse({
@@ -190,7 +191,8 @@ export class WorkspaceService {
   remove(id: string) {
     return this.queue.run(async () => {
       const current = await this.list();
-      if (!current.some((item) => item.id === id)) throw Error('Unknown workspace');
+      if (!current.some((item) => item.id === id))
+        throw Error(t('ワークスペースが見つかりません。', 'Unknown workspace'));
       await writeLocalJson(
         path.join(this.files.dataDir, 'workspaces.json'),
         current.filter((item) => item.id !== id),

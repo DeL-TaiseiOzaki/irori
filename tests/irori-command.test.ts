@@ -401,7 +401,7 @@ test('a new irori agent folder has the standard skills; an older one gets the mi
   const outside = path.join(base, 'outside');
   await mkdir(outside);
   await symlink(outside, path.join(ready.root, '.agents'));
-  await assert.rejects(other.addStandardSkills(), /is not a folder inside/);
+  await assert.rejects(other.addStandardSkills(), /の中にあるフォルダではありません/);
   await assert.rejects(lstat(path.join(outside, 'skills')));
   // A folder not set up has nothing to add to.
   const fresh = new YourAiService(path.join(base, 'fresh-device'), path.join(base, 'fresh'));

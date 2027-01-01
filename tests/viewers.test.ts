@@ -140,7 +140,7 @@ test('A viewer and a drawn page are given the bytes of their own vault’s files
     for (const outside of ['../outside/plan.pdf', 'link/plan.pdf', 'inner/plan.pdf'])
       await assert.rejects(
         read(scopeId, outside),
-        /扱えるパスではありません|another space|boundary/,
+        /扱えるパスではありません|別の vault の中です|リンク先がこの vault の中にありません/,
         outside,
       );
     await assert.rejects(read(scopeId, path.join(base, 'outside', 'plan.pdf')));
