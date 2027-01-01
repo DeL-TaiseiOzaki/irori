@@ -18,6 +18,7 @@ import { brainsCommandPreamble, commentsPointer, commentsSummary } from '../prom
 import { hostArguments } from '../src/domain/host-requests';
 import { nearest, positionsOf, quoteHead, sourceLineOf } from '../src/editor/search-navigation';
 import { connectedFixture, connectionRoot } from './fixtures/cloud';
+import { fullDisk } from './fixtures/full-disk';
 
 const git = { userEmail: async () => 'alice@example.com' };
 
@@ -306,6 +307,24 @@ test('A folder moved to where comments are already kept loses neither set, and s
     (await readNoteComments(files, scopeId, 'archive/free.md')).map(({ body }) => body),
     ['On wiki/free.md.'],
   );
+});
+
+test('Comments the disk cannot finish beside their moved note stay where they were, and can still be moved', async (t) => {
+  const { root, files, scopeId } = await vault(t);
+  await addNoteComment(files, git, scopeId, 'wiki/topic.md', { body: 'Look here.' });
+  const kept = await readNoteComments(files, scopeId, 'wiki/topic.md');
+  const note = await files.read(scopeId, 'wiki/topic.md');
+  await mkdir(path.join(root, 'archive'));
+  const moved = await files.moveNote(note, 'archive/topic.md');
+  const carry = () => moveNoteComments(files, scopeId, note.path, moved.path);
+  const room = fullDisk(t, (file) => path.basename(file) === 'topic.md.json');
+  await assert.rejects(carry(), { code: 'ENOSPC' });
+  room();
+  // The moved note has none yet, rather than a file that cannot be read.
+  assert.deepEqual(await readNoteComments(files, scopeId, moved.path), []);
+  assert.deepEqual(await readdir(path.join(root, '.irori/comments')), ['wiki']);
+  await carry();
+  assert.deepEqual(await readNoteComments(files, scopeId, moved.path), kept);
 });
 
 test('An agent is given the comments of its note, or where the vault keeps them', () => {
