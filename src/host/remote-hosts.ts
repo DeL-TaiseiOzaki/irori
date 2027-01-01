@@ -82,6 +82,8 @@ const hostRecord = z.object({
 type HostRecord = z.infer<typeof hostRecord>;
 
 type Follow = {
+  /** The vault the task was handed to. */
+  scopeId: string;
   follow(event: AgentEvent): void;
   settle(result: HandOffResult): void;
   /** Requests already shown, so that one sent again after a reconnection is not shown twice. */
@@ -159,7 +161,7 @@ export interface RemoteHostsOptions {
 export class RemoteHosts implements RemoteVaults {
   private records: HostRecord[] = [];
   private live = new Map<string, Live>();
-  /** Requests that runs on hosts wait on, by id, with the host each is on. */
+  /** Requests that runs on hosts wait on, by id, with the vault each run is in. */
   private asked = new Map<string, string>();
   /** The conversations of vault agents on hosts this device has seen, with the vault of each. */
   private conversations = new Map<string, string>();
@@ -318,7 +320,6 @@ export class RemoteHosts implements RemoteVaults {
         );
       this.drop(id);
       this.live.delete(id);
-      this.forgetAsked(id);
       this.records = this.records.filter((item) => item.id !== id);
       await this.save();
       this.options.emit({ type: 'hosts' });
@@ -528,7 +529,8 @@ export class RemoteHosts implements RemoteVaults {
     if (
       typeof event.scopeId !== 'string' ||
       typeof event.runId !== 'string' ||
-      !this.serves(id, event.scopeId)
+      !this.serves(id, event.scopeId) ||
+      this.elsewhere(id, event)
     )
       return;
     // Nor is a local hand-off's conversation the host's.
@@ -538,14 +540,14 @@ export class RemoteHosts implements RemoteVaults {
       event.conversationId &&
       !holderIds.has(event.conversationId)
     )
-      this.keep(id, event.scopeId, event.conversationId);
+      this.keep(this.conversations, event.conversationId, id, event.scopeId);
     if (
       (event.type === 'permission' || event.type === 'question') &&
       typeof event.requestId === 'string' &&
       event.requestId
     )
-      this.wait(id, event.requestId);
-    else if (event.type === 'status' && event.resolved) this.resolved(id, event.resolved);
+      this.keep(this.asked, event.requestId, id, event.scopeId);
+    else if (event.type === 'status' && event.resolved) this.asked.delete(event.resolved);
     const runs = this.state(id).runs;
     if (event.type === 'done') runs.delete(event.runId);
     else if (!runs.has(event.runId))
@@ -558,27 +560,29 @@ export class RemoteHosts implements RemoteVaults {
   }
   /**
    * A conversation or a request stays its first host's: another that names its id is not
-   * given the person's answer, a rename or a deletion. A conversation goes with its vault.
+   * given the person's answer, a rename or a deletion. Both go with their vault.
    */
-  private keep(id: string, scopeId: string, conversationId: string) {
-    const known = this.conversations.get(conversationId);
-    if (!this.has(known) || this.serves(id, known)) this.conversations.set(conversationId, scopeId);
+  private keep(ids: Map<string, string>, key: string, id: string, scopeId: string) {
+    const known = ids.get(key);
+    if (!this.has(known) || this.serves(id, known)) ids.set(key, scopeId);
   }
-  private wait(id: string, requestId: string) {
-    if (!this.asked.has(requestId)) this.asked.set(requestId, id);
-  }
-  private resolved(id: string, requestId: string) {
-    if (this.asked.get(requestId) === id) this.asked.delete(requestId);
-  }
-  private forgetAsked(id: string) {
-    for (const [requestId, host] of [...this.asked]) if (host === id) this.asked.delete(requestId);
+  /**
+   * Whether a host names a request of another host's, as its own or as over. That is not
+   * shown: the person would answer the one they know by this host's words.
+   */
+  private elsewhere(id: string, { requestId, resolved }: AgentEvent) {
+    return [requestId, resolved].some((key) => {
+      const known = key && this.asked.get(key);
+      return this.has(known) && !this.serves(id, known);
+    });
   }
   /**
    * With nothing running on a host: ends, in the windows, the runs it no longer has
    * (its vault host was restarted), and forgets what they asked.
    */
   private lost(id: string) {
-    this.forgetAsked(id);
+    for (const [requestId, scopeId] of [...this.asked])
+      if (this.serves(id, scopeId)) this.asked.delete(requestId);
     const runs = this.state(id).runs;
     for (const [runId, run] of [...runs]) {
       runs.delete(runId);
@@ -601,11 +605,12 @@ export class RemoteHosts implements RemoteVaults {
     }
   }
   private followed(id: string, entry: Follow, event: AgentEvent) {
+    if (this.elsewhere(id, event)) return;
     if (event.type === 'permission' || event.type === 'question') {
       if (!event.requestId || entry.seen.has(event.requestId)) return;
       entry.seen.add(event.requestId);
-      this.wait(id, event.requestId);
-    } else if (event.type === 'status' && event.resolved) this.resolved(id, event.resolved);
+      this.keep(this.asked, event.requestId, id, entry.scopeId);
+    } else if (event.type === 'status' && event.resolved) this.asked.delete(event.resolved);
     entry.follow(event);
   }
 
@@ -780,7 +785,7 @@ export class RemoteHosts implements RemoteVaults {
   }
   /** Whether a request waiting for an answer was asked by a run on a host. */
   asks(requestId: unknown): requestId is string {
-    return typeof requestId === 'string' && this.asked.has(requestId);
+    return typeof requestId === 'string' && this.has(this.asked.get(requestId));
   }
   /**
    * One of the HostAPI's operations on a vault's own agent, answered by its host
@@ -805,7 +810,10 @@ export class RemoteHosts implements RemoteVaults {
     this.learn(id, scopeId, method, args, value);
     return value;
   }
-  /** Remembers which host keeps the conversations, and asks the requests, an answer names. */
+  /**
+   * Remembers which vault keeps the conversations, and asks the requests, an answer names,
+   * and takes out of it what is another host's.
+   */
   private learn(
     id: string,
     scopeId: string,
@@ -814,17 +822,21 @@ export class RemoteHosts implements RemoteVaults {
     value: unknown,
   ) {
     if (method === 'agentConversations')
-      for (const row of value as ConversationRow[]) this.keep(id, scopeId, row.id);
+      for (const row of value as ConversationRow[])
+        this.keep(this.conversations, row.id, id, scopeId);
     else if (method === 'queueAgentMessage' || method === 'start') {
       const { conversationId } = args[0] as StartRun;
-      if (conversationId) this.keep(id, scopeId, conversationId);
+      if (conversationId) this.keep(this.conversations, conversationId, id, scopeId);
     } else if (method === 'agentConversation') {
       const conversation = value as Conversation;
-      if (conversation.id) this.keep(id, scopeId, conversation.id);
+      const own = (event: AgentEvent) => !this.elsewhere(id, event);
+      conversation.events = conversation.events.filter(own);
+      conversation.requests &&= conversation.requests.filter(own);
+      if (conversation.id) this.keep(this.conversations, conversation.id, id, scopeId);
       for (const request of conversation.requests ?? [])
-        if (request.requestId) this.wait(id, request.requestId);
+        if (request.requestId) this.keep(this.asked, request.requestId, id, scopeId);
     } else if (method === 'createConversation' || method === 'forkConversation')
-      this.keep(id, scopeId, value as string);
+      this.keep(this.conversations, value as string, id, scopeId);
     else if (method === 'deleteConversation') this.conversations.delete(args[0] as string);
   }
   /** A picture kept on a vault's host, when that host is connected. */
@@ -877,7 +889,7 @@ export class RemoteHosts implements RemoteVaults {
     const result = new Promise<HandOffResult>((resolve) => {
       settle = resolve;
     });
-    const entry: Follow = { follow, settle, seen: new Set() };
+    const entry: Follow = { scopeId: task.scopeId, follow, settle, seen: new Set() };
     const { runId } = await link.request<{ runId: string }>(
       'handOff',
       from ? [task, from] : [task],
@@ -921,11 +933,12 @@ export class RemoteHosts implements RemoteVaults {
     }
   }
   async respond(requestId: string, allow: boolean, answers?: AgentAnswers) {
-    const id = this.asked.get(requestId);
-    if (!id) throw Error('This request has already ended');
-    await (
-      await this.link(id)
-    ).request('respond', answers ? [requestId, allow, answers] : [requestId, allow]);
+    if (!this.asks(requestId)) throw Error('This request has already ended');
+    await this.request(
+      this.asked.get(requestId)!,
+      'respond',
+      answers ? [requestId, allow, answers] : [requestId, allow],
+    );
   }
   /** Ends every connection. The vault hosts go on by themselves while an agent works there. */
   close() {
