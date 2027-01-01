@@ -2,7 +2,8 @@ name: Try the install commands
 
 # Runs /install.ps1 and /install.sh (website/install.ts) as a person would, on a real Windows
 # and a real Mac, against the published preview: download, check, install, open. The website is
-# not deployed from here. A pull request runs it when it changes what the commands do.
+# not deployed from here. Before that, each command is run naming another SHA-256 than the
+# installer's, and must start nothing. A pull request runs it when it changes what the commands do.
 on:
   pull_request:
     paths:
@@ -64,6 +65,33 @@ jobs:
         with:
           name: install-scripts
           path: site
+      # First, while nothing is installed: an installer that was started would leave its folder.
+      - name: Refuse an installer whose SHA-256 differs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $text = Get-Content -Raw site/install.ps1
+          $named = [regex]::Matches($text, '\$sha256 = ''([0-9a-f]{64})''')
+          if ($named.Count -ne 1) { throw "install.ps1 names $($named.Count) SHA-256 digests, not one" }
+          $digest = $named[0].Groups[1]
+          $digit = if ($digest.Value[0] -eq '0') { '1' } else { '0' }
+          $text.Remove($digest.Index, 1).Insert($digest.Index, $digit) | Set-Content -NoNewline changed.ps1
+          "The published SHA-256 is $($digest.Value)"
+          "The command now names    $digit$($digest.Value.Substring(1))"
+
+          $output = & $env:SHELL_UNDER_TEST -NoProfile -Command 'Get-Content -Raw changed.ps1 | iex' 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $output
+          # An error is wrapped, framed and coloured to the width of a console.
+          $said = $output -replace '\x1b\[[\d;]*m' -replace '[\s|]'
+          if ($code -eq 0 -or $said -notmatch 'doesnotmatchthepublishedSHA-256') { throw "Expected a refusal for the SHA-256, got exit code $code" }
+          $root = Join-Path $env:LOCALAPPDATA 'irori'
+          if (Test-Path -LiteralPath $root) { throw "The refused installer was started: $root is there" }
+          Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'irori-install-*' | ForEach-Object { throw "Left behind: $_" }
+          'Refused the SHA-256, started nothing and removed the download'
+          # The refusal left its own exit code behind, which the runner would report.
+          exit 0
       - name: Install with the command
         shell: pwsh
         run: |
@@ -111,6 +139,34 @@ jobs:
         with:
           name: install-scripts
           path: site
+      # First, while nothing is installed: an app put in place would be found.
+      - name: Refuse a disk image whose SHA-256 differs
+        run: |
+          set -euo pipefail
+          digest=$(sed -n "s/^sha256='\([0-9a-f]\{64\}\)'$/\1/p" site/install.sh)
+          if [ "${#digest}" != 64 ]; then echo '::error::install.sh does not name one SHA-256'; exit 1; fi
+          case "$digest" in 0*) changed="1${digest#?}" ;; *) changed="0${digest#?}" ;; esac
+          sed "s/^sha256='$digest'$/sha256='$changed'/" site/install.sh > changed.sh
+          echo "The published SHA-256 is $digest"
+          echo "The command now names    $(sed -n "s/^sha256='\(.*\)'$/\1/p" changed.sh)"
+
+          if output=$(sh < changed.sh 2>&1); then
+            echo "$output"; echo '::error::Installed a disk image with another SHA-256'; exit 1
+          fi
+          if ! grep -o 'The download does not match the published SHA-256.*' <<< "$output"; then
+            echo "$output"; echo '::error::Expected a refusal for the SHA-256'; exit 1
+          fi
+          for folder in /Applications "$HOME/Applications"; do
+            for entry in irori.app .irori-install; do
+              if [ -e "$folder/$entry" ]; then echo "::error::Left $folder/$entry"; exit 1; fi
+            done
+          done
+          # The folder mktemp makes its own in, which on a Mac need not be TMPDIR.
+          own=$(mktemp -d)
+          left=$(find "$(dirname "$own")" -maxdepth 2 -name irori.dmg 2>/dev/null || true)
+          rmdir "$own"
+          if [ -n "$left" ]; then echo "::error::Left behind: $left"; exit 1; fi
+          echo 'Refused the SHA-256, installed nothing and removed the download'
       - name: Install with the command
         run: |
           set -euo pipefail

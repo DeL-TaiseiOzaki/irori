@@ -17,6 +17,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { parse } from 'yaml';
+import { installScripts } from '../website/install';
+import { releaseSchema } from '../website/release';
 import {
   chooseSmokes,
   runSmoke,
@@ -616,6 +618,80 @@ exec jq -r "$2" assets.json
         published ? [0, true] : [1, false],
         `${name}: ${run.said}`,
       );
+    }
+  },
+);
+
+test(
+  'each install command is tried with another SHA-256 before anything is installed, and that fails unless it is refused for it and leaves nothing',
+  { skip: process.platform !== 'linux' && 'on a Mac its script would write to /Applications' },
+  (t) => {
+    const workflow = 'install-commands';
+    const { jobs } = parse(
+      readFileSync(path.join(project, `.github/workflows/${workflow}.yml`), 'utf8'),
+    );
+    const image = 'the disk image';
+    const item = (file: string) => ({
+      url: `https://example.invalid/${file}`,
+      size: '1.0 MiB',
+      sha256: sha256(image),
+    });
+    const scripts = installScripts(
+      releaseSchema.parse({
+        version: '1.2.3',
+        notes: 'https://example.invalid/notes',
+        downloads: { 'windows-x64': item('irori.exe'), 'macos-arm64': item('irori.dmg') },
+      }),
+    );
+    const refusals = {
+      windows: 'Refuse an installer whose SHA-256 differs',
+      mac: 'Refuse a disk image whose SHA-256 differs',
+    };
+    for (const [job, refusal] of Object.entries(refusals)) {
+      const names = jobs[job].steps.map(({ name }: { name?: string }) => name);
+      assert.deepEqual(names.slice(-2), [refusal, 'Install with the command'], job);
+    }
+    // Only Windows runs its step. The digest it changes is the one the command names.
+    const { run } = jobs.windows.steps.at(-2);
+    const pattern = /Matches\(\$text, '(.+)'\)/.exec(run)![1].replaceAll("''", "'");
+    assert.deepEqual(
+      [...scripts['install.ps1'].matchAll(RegExp(pattern, 'g'))].map(([, digest]) => digest),
+      [sha256(image)],
+    );
+
+    const tool = (body: string) => `#!/bin/sh\n${body}\n`;
+    const mac = {
+      uname: tool('echo Darwin'),
+      sysctl: tool('echo 1'),
+      pgrep: tool('exit 1'),
+      curl: tool(`while [ "$1" != -o ]; do shift; done; printf '%s' '${image}' > "$2"`),
+      shasum: tool('exec sha256sum -c -'),
+      hdiutil: tool('[ "$1" != attach ] || mkdir "$8/irori.app"'),
+      ditto: tool('cp -R "$1" "$2"'),
+      codesign: tool('exit 0'),
+      open: tool('exit 0'),
+    };
+    const script = scripts['install.sh'];
+    const kept = script.replace('rm -rf "$work"', ':');
+    assert.notEqual(kept, script);
+    for (const [name, text, tools, problem] of [
+      ['the command as it is', script, {}, undefined],
+      ['no check', script, { shasum: tool('exit 0') }, /Installed a disk image with another SHA/],
+      ['another refusal', script, { curl: tool('exit 22') }, /Expected a refusal for the SHA-256/],
+      ['a download that stays', kept, {}, /Left behind: .+irori\.dmg/],
+    ] as const) {
+      const home = mkdtempSync(path.join(tmpdir(), 'irori install step '));
+      t.after(() => rmSync(home, { recursive: true, force: true }));
+      mkdirSync(path.join(home, 'tmp'));
+      const { status, said } = runStep(
+        t,
+        [workflow, 'mac', refusals.mac],
+        { 'site/install.sh': text },
+        { ...mac, ...tools },
+        { HOME: home, TMPDIR: path.join(home, 'tmp') },
+      );
+      assert.equal(status, problem ? 1 : 0, `${name}: ${said}`);
+      assert.match(said, problem ?? /The download does not match the published SHA-256/, name);
     }
   },
 );
