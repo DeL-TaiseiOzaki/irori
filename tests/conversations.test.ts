@@ -24,6 +24,7 @@ import {
   storedLine,
   viewDetails,
 } from '../src/agents/conversations';
+import { AttachmentStore } from '../src/agents/attachments';
 import { DeviceIdentity } from '../src/host/device';
 import type { StartRun } from '../src/domain/types';
 import { isDamaged } from '../src/domain/conversation';
@@ -360,6 +361,55 @@ test('What a later version adds to the first line is kept when this one rewrites
   await open().rename(id, 'renamed');
   const { title, folder, later } = await header(file(id));
   assert.deepEqual({ title, folder, later }, { title: 'renamed', ...added });
+});
+
+test('What a later version adds to an event is kept when it is set aside, and in a copy', async (t) => {
+  const { dataDir, open, store, owner, placement, input, file } = await fixture(t);
+  const attachments = new AttachmentStore(dataDir);
+  const sent = await attachments.stage('sent.txt', Buffer.from('sent'));
+  const id = randomUUID();
+  const run = { runId: randomUUID(), eventId: randomUUID() };
+  await store.begin(id, placement, run, input('read this', { attachments: [sent] }));
+  store.event(id, { runId: run.runId, type: 'text', text: 'reply' });
+  await store.finish(id, {
+    runId: run.runId,
+    type: 'done',
+    text: '',
+    outcome: 'completed',
+    changes: [{ scopeId: owner.id, path: 'Wiki/Note.md', kind: 'modified' }],
+  });
+  const eventsOf = async (of: string) =>
+    (await lines(file(of))).map((line) => JSON.parse(line) as Record<string, any>);
+  // On the event itself, and on what it holds.
+  const later = { nested: [1, 2] };
+  const written = (await eventsOf(id)).map((event) => ({ ...event, later }) as typeof event);
+  Object.assign(written[0].attachments[0], { later });
+  Object.assign(written[2].changes[0], { later });
+  await writeFile(
+    file(id),
+    jsonLine(await header(file(id))) + written.map((event) => jsonLine(event)).join(''),
+  );
+
+  const copy = randomUUID();
+  await open().fork(id, run.eventId, copy, (refs) => attachments.copy(refs, copy));
+  const copied = await eventsOf(copy);
+  const own = copied[0].attachments[0].id;
+  assert.notEqual(own, sent.id, 'the copy has a file of its own');
+  const [message, ...others] = written;
+  const withOwn = { ...message, attachments: [{ ...message.attachments[0], id: own }] };
+  assert.deepEqual(copied, [withOwn, ...others], 'in the copy');
+
+  await open().rewind(id, run.eventId);
+  const aside = await eventsOf(id);
+  const marks = { aside: aside[0].aside, kept: true };
+  assert.deepEqual(
+    aside,
+    [
+      { ...message, ...marks, changed: [`${owner.id}/Wiki/Note.md`] },
+      ...others.map((event) => ({ ...event, ...marks })),
+    ],
+    'set aside',
+  );
 });
 
 test('A conversation is neither done again from a message nor copied through a run while that run goes on', async (t) => {

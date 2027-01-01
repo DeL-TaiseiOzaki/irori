@@ -108,6 +108,7 @@ file.
   `done` line holds `native`, where its CLI's session stood (device, checkout
   digest, access, handle and Claude Code's entry or Codex's turn). A rewind
   rewrites the file once, atomically, marking the set-aside lines with `aside`.
+  Keys a later version adds to a line are kept there and in a copy.
 - **Event ids** are given when irori sends an event to the views, so the view and
   the file name the same event.
 - **Details over 1 MiB** (a tool's input or result) are kept to their first
