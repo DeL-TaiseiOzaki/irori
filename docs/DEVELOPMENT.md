@@ -41,8 +41,13 @@ are in [DISTRIBUTION](DISTRIBUTION.md).
 ## Verification
 
 ```sh
-npm run build
+npm run typecheck
+npm run format:check
+# The unit files near a change, or all of them:
+npx tsx --test tests/lanes.test.ts tests/settings.test.ts
 npm test
+# Type check, then the renderer and host that Electron runs:
+npm run build
 # Actual Electron; Linux CI needs xvfb-run -a before this command:
 npm run test:ui
 # Only the smokes named (scripts/<name>-ui-smoke.ts), going on past a failure:
@@ -53,6 +58,10 @@ npm run test:lifecycle
 # Both providers through the actual UI (POSIX example):
 IRORI_UI_REAL_AGENTS=1 xvfb-run -a npm run test:ui
 ```
+
+A change runs the checks it reaches, as the [contributor contract](../AGENTS.md) says; the
+pull request's CI runs them all. In the dev-irori workspace the module-tests skill chooses
+the unit files and the smokes from the change and runs them side by side.
 
 `npm run test:ui` runs every Electron smoke, one after another (about ten minutes on a
 four-core Linux machine). While working on a renderer change, run the smokes of its area
