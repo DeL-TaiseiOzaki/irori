@@ -204,7 +204,11 @@ What holds for one place, beyond the parts above.
   groups, each entry with its current value; the entry chosen shows its part alone. A
   choice is tiles with the chosen one in the focus colour and a check, on/off is a switch,
   and a setting kept elsewhere is **開く** with a chevron. The Schema dialog opened from it
-  is on the same surface, its two side lists set apart by a hairline.
+  is on the same surface, its two side lists set apart by a hairline. A setting has its
+  name, its control and its state, and no sentence on what it does: that is in the user
+  guide's page for it. What warns stays: the disclosures of ADR 077, what an external tool's
+  jobs can reach, and that a pairing link is not to be shared. A failure is an
+  `ErrorMessage` under its row.
 - **The agent's column** (ADR 059 decision 9). The instruction box is the column's one
   lifted surface (`--composer`, `--composer-shadow`, `--radius-chat`), with a ring in the
   focus colour while it is written in. What sits on it is round and quiet: chips for

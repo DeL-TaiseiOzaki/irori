@@ -36,7 +36,7 @@ Under **Notes**, choose the Markdown font (system, sans-serif, rounded, serif, t
 
 **File lists → Show hidden files** includes files and folders beginning with a dot, such as `.env` and `.github`, in the tree and on the vault home. It starts on. Turning it off leaves the files on disk.
 
-**Layout → Reset sizes** restores panel widths, section heights and terminal height across all windows. **Reset layout** brings the current workspace back to one lane showing the focused vault's tree and page, and puts the columns back in their usual order, which every vault on this device shares. Your files and the **What the window shows** switches stay as they were.
+**Layout → Reset sizes** restores panel widths, section heights and terminal height across all windows. **Reset layout** brings the current workspace back to one lane showing the focused vault's tree and page, and puts the columns back in their usual order, which every vault on this device shares. Open files and conversations are kept, and your files and the **What the window shows** switches stay as they were.
 
 Use **English / 日本語** at the top right of this site to open the corresponding section in the same article. The site's theme is independent of the app's settings.
 
@@ -102,7 +102,7 @@ To use JavaScript or Python in [routines](routines.md), turn on **JavaScript** o
 
 **Account and updates → Account** shows the GitHub account the GitHub CLI `gh` is signed in to. irori has no sign-in of its own and uses `gh`'s. `gh` also keeps the token; irori never reads it.
 
-When `gh` is not signed in yet, choose **Sign in to GitHub**. irori runs `gh auth login --web` and shows an eight-character one-time code. **Copy the code and open GitHub** puts the code on the clipboard and opens GitHub's page in your browser. Paste the code and approve: the connection completes without anything more to choose in irori, and the account name appears. **Cancel** stops it, and the code expires after 15 minutes. Running `gh auth login` in a terminal does the same. When `gh` is not installed, the section says so, and **Get the GitHub CLI** opens its installation page. The same sign-in is offered by **Restore from GitHub** on the start screen and when you **Publish to GitHub** a vault.
+When `gh` is not signed in yet, choose **Sign in to GitHub**. irori runs `gh auth login --web` and shows an eight-character one-time code. **Copy the code and open GitHub** puts the code on the clipboard and opens GitHub's page in your browser. Paste the code and approve: the connection completes without anything more to choose in irori, and the account name appears. **Cancel** stops it, and the code expires after 15 minutes. Running `gh auth login` in a terminal does the same. When `gh` is not installed, the section says so, and **Get the GitHub CLI** opens its installation page; once it is installed, choose **Check again**. The same sign-in is offered by **Restore from GitHub** on the start screen and when you **Publish to GitHub** a vault.
 
 A user name and email alone cannot sign in to GitHub: GitHub takes your password and second factor only on its own page.
 

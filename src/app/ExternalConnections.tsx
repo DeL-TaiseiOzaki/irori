@@ -135,9 +135,6 @@ function ConnectionForm({
     >
       <label className="settings-item settings-row-text">
         <span className="settings-row-label">{t('接続の名前', 'Connection name')}</span>
-        <p className="settings-description">
-          {t('接続するツールの名前を付けてください。', 'Name the tool using this connection.')}
-        </p>
         <input
           aria-label={t('接続の名前', 'Connection name')}
           value={label}
@@ -149,12 +146,6 @@ function ConnectionForm({
       </label>
       <label className="settings-item settings-row-text">
         <span className="settings-row-label">{t('接続 ID', 'Connection ID')}</span>
-        <p className="settings-description">
-          {t(
-            'CLI の --connection で指定する名前です。',
-            'The name used by the CLI’s --connection option.',
-          )}
-        </p>
         <input
           aria-label={t('接続 ID', 'Connection ID')}
           className="mono"
@@ -188,16 +179,8 @@ function ConnectionForm({
       <div className="settings-item">
         <fieldset className="settings-choices" disabled={busy}>
           <legend>{t('接続先の vault', 'Allowed vaults')}</legend>
-          <p className="settings-description">
-            {t(
-              'この接続で閲覧・編集したり、agent に仕事を依頼したりする vault を選びます。許可する操作は下で選べます。',
-              'Choose the vaults this tool can use. Select its file and agent access below.',
-            )}
-          </p>
           {!workspace ? (
-            <p className="settings-note">
-              {t('先にワークスペースを選んでください。', 'Choose a workspace first.')}
-            </p>
+            <p className="settings-note">{t('要ワークスペース', 'Needs workspace')}</p>
           ) : !offered.length ? (
             <p className="settings-note">
               {t(
@@ -242,20 +225,10 @@ function ConnectionForm({
             </option>
           ))}
         </select>
-        <p className="settings-description">
-          {t(
-            '閲覧を許可すると、選んだ vault の保存済みファイルを読み取れます。隠しファイルは含みません。検索は Knowledge、作成・更新は Knowledge 内の Markdown ノートが対象です。',
-            'Reading gives access to saved files in the selected vaults, excluding hidden files. Search covers Knowledge; creating and updating covers Markdown notes in Knowledge.',
-          )}
-        </p>
       </label>
       <div className="settings-item">
         <CheckboxInput
           label={t('agent への仕事の依頼を許可', 'Allow requests to vault agents')}
-          description={t(
-            'ファイルへのアクセスとは別に、irori 内の agent に仕事を依頼できるようにします。',
-            'Allow tasks to be sent to agents in irori, independently of file access.',
-          )}
           value={allowJobs}
           isDisabled={busy}
           onChange={setAllowJobs}
@@ -384,12 +357,7 @@ function ConnectionRow({
       </div>
       {!connection.revokedAt && (
         <>
-          <p className="settings-note">
-            {t(
-              '接続ファイルは、このパソコンの CLI・MCP から使えます。',
-              'The connection file is available to the CLI and MCP on this computer.',
-            )}
-          </p>
+          <p className="settings-note">{t('接続ファイル', 'Connection file')}</p>
           <p className="home-path mono" title={connection.connectionPath}>
             {connection.connectionPath}
           </p>
@@ -466,12 +434,6 @@ export function ExternalConnectionsSettings({ workspaceId }: { workspaceId?: str
 
   return (
     <>
-      <p className="settings-description">
-        {t(
-          '同じ端末の CLI や MCP ツールから、irori が管理する vault を使えます。接続ごとにワークスペースと vault、ファイルの閲覧・編集、agent への依頼を選べます。',
-          'Use the vaults managed by irori from local CLI and MCP tools. Choose the workspace, vaults, file access and agent access for each connection.',
-        )}
-      </p>
       <Group title={t('接続', 'Connections')}>
         {catalog.loading || connections.loading ? <Loading /> : null}
         {catalog.error && (

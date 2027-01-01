@@ -238,6 +238,8 @@ const searchLabels = (): Record<PartId, readonly string[]> => ({
     'Recent jobs',
     '接続 ID',
     'Connection ID',
+    '接続ファイル',
+    'Connection file',
     '仕事のアクセス',
     'Job access',
   ],

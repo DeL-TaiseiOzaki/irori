@@ -64,7 +64,9 @@ how to use them, and a check.
    buttons, so the pointer and every existing action work as before. No `tree` role is
    planned: the owner's view on 2026-12-31 was that reading aloud is probably not needed.
 7. **An empty list or value says "None", in both languages.** A pane that is empty as a
-   whole shows its icon and says nothing. No sentence explains an empty place.
+   whole shows its icon and says nothing. No sentence explains an empty place. Nor does one
+   explain a setting (owner, 2027-01-01): where a control did not say enough without it, a
+   label or a state of a few words does.
 8. **The rules live in the product's repository, and one check holds them.**
    `docs/UI-DESIGN.md` is the rules as they stand, with the earlier record moved to
    `docs/UI-DESIGN-HISTORY.md`. `npm run check:design` fails on a colour, a spacing, a

@@ -90,12 +90,7 @@ export function GitHubSignIn({
   if (state === 'missing')
     return (
       <div className="github-sign-in">
-        <p>
-          {t(
-            'GitHub CLI（gh）が見つかりません。irori は gh を通して GitHub に接続します。インストールしてから「再確認」を押してください。',
-            'The GitHub CLI (gh) was not found. irori connects to GitHub through gh. Install it, then choose Check again.',
-          )}
-        </p>
+        <p>{t('GitHub CLI（gh）が見つかりません', 'The GitHub CLI (gh) was not found')}</p>
         <div className="account-actions">
           <Button
             icon={<Icon name="link" size={14} />}
@@ -149,12 +144,7 @@ export function GitHubSignIn({
         </>
       ) : (
         <>
-          <p>
-            {t(
-              'GitHub にログインしていません。ブラウザで GitHub にログインして承認すると、irori から接続できます。',
-              'Not signed in to GitHub. Sign in and approve in your browser to connect irori.',
-            )}
-          </p>
+          <p>{t('GitHub にログインしていません', 'Not signed in to GitHub')}</p>
           <div className="account-actions">
             <Button
               icon={<Icon name="user" size={14} />}

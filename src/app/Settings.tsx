@@ -817,19 +817,11 @@ export function Settings({
         <Group>
           <SwitchRow
             label={t(...labels.notes.assistance)}
-            description={t(
-              'この端末のソースエディタと Markdown のコードブロックに適用します。',
-              'Applies to source editors and Markdown code blocks on this device.',
-            )}
             checked={device.editorAssistance}
             onChange={(on) => void chooseEditorAssistance(on).catch(onError)}
           />
           <SwitchRow
             label={t(...labels.notes.fold)}
-            description={t(
-              'すべてのページに適用します。ページで開閉するとこの設定も変わります。',
-              'Applies to all pages. Expanding or folding properties on a page changes this setting too.',
-            )}
             checked={device.propertiesFolded}
             onChange={(on) => void choosePropertiesFolded(on).catch(onError)}
           />
@@ -841,10 +833,6 @@ export function Settings({
       <Group>
         <SwitchRow
           label={t(...labels.files.hidden)}
-          description={t(
-            '名前が . で始まるファイルとフォルダ（.env、.gitignore、.claude など）をファイル一覧に出します。オフにすると一覧から外れるだけで、ファイルはそのまま残ります。',
-            'Lists files and folders whose names begin with a dot, such as .env, .gitignore and .claude. Turned off, they only leave the lists; the files stay as they are.',
-          )}
           checked={hiddenFiles}
           onChange={(on) => void chooseHiddenFiles(on).catch(onError)}
         />
@@ -857,26 +845,14 @@ export function Settings({
     ),
     layout: () => (
       <Group>
-        <Row
-          label={t(...labels.layout.sizes)}
-          description={t(
-            'この端末の全ウィンドウで、パネルの幅、各セクションとターミナルの高さを既定に戻します。',
-            'Restore default panel widths, section heights and terminal height in every window on this device.',
-          )}
-        >
+        <Row label={t(...labels.layout.sizes)}>
           <Button
             label={t(...labels.layout.resetSizes)}
             disabled={reset.busy}
             onClick={() => resetLayout('panels')}
           />
         </Row>
-        <Row
-          label={t(...labels.layout.lanes)}
-          description={t(
-            '現在の vault のレーンを残し、ツリーとページを表示します。開いているファイルや会話は残ります。',
-            'Keep the current vault in a single lane with its tree and page visible. Open files and conversations are kept.',
-          )}
-        >
+        <Row label={t(...labels.layout.lanes)}>
           {workspace?.onResetLanes ? (
             <Button
               label={t(...labels.layout.resetLanes)}
@@ -1130,10 +1106,6 @@ export function Settings({
       <Group>
         <SwitchRow
           label={t(...labels.updates.automatic)}
-          description={t(
-            '配布版では起動後と約1時間ごとに確認します。オフでも手動で確認できます。',
-            'Installed copies check shortly after startup and about once an hour. You can always check manually.',
-          )}
           checked={device.automaticUpdateChecks}
           onChange={(on) => void chooseAutomaticUpdateChecks(on).catch(onError)}
         />
