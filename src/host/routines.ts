@@ -33,7 +33,7 @@ import { agentEnv, killTree, launch } from '../agents/process';
 import { readLocalJson, replaceChecked, writeLocalJson } from './local-json';
 import { findExecutable } from './executables';
 import { ancestorWithin } from './path-guard';
-import { replaceFrom } from './put-back';
+import { newFile, newFolder, replaceFrom, whole } from './put-back';
 import { readWriteBack, Redactor, unavailableText, type SecretStore } from './keystore';
 // Imported as sha256: several locals here are named `hash`.
 import { hash as sha256, utf8Text, type FileService } from './files';
@@ -610,25 +610,27 @@ export class RoutineService {
     const base = routineFolderName(title);
     for (let n = 1; n <= 100; n++) {
       const folder = n === 1 ? base : `${base} ${n}`;
-      try {
-        await fs.mkdir(path.join(owner.dir, folder));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
-        throw error;
-      }
-      await fs.writeFile(
-        path.join(owner.dir, folder, 'routine.yaml'),
-        text ?? routineTemplate(title, owner.kind),
-        { flag: 'wx' },
-      );
+      const dir = path.join(owner.dir, folder);
       const ref = { owner: owner.id, folder };
-      // What the person wrote in the form is what they have seen (D4, ADR 106).
-      if (text !== undefined) {
-        const made = await this.read(path.join(owner.dir, folder));
-        if (made.digest === digestOf([{ path: 'routine.yaml', hash: sha256(text) }]))
-          await this.confirm(ref, made.files, made.digest);
-      }
-      return ref;
+      // One that cannot be made whole leaves its name for the next try.
+      const made = await whole(async (done) => {
+        try {
+          await newFolder(dir, done);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+          throw error;
+        }
+        const yaml = text ?? routineTemplate(title, owner.kind);
+        await newFile(path.join(dir, 'routine.yaml'), yaml, done);
+        // What the person wrote in the form is what they have seen (D4, ADR 106).
+        if (text !== undefined) {
+          const { files, digest } = await this.read(dir);
+          if (digest === digestOf([{ path: 'routine.yaml', hash: sha256(text) }]))
+            await this.confirm(ref, files, digest);
+        }
+        return true;
+      });
+      if (made) return ref;
     }
     throw Error(t('同じ名前のルーティンが多すぎます。', 'Too many routines share this name.'));
   }

@@ -1411,8 +1411,34 @@ async function unrun(t: TestContext) {
     settings: () => settings.read(),
   } as RoutineHost);
   const folder = (name: string) => path.join(files.get(scopeId).root, '.irori/routines', name);
-  return { scopeId, routines, folder };
+  return { base, scopeId, routines, folder };
 }
+
+test('a routine the disk cannot finish is not made, so the next try makes it under its own name', async (t) => {
+  const { base, scopeId, routines, folder } = await unrun(t);
+  const reviews = path.join(base, 'device/routines/reviews');
+  const text = 'name: Form\nsteps:\n  - run: [git, --version]\n';
+  const folders = async () =>
+    (await routines.list(undefined, scopeId)).map(({ ref }) => ref.folder).sort();
+  for (const [name, form] of [['Daily'], ['Form', text]] as const) {
+    const create = () => routines.create(scopeId, name, form);
+    const before = await folders();
+    const room = fullDisk(t, (file) => file === path.join(folder(name), 'routine.yaml'));
+    await assert.rejects(create(), { code: 'ENOSPC' }, name);
+    room();
+    assert.equal(existsSync(folder(name)), false, name);
+    if (form) {
+      // Nor when irori cannot keep that the person has seen it: a file is in that folder's place.
+      await mkdir(path.dirname(reviews), { recursive: true });
+      await writeFile(reviews, '');
+      await assert.rejects(create(), /EEXIST|ENOTDIR/, name);
+      await rm(reviews);
+      assert.equal(existsSync(folder(name)), false, name);
+    }
+    await create();
+    assert.deepEqual(await folders(), [...before, name], name);
+  }
+});
 
 test('a routine whose change the disk cannot finish is still as it was, and is changed by the next try', async (t) => {
   const { scopeId, routines, folder } = await unrun(t);
