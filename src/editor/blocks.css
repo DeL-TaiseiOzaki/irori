@@ -258,7 +258,7 @@
   box-sizing: border-box;
   width: 100%;
   padding: var(--spacing-1-5) var(--spacing-2);
-  border: 1px solid var(--rule);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius-element);
   background: transparent;
   color: inherit;

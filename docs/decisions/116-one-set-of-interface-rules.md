@@ -1,7 +1,8 @@
 # 116 — One set of interface rules
 
 Date: 2026-12-31. Status: decided by the owner in three rounds of questions on
-2026-12-31, and built in 0.3.109; decision 9 was added by the owner on 2027-01-01. It amends
+2026-12-31, and built in 0.3.109; decisions 9 and 10 were added by the owner on
+2027-01-01. It amends
 [ADR 076](076-astryx-design-system.md) (Astryx is the design system) in decisions 2, 3
 and 5 below, and adds to [ADR 053](053-priority-and-colour-roles.md) (one meaning per
 colour) in decision 4. [ADR 077](077-show-dont-tell-ui.md) (show, don't tell) stands and
@@ -77,6 +78,16 @@ how to use them, and a check.
    what is on it takes the stage's roles. In Light and Dark it had the chrome's surface
    where other dialogs have the stage's, so it follows them there too. The miniature of
    the window in it keeps the window's own colours.
+10. **What outlines a control is not what divides** (owner, 2027-01-01). Fields and
+    unchosen tiles shared the hairlines' colours, which are 1.2 to 2.2:1, under decision
+    4's floor. They take `--control-line`: Astryx's emphasized border mixed 71% (light)
+    and 41% (dark) towards its secondary icon colour, which is as little as reaches 3:1
+    on the body and the surface (3.1 to 3.5:1). Hairlines keep their colours. The marks
+    of a choice take it too (owner, 2027-01-01): the box of an unchecked checkbox, in a
+    form, a menu or a chip of the start screen, and the circle of an unchosen choice, in a
+    menu or on a question's card. Where Astryx draws them, irori replaces its border
+    colour, which is 1.3 to 2.2:1. Still under 3:1 are a session's card at rest, an SSH
+    host's button and the chosen half of a routine step's choice of command or file.
 
 ## What was not decided here
 
