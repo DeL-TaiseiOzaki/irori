@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { promises as fs } from 'node:fs';
 import { FileService } from '../src/host/files';
 import { ImageService } from '../src/host/images';
-import { imagesForNoteMove, newNoteFilename } from '../src/domain/note-operations';
+import { newNoteFilename } from '../src/domain/note-operations';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-note-operations-'));
@@ -27,6 +27,23 @@ async function fixture(t: TestContext) {
   const space = await files.register(root, 'Notes', 'personal');
   // Use the registered spelling so I/O mocks also match Windows' canonical paths.
   return { base, root: space.root, files, id: space.scopeId, space };
+}
+
+/**
+ * Makes the disk full for a new file at `filename`, until `restore`: halfway through its bytes,
+ * or with all of them written and not yet flushed.
+ */
+function cutOff(t: TestContext, filename: string, at: 'writeFile' | 'sync') {
+  const open = fs.open.bind(fs);
+  return t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
+    const handle = await open(...args);
+    if (args[0] === filename && args[1] === 'wx')
+      t.mock.method(handle, at, async (data = '') => {
+        await handle.write(data.slice(0, data.length / 2));
+        throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      });
+    return handle;
+  }).mock;
 }
 
 test('Create notes in a selected folder or root, keeping the default and existing bytes', async (t) => {
@@ -96,30 +113,6 @@ test('Moving refuses occupied destinations and preserves the source and destinat
   await assert.rejects(files.moveNote(note, 'contents/Blocked.md'));
 });
 
-test('Relative outgoing links block folder moves while same-folder rename remains available', async (t) => {
-  const { files, id, root } = await fixture(t);
-  const note = await files.createNote(id, 'Linked');
-  const saved = await files.save({ ...note, text: '# Linked\n\n[other](../Other.md)\n' });
-  await mkdir(path.join(root, 'Knowledge_Base/Archive'));
-  await assert.rejects(files.moveNote(saved, 'Knowledge_Base/Archive/Linked.md'), /相対リンク/);
-  assert.equal((await files.moveNote(saved, 'Knowledge_Base/Notes/Renamed.md')).hash, saved.hash);
-  for (const content of [
-    '![custom](custom.png)',
-    '[[Other]]',
-    '[link][target]',
-    '[target]: target.md',
-    '<img src="relative.png">',
-    '[nested [label]](../Other.md)',
-  ])
-    assert.throws(() => imagesForNoteMove(content), /相対リンク/);
-  assert.deepEqual(
-    imagesForNoteMove(
-      '[web](https://example.invalid) [mail](mailto:a@example.invalid) [here](#heading)',
-    ),
-    [],
-  );
-});
-
 test('Changes or unresolved drafts block move and trash without deleting the note', async (t) => {
   const { files, id, root } = await fixture(t);
   const note = await files.createNote(id, 'Changed');
@@ -135,14 +128,17 @@ test('Changes or unresolved drafts block move and trash without deleting the not
 });
 
 test(
-  'Create, move, trash and restore reject aliases, including links within the same KB',
-  { skip: process.platform === 'win32' },
+  'Create, move, trash and restore reject aliases, whether they lead out of the vault or stay in it',
+  { skip: process.platform === 'win32' && 'POSIX symlinks; the Linux test job runs this' },
   async (t) => {
-    const { files, id, root } = await fixture(t);
+    const { files, id, root, base } = await fixture(t);
     const note = await files.createNote(id, 'Safe');
     await symlink(path.join(root, 'Knowledge_Base/Notes'), path.join(root, 'Alias'), 'dir');
-    await assert.rejects(files.createNote(id, 'Aliased', 'Alias'), /alias/);
-    await assert.rejects(files.moveNote(note, 'Alias/New.md'), /alias/);
+    await symlink(base, path.join(root, 'Outside'), 'dir');
+    for (const alias of ['Alias', 'Outside']) {
+      await assert.rejects(files.createNote(id, 'Aliased', alias), /alias/, alias);
+      await assert.rejects(files.moveNote(note, `${alias}/New.md`), /alias/, alias);
+    }
     await symlink(path.join(root, note.path), path.join(root, 'Linked.md'));
     await assert.rejects(files.trashNote({ ...note, path: 'Linked.md' }), /通常/);
     await assert.rejects(files.moveNote(note, 'Linked.md'), /既に/);
@@ -193,14 +189,57 @@ test('Trash survives restart and restores exact bytes into an unoccupied origina
   await assert.rejects(restarted.restoreNote(id, deleted.id), /確認/);
 });
 
-test('Restore rejects another scope and corrupted retained bytes', async (t) => {
+test('A deleted note whose folders are gone comes back with them', async (t) => {
+  const { files, id, root } = await fixture(t);
+  const note = await files.createNote(id, 'Nested', 'Knowledge_Base/Projects/Client');
+  const deleted = await files.trashNote(note);
+  await rm(path.join(root, 'Knowledge_Base/Projects'), { recursive: true });
+  assert.deepEqual(await files.restoreNote(id, deleted.id), note);
+  assert.equal(await readFile(path.join(root, note.path), 'utf8'), note.text);
+});
+
+test('A restore the disk cannot finish keeps the deleted note to be restored', async (t) => {
+  const { files, id, root } = await fixture(t);
+  for (const at of ['writeFile', 'sync'] as const) {
+    const note = await files.createNote(id, `Kept ${at}`);
+    const deleted = await files.trashNote(note);
+    const filename = path.join(root, note.path);
+    const full = cutOff(t, filename, at);
+    await assert.rejects(files.restoreNote(id, deleted.id), { code: 'ENOSPC' }, at);
+    full.restore();
+    assert.deepEqual(await files.trashedNotes(id), [deleted], at);
+    // What the failed write left in its place, if anything, is not in the way of this check.
+    await rm(filename, { force: true });
+    assert.equal((await files.restoreNote(id, deleted.id)).text, note.text, at);
+  }
+});
+
+test('A deleted note comes back only in its own vault folder, with the bytes it was deleted with', async (t) => {
   const { files, id, root, base } = await fixture(t);
   const note = await files.createNote(id, 'Retained');
   const deleted = await files.trashNote(note);
+  // Another vault does not list it.
   await mkdir(path.join(base, 'Other'));
   const other = await files.register(path.join(base, 'Other'), 'Other', 'team');
-  await assert.rejects(files.restoreNote(other.scopeId, deleted.id), /確認/);
   assert.deepEqual(await files.trashedNotes(other.scopeId), []);
+  await assert.rejects(files.restoreNote(other.scopeId, deleted.id), /確認/);
+  // Nor does a copy of the vault's folder, which has the same vault ID.
+  const copy = path.join(base, 'Copy');
+  await mkdir(path.join(copy, '.irori'), { recursive: true });
+  await writeFile(
+    path.join(copy, '.irori/scope.json'),
+    await readFile(path.join(root, '.irori/scope.json')),
+  );
+  await writeFile(
+    path.join(files.dataDir, 'spaces.json'),
+    JSON.stringify([{ root: copy, scopeId: id }]),
+  );
+  const rebound = new FileService(files.dataDir);
+  await rebound.init();
+  assert.deepEqual(await rebound.trashedNotes(id), []);
+  await assert.rejects(rebound.restoreNote(id, deleted.id), /確認/);
+  assert.deepEqual(await readdir(copy), ['.irori']);
+  // In its own vault, a record whose text was altered is refused.
   const filename = path.join(files.dataDir, 'note-trash', `${deleted.id}.json`);
   const record = JSON.parse(await readFile(filename, 'utf8'));
   await writeFile(filename, JSON.stringify({ ...record, text: 'Tampered bytes' }));
@@ -256,27 +295,6 @@ test('Restore reports successful recovery when its subsequent ledger update fail
   assert.equal(JSON.parse(await readFile(recordPath, 'utf8')).restored, false);
 });
 
-test('Recovery bytes cannot cross into a copied checkout with the same portable scope ID', async (t) => {
-  const { files, id, root, base } = await fixture(t);
-  const note = await files.createNote(id, 'Private checkout note');
-  const deleted = await files.trashNote(note);
-  const copy = path.join(base, 'Copy');
-  await mkdir(path.join(copy, '.irori'), { recursive: true });
-  await writeFile(
-    path.join(copy, '.irori/scope.json'),
-    await readFile(path.join(root, '.irori/scope.json')),
-  );
-  await writeFile(
-    path.join(files.dataDir, 'spaces.json'),
-    JSON.stringify([{ root: copy, scopeId: id }]),
-  );
-  const rebound = new FileService(files.dataDir);
-  await rebound.init();
-  assert.deepEqual(await rebound.trashedNotes(id), []);
-  await assert.rejects(rebound.restoreNote(id, deleted.id), /確認/);
-  assert.deepEqual(await readdir(copy), ['.irori']);
-});
-
 test('A destination occupied after preflight is never overwritten by move', async (t) => {
   const { files, id, root } = await fixture(t);
   const note = await files.createNote(id, 'Original');
@@ -294,23 +312,6 @@ test('A destination occupied after preflight is never overwritten by move', asyn
   });
   assert.equal((await files.read(id, note.path)).hash, note.hash);
   assert.equal(await readFile(filename, 'utf8'), 'A racing external file');
-});
-
-test('A source changed during move is retained and the copy made for the move is taken back', async (t) => {
-  const { files, id, root } = await fixture(t);
-  const note = await files.createNote(id, 'Original');
-  const destination = 'Knowledge_Base/Notes/Destination.md';
-  const filename = path.join(root, destination);
-  const open = fs.open.bind(fs);
-  t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
-    if (args[0] === filename && args[1] === 'wx')
-      await writeFile(path.join(root, note.path), 'External edit during move');
-    return open(...args);
-  });
-  await assert.rejects(files.moveNote(note, destination), /CONFLICT/);
-  assert.equal(await readFile(path.join(root, note.path), 'utf8'), 'External edit during move');
-  // The note is not left twice (#902).
-  await assert.rejects(readFile(filename), { code: 'ENOENT' });
 });
 
 test('A failed destination flush cannot delete the move source', async (t) => {
@@ -331,7 +332,7 @@ test('A failed destination flush cannot delete the move source', async (t) => {
   assert.equal((await files.read(id, note.path)).hash, note.hash);
 });
 
-test('Case-insensitive filesystems reject an occupied destination with different casing', async (t) => {
+test('A move refuses a name taken in another case, on a disk that folds case', async (t) => {
   const { files, id, root } = await fixture(t);
   const note = await files.createNote(id, 'Original');
   const occupied = await files.createNote(id, 'Occupied');
@@ -340,7 +341,7 @@ test('Case-insensitive filesystems reject an occupied destination with different
     .then(() => true)
     .catch(() => false);
   if (!aliases) {
-    t.skip('Fixture filesystem is case-sensitive');
+    t.skip('This disk tells the cases of a name apart; the Windows job of the workflow runs this');
     return;
   }
   await assert.rejects(files.moveNote(note, variant));
@@ -360,24 +361,41 @@ function refuseUnlink(t: TestContext, filename: string) {
   });
 }
 
-test('A move its folder refuses leaves the note once, where it was, and says why (#902)', async (t) => {
+test('A move that cannot finish leaves the note once, where it was, and says why (#902)', async (t) => {
   const { files, id, root } = await fixture(t);
-  const note = await files.createNote(id, 'Locked');
-  await mkdir(path.join(root, 'Knowledge_Base/Elsewhere'));
-  const source = path.join(root, note.path);
-  const destination = path.join(root, 'Knowledge_Base/Elsewhere/Locked.md');
-  refuseUnlink(t, source);
+  await mkdir(path.join(root, 'Knowledge_Base/Elsewhere'), { recursive: true });
+  const staysOnce = async (name: string, text: string) => {
+    const source = path.join(root, `Knowledge_Base/Notes/${name}.md`);
+    assert.equal(await readFile(source, 'utf8'), text, name);
+    const copy = path.join(root, `Knowledge_Base/Elsewhere/${name}.md`);
+    await assert.rejects(readFile(copy), { code: 'ENOENT' }, name);
+  };
+
+  // Its folder does not let it go. A second try does not find a copy of the first.
+  const locked = await files.createNote(id, 'Locked');
+  refuseUnlink(t, path.join(root, locked.path));
   for (let attempt = 0; attempt < 2; attempt++)
     await assert.rejects(
-      files.moveNote(note, 'Knowledge_Base/Elsewhere/Locked.md'),
+      files.moveNote(locked, 'Knowledge_Base/Elsewhere/Locked.md'),
       (error: Error) => {
         assert.match(error.message, /読み取り専用のため、移動できませんでした/);
         assert.ok(!error.message.includes(root));
         return true;
       },
     );
-  assert.equal(await readFile(source, 'utf8'), note.text);
-  await assert.rejects(readFile(destination), { code: 'ENOENT' });
+  await staysOnce('Locked', locked.text);
+
+  // Another program edits it while its copy is made.
+  const edited = await files.createNote(id, 'Edited');
+  const copy = path.join(root, 'Knowledge_Base/Elsewhere/Edited.md');
+  const open = fs.open.bind(fs);
+  t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
+    if (args[0] === copy && args[1] === 'wx')
+      await writeFile(path.join(root, edited.path), 'External edit during move');
+    return open(...args);
+  });
+  await assert.rejects(files.moveNote(edited, 'Knowledge_Base/Elsewhere/Edited.md'), /CONFLICT/);
+  await staysOnce('Edited', 'External edit during move');
 });
 
 test('A deletion its folder refuses leaves the note out of the deleted notes (#903)', async (t) => {
@@ -435,3 +453,35 @@ test('A new note name over 200 UTF-8 bytes is refused in words before anything i
   const moved = await files.moveNote(existing, `Knowledge_Base/${named}.md`);
   assert.equal(moved.path, `Knowledge_Base/${named}.md`);
 });
+
+test(
+  'A folder name or a whole path too long for the system is refused in words when a note is made or moved, with nothing half made',
+  { skip: process.platform === 'win32' && 'Windows says that such a path does not exist' },
+  async (t) => {
+    const { files, id, root } = await fixture(t);
+    const note = await files.createNote(id, 'Short');
+    const long = 'x'.repeat(300);
+    // A folder that can be reached, in which no name of 190 bytes can.
+    const limit = process.platform === 'darwin' ? 1024 : 4096;
+    let deep = 'Knowledge_Base';
+    while (path.join(root, deep).length < limit - 150)
+      deep += `/${'d'.repeat(Math.min(100, limit - 101 - path.join(root, deep).length))}`;
+    await mkdir(path.join(root, deep), { recursive: true });
+    const name = 'n'.repeat(190);
+    const before = (await readdir(root, { recursive: true })).sort();
+    for (const [what, act] of [
+      ['a new note in such a folder', () => files.createNote(id, 'New', `Knowledge_Base/${long}`)],
+      ['a new note there', () => files.createNote(id, name, deep)],
+      ['a move to such a folder', () => files.moveNote(note, `Knowledge_Base/${long}/Short.md`)],
+      ['a move there', () => files.moveNote(note, `${deep}/${name}.md`)],
+    ] as const) {
+      await assert.rejects(
+        act(),
+        { message: '名前が長すぎます。UTF-8で200バイト以内にしてください。' },
+        what,
+      );
+      assert.deepEqual((await readdir(root, { recursive: true })).sort(), before, what);
+    }
+    assert.equal((await files.read(id, note.path)).hash, note.hash);
+  },
+);

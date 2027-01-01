@@ -15,7 +15,7 @@
   border-radius: var(--radius-container);
   background: var(--stage);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 .connect-sheet h2,
 .connect-sheet h3,
@@ -32,8 +32,8 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px 0 22px;
+  gap: var(--spacing-3);
+  padding: 0 var(--spacing-4) 0 var(--spacing-5);
   box-shadow: inset 0 -1px 0 var(--rule);
 }
 .connect-sheet .connect-mark {
@@ -44,8 +44,8 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 16px;
+  gap: var(--spacing-2);
+  font-size: var(--type-title);
   font-weight: 500;
   color: var(--ink-3);
 }
@@ -55,7 +55,7 @@
   white-space: nowrap;
 }
 .connect-sheet .connect-title strong {
-  font-weight: 650;
+  font-weight: 600;
   color: var(--ink);
 }
 
@@ -70,8 +70,8 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 22px 26px 18px;
+  gap: var(--spacing-2);
+  padding: var(--spacing-5) var(--spacing-6) var(--spacing-4);
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -80,8 +80,8 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 22px 20px;
+  gap: var(--spacing-3);
+  padding: var(--spacing-5) var(--spacing-5);
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--stage-2);
@@ -90,8 +90,8 @@
 .connect-sheet .connect-registered h3 {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: var(--spacing-2);
+  font-size: var(--type-body);
   font-weight: 600;
   color: var(--ink-2);
 }
@@ -101,27 +101,27 @@
 
 /* Messages */
 .connect-sheet .connect-hint {
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.6;
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 .connect-sheet .error {
   margin: 0;
-  padding: 10px 12px;
-  font-size: 12px;
+  padding: var(--spacing-2-5) var(--spacing-3);
+  font-size: var(--type-label);
   line-height: 1.6;
 }
 .connect-sheet .connect-invalid,
 .connect-sheet .connection-rename small {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--del-ink);
 }
 
 /* Steps */
 .connect-sheet .connect-step {
   display: flex;
-  gap: 14px;
+  gap: var(--spacing-3);
   padding: 0;
   border: 0;
 }
@@ -129,7 +129,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 .connect-sheet .step-mark {
   width: 24px;
@@ -142,7 +142,7 @@
   box-shadow: inset 0 0 0 1.5px var(--ink-2);
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 700;
 }
 .connect-sheet .step-mark.done {
@@ -160,12 +160,12 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-bottom: 8px;
+  gap: var(--spacing-2-5);
+  padding-bottom: var(--spacing-2);
 }
 .connect-sheet .step-body h3 {
-  font-size: 14.5px;
-  font-weight: 650;
+  font-size: var(--type-strong);
+  font-weight: 600;
   line-height: 24px;
   color: var(--ink);
 }
@@ -173,16 +173,16 @@
 /* Fields */
 .connect-sheet .connect-fields {
   display: flex;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .connect-sheet .connect-field {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   margin: 0;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--ink-3);
 }
 .connect-sheet .connect-select {
@@ -201,24 +201,24 @@
   width: 100%;
   height: 36px;
   margin: 0;
-  padding: 0 11px;
+  padding: 0 var(--spacing-3);
   border: 0;
   border-radius: var(--radius-element);
   background: var(--card);
   box-shadow: var(--card-shadow);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 .connect-sheet .connect-field select {
   appearance: none;
-  padding-right: 30px;
+  padding-right: var(--spacing-7);
 }
 
 /* Where it appears in Contents */
 .connect-sheet .attachment-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   margin: 0;
   padding: 0;
 }
@@ -226,12 +226,12 @@
 .connect-sheet .mount-preview {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--stage-2);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   line-height: 1.5;
   color: var(--ink-2);
 }
@@ -243,7 +243,7 @@
 }
 .connect-sheet .mount-preview .mono {
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--ink);
   overflow-wrap: anywhere;
 }
@@ -256,9 +256,9 @@
 .connect-sheet .connection-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--spacing-2);
   margin: 0;
-  padding: 14px;
+  padding: var(--spacing-3);
   border: 0;
   border-radius: var(--radius-container);
   background: var(--card);
@@ -268,7 +268,7 @@
 .connect-sheet .connection-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .connect-sheet .connection-head > .ui-icon {
   color: var(--cont-ink);
@@ -276,16 +276,16 @@
 .connect-sheet .connection-head strong {
   flex: 1;
   min-width: 0;
-  font-size: 13.5px;
-  font-weight: 650;
+  font-size: var(--type-strong);
+  font-weight: 600;
 }
 .connect-sheet .connection-state {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
   flex: none;
   max-width: 55%;
-  font-size: 11.5px;
+  font-size: var(--type-label);
   font-weight: 600;
   color: var(--ink-3);
 }
@@ -310,18 +310,18 @@
   color: var(--warn-ink);
 }
 .connect-sheet .connect-registered * + h3 {
-  margin-top: 10px;
+  margin-top: var(--spacing-2-5);
 }
 .connect-sheet .connection-path {
-  font-size: 11.5px;
+  font-size: var(--type-label);
   color: var(--ink-3);
 }
 .connect-sheet .connection-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  font-size: 12px;
+  gap: var(--spacing-1) var(--spacing-2);
+  font-size: var(--type-label);
   color: var(--ink-2);
 }
 .connect-sheet .connect-dot {
@@ -335,14 +335,14 @@
 .connect-sheet .connection-access {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
 }
 .connect-sheet .connection-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding-top: 2px;
+  gap: var(--spacing-1-5);
+  padding-top: var(--spacing-0-5);
 }
 .connect-sheet .connection-actions .connect-more {
   margin-left: auto;
@@ -350,7 +350,7 @@
 .connect-sheet .connection-rename {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--spacing-2);
 }
 .connect-sheet .connection-rename .connection-actions {
   justify-content: flex-end;
@@ -374,10 +374,10 @@
 /* Where the folder comes from: this computer, or Google Drive */
 .connect-sheet .connect-source {
   display: flex;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 .connect-sheet .connect-source button:not(:where(.astryx-button)) {
-  gap: 6px;
+  gap: var(--spacing-1-5);
   color: var(--ink-2);
 }
 .connect-sheet .connect-source button:not(:where(.astryx-button))[aria-pressed='true'] {
@@ -388,15 +388,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .connect-sheet .local-pick button:not(:where(.astryx-button)) {
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 .connect-sheet .local-path {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--ink-2);
 }
 .connect-sheet .connect-field.repository-branch {

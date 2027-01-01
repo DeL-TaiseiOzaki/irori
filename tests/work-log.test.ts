@@ -256,21 +256,25 @@ test('what an entry holds is read back as it was, whatever marks it has', async 
   assert.deepEqual([kept.request, kept.sandbox], ['one\ntwo\nthree', ['a\ufffdb.md']]);
 });
 
-test('a link where a log goes is refused', { skip: process.platform === 'win32' }, async (t) => {
-  const root = await folder(t);
-  const log = new WorkLog(path.join(root, 'logs'));
-  const task = randomUUID();
-  await mkdir(log.folder);
-  const elsewhere = path.join(root, 'elsewhere.txt');
-  await writeFile(elsewhere, 'mine\n');
-  await symlink(elsewhere, path.join(log.folder, task + '.md'));
-  await assert.rejects(log.append(task, run()), /regular file/);
-  // Nor is what it leads to read as a log.
-  const theirs = '\n## 2027-01-08T00:00:00.000Z · deleted\n\n### Files\n\n---\n';
-  await writeFile(elsewhere, theirs);
-  await assert.rejects(log.read(task), /regular file/);
-  assert.equal(await readFile(elsewhere, 'utf8'), theirs);
-});
+test(
+  'a link where a log goes is refused',
+  { skip: process.platform === 'win32' && 'Windows makes a link to a file only with a privilege' },
+  async (t) => {
+    const root = await folder(t);
+    const log = new WorkLog(path.join(root, 'logs'));
+    const task = randomUUID();
+    await mkdir(log.folder);
+    const elsewhere = path.join(root, 'elsewhere.txt');
+    await writeFile(elsewhere, 'mine\n');
+    await symlink(elsewhere, path.join(log.folder, task + '.md'));
+    await assert.rejects(log.append(task, run()), /regular file/);
+    // Nor is what it leads to read as a log.
+    const theirs = '\n## 2027-01-08T00:00:00.000Z · deleted\n\n### Files\n\n---\n';
+    await writeFile(elsewhere, theirs);
+    await assert.rejects(log.read(task), /regular file/);
+    assert.equal(await readFile(elsewhere, 'utf8'), theirs);
+  },
+);
 
 test('a long request is kept to its beginning, with its length', () => {
   assert.deepEqual(loggedRequest('  Compare them \n'), { request: 'Compare them' });

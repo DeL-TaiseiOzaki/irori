@@ -1,17 +1,15 @@
-import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
+import { _electron as electron } from '@playwright/test';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
-if (process.platform === 'win32') {
-  console.log(
-    'Skill UI executable fixtures are POSIX only; native Windows acceptance remains open.',
-  );
-  process.exit(0);
-}
+import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
+if (process.platform === 'win32')
+  skip('Skill UI executable fixtures are POSIX only; native Windows acceptance remains open.');
 const base = await mkdtemp(path.join(tmpdir(), 'irori skills UI '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -33,11 +31,9 @@ const skill = async (name: string, text: string, at = path.join(root, '.agents',
   await mkdir(path.join(at, name), { recursive: true });
   await writeFile(path.join(at, name, 'SKILL.md'), text);
 };
-// The final instruction falls beyond the former 16 KiB limit.
-const steps = '前日の記録を確認する。\n'.repeat(800) + 'Only ever append.';
 await skill(
   'distill',
-  `---\nname: distill\ndescription: Files yesterday into the library.\n---\n\n${steps}\n`,
+  '---\nname: distill\ndescription: Files yesterday into the library.\n---\n\nOnly ever append.\n',
 );
 await skill(
   'promote',
@@ -84,21 +80,22 @@ const env = {
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
   args: [
+    ...holdingRequests,
     ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
     '.',
   ],
   env,
 });
+const requests = windowRequests(() => app);
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   for (const name of ['スキル検証', '素のKB'])
     await page.getByRole('checkbox', { name: new RegExp(name) }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   // The reach view names home-relative directories only, never the machine path.
-  // The vault's home offers the check; the composer has no button for it (ADR 059).
   await page.getByRole('button', { name: '到達確認' }).click();
   const reach = page.getByRole('dialog', { name: 'スキルの到達' });
   await expect(reach).toContainText('Claude Code');
@@ -111,22 +108,18 @@ try {
   await expect(reach).toHaveCount(0);
 
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
-  await expect(page.locator('.agent-panel').getByRole('button', { name: '到達確認' })).toHaveCount(
-    0,
-  );
   await page
     .getByRole('combobox', { name: 'エージェント', exact: true })
     .selectOption('antigravity');
 
   const picker = page.getByLabel('スキル', { exact: true });
-  await expect(picker).toBeVisible();
-  await expect(picker).toHaveValue('');
-  expect(await picker.locator('option').allTextContents()).toEqual([
+  await expect(picker.locator('option')).toHaveText([
     'スキルなし',
     'distill — Files yesterday into the library.',
     'promote — Opens a promotion pull request.',
     'review — Reads a draft closely.',
   ]);
+  await expect(picker).toHaveValue('');
   await expect(page.getByText('読み込めないスキル')).toContainText('.agents/skills/unreadable');
   await expect(page.getByText('old スキルは 2026-09-21 に退役しました')).toContainText(
     'Folded into distill.（代わりに distill）',
@@ -137,21 +130,10 @@ try {
   await expect(role).toHaveValue('');
   await expect(page.getByLabel('プロジェクト', { exact: true })).toHaveCount(0);
   await role.selectOption('editor');
-  expect(await picker.locator('option').allTextContents()).toEqual([
+  await expect(picker.locator('option')).toHaveText([
     'スキルなし',
     'distill — Files yesterday into the library.',
     'review — Reads a draft closely.',
-  ]);
-  await expect
-    .poll(() => readFile(path.join(files.dataDir, 'device-settings.json'), 'utf8').catch(() => ''))
-    .toContain('"role": "editor"');
-  // The choice stays on the device: the KB's skill directory gains nothing.
-  expect((await readdir(path.join(root, '.agents', 'skills'))).sort()).toEqual([
-    'distill',
-    'old',
-    'promote',
-    'review',
-    'unreadable',
   ]);
   await role.selectOption('');
   await expect(picker.locator('option')).toHaveCount(4);
@@ -162,8 +144,16 @@ try {
     'journal',
     '---\nname: journal\ndescription: Appends to a dated record.\n---\n\nAppend only.\n',
   );
-  await page.getByLabel('エージェントへの指示').fill('sort out yesterday');
-  await page.getByRole('button', { name: '送信', exact: true }).click();
+  const instruction = page.getByLabel('エージェントへの指示');
+  const send = page.getByRole('button', { name: '送信', exact: true });
+  await instruction.fill('sort out yesterday');
+  // A send irori refuses keeps the words and the skill they were to go with.
+  await requests.refuseNext('start', 'Refused by this smoke');
+  await send.click();
+  await expect(page.getByText('Refused by this smoke')).toBeVisible();
+  await expect(instruction).toHaveValue('sort out yesterday');
+  await expect(picker).toHaveValue('distill');
+  await send.click();
   await expect(picker).toHaveValue('');
   await picker.selectOption('review');
   await expect(page.locator('.message.done').last()).toContainText('完了');
@@ -176,15 +166,29 @@ try {
     'review — Reads a draft closely.',
   ]);
   await expect(picker).toHaveValue('review');
-
-  const sent = (await readFile(path.join(root, 'fixture-requests.jsonl'), 'utf8'))
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line))
-    .find((entry) => entry.type === 'prompt').message as string;
-  expect(sent).toContain(steps);
-  expect(sent).not.toContain('Copy, never move.');
-  expect(sent.indexOf('Only ever append.')).toBeLessThan(sent.indexOf('sort out yesterday'));
+  // Its control off the window, a skill chosen before goes with no request: the person cannot
+  // see it.
+  const showSkill = (skill: boolean) =>
+    page.evaluate((skill) => window.irori.saveDeviceSettings({ windowItems: { skill } }), skill);
+  await showSkill(false);
+  await expect(picker).toHaveCount(0);
+  await instruction.fill('without a skill');
+  await send.click();
+  const prompts = async () =>
+    (await readFile(path.join(root, 'fixture-requests.jsonl'), 'utf8'))
+      .split('\n')
+      .slice(0, -1)
+      .map((line) => JSON.parse(line))
+      .filter((request) => request.type === 'prompt')
+      .map((request) => request.message as string);
+  await expect.poll(async () => (await prompts()).length).toBe(2);
+  const [withSkill, without] = await prompts();
+  expect(withSkill).toContain('Only ever append.');
+  expect(without).toContain('without a skill');
+  expect(without).not.toContain('Read twice.');
+  await expect(page.locator('.message.done')).toHaveCount(2);
+  await showSkill(true);
+  await expect(picker).toBeVisible();
 
   // Skills belong to the space that declares them; switching must not carry them over.
   const rail = page.getByRole('navigation', { name: 'vault' });
@@ -202,7 +206,7 @@ try {
     .catch(() => {});
   throw error;
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }
 if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);

@@ -9,11 +9,6 @@ import {
   lanesToOpen,
   showInLanes,
 } from '../src/domain/lanes';
-import {
-  deviceSettingsSchema,
-  mergeDeviceSettings,
-  defaultDeviceSettings,
-} from '../src/domain/settings';
 
 test('the lanes on show hold the vault on show, or it stands alone', () => {
   assert.deepEqual(lanesOn(undefined, 'a'), ['a']);
@@ -69,19 +64,4 @@ test('a workspace opens with the lanes it was left with, among the vaults it sti
   });
   assert.deepEqual(lanesToOpen(kept, ['b']), { lanes: undefined, focus: 'b', parts: {} });
   assert.equal(lanesToOpen(undefined, ['a']), undefined);
-});
-
-test('the device record keeps the lanes of each workspace by its ID', () => {
-  const first = mergeDeviceSettings(defaultDeviceSettings(), {
-    lanes: { w1: { lanes: ['a', 'b'], focus: 'a' } },
-  });
-  const both = mergeDeviceSettings(first, { lanes: { w2: { lanes: ['c'], focus: 'c' } } });
-  assert.deepEqual(Object.keys(both.lanes), ['w1', 'w2']);
-  assert.equal(deviceSettingsSchema.safeParse(both).success, true);
-  // More lanes than three, or an unknown field, are refused.
-  const tooMany = { lanes: { w1: { lanes: ['a', 'b', 'c', 'd'], focus: 'a' } } };
-  assert.equal(deviceSettingsSchema.safeParse(tooMany).success, false);
-  const extra = { lanes: { w1: { lanes: ['a'], focus: 'a', side: 'b' } } };
-  assert.equal(deviceSettingsSchema.safeParse(extra).success, false);
-  assert.deepEqual(defaultDeviceSettings().lanes, {});
 });

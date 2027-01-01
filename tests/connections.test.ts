@@ -9,6 +9,7 @@ import {
   readdir,
   readlink,
   realpath,
+  rename,
   rm,
   stat,
   symlink,
@@ -21,9 +22,8 @@ import { execFileSync } from 'node:child_process';
 import { mountNameError } from '../src/domain/connections';
 import { within } from '../src/domain/scopes';
 import { WorkspaceService, homeShortened, inspectRepository } from '../src/host/workspaces';
-import { githubRepository } from '../src/domain/git';
 import { FileService, readViewerBytes } from '../src/host/files';
-import { CloudService } from '../src/cloud/service';
+import { CloudService, localLinkKind } from '../src/cloud/service';
 import { connectedFixture, connectionRoot, fixture, syncedFolder } from './fixtures/cloud';
 
 test('A lost link is linked again when the connections are read, and reported until then', async (t) => {
@@ -41,7 +41,7 @@ test('A lost link is linked again when the connections are read, and reported un
 
 test(
   'Paths inside a folder whose final path cannot be reported resolve, and links below it are refused',
-  { skip: process.platform === 'win32' && 'POSIX symlink fixture' },
+  { skip: process.platform === 'win32' && 'its links are POSIX ones: runs on Linux and macOS' },
   async (t) => {
     const { base, files, space, cloud } = await fixture(t);
     const target = await syncedFolder(base);
@@ -88,35 +88,13 @@ test(
   },
 );
 
-test('An editable file is written in place and keeps its draft until the file holds the text', async (t) => {
-  const { files, space, target } = await connectedFixture(t, { writable: true });
-  await writeFile(path.join(target, 'note.md'), '# Remote\n');
-  const rel = `${connectionRoot}/note.md`;
-  const opened = await files.read(space.scopeId, rel);
-  assert.equal(opened.readOnly, false);
-  assert.equal(opened.cloud, true);
-  const inode = (await stat(path.join(target, 'note.md'))).ino;
-  const saved = await files.save({ ...opened, text: '# Remote\n\nEdited in irori\n' });
-  assert.equal(saved.text, '# Remote\n\nEdited in irori\n');
-  // The same file with new bytes, so a sync app keeps it as a new version of that file.
-  assert.equal((await stat(path.join(target, 'note.md'))).ino, inode);
-  assert.deepEqual(await readdir(target), ['note.md']);
-  await assert.rejects(files.save({ ...opened, text: 'Stale edit' }), /CONFLICT/);
-  assert.equal((await files.read(space.scopeId, rel)).draft?.text, 'Stale edit');
-  assert.equal(
-    await readFile(path.join(target, 'note.md'), 'utf8'),
-    '# Remote\n\nEdited in irori\n',
-  );
-});
-
-test('A read-only connection opens files read-only and refuses saves and new notes', async (t) => {
+test('A read-only connection opens its files read-only, refuses a save and a new note, and stays as it was', async (t) => {
   const { files, space, target, cloud } = await connectedFixture(t);
   await writeFile(path.join(target, 'note.md'), '# Remote\n');
   const doc = await files.read(space.scopeId, `${connectionRoot}/note.md`);
   assert.equal(doc.readOnly, true);
   await assert.rejects(files.save({ ...doc, text: 'Changed' }), /読み取り専用/);
   await assert.rejects(cloud.createNote(space.scopeId, connectionRoot, 'Idea'), /読み取り専用/);
-  assert.equal((await files.entries(space.scopeId, 'contents'))[0].writable, undefined);
   assert.equal(await readFile(path.join(target, 'note.md'), 'utf8'), '# Remote\n');
   assert.deepEqual(await readdir(target), ['note.md']);
 });
@@ -144,30 +122,39 @@ test('Notes are added to an editable folder without replacing a file', async (t)
   assert.equal((await files.entries(space.scopeId, `${connectionRoot}/Folder`))[0].writable, true);
 });
 
-test('Access is changed per connection, kept in its record, and a connected folder is linked again', async (t) => {
+test('A change of access is recorded and applies at once to a connected folder, for the editor and for agents, and leaves a disconnected one disconnected', async (t) => {
   const { files, cloud, space, connection, entry, target } = await connectedFixture(t);
+  const id = space.scopeId;
   const recorded = async () =>
     JSON.parse(await readFile(path.join(space.root, '.irori/local-folders.json'), 'utf8'))[0]
       .access;
-  await cloud.setAccess(space.scopeId, connection.mountId, 'read-write');
-  assert.equal(await recorded(), 'read-write');
-  const [editable] = await cloud.connections(space.scopeId);
-  assert.deepEqual([editable.state, editable.writable], ['mounted', true]);
-  assert.equal(await readlink(entry), target);
   await writeFile(path.join(target, 'note.md'), '# Remote\n');
-  assert.equal((await files.read(space.scopeId, `${connectionRoot}/note.md`)).readOnly, false);
-  await cloud.disconnect(space.scopeId, connection.mountId);
-  await cloud.setAccess(space.scopeId, connection.mountId, 'read-only');
+  // Agents get a read-only folder to read, never as a place to write; the link is named with it.
+  assert.deepEqual(cloud.localFolders(id, true), []);
+  assert.deepEqual(cloud.localFolders(id, false), [target, entry]);
+  assert.deepEqual(cloud.linkedPaths(id, false), [connectionRoot]);
+  await cloud.setAccess(id, connection.mountId, 'read-write');
+  assert.equal(await recorded(), 'read-write');
+  const [editable] = await cloud.connections(id);
+  assert.deepEqual([editable.state, editable.writable, editable.linked], ['mounted', true, true]);
+  assert.equal(await readlink(entry), target);
+  assert.equal((await files.read(id, `${connectionRoot}/note.md`)).readOnly, false);
+  assert.deepEqual(cloud.localFolders(id, true), [target]);
+  assert.deepEqual(cloud.localFolders(id, false), []);
+  await cloud.disconnect(id, connection.mountId);
+  await cloud.setAccess(id, connection.mountId, 'read-only');
   assert.equal(await recorded(), 'read-only');
-  // A disconnected folder stays disconnected.
-  assert.equal((await cloud.connections(space.scopeId))[0].state, 'disconnected');
+  const [apart] = await cloud.connections(id);
+  assert.deepEqual([apart.state, apart.linked], ['disconnected', undefined]);
   await assert.rejects(lstat(entry), { code: 'ENOENT' });
+  // One removed since the window listed it is said to be gone, not taken as changed.
   await assert.rejects(
-    cloud.setAccess(space.scopeId, randomUUID(), 'read-only'),
+    cloud.setAccess(id, randomUUID(), 'read-only'),
     /クラウド接続が見つかりません/,
   );
-  await cloud.connect(space.scopeId, connection.mountId);
-  assert.equal((await files.entries(space.scopeId, 'contents'))[0].writable, undefined);
+  await cloud.connect(id, connection.mountId);
+  assert.equal((await files.entries(id, 'contents'))[0].writable, undefined);
+  assert.deepEqual(cloud.localFolders(id, true), []);
 });
 
 test('A Word file in a connected folder opens for a viewer, with its bytes through the link', async (t) => {
@@ -185,46 +172,74 @@ test('A Word file in a connected folder opens for a viewer, with its bytes throu
   );
 });
 
-test('Closing removes only the links irori made and keeps whatever replaced one', async (t) => {
-  for (const replace of [false, true]) {
-    const { cloud, space, connection, entry, target } = await connectedFixture(t);
-    await writeFile(path.join(target, 'note.md'), 'Kept in the folder');
-    if (replace) {
-      await unlink(entry);
-      await mkdir(entry);
-      await writeFile(path.join(entry, 'keep.txt'), 'Preserve replacement local bytes');
-    }
-    await cloud.close();
-    if (replace)
-      assert.equal(
-        await readFile(path.join(entry, 'keep.txt'), 'utf8'),
-        'Preserve replacement local bytes',
-      );
-    else await assert.rejects(lstat(entry), { code: 'ENOENT' });
-    assert.equal(await readFile(path.join(target, 'note.md'), 'utf8'), 'Kept in the folder');
-    assert.deepEqual(cloud.localFolders(space.scopeId), []);
-    await assert.rejects(cloud.connect(space.scopeId, connection.mountId), /終了中/);
-  }
+test('Closing removes only the links irori made, and never the folder behind one nor what replaced one', async (t) => {
+  type Place = { entry: string; target: string };
+  const cases: {
+    name: string;
+    replace?(place: Place): Promise<void>;
+    left(place: Place): Promise<void>;
+  }[] = [
+    {
+      name: "irori's own link",
+      left: ({ entry }) => assert.rejects(lstat(entry), { code: 'ENOENT' }),
+    },
+    {
+      name: 'a folder in its place',
+      replace: async ({ entry }) => {
+        await unlink(entry);
+        await mkdir(entry);
+        await writeFile(path.join(entry, 'keep.txt'), 'Kept');
+      },
+      left: async ({ entry }) =>
+        assert.equal(await readFile(path.join(entry, 'keep.txt'), 'utf8'), 'Kept'),
+    },
+    {
+      name: "someone else's link to the same folder",
+      replace: async ({ entry, target }) => {
+        // The first link is kept beside it, so the new one cannot get its identity.
+        await rename(entry, `${entry}-original`);
+        await symlink(target, entry, localLinkKind(target));
+      },
+      left: async ({ entry, target }) => assert.equal(await readlink(entry), target),
+    },
+  ];
+  for (const { name, replace, left } of cases)
+    await t.test(name, async (t) => {
+      const { cloud, space, connection, entry, target } = await connectedFixture(t);
+      await writeFile(path.join(target, 'note.md'), 'Kept in the folder');
+      await replace?.({ entry, target });
+      await cloud.close();
+      await left({ entry, target });
+      assert.equal(await readFile(path.join(target, 'note.md'), 'utf8'), 'Kept in the folder');
+      assert.deepEqual(cloud.localFolders(space.scopeId), []);
+      await assert.rejects(cloud.connect(space.scopeId, connection.mountId), /終了中/);
+    });
 });
 
-test('An in-flight refresh cannot undo an explicit disconnect', async (t) => {
-  const { cloud, space, connection } = await connectedFixture(t);
-  const check = cloud['assertLinked'].bind(cloud);
+test('A connection disconnected while its link is being checked stays disconnected', async (t) => {
+  const { cloud, space, connection, entry } = await connectedFixture(t);
   let started!: () => void;
   let release!: () => void;
   const begun = new Promise<void>((resolve) => (started = resolve));
   const gate = new Promise<void>((resolve) => (release = resolve));
-  cloud['assertLinked'] = async (mounted: Parameters<typeof check>[0]) => {
-    started();
-    await gate;
-    return check(mounted);
-  };
+  // The first look at the link waits, as one on a slow drive does.
+  const look = promises.lstat as (...args: unknown[]) => Promise<unknown>;
+  let held = false;
+  t.mock.method(promises, 'lstat', (async (...args: unknown[]) => {
+    if (args[0] === entry && !held) {
+      held = true;
+      started();
+      await gate;
+    }
+    return look(...args);
+  }) as typeof promises.lstat);
   const refresh = cloud.connections(space.scopeId);
   await begun;
   await cloud.disconnect(space.scopeId, connection.mountId);
   release();
   assert.equal((await refresh)[0].state, 'disconnected');
   assert.equal((await cloud.connections(space.scopeId))[0].state, 'disconnected');
+  await assert.rejects(lstat(entry), { code: 'ENOENT' });
 });
 
 test('Mount names support Japanese and spaces, and reject traversal and incompatible names', () => {
@@ -424,7 +439,30 @@ test('Unreadable connection records are reported in words a person can act on', 
   await assert.rejects(cloud.connections(space.scopeId), /重複・不一致/);
 });
 
-test('Workspace profiles persist independent scopes and Git inspection preserves dirty checkouts and redacts credentials', async (t) => {
+test("Looking at a folder's Git names its repository without credentials and changes nothing in it", async (t) => {
+  const { space } = await fixture(t);
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: space.root, stdio: 'pipe' }).toString();
+  git('init');
+  git('remote', 'add', 'origin', 'https://user:secret@github.com/example/notes.git?token=secret');
+  await writeFile(path.join(space.root, 'draft.md'), 'User draft');
+  const before = git('status', '--porcelain');
+  const info = await inspectRepository(space.root);
+  assert.equal(info.kind, 'github');
+  assert.equal(info.repository, 'example/notes');
+  assert.equal(info.changed, true);
+  assert.ok(!JSON.stringify(info).includes('secret'));
+  assert.equal(await readFile(path.join(space.root, 'draft.md'), 'utf8'), 'User draft');
+  assert.equal(git('status', '--porcelain'), before);
+  // A folder inside a repository names that repository, and what can be opened instead.
+  await mkdir(path.join(space.root, 'nested'));
+  const nested = await inspectRepository(path.join(space.root, 'nested'));
+  assert.equal(nested.kind, 'unavailable');
+  assert.ok(nested.detail?.includes(homeShortened(await realpath(space.root))));
+  assert.match(nested.detail ?? '', /vault として開く|Open the repository's folder/);
+});
+
+test('A workspace keeps its vaults across a restart and its id under a new name, and two changes at once both hold', async (t) => {
   const { base, files, space } = await fixture(t);
   const otherRoot = path.join(base, 'Team');
   await mkdir(otherRoot);
@@ -438,33 +476,13 @@ test('Workspace profiles persist independent scopes and Git inspection preserves
   await assert.rejects(service.save('Invalid', [randomUUID()]), /Unknown space/);
   await assert.rejects(service.save('Work', [space.scopeId]), /同じ名前/);
   assert.equal((await service.save('Renamed', [other.scopeId], profile.id)).id, profile.id);
-  assert.equal(
-    githubRepository('https://user:secret@github.com/example/notes.git?token=secret'),
-    'example/notes',
-  );
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: space.root, stdio: 'pipe' });
-  git('init');
-  git('remote', 'add', 'origin', 'https://user:secret@github.com/example/notes.git');
-  await writeFile(path.join(space.root, 'draft.md'), 'User draft');
-  const info = await inspectRepository(space.root);
-  assert.equal(info.kind, 'github');
-  assert.equal(info.repository, 'example/notes');
-  assert.equal(info.changed, true);
-  assert.ok(!JSON.stringify(info).includes('secret'));
-  assert.equal(await readFile(path.join(space.root, 'draft.md'), 'utf8'), 'User draft');
-  await mkdir(path.join(space.root, 'nested'));
-  const nested = await inspectRepository(path.join(space.root, 'nested'));
-  assert.equal(nested.kind, 'unavailable');
-  // It names the repository the folder is in and what can be opened instead.
-  assert.ok(nested.detail?.includes(homeShortened(await realpath(space.root))));
-  assert.match(nested.detail ?? '', /vault として開く|Open the repository's folder/);
   await Promise.all([service.remove(profile.id), service.save('Another', [space.scopeId])]);
   assert.deepEqual(
     (await new WorkspaceService(files).list()).map((item) => item.name),
     ['Another'],
   );
   await assert.rejects(service.remove(profile.id), /Unknown workspace/);
-  assert.equal(await readFile(path.join(space.root, 'draft.md'), 'utf8'), 'User draft');
+  // Removing a workspace takes no vault off the device.
   assert.equal(files.list().length, 2);
 });
 
@@ -483,23 +501,4 @@ test('Workspace edits preserve offline scopes while rejecting newly invented sco
   await assert.rejects(restarted.save('Invalid', [randomUUID()], profile.id), /Unknown space/);
   await restarted.remove(profile.id);
   assert.deepEqual(await restarted.list(), []);
-});
-
-test('An edited workspace keeps its place on the start screen', async (t) => {
-  const { files, space } = await fixture(t);
-  const service = new WorkspaceService(files);
-  const alpha = await service.save('Alpha', [space.scopeId]);
-  await service.save('Beta', []);
-  await service.save('Gamma', []);
-  await service.save('Alpha (renamed)', [], alpha.id);
-  await service.update({ id: alpha.id, name: 'Alpha (renamed)' }, () => []);
-  assert.deepEqual(
-    (await service.list()).map((item) => item.name),
-    ['Alpha (renamed)', 'Beta', 'Gamma'],
-  );
-});
-
-test('a folder in the home folder is shown from ~', () => {
-  assert.equal(homeShortened('/home/a/notes', '/home/a'), '~/notes');
-  assert.equal(homeShortened('/home/ab/notes', '/home/a'), '/home/ab/notes');
 });

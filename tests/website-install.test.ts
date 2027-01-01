@@ -27,7 +27,7 @@ const release = releaseSchema.parse({
   },
 });
 
-test('Each script names the release the page offers', () => {
+test('Each platform with an installer has a script, which names the release the page offers', () => {
   const scripts = installScripts(release);
   assert.deepEqual(Object.keys(scripts).sort(), ['install.ps1', 'install.sh']);
   for (const [file, platform] of [
@@ -41,12 +41,13 @@ test('Each script names the release the page offers', () => {
     // GitHub Pages names no charset for them, so a reader may decode them as anything.
     assert.match(scripts[file], /^[\x09\x0a\x20-\x7e]+$/);
   }
+  // Run with `iex`, `exit` would close the person's own window.
   assert.doesNotMatch(scripts['install.ps1'], /^\s*exit\b/m);
-});
-
-test('A platform without an installer has no script, and a value cannot leave its quotes', () => {
   const macOnly = { ...release, downloads: { ...release.downloads, 'windows-x64': null } };
   assert.deepEqual(Object.keys(installScripts(macOnly)), ['install.sh']);
+});
+
+test('A release whose value would end its quotes in a script gets no script', () => {
   const item = { ...release.downloads['macos-arm64']!, size: "1'; rm -rf ~; '" };
   assert.throws(
     () => installScripts({ ...release, downloads: { 'windows-x64': null, 'macos-arm64': item } }),
@@ -55,8 +56,10 @@ test('A platform without an installer has no script, and a value cannot leave it
 });
 
 // The Mac's own tools are stood in for; .github/workflows/install-commands.yml runs both
-// scripts for real. On a Mac this would write to /Applications.
-const linuxOnly = { skip: process.platform !== 'linux' };
+// scripts for real, on a Mac and on Windows.
+const linuxOnly = {
+  skip: process.platform !== 'linux' && 'Runs on Linux: on a Mac it would write to /Applications',
+};
 
 async function machine(overrides: Record<string, string> = {}) {
   const home = await mkdtemp(path.join(tmpdir(), 'irori-install-'));
@@ -73,6 +76,8 @@ while [ "$1" != -mountpoint ]; do shift; done
 mkdir -p "$2/irori.app"; echo new > "$2/irori.app/version"`,
     ditto: 'cp -R "$1" "$2"',
     codesign: 'exit 0',
+    // Perl's, which a small Linux image may lack.
+    shasum: '[ "$*" = "-a 256 -c -" ] && exec sha256sum -c -',
     open: 'echo "$1" >> "$HOME/opened"',
     ...overrides,
   };
@@ -117,7 +122,7 @@ test('The Mac script installs, replaces an older copy and opens irori', linuxOnl
   await mac.clean();
 });
 
-for (const [name, overrides, message] of [
+const refusals: [string, Record<string, string>, RegExp][] = [
   [
     'a download that does not match',
     { curl: 'while [ "$1" != -o ]; do shift; done; echo other > "$2"' },
@@ -133,17 +138,30 @@ for (const [name, overrides, message] of [
     { mv: 'case "$1" in */.irori-install/irori.app) exit 1 ;; *) exec /bin/mv "$@" ;; esac' },
     /Could not write/,
   ],
-] as [string, Record<string, string>, RegExp][])
-  test(`The Mac script keeps the installed copy after ${name}`, linuxOnly, async () => {
-    const mac = await machine(overrides);
-    await installed(mac);
-    const result = mac.install();
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, message);
-    assert.equal(await mac.version(), 'old');
-    assert(!existsSync(path.join(mac.home, 'opened')));
-    await mac.clean();
-  });
+  // The terminal closed, Ctrl+C, or a shutdown, right after the installed copy was moved aside.
+  // The script then has nothing to say.
+  ...['HUP', 'INT', 'TERM'].map((signal): (typeof refusals)[number] => [
+    `an interruption between its two moves (${signal})`,
+    {
+      mv: `/bin/mv "$@" || exit 1
+case "$2" in */previous.app) kill -${signal} "$PPID" ;; esac`,
+    },
+    /^$/,
+  ]),
+];
+test('The Mac script changes nothing when it cannot install safely', linuxOnly, async (t) => {
+  for (const [name, overrides, message] of refusals)
+    await t.test(name, async () => {
+      const mac = await machine(overrides);
+      await installed(mac);
+      const result = mac.install();
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, message);
+      assert.equal(await mac.version(), 'old');
+      assert(!existsSync(path.join(mac.home, 'opened')));
+      await mac.clean();
+    });
+});
 
 test('A script cut short by the network runs nothing', linuxOnly, async () => {
   const mac = await machine();

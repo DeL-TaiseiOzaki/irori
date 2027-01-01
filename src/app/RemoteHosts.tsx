@@ -15,7 +15,7 @@ import { baseName } from '../domain/paths';
 import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
-import { Button } from './controls';
+import { Button, NONE } from './controls';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { LayerChoice } from './LayerChoice';
 import { useFieldProblems } from './FieldProblem';
@@ -375,7 +375,7 @@ function ConfigHosts({
           );
         })}
       </ul>
-      {!found.length && <p className="hint">—</p>}
+      {!found.length && <p className="hint">{NONE}</p>}
       {more > 0 && <p className="hint mono">+{more}</p>}
       {error && <ErrorMessage text={error} />}
     </section>
@@ -580,7 +580,7 @@ export function RemoteHostsSettings({
               {error ?? t('SSH ホストを読み込んでいます…', 'Reading the SSH hosts…')}
             </p>
           ) : !hosts.length ? (
-            <p className="settings-item settings-empty">—</p>
+            <p className="settings-item settings-empty">{NONE}</p>
           ) : (
             hosts.map((remote) => (
               <HostRow
@@ -905,7 +905,7 @@ function HostFolderList({
                 {item.vault && <span className="remote-vault-mark">vault</span>}
               </FolderRow>
             ))}
-            {!shown.folders.length && <p className="hint">—</p>}
+            {!shown.folders.length && <p className="hint">{NONE}</p>}
             {shown.more && <p className="hint">…</p>}
           </>
         )}

@@ -13,10 +13,10 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-0-5);
   min-height: 0;
   overflow: auto;
-  padding: 10px 8px;
+  padding: var(--spacing-2-5) var(--spacing-2);
   border-right: 1px solid var(--hair);
   background: var(--panel);
   color: var(--tx);
@@ -31,26 +31,26 @@
 }
 .schema-dialog-empty {
   color: var(--tx-3);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .schema-owners header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 4px 10px 8px;
+  padding: var(--spacing-0-5) var(--spacing-1) var(--spacing-2-5) var(--spacing-2);
 }
 .schema-owners h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--type-strong);
   font-weight: 600;
 }
 .schema-owners .schema-owner {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-2-5);
   width: 100%;
   min-height: 36px;
-  padding: 6px 10px;
+  padding: var(--spacing-1-5) var(--spacing-2-5);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;

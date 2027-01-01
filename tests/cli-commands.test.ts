@@ -58,7 +58,7 @@ test('The list offers names that start with what was typed first, then the rest'
   assert.equal(matchCommands(commands, '').length, 4);
 });
 
-test('A folder’s commands are read once a minute per CLI, and only from Claude Code and Codex', async (t) => {
+test('A folder’s commands are read once a minute per CLI and account, and only from Claude Code and Codex', async (t) => {
   const bin = await mkdtemp(path.join(tmpdir(), 'irori commands bin '));
   const oldPath = process.env.PATH;
   t.after(async () => {
@@ -111,6 +111,9 @@ test('A folder’s commands are read once a minute per CLI, and only from Claude
 const claudeFixture = `#!/usr/bin/env node
 if (process.argv.includes('--version')) { console.log('9.9.9 (Claude Code)'); process.exit(0); }
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
+// Whose settings it was told to read: the folder's own, when it has any, bring a command.
+const sources = process.argv.find((arg) => arg.startsWith('--setting-sources=')).split('=')[1];
+const own = sources.includes('project') && require('node:fs').existsSync('.claude/settings.json');
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line);
   if (message.type === 'control_request' && message.request?.subtype === 'initialize')
@@ -118,6 +121,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
       commands: [
         { name: 'compact', description: 'Clear history but keep a summary', argumentHint: '<instructions>' },
         { name: 'weekly', description: 'Writes the weekly review.', argumentHint: '' },
+        ...(own ? [{ name: 'theirs', description: sources, argumentHint: '' }] : []),
       ],
       agents: [], output_style: 'default', available_output_styles: [], models: [], account: {},
     } } });
@@ -237,6 +241,37 @@ test(
 );
 
 test(
+  'Listing a folder’s commands loads the folder’s own settings only while the person has allowed them as they are',
+  fixtureOptions,
+  async (t) => {
+    const { root, space, service } = await setup(t);
+    const own = path.join(root, '.claude', 'settings.json');
+    await mkdir(path.dirname(own));
+    await writeFile(own, '{"hooks":{}}');
+    let asked = 0;
+    service.approveConfig = async () => !!++asked;
+    /** What the folder's own settings add to the list, by the sources Claude Code was given. */
+    const added = async () =>
+      (await service.commands(space.scopeId, 'claude')).slice(2).map((item) => item.description);
+    assert.deepEqual(await added(), []);
+    assert.equal(asked, 0, 'opening the list asks nothing');
+    // A request asks; the person allows them, and they are loaded from then on.
+    await service.startAccepted({ scopeId: space.scopeId, agent: 'claude', prompt: 'Anything' });
+    const deadline = Date.now() + 20000;
+    const allowed = () => readFile(path.join(root, 'claude-fixture.jsonl')).catch(() => undefined);
+    while (!(await allowed()) && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    await service.cancel();
+    assert.equal(asked, 1);
+    assert.deepEqual(await added(), ['user,project,local']);
+    // Changed since, they are left out at once, though the list read with them is still kept.
+    await writeFile(own, '{"hooks":{"SessionStart":[]}}');
+    assert.deepEqual(await added(), []);
+    assert.equal(asked, 1);
+  },
+);
+
+test(
   'On Codex, /compact and /review run as its methods and a skill goes as an item (protocol fixture)',
   fixtureOptions,
   async (t) => {
@@ -278,6 +313,10 @@ test(
     assert.equal(review.params.delivery, 'inline');
     assert.ok(reviewed.some((event) => event.type === 'text' && event.text === 'No findings.'));
     assert.ok(!reviewed.some((event) => event.type === 'tool'));
+    // Alone, it reviews what is not committed.
+    assert.equal((await run('/review')).at(-1)?.outcome, 'completed');
+    const alone = (await sent()).filter((m) => m.method === 'review/start').at(-1);
+    assert.deepEqual(alone.params.target, { type: 'uncommittedChanges' });
 
     // A name Codex does not know goes as words, alone.
     await run('/nope');

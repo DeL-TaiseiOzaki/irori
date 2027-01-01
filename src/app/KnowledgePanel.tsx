@@ -13,6 +13,7 @@ import { displayLocale, t } from '../domain/i18n';
 import { outcomeState, runStateWords } from '../domain/run-state';
 import { errorText } from './ErrorMessage';
 import { useAction } from './useAction';
+import { NONE } from './controls';
 const host = window.irori;
 // Names are functions so that they are read in the language of each render.
 const locationNames: Record<SourceLocation['state'], () => string> = {
@@ -154,9 +155,7 @@ export function KnowledgePanel({
           )}
           <section>
             <h3>{t('実行の記録', 'Run records')}</h3>
-            {!!needle && !visibleRuns.length && (
-              <p>{t('一致する実行はありません。', 'No matching runs.')}</p>
-            )}
+            {!visibleRuns.length && <p>{NONE}</p>}
             {visibleRuns.map((run) => (
               <details key={run.id} id={`run-${run.id}`}>
                 <summary>
@@ -212,13 +211,7 @@ export function KnowledgePanel({
           </section>
           <section aria-label={t('登録された成果物', 'Registered outputs')}>
             <h3>{t('登録された成果物', 'Registered outputs')}</h3>
-            {!visibleArtifacts.length && (
-              <p>
-                {needle
-                  ? t('一致する成果物はありません。', 'No matching outputs.')
-                  : t('成果物はまだ登録されていません。', 'No outputs are registered yet.')}
-              </p>
-            )}
+            {!visibleArtifacts.length && <p>{NONE}</p>}
             <ul>
               {visibleArtifacts.map((item) => (
                 <li key={item.id}>

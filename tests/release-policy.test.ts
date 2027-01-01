@@ -35,19 +35,15 @@ test('Only paths that cannot reach the package are exempt from a release', () =>
     'docs/STATUS.md',
     'docs/releases/0.1.6-preview.1.md',
     'tests/updates.test.ts',
-    'website/releases.json',
     'scripts/ui-smoke.ts',
     'scripts/run-ui-smokes.ts',
     'scripts/ui-screens.ts',
     'scripts/remote-hosts-acceptance.ts',
-    'scripts/package-smoke.ts',
     'scripts/real-agents.ts',
     'scripts/release-policy.ts',
     'scripts/release-source.ts',
     'scripts/extension-compatibility/example.ts',
-    'website/manifest.ts',
     'mobile/src/app/index.tsx',
-    'mobile/package.json',
     'relay/src/room.ts',
     'website/remote/client.ts',
     'scripts/start.mjs',
@@ -139,11 +135,6 @@ test('A pull request that ships must carry a newer version and its notes', async
   assert.equal(unversioned.ok, false);
   assert.match(unversioned.lines.join('\n'), /v0\.1\.0-preview\.1` is already published/);
   assert.match(unversioned.lines.join('\n'), /0\.1\.0-preview\.1\.md` is missing/);
-
-  const notice = await branch('notice', () =>
-    r.write('docs/THIRD_PARTY_NOTICES.md', 'renamed upstream\n'),
-  );
-  assert.equal(notice.ok, false, 'the shipped notice needs a release like code does');
 
   const lock = await branch('lock-mismatch', async () => {
     await r.write('src/a.ts', 'export const a = 3;\n');

@@ -1,24 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { AgentService } from '../src/agents/service';
 import { launch, killTree } from '../src/agents/process';
 import { Rpc } from '../src/agents/rpc';
-import { claudeRefusesBypass } from '../src/agents/service';
+import { requireAgentAccess } from '../src/domain/agent-access';
+import { agentIds, agentNames, type AgentAccess, type AgentEvent } from '../src/domain/types';
 import { claudeUser } from './fixtures/claude-user';
 
-test('Claude Code refuses to skip its permission checks only as root outside a sandbox it is told of', () => {
-  assert.equal(claudeRefusesBypass({}, 0), true);
-  assert.equal(claudeRefusesBypass({ IS_SANDBOX: '1' }, 0), false);
-  assert.equal(claudeRefusesBypass({ CLAUDE_CODE_BUBBLEWRAP: '1' }, 0), false);
-  assert.equal(claudeRefusesBypass({}, 1000), false);
-});
-
 test(
-  'Claude SDK bypass requires explicit selection and still routes structured questions',
+  'Claude Code skips its permission checks only in full access, and its questions reach the person either way',
   {
     skip: process.platform === 'win32' ? 'POSIX executable fixture' : false,
     timeout: 20000,
@@ -73,13 +69,19 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     // Full access skips Claude Code's checks; as root, where it would not start
     // so, it is told it may (IS_SANDBOX). A question still asks either way.
     const user = claudeUser(t, 1000);
-    for (const [access, uid, sandbox] of [
-      ['default', 1000, null],
-      ['full-access', 1000, null],
-      ['full-access', 0, '1'],
-      ['default', 0, null],
-    ] as const) {
+    const runs: [access: AgentAccess, uid: number, sandbox: string | null, bubblewrap?: string][] =
+      [
+        ['default', 1000, null],
+        ['full-access', 1000, null],
+        ['full-access', 0, '1'],
+        ['default', 0, null],
+        // In Claude Code's own sandbox it starts as root by itself.
+        ['full-access', 0, null, '1'],
+      ];
+    for (const [access, uid, sandbox, bubblewrap] of runs) {
       user(uid);
+      // `claudeUser` puts back what was there before the test.
+      if (bubblewrap) process.env.CLAUDE_CODE_BUBBLEWRAP = bubblewrap;
       let resolve!: () => void;
       const done = new Promise<void>((finish) => {
         resolve = finish;
@@ -126,6 +128,71 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       );
       assert.equal(args.includes('--allow-dangerously-skip-permissions'), bypass);
       assert.equal(JSON.parse(await readFile(path.join(root, 'sandbox.json'), 'utf8')), sandbox);
+    }
+  },
+);
+
+test(
+  'Claude Code writes only once the person allows it: refused, the file is not made',
+  {
+    skip: process.platform === 'win32' ? 'POSIX executable fixture' : false,
+    timeout: 20000,
+  },
+  async (t) => {
+    const base = await mkdtemp(path.join(tmpdir(), 'irori claude refusal '));
+    const previous = process.env.PATH;
+    t.after(async () => {
+      process.env.PATH = previous;
+      await rm(base, { recursive: true, force: true });
+    });
+    const bin = path.join(base, 'bin');
+    const root = path.join(base, 'KB');
+    await mkdir(bin);
+    await mkdir(root);
+    // Given a handed task, the stand-in asks for one Write and does it only when allowed.
+    await writeFile(
+      path.join(bin, 'claude'),
+      `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/claude-your-ai.mjs')).href)}).then(m=>m.run());\n`,
+      { mode: 0o700 },
+    );
+    process.env.PATH = bin + path.delimiter + previous;
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const { scopeId } = await files.register(root, 'KB', 'personal');
+    const file = path.join(root, 'Knowledge_Base', 'from-your-ai.md');
+    for (const allow of [false, true]) {
+      const events: AgentEvent[] = [];
+      let ended!: () => void;
+      const done = new Promise<void>((resolve) => (ended = resolve));
+      const service = new AgentService(files, (event) => {
+        events.push(event);
+        if (event.type === 'permission') service.respond(event.requestId!, allow);
+        if (event.type === 'done') ended();
+      });
+      t.after(() => service.cancel());
+      service.start({
+        scopeId,
+        agent: 'claude',
+        prompt: 'irori: the irori agent handed you this task.',
+      });
+      await done;
+      assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-3)));
+      const asked = events.filter((event) => event.type === 'permission');
+      assert.deepEqual(
+        asked.map((event) => event.target),
+        [file],
+      );
+      const log = (await readFile(path.join(root, 'your-ai-fixture.jsonl'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      assert.deepEqual(log.at(-1), { written: allow }, `allowed: ${allow}`);
+      assert.equal(existsSync(file), allow);
+      const { events: kept } = await service.conversation(scopeId, 'claude');
+      assert.equal(
+        kept.filter((event) => event.decision).at(-1)?.decision,
+        allow ? 'allowed' : 'denied',
+      );
     }
   },
 );
@@ -260,96 +327,76 @@ lines.on('line', line => {
   },
 );
 
-test('The native JSONL envelope preserves fragmented UTF-8 and bounds a record before a newline', async () => {
-  for (const oversized of [false, true]) {
-    const child = launch(
-      process.execPath,
-      [
-        '-e',
-        `
-        process.stdin.once('data', () => {
-          if (${oversized}) { process.stdout.write('x'.repeat(8 * 1024 * 1024 + 1)); return; }
-          const response = { id: 1, result: '日本語' };
-          const bytes = Buffer.from(JSON.stringify(response) + '\\r\\n');
-          let i = 0;
-          const timer = setInterval(() => { process.stdout.write(bytes.subarray(i, ++i)); if(i === bytes.length) clearInterval(timer); }, 1);
-        });
-      `,
-      ],
-      process.cwd(),
-    );
+test("Codex's JSON lines are read whole however they are cut, and a record over 8 MiB or the CLI's end rejects what waits", async (t) => {
+  const connect = (script: string) => {
+    const child = launch(process.execPath, ['-e', script], process.cwd());
     const rpc = new Rpc(child, () => {});
-    try {
-      const request = rpc.request('probe', {});
-      if (oversized) {
-        await assert.rejects(request, /exceeds limit/);
-        await assert.rejects(rpc.request('again', {}), /stopped/);
-      } else assert.equal(await request, '日本語');
-    } finally {
+    t.after(async () => {
       rpc.fail(Error('Test ended'));
       await killTree(child);
-    }
-  }
-});
-test('RPC rejects pending requests after process crash and handles fragmented JSON lines', async () => {
-  const child = launch(
-    process.execPath,
-    [
-      '-e',
-      `process.stdin.once('data',()=>{process.stdout.write('{"id":1,"res');setTimeout(()=>{process.stdout.write('ult":{"ready":true}}\\n');},10);});`,
-    ],
-    process.cwd(),
+    });
+    return { child, rpc };
+  };
+  // One byte at a time: cut inside a character, a key and the line's end.
+  const cut = connect(`
+    process.stdin.once('data', () => {
+      const bytes = Buffer.from(JSON.stringify({ id: 1, result: '日本語' }) + '\\r\\n');
+      let i = 0;
+      const timer = setInterval(() => { process.stdout.write(bytes.subarray(i, ++i)); if(i === bytes.length) clearInterval(timer); }, 1);
+    });
+  `);
+  assert.equal(await cut.rpc.request('probe', {}), '日本語');
+  const pending = assert.rejects(cut.rpc.request('wait', {}), /exited/);
+  await killTree(cut.child);
+  await pending;
+
+  const endless = connect(
+    `process.stdin.once('data', () => process.stdout.write('x'.repeat(8 * 1024 * 1024 + 1)));`,
   );
-  const rpc = new Rpc(child, () => {});
-  try {
-    assert.deepEqual(await rpc.request('initialize', {}), { ready: true });
-    const pending = assert.rejects(rpc.request('wait', {}), /exited/);
-    await killTree(child);
-    await pending;
-  } finally {
-    await killTree(child);
-  }
+  await assert.rejects(endless.rpc.request('probe', {}), /exceeds limit/);
+  await assert.rejects(endless.rpc.request('again', {}), /stopped/);
 });
-test('A cancelled startup releases the mutation lock without launching a provider', async (t) => {
-  const base = await mkdtemp(path.join(tmpdir(), 'irori agent lock '));
-  t.after(() => rm(base, { recursive: true, force: true }));
-  const files = new FileService(path.join(base, 'device'));
-  await files.init();
-  const root = path.join(base, 'KB');
-  await mkdir(root);
-  const s = await files.register(root, 'KB', 'personal');
-  let outcome = '';
-  const service = new AgentService(files, (e) => {
-    if (e.type === 'done') outcome = e.outcome!;
-  });
-  const input = { scopeId: s.scopeId, agent: 'codex' as const, prompt: 'Do nothing' };
-  assert.throws(() => service.start({ ...input, access: 'invented' as never }));
-  assert.equal(
-    service.anyBusy,
-    false,
-    'invalid policies are rejected before recording or launching',
-  );
-  const conversationId = service.createConversation(s.scopeId, 'codex');
-  service.start({ ...input, conversationId });
-  assert.throws(() => service.start({ ...input, conversationId }), /会話は実行中/);
-  await service.cancel();
-  assert.equal(service.busy(s.scopeId), false);
-  assert.equal(outcome, 'cancelled');
-});
-test('Conversations run side by side; a second run in one conversation is refused', async (t) => {
+
+test('A conversation takes one run at a time beside the others, and a run stopped before its CLI starts ends as stopped', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori parallel runs '));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  const previous = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = previous;
+    await rm(base, { recursive: true, force: true });
+  });
   const files = new FileService(path.join(base, 'device'));
   await files.init();
   const roots = [path.join(base, 'personal'), path.join(base, 'team')];
   for (const root of roots) await mkdir(root);
   const personal = await files.register(roots[0], 'Personal', 'personal');
   const team = await files.register(roots[1], 'Team', 'team');
+  // Stand-ins that only say they were started: a stop that comes late starts no real CLI.
+  const bin = path.join(base, 'bin');
+  const started = path.join(base, 'started');
+  await mkdir(bin);
+  for (const cli of ['codex', 'claude'])
+    await writeFile(path.join(bin, cli), `#!/bin/sh\necho ${cli} >> '${started}'\n`, {
+      mode: 0o700,
+    });
+  process.env.PATH = bin;
   const outcomes = new Map<string, string>();
   const service = new AgentService(files, (e) => {
     if (e.type === 'done') outcomes.set(e.runId, e.outcome!);
   });
+  t.after(() => service.cancel());
   const instruction = { agent: 'codex' as const, prompt: 'Do nothing' };
+  assert.throws(() =>
+    service.start({ ...instruction, scopeId: personal.scopeId, access: 'invented' as never }),
+  );
+  assert.equal(service.anyBusy, false, 'an unknown access is refused before anything is recorded');
+  // The request's form refused that one. The rule each run's access then passes refuses, by
+  // the CLI's name, what that CLI does not offer.
+  for (const agent of agentIds)
+    assert.throws(
+      () => requireAgentAccess(agent, 'invented' as never),
+      new RegExp(`${agentNames[agent]} はこのアクセス設定に対応していません`),
+      agent,
+    );
   const first = service.createConversation(personal.scopeId, 'codex');
   const second = service.createConversation(personal.scopeId, 'claude');
   const runs = [
@@ -383,4 +430,28 @@ test('Conversations run side by side; a second run in one conversation is refuse
     ['cancelled', 'cancelled', 'cancelled'],
     'each run reports its own outcome',
   );
+  await assert.rejects(readFile(started, 'utf8'), { code: 'ENOENT' }, 'no CLI was started');
+});
+
+test('A conversation just made opens empty until its first instruction, in its own vault alone', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori made conversation '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const scopes: string[] = [];
+  for (const name of ['Mine', 'Other']) {
+    await mkdir(path.join(base, name));
+    scopes.push((await files.register(path.join(base, name), name)).scopeId);
+  }
+  const service = new AgentService(files, () => {});
+  t.after(() => service.cancel());
+  const id = service.createConversation(scopes[0], 'codex');
+  const { events, queued, access, session, ...made } = await service.conversation(
+    scopes[0],
+    'codex',
+    id,
+  );
+  assert.equal(made.id, id);
+  assert.deepEqual([events, queued, access, session.state], [[], [], undefined, 'empty']);
+  await assert.rejects(service.conversation(scopes[1], 'codex', id), /別の持ち主/);
 });

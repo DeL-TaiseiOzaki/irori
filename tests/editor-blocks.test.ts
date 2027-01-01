@@ -74,38 +74,47 @@ const turned = (before: EditorState, kind: Parameters<typeof turnInto>[2], line 
   return turnInto(tr, blockPos(tr.selection.$head, line)!, kind);
 };
 
-test('A line turns into another kind where it stands, the cursor in its words', () => {
-  const tr = turned(state('one', p('one'), p('two')), 'h2');
-  assert.equal(shape(tr), 'heading("one"), paragraph("two")');
-  assert.equal(tr.selection.$head.parentOffset, 3);
-  assert.equal(
-    shape(turned(state('two', p('one', soft(), 'two', soft(), 'three')), 'quote')),
-    'paragraph("one"), blockquote(paragraph("two")), paragraph("three")',
-  );
-});
-
-test('An item leaves its list for a heading, and a line beside a list joins it', () => {
-  assert.equal(
-    shape(turned(state('b', ul(li(p('a')), li(p('b')), li(p('c')))), 'h1')),
-    'bullet_list(list_item(paragraph("a"))), heading("b"), bullet_list(list_item(paragraph("c")))',
-  );
-  const tr = turned(state('b', ul(li(p('a'))), p('b'), ul(li(p('c')))), 'bullet');
-  assert.equal(
-    shape(tr),
-    'bullet_list(list_item(paragraph("a")), list_item(paragraph("b")), list_item(paragraph("c")))',
-  );
-  assert.equal(tr.selection.$head.parent.textContent, 'b');
+test('Turn into changes only the line the cursor is on, which stays in its words', () => {
+  const callout = n('blockquote', null, p(n('irori_inline', { value: '[!NOTE]' }), soft(), 'body'));
+  for (const [name, word, blocks, kind, written, line] of [
+    ['a line', 'one', [p('one'), p('two')], 'h2', 'heading("one"), paragraph("two")'],
+    [
+      'a line of a wrapped paragraph',
+      'two',
+      [p('one', soft(), 'two', soft(), 'three')],
+      'quote',
+      'paragraph("one"), blockquote(paragraph("two")), paragraph("three")',
+    ],
+    [
+      'an item, which leaves its list',
+      'b',
+      [ul(li(p('a')), li(p('b')), li(p('c')))],
+      'h1',
+      'bullet_list(list_item(paragraph("a"))), heading("b"), bullet_list(list_item(paragraph("c")))',
+    ],
+    [
+      'a line between two lists, which joins them',
+      'b',
+      [ul(li(p('a'))), p('b'), ul(li(p('c')))],
+      'bullet',
+      'bullet_list(list_item(paragraph("a")), list_item(paragraph("b")), list_item(paragraph("c")))',
+    ],
+    [
+      'a line in a callout, which stays inside it',
+      'body',
+      [callout],
+      'h3',
+      'blockquote(paragraph(irori_inline), heading("body"))',
+    ],
+    ['the callout by its own menu', 'body', [callout], 'text', 'paragraph("body")', false],
+  ] as [string, string, Node[], Parameters<typeof turnInto>[2], string, boolean?][]) {
+    const tr = turned(state(word, ...blocks), kind, line);
+    assert.equal(shape(tr), written, name);
+    const { parent, parentOffset } = tr.selection.$head;
+    assert.deepEqual([parent.textContent, parentOffset], [word, word.length], name);
+  }
   const task = turned(state('a', ul(li(p('a')))), 'task');
   assert.equal(task.doc.firstChild!.firstChild!.attrs.checked, false);
-});
-
-test('A line in a callout turns inside it; the block’s own menu turns the callout', () => {
-  const callout = n('blockquote', null, p(n('irori_inline', { value: '[!NOTE]' }), soft(), 'body'));
-  assert.equal(
-    shape(turned(state('body', callout), 'h3')),
-    'blockquote(paragraph(irori_inline), heading("body"))',
-  );
-  assert.equal(shape(turned(state('body', callout), 'text', false)), 'paragraph("body")');
 });
 
 test('A new block takes an empty line’s place, else comes after it', () => {

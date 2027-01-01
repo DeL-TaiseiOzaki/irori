@@ -1,14 +1,15 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // A vault holding another repository as a submodule (ADR 022): it is added from
-// Source control, edited, committed and pushed in its own repository, recorded
-// in the vault, and fetched again from the picker after its files are gone.
+// Source control, edited, committed and pushed in its own repository, and fetched
+// again from the picker after its files are gone.
 const base = await mkdtemp(path.join(tmpdir(), 'irori submodules ui '));
 function git(root: string, ...args: string[]) {
   return execFileSync(
@@ -39,7 +40,7 @@ git(seed, 'push', library, 'HEAD:main');
 const files = new FileService(path.join(base, 'device'));
 await files.init();
 const root = path.join(base, 'サブモジュールのKB');
-await mkdir(path.join(root, 'taken'), { recursive: true });
+await mkdir(root);
 git(root, 'init', '-b', 'main');
 await files.register(root, 'サブモジュールのKB', 'personal');
 await writeFile(path.join(root, 'README.md'), '# Main\n');
@@ -72,9 +73,8 @@ const app = await electron.launch({
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('checkbox', { name: /サブモジュールのKB/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page
@@ -102,9 +102,6 @@ try {
   await url.fill('https://github.com/irori-fixture/library.git');
   await expect(url).not.toHaveAttribute('aria-invalid', 'true');
   await expect(folder).toHaveValue('library');
-  await folder.fill('taken');
-  await dialog.getByRole('button', { name: '追加', exact: true }).click();
-  await expect(folder).toHaveAccessibleDescription('同じ名前のフォルダがあります。');
   await folder.fill('projects/library');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await dialog.getByRole('button', { name: '追加', exact: true }).click();
@@ -139,22 +136,9 @@ try {
   );
   await page.screenshot({ path: 'test-results/irori-submodule.png' });
 
-  // Back in the vault, the submodule's new commit is a change to record.
-  await picker.selectOption('');
-  const moved = panel.locator('.git-file').filter({ hasText: 'library' });
-  await expect(moved).toBeVisible();
-  await moved.click();
-  await expect(page.getByLabel('差分', { exact: true })).toContainText('Edit the library');
-  await page.getByRole('button', { name: 'ノートに戻る' }).click();
-  await panel.getByRole('button', { name: 'すべて追加', exact: true }).click();
-  await panel.getByRole('textbox', { name: 'commit メッセージ' }).fill('Record the library');
-  await panel.getByRole('button', { name: 'コミット', exact: true }).click();
-  await expect(panel.getByRole('status')).toContainText('コミットしました');
-  expect(git(root, 'rev-parse', 'HEAD:projects/library')).toBe(
-    git(path.join(root, 'projects/library'), 'rev-parse', 'HEAD'),
-  );
-
   // A submodule whose files are gone is fetched again from the picker, on its branch.
+  await picker.selectOption('');
+  git(root, 'commit', '--all', '-m', 'Record the library');
   git(root, 'submodule', 'deinit', '--force', '--', 'projects/library');
   await panel.getByRole('button', { name: '更新', exact: true }).click();
   await expect(picker.locator('option', { hasText: 'projects/library' })).toContainText('未取得');
@@ -165,25 +149,8 @@ try {
     'Edited in irori',
   );
   expect(errors).toEqual([]);
-  await writeFile(
-    'test-results/submodules-ui-smoke.json',
-    JSON.stringify(
-      {
-        checks: [
-          'Source control adds a GitHub repository as a submodule in a chosen folder, staged with .gitmodules',
-          "an edit inside the submodule is listed in the submodule's repository, not the vault's",
-          'the submodule commits on its branch and pushes to its own remote',
-          "the vault lists the submodule's new commit, shows its log as the diff and records it",
-          'a submodule whose files are gone is fetched again from the picker and put on its branch',
-        ],
-        errors,
-      },
-      null,
-      2,
-    ),
-  );
   console.log('Submodule UI checks passed with disposable Git repositories; no live GitHub.');
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

@@ -48,6 +48,8 @@ const lineText = MiB;
 const lineLimit = 8 * MiB;
 const metaLimit = 64 * 1024;
 const queueLimit = MiB;
+/** How many instructions a conversation's queue takes in. */
+const queueCount = 20;
 /** The newest events a view is sent; the file keeps all of them. */
 const viewEvents = 1000;
 const viewBytes = 8 * MiB;
@@ -112,6 +114,8 @@ export const storedEvent = z.object({
    */
   decision: z.enum(requestDecisions).optional(),
   target: z.string().max(viewDetails).optional(),
+  /** Words irori was handing to the run when it stopped: the CLI may not have them (ADR 056). */
+  unconfirmed: z.literal(true).optional(),
 });
 export type StoredEvent = z.infer<typeof storedEvent>;
 export type NativePoint = z.infer<typeof nativePoint>;
@@ -127,7 +131,19 @@ export const deviceState = z
     conversationId: z.uuid(),
     owner: z.uuid(),
     agent: z.enum(agentIds),
-    queued: z.array(queuedMessage).max(20),
+    // One more than a queue takes in: an instruction handed back joins a queue filled meanwhile.
+    queued: z
+      .array(
+        queuedMessage.extend({
+          /**
+           * The run that is being handed the instruction (ADR 056): it waits no more, and is
+           * kept here until its words are in the conversation or it waits again. An irori
+           * from before this reads it as one that waits, in a queue a start leaves paused.
+           */
+          handing: z.uuid().optional(),
+        }),
+      )
+      .max(queueCount + 1),
     active: z
       .object({
         runId: z.uuid(),
@@ -142,6 +158,9 @@ export const deviceState = z
   })
   .strict();
 export type DeviceState = z.infer<typeof deviceState>;
+/** The instructions that wait: not the one being handed to a run. */
+const waiting = (state?: DeviceState): QueuedMessage[] =>
+  state?.queued.filter((item) => !item.handing) ?? [];
 
 /**
  * Where conversations are kept when no other folder is given: on a vault host, and in
@@ -289,6 +308,7 @@ export function storedLine(event: AgentEvent, at = new Date().toISOString()): St
     attachments: event.attachments?.length ? event.attachments : undefined,
     changes: event.changes?.length ? event.changes : undefined,
     about: event.about,
+    unconfirmed: event.unconfirmed || undefined,
     decision: event.decision,
     // What was allowed is kept whole, every file of it; a long answer keeps its start.
     target: event.target
@@ -561,7 +581,7 @@ export class ConversationStore {
       // A new host cannot establish whether the old native turn completed. Never requeue it.
       // Every operation waits for this first, so it needs no conversation's queue.
       for (const [id, state] of this.states)
-        if (state.active)
+        if (state.active || waiting(state).length < state.queued.length)
           await this.recover(id, state).catch((error) =>
             this.damagedStates.set(id, error as Error),
           );
@@ -569,24 +589,31 @@ export class ConversationStore {
     return this.loaded;
   }
   private async recover(id: string, state: DeviceState) {
-    const active = state.active!;
-    // Its message is among the newest lines; older ones are not read. A line the
-    // crash cut short is not the message, even if its id survived the cut.
-    let found = false;
+    const { active } = state;
+    const handed = state.queued.filter((item) => item.handing);
+    // The messages the file may lack: the one that started the run, and one handed to it.
+    const missing = new Set(handed.map((item) => item.id));
+    if (active) missing.add(active.eventId);
+    // Handed to an earlier run, its words are before the message that started this one.
+    const elsewhere = handed.some((item) => item.handing !== active?.runId);
+    // They are among the newest lines, the one that started the run first; older ones are not
+    // read. A line the crash cut short is not the message, even if its id survived the cut.
     await this.withEvents(id, async (handle, size, start) => {
       for await (const { line } of linesBackward(handle, start, size)) {
-        if (!line?.includes(`"id":"${active.eventId}"`)) continue;
+        const found = [...missing].find((eventId) => line?.includes(`"id":"${eventId}"`));
+        if (!found) continue;
         try {
-          found = storedEvent.parse(JSON.parse(line)).id === active.eventId;
+          if (storedEvent.parse(JSON.parse(line!)).id !== found) continue;
         } catch {
           continue;
         }
-        if (found) break;
+        missing.delete(found);
+        if (!missing.size || (found === active?.eventId && !elsewhere)) break;
       }
     });
     const lines: StoredEvent[] = [];
     // The run was claimed and its message not yet written: the message comes back from the claim.
-    if (!found)
+    if (active && missing.has(active.eventId))
       lines.push(
         storedLine(
           {
@@ -602,9 +629,25 @@ export class ConversationStore {
           active.at,
         ),
       );
-    lines.push(storedLine({ runId: active.runId, type: 'error', text: unconfirmedRun() }));
+    // Handed to the run, and irori stopped before it knew whether the CLI took it: kept where
+    // it was said, marked, and never sent again by irori (ADR 056).
+    for (const item of handed)
+      if (missing.has(item.id))
+        lines.push(
+          storedLine({
+            id: item.id,
+            runId: item.handing!,
+            type: 'status',
+            role: 'user',
+            text: item.prompt,
+            about: messageAbout({ ...item, scopeId: state.owner }),
+            unconfirmed: true,
+          }),
+        );
+    if (active)
+      lines.push(storedLine({ runId: active.runId, type: 'error', text: unconfirmedRun() }));
     await this.append(id, lines);
-    await this.writeState({ ...state, active: undefined });
+    await this.writeState({ ...state, queued: waiting(state), active: undefined });
   }
   /** Written once, by the first irori that tells of failures after a restart (ADR 106). */
   private async sinceWhen() {
@@ -1017,7 +1060,7 @@ export class ConversationStore {
         state?.active && {
           activeVaultIds: [...(state.active.input.brains ?? [])],
         }),
-      queued: state?.queued.length ?? 0,
+      queued: waiting(state).length,
       ...(this.closed.has(meta.id) && { closed: true as const }),
       ...(this.settled.has(meta.id) && { settled: true as const }),
     };
@@ -1152,7 +1195,7 @@ export class ConversationStore {
   ) {
     let best: { conversationId: string; agent: AgentId; item: QueuedMessage } | undefined;
     for (const state of this.states.values()) {
-      const item = state.queued[0];
+      const item = waiting(state)[0];
       if (
         state.owner === owner &&
         this.inWorkspace(state.conversationId, workspace) &&
@@ -1194,7 +1237,7 @@ export class ConversationStore {
         !this.closed.has(state.conversationId) &&
         this.inWorkspace(state.conversationId, workspace)
       )
-        count += state.queued.length;
+        count += waiting(state).length;
     return count;
   }
 
@@ -1223,7 +1266,7 @@ export class ConversationStore {
         events: window.events.map((line) => viewEvent(line, meta)),
         earlier: earlier + skipped,
         damaged,
-        queued: structuredClone(state?.queued ?? []),
+        queued: structuredClone(waiting(state)),
         activeRunId: state?.active?.runId,
       };
     });
@@ -1233,8 +1276,8 @@ export class ConversationStore {
       await this.init();
       this.usable(id);
       const message = queuedMessage.parse({ ...input, id: randomUUID(), queuedAt: this.now() });
-      const queued = [...(this.states.get(id)?.queued ?? []), message];
-      if (queued.length > 20)
+      const queued = [...waiting(this.states.get(id)), message];
+      if (queued.length > queueCount)
         throw Error(t('送信待ちは 20 件までです。', 'The queue holds up to 20 instructions.'));
       // Refused before anything is written, so accepted instructions stay as they were.
       if (Buffer.byteLength(JSON.stringify(queued)) > queueLimit)
@@ -1245,7 +1288,8 @@ export class ConversationStore {
           ),
         );
       const meta = await this.ensure(id, placement, input);
-      await this.writeState({ ...this.stateOf(meta), queued });
+      const state = this.stateOf(meta);
+      await this.writeState({ ...state, queued: [...state.queued, message] });
       await this.unmark(id);
       if (meta.archived) await this.writeMeta({ ...meta, archived: false });
       return structuredClone(queued);
@@ -1255,21 +1299,30 @@ export class ConversationStore {
     return this.queued(id, async () => {
       await this.init();
       this.usable(id);
-      const state = this.states.get(id);
-      if (!state?.queued.some((item) => item.id === queuedId)) throw Error(notQueued());
+      const { state } = this.waitingItem(id, queuedId);
       await this.writeState({
         ...state,
         queued: state.queued.filter((item) => item.id !== queuedId),
       });
-      return structuredClone(this.states.get(id)?.queued ?? []);
+      return this.waitingNow(id);
     });
+  }
+  private waitingNow(id: string) {
+    return structuredClone(waiting(this.states.get(id)));
+  }
+  /** An instruction that waits in the conversation, with this device's state of it. */
+  private waitingItem(id: string, queuedId: string) {
+    const state = this.states.get(id);
+    const item = waiting(state).find((entry) => entry.id === queuedId);
+    if (!state || !item) throw Error(notQueued());
+    return { state, item };
   }
   /** A conversation's queued instructions, oldest first. */
   queuedItems(id: string) {
     return this.queued(id, async () => {
       await this.init();
       this.usable(id);
-      return structuredClone(this.states.get(id)?.queued ?? []);
+      return this.waitingNow(id);
     });
   }
   /** One queued instruction of a conversation, with the queue's owner. */
@@ -1277,9 +1330,7 @@ export class ConversationStore {
     return this.queued(id, async () => {
       await this.init();
       this.usable(id);
-      const state = this.states.get(id);
-      const item = state?.queued.find((entry) => entry.id === queuedId);
-      if (!state || !item) throw Error(notQueued());
+      const { state, item } = this.waitingItem(id, queuedId);
       return { owner: state.owner, item: structuredClone(item) };
     });
   }
@@ -1288,32 +1339,64 @@ export class ConversationStore {
     return this.queued(id, async () => {
       await this.init();
       this.usable(id);
-      const state = this.states.get(id);
-      const item = state?.queued.find((entry) => entry.id === queuedId);
-      if (!state || !item) throw Error(notQueued());
+      const { state, item } = this.waitingItem(id, queuedId);
       await this.writeState({
         ...state,
         queued: [item, ...state.queued.filter((entry) => entry.id !== queuedId)],
       });
-      return structuredClone(this.states.get(id)?.queued ?? []);
+      return this.waitingNow(id);
     });
   }
   /**
-   * Puts an instruction taken from the queue back at its front: a run in progress
-   * did not take it after all, so it is the next to start.
+   * Takes an instruction out of what waits, to hand it to a run in progress (ADR 056). The
+   * same write keeps it as being handed over, until `taken` or `returnQueued`: a start that
+   * still finds it so keeps its words in the conversation. Answers what waits.
+   */
+  handOver(id: string, queuedId: string, runId: string) {
+    return this.queued(id, async () => {
+      await this.init();
+      this.usable(id);
+      const { state } = this.waitingItem(id, queuedId);
+      await this.writeState({
+        ...state,
+        queued: state.queued.map((entry) =>
+          entry.id === queuedId ? { ...entry, handing: runId } : entry,
+        ),
+      });
+      return this.waitingNow(id);
+    });
+  }
+  /**
+   * The run took the instruction handed to it, recorded as the event of the same id: once that
+   * is in the conversation's file, nothing is being handed over.
+   */
+  taken(id: string, queuedId: string) {
+    return this.queued(id, async () => {
+      await this.drain(id);
+      const state = this.states.get(id);
+      if (state)
+        await this.writeState({
+          ...state,
+          queued: state.queued.filter((entry) => entry.id !== queuedId),
+        });
+    });
+  }
+  /**
+   * Puts an instruction handed to a run in progress back at the front of the queue: the
+   * run did not take it after all, so it is the next to start.
    */
   returnQueued(id: string, item: QueuedMessage) {
     return this.queued(id, async () => {
       await this.init();
       this.usable(id);
-      const state = this.states.get(id);
-      if (!state) throw Error(noConversation());
+      // Taken as the only one waiting, it left no state once the run ended.
+      const state = this.states.get(id) ?? this.stateOf(await this.meta(id));
       const message = queuedMessage.parse(item);
       await this.writeState({
         ...state,
         queued: [message, ...state.queued.filter((entry) => entry.id !== message.id)],
       });
-      return structuredClone(this.states.get(id)?.queued ?? []);
+      return this.waitingNow(id);
     });
   }
   /**
@@ -1338,7 +1421,7 @@ export class ConversationStore {
       // One run per conversation; the owner's other conversations run beside it.
       if (this.states.get(id)?.active)
         throw Error(t('この会話は実行中です。', 'This conversation is already running.'));
-      const queued = this.states.get(id)?.queued ?? [];
+      const queued = waiting(this.states.get(id));
       if (queuedId) {
         if (queued[0]?.id !== queuedId)
           throw Error(t('送信待ちの順序が変わりました。', 'The queue order has changed.'));
@@ -1349,7 +1432,7 @@ export class ConversationStore {
       const at = this.now();
       await this.writeState({
         ...state,
-        queued: queuedId ? state.queued.slice(1) : state.queued,
+        queued: state.queued.filter((entry) => entry.id !== queuedId),
         active: {
           runId: run.runId,
           eventId: run.eventId,
@@ -1671,7 +1754,9 @@ export class ConversationStore {
       const said: { role: 'person' | 'agent'; text: string }[] = [];
       let reply: string | undefined;
       for (const { line } of await this.rawLines(id)) {
-        if (!line || line.aside || line.runId === except || line.delegate) continue;
+        // Words that may not have arrived reach a CLI only when the person sends them again.
+        if (!line || line.aside || line.runId === except || line.delegate || line.unconfirmed)
+          continue;
         if (line.type === 'text' && line.role === 'agent') {
           const last = said.at(-1);
           if (reply === line.id && last) last.text += line.text;
@@ -1691,7 +1776,7 @@ export class ConversationStore {
       await this.init();
       const state = this.states.get(id);
       if (state?.active) throw Error(stopBeforeDeleting());
-      if (state?.queued.length)
+      if (waiting(state).length)
         throw Error(
           t(
             '送信待ちを取り消してから削除してください。',

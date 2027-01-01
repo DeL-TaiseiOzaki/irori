@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { WebPreferences } from 'electron';
+import { EventEmitter } from 'node:events';
+import type { BrowserWindow, Session, WebPreferences } from 'electron';
 import { webPageText } from '../prompts';
 import { deviceSettingsPatchSchema, deviceSettingsSchema } from '../src/domain/settings';
 import {
@@ -13,7 +14,7 @@ import {
   webPartition,
   webTabLimit,
 } from '../src/domain/web-pages';
-import { admitPage, browserAgent } from '../src/host/web-pages';
+import { WebPages, admitPage, browserAgent } from '../src/host/web-pages';
 
 const tab = (id: string, url = `https://${id}.example/`) => ({ id, url, title: id });
 
@@ -105,6 +106,90 @@ test('A page is told of Chromium, not of irori', () => {
     chromium,
   );
   assert.equal(browserAgent(chromium), chromium);
+  // The session every page shares is given that name.
+  let given = '';
+  const session = {
+    getUserAgent: () => chromium.replace('Chrome/', 'irori/0.3.93 Chrome/'),
+    setUserAgent: (agent: string) => (given = agent),
+    setPermissionRequestHandler() {},
+    setPermissionCheckHandler() {},
+  } as unknown as Session;
+  new WebPages(session, () => {});
+  assert.equal(given, chromium);
+});
+
+test('A page may put what is copied on the clipboard, and is refused every other use of the device', () => {
+  type Ask = (page: null, permission: string, callback: (granted: boolean) => void) => void;
+  let ask!: Ask;
+  let check!: (page: null, permission: string) => boolean;
+  const session = {
+    getUserAgent: () => '',
+    setUserAgent() {},
+    setPermissionRequestHandler: (handler: Ask) => (ask = handler),
+    setPermissionCheckHandler: (handler: typeof check) => (check = handler),
+  } as unknown as Session;
+  new WebPages(session, () => {});
+  for (const [permission, allowed] of [
+    ['clipboard-sanitized-write', true],
+    ['clipboard-read', false],
+    ['media', false],
+    ['display-capture', false],
+    ['geolocation', false],
+    ['notifications', false],
+    ['openExternal', false],
+    ['fileSystem', false],
+    ['usb', false],
+    ['serial', false],
+    // One a later Chromium asks for under a name irori does not know.
+    ['something-new', false],
+  ] as const) {
+    let answer: boolean | undefined;
+    ask(null, permission, (granted) => (answer = granted));
+    assert.deepEqual([answer, check(null, permission)], [allowed, allowed], permission);
+  }
+});
+
+test('A window hands over only the pages it shows itself', async () => {
+  const session = {
+    getUserAgent: () => '',
+    setUserAgent() {},
+    setPermissionRequestHandler() {},
+    setPermissionCheckHandler() {},
+  } as unknown as Session;
+  const pages = new WebPages(session, () => {});
+  let read = 0;
+  /** A window of irori showing one page, which counts how often it is read. */
+  const showing = (id: number) => {
+    const webContents = new EventEmitter();
+    const window = { webContents } as unknown as BrowserWindow;
+    pages.serve(window);
+    const page = Object.assign(new EventEmitter(), {
+      id,
+      isDestroyed: () => false,
+      getURL: () => 'https://a.example/',
+      getTitle: () => `Page ${id}`,
+      setWindowOpenHandler() {},
+      executeJavaScriptInIsolatedWorld: async () => {
+        read++;
+        return { url: 'https://a.example/', title: `Page ${id}`, text: `Words ${id}`, cut: false };
+      },
+      capturePage: async () => {
+        read++;
+        return { isEmpty: () => false, toPNG: () => Buffer.from(`Picture ${id}`) };
+      },
+    });
+    webContents.emit('did-attach-webview', {}, page);
+    return window;
+  };
+  const [one, two] = [showing(1), showing(2)];
+  for (const part of ['text', 'selection', 'image'] as const) {
+    await assert.rejects(pages.capture(two, 1, part), /ページが開いていません|is not open/, part);
+    await assert.rejects(pages.capture(one, 2, part), /ページが開いていません|is not open/, part);
+    assert.equal(read, 0, part);
+  }
+  const { name, bytes } = await pages.capture(one, 1, 'text');
+  assert.equal(name, 'Page 1.md');
+  assert.match(Buffer.from(bytes).toString(), /Words 1/);
 });
 
 test('Closing the page on show brings the one after it, or the last', () => {

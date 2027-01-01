@@ -6,7 +6,7 @@
   border-radius: var(--radius-element);
   list-style: none;
   cursor: pointer;
-  font-size: 11.5px;
+  font-size: var(--type-label);
   color: var(--tx-3);
 }
 .redone-run > summary::-webkit-details-marker {
@@ -21,7 +21,7 @@
 .redone-files {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--spacing-1);
   font-variant-numeric: tabular-nums;
 }
 /* The old exchange, set apart by a rule and drawn quieter than what goes on. */
@@ -29,7 +29,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-3);
-  margin: var(--spacing-1) 0 0 5px;
+  margin: var(--spacing-1) 0 0 var(--spacing-1);
   padding-left: var(--spacing-3);
   border-left: 1px solid var(--hair-2);
   color: var(--tx-2);

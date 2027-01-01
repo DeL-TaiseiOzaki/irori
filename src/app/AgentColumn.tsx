@@ -969,7 +969,17 @@ export function AgentColumn({
   /** Puts one of the person's messages back in the composer, to edit and send again. */
   function editMessage(event: AgentEvent) {
     if (!target || shownRunning || queued.length || sending) return;
-    setMessageEdit(target.id, { text: event.text, eventId: event.id, preamble: event.preamble });
+    compose(event, event.id);
+  }
+  /**
+   * Puts words that may not have arrived back in the composer (ADR 056): they go as any
+   * instruction does, behind a run or a queue too, and replace nothing.
+   */
+  function sendAgain(event: AgentEvent) {
+    if (target && !sending) compose(event);
+  }
+  function compose(event: AgentEvent, eventId?: string) {
+    setMessageEdit(target!.id, { text: event.text, eventId, preamble: event.preamble });
     restoreAttachments(filesOfEdit, event.attachments);
     requestAnimationFrame(() => {
       const field = textarea.current;
@@ -995,8 +1005,8 @@ export function AgentColumn({
   }
   // The log keeps its nodes while the composer changes: its actions call the handlers
   // of the latest render, and change only with what they show.
-  const handlers = useRef({ editMessage, forkAt });
-  handlers.current = { editMessage, forkAt };
+  const handlers = useRef({ editMessage, sendAgain, forkAt });
+  handlers.current = { editMessage, sendAgain, forkAt };
   // The conversation's sub-sessions the host last told of: at work, or with a report on its way.
   const handed = subSessions?.of === of ? subSessions.list : [];
   const subSessionsAtWork = handed.some(
@@ -1012,6 +1022,7 @@ export function AgentColumn({
   const logActions = useMemo(
     () => ({
       edit: (event: AgentEvent) => handlers.current.editMessage(event),
+      sendAgain: (event: AgentEvent) => handlers.current.sendAgain(event),
       fork: (event: AgentEvent) => void handlers.current.forkAt(event),
       blocked,
       // Its session goes on, and its agent is told that it was stopped.

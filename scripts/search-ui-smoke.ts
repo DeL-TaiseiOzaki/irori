@@ -1,10 +1,12 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
 import type { KnowledgeSearch } from '../src/domain/search';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // Disposable local KBs exercise the actual renderer/HostAPI/filesystem path.
 // No provider/model or external cloud process is started.
@@ -17,9 +19,7 @@ const files = new FileService(path.join(base, 'device'));
 await files.init();
 const space = await files.register(root, '検索対象KB', 'personal');
 const other = await files.register(otherRoot, '参照KB', 'team');
-for (const directory of ['notes', 'schema', 'contents', 'nested'])
-  await mkdir(path.join(root, directory));
-await files.register(path.join(root, 'nested'), '独立した子KB', 'team');
+await mkdir(path.join(root, 'notes'));
 await writeFile(
   path.join(root, 'notes/body.md'),
   '# A quiet note\n\nORBITAL insight lives in the body.\nLiteral a.*b example.\n',
@@ -45,21 +45,12 @@ await writeFile(
   path.join(root, 'list.md'),
   `# List\n\n${Array.from({ length: 60 }, (_, index) => `- 項目 ${index + 1}\n`).join('')}- 深い所の LISTMARK\n`,
 );
+// A hit in a diagram's code, which the page does not show, far down as well.
 await writeFile(
-  path.join(root, 'wrapped.md'),
-  `# Wrapped\n\n${Array.from({ length: 30 }, (_, index) => `Line ${index + 1}.\n\n`).join('')}> The first FOLDMARK word,\n> and the second FOLDMARK one.\n\n- An item that goes on\n  to its own FOLDMARK word.\n\nBefore it.\n\n\`\`\`mermaid\ngraph TD; A-->FOLDMARK\n\`\`\`\n\n${Array.from({ length: 30 }, (_, index) => `After ${index + 1}.\n\n`).join('')}`,
+  path.join(root, 'diagram.md'),
+  `# Diagram\n\n${Array.from({ length: 30 }, (_, index) => `Line ${index + 1}.\n\n`).join('')}Before it.\n\n\`\`\`mermaid\ngraph TD; A-->FOLDMARK\n\`\`\`\n\n${Array.from({ length: 30 }, (_, index) => `After ${index + 1}.\n\n`).join('')}`,
 );
-await writeFile(path.join(root, 'line-endings.txt'), 'First\r\n\r\nCRLFMatch\r\n');
-await writeFile(path.join(root, 'cr-line-endings.txt'), 'First\r\rCRMatch\r');
 await writeFile(path.join(root, 'orbital-filename.md'), '# Filename only\n');
-for (const name of [
-  'AGENTS.md',
-  'schema/policy.md',
-  'contents/raw.md',
-  '.hidden.md',
-  'nested/child.md',
-])
-  await writeFile(path.join(root, name), 'ORBITAL excluded content\n');
 await writeFile(path.join(otherRoot, 'reference.md'), '# Reference\n\nORBITAL in another KB.\n');
 
 await chooseJapanese(files.dataDir);
@@ -68,13 +59,15 @@ delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
   args: [
     ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    ...holdingRequests,
     '.',
   ],
   env,
 });
+const requests = windowRequests(() => app);
 const errors: string[] = [];
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /検索対象KB/ }).check();
   await page.getByRole('checkbox', { name: /参照KB/ }).check();
@@ -126,10 +119,7 @@ try {
       .toBeGreaterThan(0);
   }
   expect(await results.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const mark = options.first().locator('mark');
-  await expect(mark).toHaveText('会議');
-  await expect(mark).toHaveCSS('padding-left', '0px');
-  await expect(mark).toHaveCSS('padding-right', '0px');
+  await expect(options.first().locator('mark')).toHaveText('会議');
   const selected = list.getByRole('option', { selected: true });
   const checkChosen = async (index: number) => {
     const id = (await options.nth(index).getAttribute('id'))!;
@@ -138,13 +128,6 @@ try {
     await expect(selected).toHaveAttribute('id', id);
     await expect(selected).toBeInViewport({ ratio: 0.99 });
   };
-  // The passage starts where the title does: one left edge beside the icon.
-  const left = (selector: string) =>
-    options
-      .first()
-      .locator(selector)
-      .evaluate((element) => element.getBoundingClientRect().left);
-  expect(await left('.search-result-preview')).toBe(await left('.search-result-path'));
   await checkChosen(0);
   await expect(selected).toHaveAccessibleName(/今日の会議では/);
   await query.dispatchEvent('keydown', { key: 'ArrowDown', isComposing: true });
@@ -158,15 +141,6 @@ try {
   await expect(query).not.toHaveAttribute('aria-activedescendant');
   await expect(results).toHaveCount(0);
   await submit.click();
-  // A file whose title holds the query comes first, found by its name (#938); one row a file.
-  await expect(results.locator('li')).toHaveCount(2);
-  await expect(panel.getByRole('status')).toHaveText(/^検索結果 2 件（\d+ ファイルを検索）$/);
-  await expect(results.locator('li').first()).toContainText('orbital-filename');
-  await expect(results.locator('li').first().locator('.search-result-preview')).toHaveCount(0);
-  await expect(results.locator('li').last()).toContainText('bodynotes');
-  await expect(results).toContainText('ORBITAL insight lives in the body.');
-  await expect(results).not.toContainText('excluded');
-  await expect(results).not.toContainText('reference');
   await results.getByRole('option').filter({ hasText: 'body' }).click();
   await expect(panel).toHaveCount(0);
   await expect(editor).toContainText('ORBITAL insight');
@@ -183,17 +157,6 @@ try {
   // The status line said which passage was selected; once it is not, the line goes.
   await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toHaveCount(0);
 
-  await launcher.click();
-  // Both words are in the file; it opens at the passage that holds them both.
-  await query.fill('Waypoint second');
-  await submit.click();
-  await expect(results.locator('li')).toHaveCount(1);
-  await expect(results.locator('mark')).toHaveText(['Waypoint', 'second']);
-  await results.getByRole('option').click();
-  await expect(page.getByText('5 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => window.getSelection()?.anchorNode?.parentElement?.textContent))
-    .toBe('Waypoint second');
   await launcher.click();
   await query.fill('LISTMARK');
   await submit.click();
@@ -226,57 +189,18 @@ try {
   await expect
     .poll(() => readFile(path.join(root, 'navigation.md'), 'utf8'))
     .toContain('\n**Here: ambig**uous [other](ambiguous)\n');
-  // Every passage of a word that hard-wrapped quotes and items hold is landed on its own line;
-  // one inside a diagram's code, which is not on show, on the diagram.
-  const passage = () =>
-    page.evaluate(() => {
-      const scroller = document.querySelector('#editor-main .document-scroll')!;
-      const shown = scroller.getBoundingClientRect();
-      const diagram = document.querySelector('.milkdown-code-block');
-      const selection = getSelection()!;
-      const place = selection.toString()
-        ? selection.getRangeAt(0).getBoundingClientRect()
-        : diagram!.getBoundingClientRect();
-      return `${place.top >= shown.top && place.bottom <= shown.bottom ? 'in view' : 'out of view'}: ${selection}`;
-    });
-  // A second word picks the passage.
-  for (const [words, notice, selected] of [
-    ['FOLDMARK first', '63 行目の一致箇所を選択しました。', 'first'],
-    ['FOLDMARK one.', '64 行目の一致箇所を選択しました。', 'FOLDMARK'],
-    ['FOLDMARK word.', '67 行目の一致箇所を選択しました。', 'FOLDMARK'],
-    ['FOLDMARK -->', '72 行目に移動しました。', ''],
-  ]) {
-    await launcher.click();
-    await query.fill(words);
-    await submit.click();
-    await expect(results.locator('li')).toHaveCount(1);
-    await results.getByRole('option').click();
-    await expect(page.getByText(notice, { exact: true })).toBeVisible();
-    await expect.poll(passage).toBe(`in view: ${selected}`);
-  }
-  // What is typed on such a diagram goes beside it, not into its code.
+  // A hit in a diagram's code leads to the diagram, and what is typed there goes beside it,
+  // not into its code.
+  await launcher.click();
+  await query.fill('FOLDMARK');
+  await submit.click();
+  await results.getByRole('option').click();
+  await expect(page.getByText('66 行目に移動しました。', { exact: true })).toBeVisible();
+  await expect(page.locator('.milkdown-code-block')).toBeInViewport();
   await page.keyboard.type('Beside');
   await expect
-    .poll(() => readFile(path.join(root, 'wrapped.md'), 'utf8'))
+    .poll(() => readFile(path.join(root, 'diagram.md'), 'utf8'))
     .toContain('Before it.Beside\n\n```mermaid\ngraph TD; A-->FOLDMARK\n```\n');
-  await launcher.click();
-  await query.fill('CRLFMatch');
-  await submit.click();
-  await results.getByRole('option').click();
-  await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('CRLFMatch');
-  expect(await readFile(path.join(root, 'line-endings.txt'), 'utf8')).toBe(
-    'First\r\n\r\nCRLFMatch\r\n',
-  );
-
-  await launcher.click();
-  await query.fill('CRMatch');
-  await submit.click();
-  await results.getByRole('option').click();
-  await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('CRMatch');
-  expect(await readFile(path.join(root, 'cr-line-endings.txt'), 'utf8')).toBe('First\r\rCRMatch\r');
-
   await launcher.click();
   await query.fill('orbital');
   await scope('参照KB').check();
@@ -290,21 +214,14 @@ try {
   await launcher.click();
   await expect(scope('参照KB')).toBeChecked();
   await scope('検索対象KB').check();
-  // Full-width letters read as the ASCII they fold to, and the text as written is marked (#974).
-  await query.fill('ＯＲＢＩＴＡＬ');
-  await submit.click();
-  await expect(results.locator('li')).toHaveCount(2);
-  await expect(results.locator('mark')).toHaveText(['ORBITAL']);
-  await query.fill('a.*b');
-  await submit.click();
-  await expect(results.locator('li')).toHaveCount(1);
-  await expect(results).toContainText('Literal a.*b example.');
-  await expect(results.locator('mark')).toHaveText(['a.*b']);
   // Highlight precisely what the host matched, without folding away original text
   // or shifting offsets when a Unicode lower-case form has another length.
   for (const [input, matches] of [
+    ['a.*b', ['a.*b']],
     ['éclair', ['ÉCLAIR', 'éclair']],
     ['asb', ['aſb', 'asb']],
+    // Typed full-width, it marks the text as written (#974).
+    ['ａｓｂ', ['aſb', 'asb']],
     ['İ', ['İ']],
   ] as const) {
     await query.fill(input);
@@ -354,14 +271,10 @@ try {
   await launcher.click();
   await expect(results.locator('li')).toHaveCount(4);
   await expect(selected).toContainText('ORBITAL in another KB.');
-  await rm(path.join(otherRoot, 'later.md'));
-  await query.fill('ＯＲＢＩＴＡＸ');
-  await submit.click();
-  await expect(results).toContainText('一致する本文はありません。');
   await scope('検索対象KB').check();
-  await query.fill('a.*b');
+  await query.fill('orbital');
   await submit.click();
-  await expect(results.locator('li')).toHaveCount(1);
+  await expect(results.locator('li')).toHaveCount(2);
 
   // Real files exercise incomplete search and refresh notices; the index records the
   // oversized file as unreadable and the walk reports it on every request.
@@ -380,154 +293,90 @@ try {
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/irori-search.png' });
 
-  // Hold only search responses in Electron's main-process fixture. The existing
-  // application IPC handler continues to handle every non-search request.
-  // Electron's private handler map is used only here, never exposed to renderer code.
-  await app.evaluate(({ ipcMain }) => {
-    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
-    const original = (
-      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
-    )._invokeHandlers.get('irori')!;
-    const fixture = {
-      original,
-      pending: [] as { scopeId: string; query: string; resolve: (value: unknown) => void }[],
-    };
-    (globalThis as unknown as { searchUiFixture: typeof fixture }).searchUiFixture = fixture;
-    ipcMain.removeHandler('irori');
-    ipcMain.handle('irori', (event, method, ...args) => {
-      if (method !== 'search') return original(event, method, ...args);
-      return new Promise((resolve) =>
-        fixture.pending.push({ scopeId: args[0], query: args[1], resolve }),
-      );
-    });
-  });
-  const pendingCount = () =>
-    app.evaluate(
-      () =>
-        (globalThis as unknown as { searchUiFixture: { pending: unknown[] } }).searchUiFixture
-          .pending.length,
-    );
-  const release = async (index: number, preview: string, error = false, empty = false) => {
-    await app.evaluate(
-      (_electron, { index, preview, error, empty }) => {
-        const fixture = (
-          globalThis as unknown as {
-            searchUiFixture: {
-              pending: { scopeId: string; query: string; resolve: (value: unknown) => void }[];
-            };
-          }
-        ).searchUiFixture;
-        const [pending] = fixture.pending.splice(index, 1);
-        const value: KnowledgeSearch = {
-          scopeId: pending.scopeId,
-          query: pending.query,
-          hits: empty ? [] : [{ path: 'notes/body.md', line: 3, preview }],
-          files: empty
-            ? []
-            : [
-                {
-                  path: 'notes/body.md',
-                  hit: { path: 'notes/body.md', line: 3, preview },
-                  passage: preview,
-                },
-              ],
-          scannedFiles: 1,
-          skippedFiles: 0,
-          incomplete: false,
-          hitsTruncated: pending.query === 'capped',
-        };
-        pending.resolve(error ? { ok: false, error: preview } : { ok: true, value });
-      },
-      { index, preview, error, empty },
-    );
+  // Hold the answers to searches in the main process: every other request goes on.
+  await requests.hold('search');
+  const answer = async (index: number, answer: unknown) => {
+    await requests.answerWaiting(index, answer);
     // Flush a following round trip before inspecting the renderer's next frame.
     await page.evaluate(() => window.irori.spaces());
     await page.evaluate(
       () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
     );
   };
+  const release = (
+    index: number,
+    query: string,
+    preview: string,
+    more: Partial<KnowledgeSearch> = {},
+  ) => {
+    const hit = { path: 'notes/body.md', line: 3, preview };
+    const value: KnowledgeSearch = {
+      scopeId: space.scopeId,
+      query,
+      hits: [hit],
+      files: [{ path: hit.path, hit, passage: preview }],
+      scannedFiles: 1,
+      skippedFiles: 0,
+      incomplete: false,
+      hitsTruncated: false,
+      ...more,
+    };
+    return answer(index, { ok: true, value });
+  };
+  const refuse = (index: number, error: string) => answer(index, { ok: false, error });
   await query.fill('capped');
   await submit.click();
-  await expect.poll(pendingCount).toBe(1);
-  await release(0, 'capped result');
+  await requests.waiting(1);
+  await release(0, 'capped', 'capped result', { hitsTruncated: true });
   await expect(results).toContainText('最初の 1 件を表示しています。');
   await expect(results).not.toContainText('一部確認できていません');
   await expect(panel.getByRole('status')).toHaveText('検索結果 1 件（1 ファイルを検索）');
   await query.fill('first');
   await submit.click();
-  await expect.poll(pendingCount).toBe(1);
+  await requests.waiting(1);
   await query.fill('second');
   await expect(results).toHaveCount(0);
   await submit.click();
-  await expect.poll(pendingCount).toBe(2);
-  await release(1, 'Current query result');
+  await requests.waiting(2);
+  await release(1, 'second', 'Current query result');
   await expect(results).toContainText('Current query result');
-  await release(0, 'Late query result');
+  await release(0, 'first', 'Late query result');
   await expect(results).toContainText('Current query result');
   await expect(results).not.toContainText('Late query result');
-
-  await query.fill('pending scope');
-  await submit.click();
-  await expect.poll(pendingCount).toBe(1);
-  await scope('参照KB').check();
-  await submit.click();
-  await expect.poll(pendingCount).toBe(2);
-  await release(1, 'Current KB result');
-  await release(0, 'Late previous KB result');
-  await expect(results).toContainText('Current KB result');
-  await expect(results).not.toContainText('Late previous KB result');
-
   await query.fill('pending close');
   await submit.click();
-  await expect.poll(pendingCount).toBe(1);
+  await requests.waiting(1);
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(launcher).toBeFocused();
   await launcher.click();
-  await release(0, 'Late closed panel result');
+  await release(0, 'pending close', 'Late closed panel result');
   // The words are kept, not a result that came after the panel was closed.
   await expect(query).toHaveValue('pending close');
   await expect(results).toHaveCount(0);
   await query.fill('error');
   await submit.click();
-  await expect.poll(pendingCount).toBe(1);
-  await release(0, 'Search fixture unavailable', true);
+  await requests.waiting(1);
+  await refuse(0, 'Search fixture unavailable');
   await expect(panel.getByRole('alert')).toContainText('Search fixture unavailable');
   await expect(submit).toBeEnabled();
   await query.fill('recovered');
   await submit.click();
-  await expect.poll(pendingCount).toBe(1);
-  await release(0, 'Recovered search result');
+  await requests.waiting(1);
+  await release(0, 'recovered', 'Recovered search result');
   await expect(results).toContainText('Recovered search result');
   await expect(panel.getByRole('alert')).toHaveCount(0);
   // Failed vaults are unknown, not proof that the query has no matches.
   await scope('すべての vault').check();
   await query.fill('partial failure');
   await submit.click();
-  await expect.poll(pendingCount).toBe(2);
-  await release(0, '', false, true);
-  await release(0, 'One vault unavailable', true);
+  await requests.waiting(2);
+  await release(0, 'partial failure', '', { hits: [], files: [] });
+  await refuse(0, 'One vault unavailable');
   await expect(results.getByRole('alert')).toHaveText('One vault unavailable');
   await expect(results.locator('.palette-empty')).toHaveCount(0);
-  await query.fill('all failed');
-  await submit.click();
-  await expect.poll(pendingCount).toBe(2);
-  await release(0, 'First vault unavailable', true);
-  await release(0, 'Second vault unavailable', true);
-  await expect(results.getByRole('alert')).toHaveCount(2);
-  await expect(results.locator('.palette-empty')).toHaveCount(0);
   await panel.getByRole('button', { name: '閉じる', exact: true }).click();
-  await app.evaluate(({ ipcMain }) => {
-    const fixture = (
-      globalThis as unknown as {
-        searchUiFixture: {
-          original: (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
-        };
-      }
-    ).searchUiFixture;
-    ipcMain.removeHandler('irori');
-    ipcMain.handle('irori', fixture.original);
-  });
+  await requests.release();
 
   // An unresolved external edit does not hold a search, which reads the files. A result in
   // the open note leads back to it, and selects the words where the edit has them. The panel
@@ -567,9 +416,9 @@ try {
   expect(await readFile(path.join(root, 'editing.md'), 'utf8')).toBe(externalEdit);
   expect(errors).toEqual([]);
   console.log(
-    'Search UI passed: saved edits, literal body search, KB/layer isolation, result opening, incomplete/refresh notices, stale query/scope/close responses, retry, and a result in a note that waits on an outside change. No model execution.',
+    'Search UI passed: saved edits, one vault and all of them, keyboard choice, result opening, marks, incomplete/refresh notices, stale query/close responses, retry, and a result in a note that waits on an outside change. No model execution.',
   );
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

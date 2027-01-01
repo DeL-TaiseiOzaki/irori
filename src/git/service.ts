@@ -43,6 +43,7 @@ import {
 } from '../domain/git';
 import { authorMissing, GitError, GitMissingError, GitProcess } from './process';
 import { GitHubCli } from './github';
+import { keepUntracked } from './untracked';
 import { t } from '../domain/i18n';
 import {
   formatNote,
@@ -1176,6 +1177,11 @@ export class GitService {
     const base = (await this.git(s, ['merge-base', head, target])).trim();
     const declaration = await this.checkPaths(s, base, target);
     if (declaration) await this.checkIncomingDeclaration(s, base, head, target);
+    await keepUntracked((args, options) => this.git(s, args, options), s.root, {
+      base,
+      head,
+      target,
+    });
     return declaration;
   }
   /**
@@ -1369,7 +1375,8 @@ export class GitService {
   /**
    * After a pull moved the commits the vault records for its submodules, moves
    * each submodule along when that is a fast-forward of its branch with nothing
-   * uncommitted. Returns what it left for the person to do.
+   * uncommitted and no untracked file in the way. Returns what it left for the
+   * person to do.
    */
   private async follow(s: Repo, from: string, to: string): Promise<string | undefined> {
     const left: string[] = [];
@@ -1395,7 +1402,11 @@ export class GitService {
           });
         }
         await this.git(sub, ['merge-base', '--is-ancestor', head, oid]);
-        await this.git(sub, ['merge', '--ff-only', '--no-autostash', oid]);
+        await keepUntracked((args, options) => this.git(sub, args, options), root, {
+          head,
+          target: oid,
+        });
+        await this.git(sub, ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', oid]);
       } catch {
         left.push(p);
       }

@@ -18,26 +18,26 @@
   z-index: 6;
   width: 56px;
   height: 11px;
-  margin-left: -28px;
+  margin-left: calc(var(--spacing-7) * -1);
 }
 .column-grip-place button.column-grip {
   display: block;
   width: 100%;
   height: 100%;
-  padding: 3px 14px;
+  padding: var(--spacing-1) var(--spacing-3);
   border-radius: 0 0 var(--radius-inner) var(--radius-inner);
   background: none;
   box-shadow: none;
   cursor: grab;
   opacity: 0;
-  transition: opacity 140ms ease;
+  transition: opacity var(--quick) var(--ease);
 }
 .column-grip > i {
   display: block;
   height: 4px;
   border-radius: var(--radius-full);
   background: var(--tx-3);
-  transition: background-color 140ms ease;
+  transition: background-color var(--quick) var(--ease);
 }
 .stage-pane .column-grip > i,
 .web-column-pane .column-grip > i {
@@ -86,7 +86,7 @@
   position: fixed;
   z-index: 200;
   width: 4px;
-  margin-left: -2px;
+  margin-left: calc(var(--spacing-0-5) * -1);
   border-radius: var(--radius-full);
   background: var(--focus);
   /* Apart from the paper of a page beside it, which has the line's own colour in the dark. */
@@ -98,15 +98,15 @@
   z-index: 201;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   height: 30px;
-  padding: 0 12px;
+  padding: 0 var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--raised);
   box-shadow: var(--pop);
   color: var(--tx);
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   font-weight: 500;
   white-space: nowrap;
   pointer-events: none;

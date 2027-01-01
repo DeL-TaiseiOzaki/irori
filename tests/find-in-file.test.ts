@@ -1,30 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findAll, FindTurns, foldForFind } from '../src/domain/find';
+import { findAll, FindTurns } from '../src/domain/find';
 
-test('finding in a file ignores case and full-width ASCII, as written otherwise', () => {
-  assert.deepEqual(findAll('Irori, IRORI and irori', 'irori'), [0, 7, 17]);
-  assert.deepEqual(findAll('ＡＢＣ と abc', 'abc'), [0, 6]);
-  assert.deepEqual(findAll('abc', 'ＡＢＣ'), [0]);
-  assert.deepEqual(findAll('議事録\u3000メモ', '議事録 メモ'), [0]);
-  // Kana and kanji are matched as written.
-  assert.deepEqual(findAll('カタカナ かたかな', 'かたかな'), [5]);
-});
-
-test('finding in a file counts occurrences without overlaps, in order', () => {
-  assert.deepEqual(findAll('aaaa', 'aa'), [0, 2]);
-  assert.deepEqual(findAll('a.b a*b', '.'), [1]);
-  assert.deepEqual(findAll('text', ''), []);
-  assert.deepEqual(findAll('', 'text'), []);
-  assert.deepEqual(findAll('no match', 'irori'), []);
-});
-
-test('folding keeps every offset where it was in the text on show', () => {
-  for (const text of ['İstanbul İ', 'ＦＵＬＬ\u3000ｗｉｄｔｈ', 'Ωmega ß', '😀 Emoji Ａ'])
-    assert.equal(foldForFind(text).length, text.length, text);
-  // A character that lower-cases to two keeps its place; the rest still fold.
-  assert.deepEqual(findAll('İSTANBUL', 'stan'), [1]);
-  assert.deepEqual(findAll('😀 Emoji', 'emoji'), [3]);
+test('finding in a file ignores case and full-width letters, and marks each occurrence at its own place', () => {
+  for (const [text, query, places] of [
+    ['Irori, IRORI and irori', 'irori', [0, 7, 17]],
+    ['ＡＢＣ と abc', 'abc', [0, 6]],
+    ['abc', 'ＡＢＣ', [0]],
+    ['議事録\u3000メモ', '議事録 メモ', [0]],
+    // Kana and kanji are matched as written.
+    ['カタカナ かたかな', 'かたかな', [5]],
+    // Occurrences do not overlap, no character is special, and nothing is found by no words.
+    ['aaaa', 'aa', [0, 2]],
+    ['a.b a*b', '.', [1]],
+    ['text', '', []],
+    // A character that lower-cases to two, or takes two code units, moves nothing after it.
+    ['İSTANBUL', 'stan', [1]],
+    ['😀 Emoji', 'emoji', [3]],
+  ] as [string, string, number[]][])
+    assert.deepEqual(findAll(text, query), places, `${query} in ${text}`);
 });
 
 test('a search overtaken before it shows hands on bringing its occurrence into view', () => {

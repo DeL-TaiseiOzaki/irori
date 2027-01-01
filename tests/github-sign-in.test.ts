@@ -1,6 +1,7 @@
 import './fixtures/own-git-config';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -102,25 +103,23 @@ test('signing in keeps a Git author part that is already set', async (t) => {
   assert.equal(config('user.email'), 'octo@example.com');
 });
 
-test('cancelling stops the waiting GitHub CLI', async (t) => {
-  const { service, fake } = await device(t);
-  await service.start();
-  const finished = assert.rejects(service.finish(), /Sign-in was canceled\./);
-  const pid = await fake.loginPid();
-  await service.cancel();
-  await finished;
-  assert.throws(() => process.kill(pid, 0));
-  await assert.rejects(service.open(), /not started/);
-});
-
-test('a second start replaces the sign-in still waiting', async (t) => {
+test('cancelling a sign-in, or starting another, ends the GitHub CLI that waits', async (t) => {
   const { service, fake } = await device(t);
   await service.start();
   const first = await fake.loginPid();
-  const abandoned = assert.rejects(service.finish(), /Sign-in was canceled\./);
+  const replaced = assert.rejects(service.finish(), /Sign-in was canceled\./);
   await service.start();
-  await abandoned;
+  await replaced;
   assert.throws(() => process.kill(first, 0));
+
+  const second = await fake.loginPid();
+  const canceled = assert.rejects(service.finish(), /Sign-in was canceled\./);
+  await service.cancel();
+  await canceled;
+  assert.throws(() => process.kill(second, 0));
+  await assert.rejects(service.open(), /not started/);
+
+  await service.start();
   const finished = service.finish();
   await fake.approve();
   assert.equal((await finished).login, 'octo');
@@ -128,16 +127,39 @@ test('a second start replaces the sign-in still waiting', async (t) => {
 
 test('the page is read once gh has written its whole line', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori sign-in pieces '));
-  t.after(() => rm(base, { recursive: true, force: true }));
   const gh = path.join(base, 'gh');
-  // gh's stderr arrives in two pieces, the first ending inside the address.
+  const read = path.join(base, 'first piece read');
+  // gh's stderr arrives in two pieces, the first ending inside the address: the
+  // second is written only once irori has taken the first.
   await writeFile(
     gh,
-    `#!/bin/sh\nprintf '! First copy your one-time code: abcd-1234\\nOpen this URL to continue in your web browser: https://github.com/lo' >&2\nsleep 0.3\nprintf 'gin/device\\n' >&2\nexit 0\n`,
+    `#!/bin/sh\nprintf '! First copy your one-time code: abcd-1234\\nOpen this URL to continue in your web browser: https://github.com/lo' >&2\nwhile [ ! -e '${read}' ]; do sleep 0.02; done\nprintf 'gin/device\\n' >&2\nexit 0\n`,
     { mode: 0o755 },
   );
+  const github = new GitHubCli(async () => gh);
+  t.after(async () => {
+    await github.close();
+    await rm(base, { recursive: true, force: true });
+  });
   const shown: unknown[] = [];
-  await new GitHubCli(async () => gh).signIn((code) => void shown.push(code)).catch(() => {});
+  const pieces: { text: string; shown: number }[] = [];
+  // Every run of gh reports what it wrote so far to `onDiagnostic`; the test listens in.
+  const cli = github as unknown as {
+    run(args: string[], options?: { onDiagnostic?: (text: string) => void }): Promise<string>;
+  };
+  const run = cli.run.bind(github);
+  cli.run = (args, options) =>
+    run(args, {
+      ...options,
+      onDiagnostic: (text) => {
+        options?.onDiagnostic?.(text);
+        pieces.push({ text, shown: shown.length });
+        if (text.endsWith('https://github.com/lo')) writeFileSync(read, '');
+      },
+    });
+  // The stand-in signs nobody in, so asking for the account afterwards fails.
+  await assert.rejects(github.signIn((code) => void shown.push(code)));
+  assert.ok(pieces.some((piece) => piece.text.endsWith('https://github.com/lo') && !piece.shown));
   assert.deepEqual(shown, [{ code: 'ABCD-1234', url: 'https://github.com/login/device' }]);
 });
 

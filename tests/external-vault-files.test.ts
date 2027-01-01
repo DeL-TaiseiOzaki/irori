@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ExternalAccessService } from '../src/host/external-access';
 import { externalVaultFiles } from '../src/host/external-vault-files';
@@ -327,6 +327,25 @@ test('Knowledge writes compare saved versions, preserve unsaved drafts and creat
   assert.equal((await f.call(descriptor, '/v1/files/read', target)).status, 401);
 });
 
+test('a tool that may write writes Markdown notes only, whatever else Knowledge holds', async (t) => {
+  const f = await fixture(t);
+  const { descriptor } = await f.create('read-write');
+  const { scopeId, root } = f.vaults[0];
+  const write = (file: string, expectedHash: string | null) =>
+    f.call(descriptor, '/v1/files/write', { scopeId, path: file, text: 'new', expectedHash });
+  for (const name of ['settings.json', 'run.sh', 'Plan.md.txt', 'page.html', 'no-extension']) {
+    const file = `Knowledge_Base/${name}`;
+    const made = await write(file, null);
+    assert.deepEqual([made.status, made.body.error?.code], [403, 'FORBIDDEN'], `a new ${name}`);
+    await assert.rejects(readFile(path.join(root, file)), { code: 'ENOENT' }, name);
+    // Nor over one that is there, with the version the tool read.
+    await writeFile(path.join(root, file), 'as it was');
+    const replaced = await write(file, hash('as it was'));
+    assert.deepEqual([replaced.status, replaced.body.error?.code], [403, 'FORBIDDEN'], name);
+    assert.equal(await readFile(path.join(root, file), 'utf8'), 'as it was', name);
+  }
+});
+
 test('file access refuses hidden paths, aliases, invalid input and unbounded or binary text', async (t) => {
   const f = await fixture(t);
   const { descriptor } = await f.create('read-write');
@@ -410,6 +429,91 @@ test('a serialized write rechecks authorization after it has been admitted', asy
   assert.equal((await f.files.read(target.scopeId, target.path)).draft, undefined);
 });
 
+test("a tool's write is refused, and changes nothing, while the vault waits for something else", async (t) => {
+  const f = await fixture(t);
+  const { scopeId, root } = f.vaults[0];
+  const knowledge = path.join(root, 'Knowledge_Base');
+  const doc = await f.files.read(scopeId, 'Knowledge_Base/Plan.md');
+  // The unsaved text the person has in another note stays theirs too.
+  await f.files.draft({ scopeId, path: 'Knowledge_Base/Draft.md', text: 'unsaved', hash: '' });
+  const draft = draftFile(f.files.dataDir, scopeId, 'Knowledge_Base/Draft.md');
+  const asked: string[] = [];
+  let holding = true;
+  // What the desktop hands in: a change waits for Git, a connection change and a routine.
+  const storage = externalVaultFiles({
+    files: f.files,
+    search: f.search,
+    change: async (id, operation) => {
+      asked.push(id);
+      if (holding) throw Error('Git 操作の完了後に保存・登録してください。');
+      return operation();
+    },
+  });
+  const plan = { scopeId, path: doc.path, text: 'replaced', expectedHash: doc.hash };
+  const inputs = [plan, { ...plan, path: 'Knowledge_Base/new/note.md', expectedHash: null }];
+  for (const input of inputs)
+    await assert.rejects(
+      storage.write(input, async () => {}),
+      { name: 'ExternalAccessError' },
+      input.path,
+    );
+  assert.deepEqual(asked, [scopeId, scopeId]);
+  assert.deepEqual(await readdir(knowledge), ['Plan.md']);
+  assert.equal(await readFile(path.join(knowledge, 'Plan.md'), 'utf8'), doc.text);
+  assert.match(await readFile(draft, 'utf8'), /unsaved/);
+  // Once nothing holds it, the same writes go through.
+  holding = false;
+  for (const input of inputs)
+    assert.equal((await storage.write(input, async () => {})).text, 'replaced', input.path);
+});
+
+test(
+  "a tool's write follows no link: not through a linked folder, nor over a linked note",
+  { skip: process.platform === 'win32' && 'needs symbolic links' },
+  async (t) => {
+    const f = await fixture(t);
+    const { descriptor } = await f.create('read-write');
+    const { scopeId, root } = f.vaults[0];
+    const knowledge = path.join(root, 'Knowledge_Base');
+    // A folder outside every vault, and one of the vault itself, each reached by a link.
+    const outside = path.join(f.root, 'Outside');
+    const inside = path.join(knowledge, 'inside');
+    const text = '# Linked note\n';
+    for (const folder of [outside, inside]) {
+      await mkdir(folder);
+      await writeFile(path.join(folder, 'note.md'), text);
+    }
+    await symlink(outside, path.join(knowledge, 'out'));
+    await symlink(inside, path.join(knowledge, 'in'));
+    await symlink(path.join(outside, 'note.md'), path.join(knowledge, 'out.md'));
+    await symlink(path.join(inside, 'note.md'), path.join(knowledge, 'in.md'));
+    // A link to a note that is not there: a new note would be made at its end.
+    await symlink(path.join(outside, 'made.md'), path.join(knowledge, 'made.md'));
+    for (const [note, expectedHash] of [
+      ['out/note.md', hash(text)],
+      ['in/note.md', hash(text)],
+      ['out.md', hash(text)],
+      ['in.md', hash(text)],
+      ['out/new.md', null],
+      ['in/new.md', null],
+      ['out/deep/new.md', null],
+      ['made.md', null],
+    ] as const) {
+      const reply = await f.call(descriptor, '/v1/files/write', {
+        scopeId,
+        path: `Knowledge_Base/${note}`,
+        text: 'written through a link',
+        expectedHash,
+      });
+      assert.ok([403, 409].includes(reply.status), `${note}: ${reply.status}`);
+    }
+    for (const folder of [outside, inside]) {
+      assert.deepEqual(await readdir(folder), ['note.md'], folder);
+      assert.equal(await readFile(path.join(folder, 'note.md'), 'utf8'), text, folder);
+    }
+  },
+);
+
 test('verified connected Contents are readable while disconnected and aliased targets stay unavailable', async (t) => {
   const f = await fixture(t);
   const cloud = new CloudService(f.files);
@@ -467,43 +571,56 @@ test('verified connected Contents are readable while disconnected and aliased ta
   );
 });
 
-test('a nested registered vault and a stale draft never become parent-vault mutation targets', async (t) => {
+test('a vault inside another is neither read nor written through the outer one', async (t) => {
   const f = await fixture(t);
-  const parent = f.vaults[0];
-  const root = path.join(parent.root, 'Nested');
-  await mkdir(root);
-  await f.files.register(root, 'Nested');
-  await writeFile(path.join(root, 'AGENTS.md'), '# Nested instructions');
+  const { scopeId, root } = f.vaults[0];
   const { descriptor } = await f.create('read-write');
-  assert.equal(
-    (
-      await f.call(descriptor, '/v1/files/read', {
-        scopeId: parent.scopeId,
-        path: 'Nested/AGENTS.md',
-      })
-    ).status,
-    403,
-  );
-  const pathOnlyDraft = 'Knowledge_Base/draft-only.md';
+  // One beside the outer vault's layers, and one inside its Knowledge, where notes can be written.
+  for (const nested of ['Nested', 'Knowledge_Base/Nested']) {
+    const folder = path.join(root, nested);
+    const note = path.join(folder, 'note.md');
+    await mkdir(folder);
+    await f.files.register(folder, `${nested} vault`);
+    await writeFile(note, '# Nested note\n');
+    const target = { scopeId, path: `${nested}/note.md` };
+    assert.equal((await f.call(descriptor, '/v1/files/read', target)).status, 403, nested);
+    for (const input of [
+      { ...target, text: 'replaced', expectedHash: hash('# Nested note\n') },
+      { ...target, path: `${nested}/new.md`, text: 'created', expectedHash: null },
+    ])
+      assert.equal(
+        (await f.call(descriptor, '/v1/files/write', input)).status,
+        403,
+        `write ${input.path}`,
+      );
+    assert.equal(await readFile(note, 'utf8'), '# Nested note\n');
+    await assert.rejects(readFile(path.join(folder, 'new.md')), { code: 'ENOENT' });
+  }
+});
+
+test('the unsaved text of a note that is gone is not replaced by a new note', async (t) => {
+  const f = await fixture(t);
+  const { scopeId, root } = f.vaults[0];
+  const { descriptor } = await f.create('read-write');
+  const draftOnly = 'Knowledge_Base/draft-only.md';
   await f.files.draft({
-    scopeId: parent.scopeId,
-    path: pathOnlyDraft,
+    scopeId,
+    path: draftOnly,
     text: 'kept unsaved text',
     hash: '0'.repeat(64),
   });
   const reply = await f.call(descriptor, '/v1/files/write', {
-    scopeId: parent.scopeId,
-    path: pathOnlyDraft,
+    scopeId,
+    path: draftOnly,
     text: 'external replacement',
     expectedHash: null,
   });
   assert.equal(reply.body.error.code, 'DRAFT_CONFLICT');
   assert.equal(
-    JSON.parse(await readFile(draftFile(f.files.dataDir, parent.scopeId, pathOnlyDraft), 'utf8'))
-      .text,
+    JSON.parse(await readFile(draftFile(f.files.dataDir, scopeId, draftOnly), 'utf8')).text,
     'kept unsaved text',
   );
-  await assert.rejects(readFile(path.join(parent.root, pathOnlyDraft)), { code: 'ENOENT' });
+  await assert.rejects(readFile(path.join(root, draftOnly)), { code: 'ENOENT' });
 });
 
 function deferred() {

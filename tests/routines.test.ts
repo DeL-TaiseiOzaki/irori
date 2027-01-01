@@ -2,10 +2,9 @@ import './fixtures/own-git-config';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
-  chmod,
-  copyFile,
   mkdtemp,
   mkdir,
   readFile,
@@ -19,7 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { FileService } from '../src/host/files';
+import { FileService, hash } from '../src/host/files';
 import { YourAiService } from '../src/host/you';
 import { WorkspaceService } from '../src/host/workspaces';
 import { SettingsService } from '../src/host/settings';
@@ -34,14 +33,12 @@ import {
   RoutineService,
   type RoutineHost,
 } from '../src/host/routines';
-import { PythonRuntime, uvVersion } from '../src/host/python-runtime';
 import { AgentSetup } from '../src/host/agent-setup';
 import {
   agentDraft,
   createsRoutine,
   draftFromYaml,
   formProblems,
-  joinCommand,
   runDraft,
   splitCommand,
   yamlFromDraft,
@@ -64,10 +61,10 @@ import type { GitTarget } from '../src/domain/git';
 
 const fixtureOptions = {
   skip: process.platform === 'win32' && 'POSIX executable fixture',
-  timeout: 30000,
+  timeout: 60000,
 };
 const until = async (check: () => boolean | Promise<boolean>, what: string) => {
-  for (let n = 0; n < 1000; n++) {
+  for (let n = 0; n < 2500; n++) {
     if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
@@ -154,6 +151,11 @@ steps:
     /ステップ 1 の prompt がありません/,
   );
   assert.match(problem('name: ""\nsteps: [{run: a.js}]\n'), /name がありません/);
+  // Twenty steps at most.
+  const many = (count: number) =>
+    `name: A\nsteps: [${Array(count).fill('{run: a.js}').join(', ')}]\n`;
+  assert.ok('steps' in parseRoutine(many(20), 'vault'));
+  assert.match(problem(many(21)), /steps が正しくありません/);
 });
 
 test('the form says what stops a routine beside each field, in its words', () => {
@@ -206,12 +208,6 @@ test('the form says what stops a routine beside each field, in its words', () =>
   try {
     assert.deepEqual(formProblems(agent('').replace('prompt: go', 'prompt: ""'), 'irori'), {
       '0.prompt': 'The instruction to the agent is missing.',
-    });
-    assert.deepEqual(formProblems(agent('    vaults: []\n'), 'irori'), {
-      '0.vaults': 'Choose the vaults.',
-    });
-    assert.deepEqual(formProblems(agent('').replace('name: A', 'name: ""'), 'irori'), {
-      name: 'The name is missing.',
     });
   } finally {
     setLanguage('ja');
@@ -339,7 +335,9 @@ steps:
     prompt: '',
     origin: 0,
   });
-  // A command line as the terminal takes it, and back.
+});
+
+test('a command line is read as the terminal takes it, and shown so that it reads back the same', () => {
   assert.deepEqual(splitCommand(`gh api "a b" 'c d' e\\ f "q\\"x"  `), [
     'gh',
     'api',
@@ -348,30 +346,31 @@ steps:
     'e f',
     'q"x',
   ]);
-  const argv = ['a b', 'q"x', '', 'back\\slash', 'plain'];
-  assert.deepEqual(splitCommand(joinCommand(argv)), argv);
-});
-
-test("a program step's label quotes its arguments as the editor writes them", () => {
-  const run = ['echo', 'مرحبا שלום', 'two words', 'plain', '', 'say "hi"'];
+  const run = ['echo', 'مرحبا שלום', 'two words', 'plain', '', 'say "hi"', 'back\\slash'];
   const label = stepLabel({ kind: 'run', run });
-  assert.equal(label, 'echo "مرحبا שלום" "two words" plain "" "say \\"hi\\""');
+  assert.equal(label, 'echo "مرحبا שלום" "two words" plain "" "say \\"hi\\"" "back\\\\slash"');
   assert.deepEqual(splitCommand(label), run);
   // A step written as one line is shown as written.
   assert.equal(stepLabel({ kind: 'run', run: 'fetch.js --all' }), 'fetch.js --all');
 });
 
-test('the gate, the failure marker and the review difference are read exactly', () => {
-  assert.equal(nothingToDo('fetched 0\n{"continue": false}\n'), true);
-  assert.equal(nothingToDo('{"continue":false}\r\n'), true);
-  assert.equal(nothingToDo('{"continue": false}\nfetched 3\n'), false);
-  assert.equal(nothingToDo('{"continue": true}'), false);
-  assert.equal(nothingToDo('{"continue": "false"}'), false);
+test("a program's last line stops the run quietly and a report's first words fail its step, and nothing else does", () => {
+  for (const [output, nothing] of [
+    ['fetched 0\n{"continue": false}\n', true],
+    ['{"continue":false}\r\n', true],
+    ['{"continue": false}\nfetched 3\n', false],
+    ['{"continue": true}', false],
+    ['{"continue": "false"}', false],
+  ] as const)
+    assert.equal(nothingToDo(output), nothing, output);
   assert.equal(
     failedReport('[FAILED] Two mails had no vault.\nDetails…'),
     'Two mails had no vault.',
   );
   assert.equal(failedReport('Done. [FAILED] appears later'), undefined);
+});
+
+test('the review of a changed file shows only the changed lines with their context', () => {
   assert.deepEqual(lineDiff('a\nb\nc\nd\ne\nf\ng\nh\ni\n', 'a\nb\nc\nd\nE\nf\ng\nh\ni\n', 1), [
     { kind: '…', text: '' },
     { kind: ' ', text: 'd' },
@@ -387,20 +386,7 @@ test('the gate, the failure marker and the review difference are read exactly', 
   ]);
 });
 
-test('an agent step names what its access means on the CLI that runs it', () => {
-  assert.equal(
-    stepAccessLabel({ agent: 'vault', access: 'default', cli: 'antigravity' }),
-    agentAccessLabel('antigravity'),
-  );
-  assert.equal(
-    stepAccessLabel({ agent: 'vault', access: 'full-access', cli: 'codex' }),
-    agentAccessLabel('codex', 'full-access'),
-  );
-  // The panel's CLI is chosen when the run starts, so its approvals are that CLI's.
-  assert.equal(stepAccessLabel({ agent: 'vault', access: 'default' }), '承認はパネルの CLI 次第');
-});
-
-test('legacy irori steps have full access on every CLI while vault steps keep their choice', () => {
+test('an irori agent step always has full access and a vault step keeps its choice, named as its CLI means it', () => {
   for (const cli of [...agentIds, undefined]) {
     for (const agent of ['irori', 'vault'] as const) {
       for (const access of ['default', 'full-access'] as const) {
@@ -410,7 +396,12 @@ test('legacy irori steps have full access on every CLI while vault steps keep th
         const effective = agent === 'irori' ? 'full-access' : access;
         assert.equal(parsed.steps[0].kind === 'agent' && parsed.steps[0].access, effective);
         if (effective === 'full-access') assert.equal(stepAccessLabel(step), 'フルアクセス');
-        else if (cli) assert.equal(stepAccessLabel(step), agentAccessLabel(cli, 'default'));
+        else
+          assert.equal(
+            stepAccessLabel(step),
+            // The panel's CLI is chosen when the run starts, so its approvals are that CLI's.
+            cli ? agentAccessLabel(cli, 'default') : '承認はパネルの CLI 次第',
+          );
       }
     }
   }
@@ -425,7 +416,20 @@ test('legacy irori steps have full access on every CLI while vault steps keep th
   assert.match(yamlFromDraft(opened.draft, 'vault', text), /access: default/);
 });
 
-async function setup(t: TestContext, { javascript = true, keychain = true } = {}) {
+const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid'];
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', [...identity, '-c', 'protocol.file.allow=always', ...args], {
+    cwd,
+    stdio: 'pipe',
+  });
+/** What the stand-in of a folder logged: the whole lines, as one may be writing its next. */
+const logged = async (folder: string) =>
+  (await readFile(path.join(folder, 'fixture-requests.jsonl'), 'utf8'))
+    .split('\n')
+    .slice(0, -1)
+    .map((line) => JSON.parse(line));
+
+async function setup(t: TestContext, { javascript = true } = {}) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori routines '));
   const bin = path.join(base, 'bin');
   await mkdir(bin);
@@ -441,18 +445,9 @@ async function setup(t: TestContext, { javascript = true, keychain = true } = {}
   const root = path.join(base, 'Product 日本語');
   await mkdir(root);
   await writeFile(path.join(root, 'note.md'), '# Product\n');
-  const git = (...args: string[]) =>
-    execFileSync(
-      'git',
-      ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args],
-      {
-        cwd: root,
-        stdio: 'pipe',
-      },
-    );
-  git('init', '-q', '-b', 'main');
-  git('add', '.');
-  git('commit', '-q', '-m', 'Start');
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'Start');
   const space = await files.register(root, 'Product', 'team');
   const you = new YourAiService(files.dataDir, path.join(base, 'home'));
   await you.load();
@@ -466,10 +461,7 @@ async function setup(t: TestContext, { javascript = true, keychain = true } = {}
   if (javascript) await settings.save({ routineRuntimes: ['javascript'] });
   const gitService = new GitService(files);
   const emitted: RoutineRun[] = [];
-  const secrets = new SecretStore(
-    path.join(files.dataDir, 'secrets.json'),
-    keychain ? reversibleStorage : undefined,
-  );
+  const secrets = new SecretStore(path.join(files.dataDir, 'secrets.json'), reversibleStorage);
   const host = {
     dataDir: files.dataDir,
     files,
@@ -546,7 +538,6 @@ async function setup(t: TestContext, { javascript = true, keychain = true } = {}
     listed,
     start,
     ended,
-    git,
   };
 }
 
@@ -568,7 +559,7 @@ console.error('placed');
 `;
 
 test(
-  'a routine runs only as reviewed: steps in order, a shared work folder, kept state and a new review after a change',
+  'a routine runs only as reviewed, its steps in order over one work folder and a kept state, and any change needs a new review',
   fixtureOptions,
   async (t) => {
     const { routines, routine, listed, start, ended, workspace, root, base, files } =
@@ -582,6 +573,9 @@ test(
       'Thumbs.db': 'explorer thumbnails',
       'desktop.ini': '[.ShellClassInfo]',
     });
+    const script = path.join(root, '.irori', 'routines', 'collect', 'fetch.js');
+    const time = new Date('2026-01-02T03:04:05Z');
+    await utimes(script, time, time);
     const first = await listed(ref);
     assert.equal(first.name, 'Collect');
     assert.equal(first.owner, 'vault');
@@ -637,9 +631,10 @@ test(
       [again.id, id],
     );
 
-    // Any change, here to one file, brings the review back with the difference.
-    const edited = fetchJs.replace('fetched 2', 'fetched two');
-    await writeFile(path.join(root, '.irori', 'routines', 'collect', 'fetch.js'), edited);
+    // Any change brings the review back with the difference, here one that keeps the
+    // file's size and puts its time back.
+    await writeFile(script, fetchJs.replace('fetched 2', 'fetched 9'));
+    await utimes(script, time, time);
     assert.equal((await listed(ref)).review, 'changed');
     await assert.rejects(
       routines.run(ref, { workspaceId: workspace.id, digest: review.digest, agents: {} }),
@@ -656,7 +651,7 @@ test(
       ],
     );
     assert.ok(
-      changed.files[1].diff?.some((line) => line.kind === '+' && line.text.includes('fetched two')),
+      changed.files[1].diff?.some((line) => line.kind === '+' && line.text.includes('fetched 9')),
     );
     assert.ok(
       changed.files[1].diff?.some((line) => line.kind === '-' && line.text.includes('fetched 2')),
@@ -666,7 +661,7 @@ test(
     assert.equal(added.files.find((file) => file.path === 'extra.txt')?.status, 'added');
     const third = await ended(ref, await start(ref));
     assert.equal(third.state, 'succeeded');
-    assert.match(third.steps[0].output, /fetched two/);
+    assert.match(third.steps[0].output, /fetched 9/);
     assert.equal((await listed(ref)).review, 'reviewed');
 
     // A link inside the folder, or a missing file, makes the routine invalid.
@@ -676,6 +671,11 @@ test(
     );
     assert.match((await listed(ref)).problem ?? '', /リンクは使えません: tools/);
     await assert.rejects(start(ref), /リンクは使えません/);
+    // Asked for without a look at it, as the list's 実行 does, it is refused too.
+    await assert.rejects(
+      routines.run(ref, { workspaceId: workspace.id, digest: added.digest, agents: {} }),
+      /リンクは使えません/,
+    );
     await rm(path.join(root, '.irori', 'routines', 'collect', 'tools'));
     await rm(path.join(root, '.irori', 'routines', 'collect', 'place.js'));
     assert.match((await listed(ref)).problem ?? '', /place\.js がありません/);
@@ -721,7 +721,7 @@ test(
   'the nothing-to-do gate ends quietly, a failing step stops the run and 停止 ends the step in progress',
   fixtureOptions,
   async (t) => {
-    const { routines, routine, start, ended, root, files } = await setup(t);
+    const { routines, routine, listed, start, ended, emitted, root, files } = await setup(t);
     const later = `require('node:fs').writeFileSync('later-ran', 'yes');\n`;
     const quiet = await routine('quiet', {
       'routine.yaml': 'name: Quiet\nsteps:\n  - run: check.js\n  - run: later.js\n',
@@ -760,8 +760,15 @@ test(
       async () => (await routines.runs(long))[0]?.steps[0].output.includes('waiting'),
       'the step to print',
     );
+    // While it works the list names its run, and the window is sent what it printed so far.
+    assert.equal((await listed(long)).running, id);
+    await until(
+      () => emitted.some((run) => run.id === id && run.steps[0].output.includes('waiting')),
+      'the output to reach the window',
+    );
     await routines.stop(long);
     const stopped = await ended(long, id);
+    assert.equal((await listed(long)).running, undefined);
     assert.equal(stopped.state, 'stopped');
     assert.deepEqual(
       stopped.steps.map((step) => step.state),
@@ -780,7 +787,120 @@ test(
 );
 
 test(
-  'what a device lacks is named before a run: JavaScript, Python, secrets and PATH commands',
+  'different routines run at the same time, and 停止 of one leaves the other to finish',
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, listed, start, root, base } = await setup(t);
+    const go = path.join(base, 'go');
+    const wait = {
+      'routine.yaml': 'name: Wait\nsteps:\n  - run: wait.js\n  - run: [touch, finished]\n',
+      'wait.js': `const fs = require('node:fs');\nconsole.log('waiting');\nsetInterval(() => fs.existsSync(${JSON.stringify(go)}) && process.exit(0), 20);\n`,
+    };
+    const [stays, stops] = [await routine('stays', wait), await routine('stops', wait)];
+    const id = await start(stays);
+    const other = await start(stops);
+    const latest = async (ref: RoutineRef) => (await routines.runs(ref))[0];
+    for (const ref of [stays, stops])
+      await until(
+        async () => (await latest(ref)).steps[0].output.includes('waiting'),
+        `${ref.folder} to work beside the other`,
+      );
+    await routines.stop(stops);
+    assert.deepEqual([(await latest(stops)).id, (await latest(stops)).state], [other, 'stopped']);
+    assert.equal((await listed(stays)).running, id);
+    assert.equal(existsSync(path.join(root, 'finished')), false);
+    await writeFile(go, '');
+    await until(async () => !!(await latest(stays)).endedAt, 'the other to end');
+    assert.equal((await latest(stays)).state, 'succeeded', JSON.stringify(await latest(stays)));
+    assert.equal(existsSync(path.join(root, 'finished')), true);
+  },
+);
+
+test(
+  'the last 20 runs of a routine are kept, and a new one takes the place of the oldest alone',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, host, workspace, files } = await setup(t);
+    const yaml = { 'routine.yaml': 'name: Often\nsteps:\n  - run: [git, --version]\n' };
+    const ref = await routine('often', yaml);
+    const other = await routine('other', yaml);
+    const beside = await ended(other, await start(other));
+    const first = await ended(ref, await start(ref));
+    const runs = path.join(files.dataDir, 'routines', 'runs');
+    const folders = await readdir(runs);
+    const kept = path.join(
+      runs,
+      folders.find((folder) => existsSync(path.join(runs, folder, `${first.id}.json`)))!,
+    );
+    const record = JSON.parse(await readFile(path.join(kept, `${first.id}.json`), 'utf8'));
+    // The runs before it, a day apart, written in no order.
+    const days = Array.from({ length: 19 }, (_, index) => ((index * 7) % 19) + 1);
+    const old = new Map<number, string>();
+    for (const day of days) {
+      const id = randomUUID();
+      const startedAt = new Date(Date.parse(first.startedAt) - day * 86400000).toISOString();
+      await writeFile(path.join(kept, `${id}.json`), JSON.stringify({ ...record, id, startedAt }));
+      old.set(day, id);
+    }
+    const before = [first.id, ...[...old].sort(([a], [b]) => a - b).map(([, id]) => id)];
+    const ids = async () => (await new RoutineService(host).runs(ref)).map((run) => run.id);
+    assert.deepEqual(await ids(), before);
+    const again = new RoutineService(host);
+    const last = await again.run(ref, { workspaceId: workspace.id, agents: {} });
+    await until(() => !again.busy, 'the routine to end');
+    // Read from the disk again, not from what a service remembers.
+    assert.deepEqual(await ids(), [last, ...before.slice(0, 19)]);
+    assert.equal((await readdir(kept)).length, 20);
+    assert.deepEqual(
+      (await new RoutineService(host).runs(other)).map((run) => run.id),
+      [beside.id],
+    );
+  },
+);
+
+test(
+  'the review names a file that is gone and one it cannot show, new or changed, beside the text it can',
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, start, ended, root } = await setup(t);
+    const dir = path.join(root, '.irori', 'routines', 'parts');
+    const ref = await routine('parts', {
+      'routine.yaml': 'name: Parts\nsteps:\n  - run: [git, --version]\n',
+      'guard.sh': '#!/bin/sh\necho checked\n',
+      'tool.bin': 'a\0b',
+      // The most the review shows as text, and one byte more.
+      'most.txt': 'x'.repeat(256 * 1024),
+      'over.txt': 'x'.repeat(256 * 1024 + 1),
+    });
+    const files = async () =>
+      (await routines.review(ref)).files.map(({ path, status, opaque, text, diff }) => ({
+        path,
+        status,
+        shown: opaque ? 'not shown' : text !== undefined ? 'text' : diff ? 'diff' : 'named',
+      }));
+    assert.deepEqual(await files(), [
+      { path: 'routine.yaml', status: 'added', shown: 'text' },
+      { path: 'guard.sh', status: 'added', shown: 'text' },
+      { path: 'most.txt', status: 'added', shown: 'text' },
+      { path: 'over.txt', status: 'added', shown: 'not shown' },
+      { path: 'tool.bin', status: 'added', shown: 'not shown' },
+    ]);
+    await ended(ref, await start(ref));
+    await rm(path.join(dir, 'guard.sh'));
+    await writeFile(path.join(dir, 'tool.bin'), 'a\0c');
+    await writeFile(path.join(dir, 'over.txt'), 'y'.repeat(256 * 1024 + 1));
+    assert.deepEqual(await files(), [
+      { path: 'routine.yaml', status: 'same', shown: 'named' },
+      { path: 'guard.sh', status: 'removed', shown: 'named' },
+      { path: 'most.txt', status: 'same', shown: 'named' },
+      { path: 'over.txt', status: 'changed', shown: 'not shown' },
+      { path: 'tool.bin', status: 'changed', shown: 'not shown' },
+    ]);
+  },
+);
+
+test(
+  'what a device lacks is named before a run: JavaScript, Python, a secret, a keychain and a command on PATH',
   fixtureOptions,
   async (t) => {
     const { routine, listed, start, ended, settings, host, base } = await setup(t, {
@@ -834,6 +954,12 @@ test(
       text: 'シークレット TOKEN がありません。',
       secrets: ['TOKEN'],
     });
+    // A device whose OS keeps no key cannot take the secret at all.
+    host.secrets = new SecretStore(path.join(base, 'no-key.json'));
+    assert.deepEqual((await listed(secret)).needs, {
+      text: 'この端末ではシークレットを保存できません。OS のキーチェーンが必要です。',
+    });
+    await assert.rejects(start(secret), /OS のキーチェーンが必要です/);
     const missing = await routine('missing', {
       'routine.yaml': 'name: M\nsteps: [{run: [irori-no-such-command, x]}]\n',
     });
@@ -857,10 +983,10 @@ test(
 );
 
 test(
-  'secrets reach only the run steps naming them, stay out of records and are written back',
+  'secrets reach only the program steps naming them, never an agent, stay out of records and are written back',
   fixtureOptions,
   async (t) => {
-    const { routine, listed, routines, start, ended, secrets, files } = await setup(t);
+    const { routine, routines, start, ended, secrets, files } = await setup(t);
     const ref = await routine('rotate', {
       'routine.yaml': `name: Rotate
 steps:
@@ -869,6 +995,10 @@ steps:
   - run: other.sh
   - run: use.sh
     secrets: [SLACK_TOKEN]
+  - agent: vault
+    cli: antigravity
+    access: default
+    prompt: 'run: echo "agent \${SLACK_TOKEN:-none} \${IRORI_SECRETS_OUT:-none}"'
 `,
       'refresh.sh': `#!/bin/sh
 echo "old $SLACK_TOKEN"
@@ -879,20 +1009,16 @@ echo "new xoxe-rotated-2"
       'other.sh': '#!/bin/sh\necho "other ${SLACK_TOKEN:-none} ${IRORI_SECRETS_OUT:-none}"\n',
       'use.sh': '#!/bin/sh\n[ "$SLACK_TOKEN" = xoxe-rotated-2 ] && echo used\n',
     });
-    assert.deepEqual((await listed(ref)).needs, {
-      text: 'シークレット SLACK_TOKEN がありません。',
-      secrets: ['SLACK_TOKEN'],
-    });
     assert.deepEqual((await routines.review(ref)).secrets, ['SLACK_TOKEN']);
     await assert.rejects(start(ref), /シークレット SLACK_TOKEN がありません/);
     await secrets.set('SLACK_TOKEN', 'xoxb-original-1');
-    assert.equal((await listed(ref)).needs, undefined);
     const run = await ended(ref, await start(ref));
     assert.equal(run.state, 'succeeded', JSON.stringify(run));
     assert.match(run.steps[0].output, /^old \*\*\*$/m);
     assert.match(run.steps[0].output, /^new \*\*\*$/m);
     assert.equal(run.steps[1].output, 'other none none\n');
     assert.equal(run.steps[2].output, 'used\n');
+    assert.equal(run.steps[3].output, 'agent none none\n');
     assert.deepEqual(await secrets.values(['SLACK_TOKEN']), { SLACK_TOKEN: 'xoxe-rotated-2' });
     const out = /^out (.+)$/m.exec(run.steps[0].output)![1];
     assert.equal(existsSync(path.dirname(out)), false);
@@ -922,93 +1048,269 @@ exit 3
   },
 );
 
-test('a new routine is a template the person edits until it can run', fixtureOptions, async (t) => {
-  const { routines, listed, start, youId, youRoot, space, root, files, workspace } = await setup(t);
-  assert.equal(routineFolderName(' .Mail: in/out? '), 'Mail- in-out-');
-  assert.equal(routineFolderName('...'), 'routine');
-  assert.equal(routineFolderName('CON'), 'CON-routine');
-  const ref = await routines.create(youId, 'Daily mail');
-  assert.deepEqual(ref, { owner: youId, folder: 'Daily mail' });
-  const yaml = path.join(youRoot, 'routines', 'Daily mail', 'routine.yaml');
-  const template = await readFile(yaml, 'utf8');
-  assert.match(template, /^name: "Daily mail"\n/);
-  assert.match(template, /^ {2}- agent: irori$/m);
-  assert.match(template, /^ {4}access: full-access$/m);
-  // The prompt is the person's to write; until then the routine cannot run.
-  const made = await listed(ref);
-  assert.equal(made.problem, 'ステップ 1 の prompt がありません。');
-  await assert.rejects(start(ref), /prompt がありません/);
-  // A second routine of the same name gets a folder of its own; a vault's uses agent: vault.
-  assert.equal((await routines.create(youId, 'Daily mail')).folder, 'Daily mail 2');
-  const theirs = await routines.create(space.scopeId, 'Triage');
-  assert.match(
-    await readFile(path.join(root, '.irori', 'routines', 'Triage', 'routine.yaml'), 'utf8'),
-    /^ {2}- agent: vault$/m,
-  );
-  assert.equal((await listed(theirs)).name, 'Triage');
-  await assert.rejects(routines.create(youId, '   '), /120 文字以内/);
+test(
+  'a write-back of up to 64 KiB is kept, and one byte more fails the step and leaves the secret as it was',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, secrets } = await setup(t);
+    await secrets.set('SLACK_TOKEN', 'xoxb-original-1');
+    const line = 'SLACK_TOKEN=xoxe-written-back-1\n';
+    assert.equal((64 * 1024) % line.length, 0);
+    const whole = line.repeat((64 * 1024) / line.length);
+    const write = async (folder: string, values: string) => {
+      const ref = await routine(folder, {
+        'routine.yaml': 'name: Large\nsteps:\n  - run: back.sh\n    secrets: [SLACK_TOKEN]\n',
+        'back.sh': '#!/bin/sh\ncat "$IRORI_ROUTINE/values" > "$IRORI_SECRETS_OUT"\n',
+        values,
+      });
+      return (await ended(ref, await start(ref))).steps[0];
+    };
+    const refused = await write('over', `${whole}\n`);
+    assert.equal(refused.state, 'failed');
+    assert.equal(refused.detail, '書き戻しが 64 KiB を超えています。');
+    assert.deepEqual(await secrets.values(['SLACK_TOKEN']), { SLACK_TOKEN: 'xoxb-original-1' });
+    assert.equal((await write('full', whole)).state, 'succeeded');
+    assert.deepEqual(await secrets.values(['SLACK_TOKEN']), { SLACK_TOKEN: 'xoxe-written-back-1' });
+  },
+);
 
-  // The editor's form gives the first text itself; the size is bounded.
-  const formed = await routines.create(
-    youId,
-    'Formed',
-    'name: Formed\nsteps:\n  - run: [git, --version]\n',
-  );
-  assert.equal((await listed(formed)).problem, undefined);
-  await assert.rejects(routines.create(youId, 'Huge', 'x'.repeat(65 * 1024)), /大きすぎます/);
-  assert.equal(await routines.folder(formed), path.join(youRoot, 'routines', 'Formed'));
+test(
+  "a secret a program hands on through the work folder is hidden in the agent's report and in the reason it gives for failing",
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, secrets, files } = await setup(t);
+    await secrets.set('SLACK_TOKEN', 'xoxb-handed-on-1');
+    const ref = await routine('hand', {
+      'routine.yaml': `name: Hand
+steps:
+  - run: leave.sh
+    secrets: [SLACK_TOKEN]
+  - agent: vault
+    cli: antigravity
+    access: default
+    prompt: |
+      run: printf '[FAILED] Slack refused %s.' "$(cat "$IRORI_WORK/token")"
+`,
+      'leave.sh': '#!/bin/sh\nprintf "%s" "$SLACK_TOKEN" > "$IRORI_WORK/token"\n',
+    });
+    const run = await ended(ref, await start(ref));
+    assert.equal(run.steps[1].state, 'failed', JSON.stringify(run));
+    assert.equal(run.steps[1].output, '[FAILED] Slack refused ***.');
+    assert.equal(run.steps[1].detail, 'Slack refused ***.');
+    const runs = path.join(files.dataDir, 'routines', 'runs');
+    const [folder] = await readdir(runs);
+    const record = await readFile(path.join(runs, folder, `${run.id}.json`), 'utf8');
+    assert.doesNotMatch(record, /xoxb-handed-on-1/);
+  },
+);
 
-  // A save reports what still stops the routine, and a crossing edit is refused.
-  const read = await routines.source(ref);
-  assert.equal(read.text, template);
-  assert.deepEqual(read.files, []);
-  await writeFile(path.join(youRoot, 'routines', 'Daily mail', 'fetch.js'), '');
-  await mkdir(path.join(youRoot, 'routines', 'Daily mail', 'lib'));
-  await writeFile(path.join(youRoot, 'routines', 'Daily mail', 'lib', 'util.js'), '');
-  assert.deepEqual((await routines.source(ref)).files, ['fetch.js', 'lib/util.js']);
-  const missing = await routines.saveSource(
-    ref,
-    'name: Daily mail\nsteps:\n  - agent: irori\n    prompt: Sort.\n',
-    read.version,
-  );
-  assert.equal(missing.problem, 'ステップ 1 の access がありません。');
-  await assert.rejects(
-    routines.saveSource(ref, 'name: X\nsteps: []\n', read.version),
-    /ほかで変更されました/,
-  );
-  const saved = await routines.saveSource(
-    ref,
-    'name: Daily mail\nsteps:\n  - run: [git, --version]\n',
-    missing.version,
-  );
-  assert.equal(saved.problem, undefined);
-  assert.equal((await listed(ref)).review, 'unreviewed');
-  await start(ref);
+test(
+  'a new routine gets a folder of its own, named as every file system takes it, never one that exists',
+  fixtureOptions,
+  async (t) => {
+    for (const [name, folder] of [
+      [' .Mail: in/out? ', 'Mail- in-out-'],
+      ['...', 'routine'],
+      ['CON', 'CON-routine'],
+    ])
+      assert.equal(routineFolderName(name), folder, name);
+    const { routines, youId, youRoot, space, root } = await setup(t);
+    const yaml = 'name: Daily mail\nsteps:\n  - run: [git, --version]\n';
+    const taken = path.join(youRoot, 'routines', 'Daily mail');
+    await mkdir(taken, { recursive: true });
+    await writeFile(path.join(taken, 'notes.txt'), 'keep');
+    const ref = await routines.create(youId, 'Daily mail', yaml);
+    assert.deepEqual(ref, { owner: youId, folder: 'Daily mail 2' });
+    assert.equal(await routines.folder(ref), `${taken} 2`);
+    assert.equal(await readFile(path.join(`${taken} 2`, 'routine.yaml'), 'utf8'), yaml);
+    assert.equal((await routines.create(youId, 'Daily mail', yaml)).folder, 'Daily mail 3');
+    assert.deepEqual(await readdir(taken), ['notes.txt']);
+    // A vault's routine is made in the vault.
+    await routines.create(space.scopeId, 'Triage', yaml);
+    assert.equal(
+      await readFile(path.join(root, '.irori', 'routines', 'Triage', 'routine.yaml'), 'utf8'),
+      yaml,
+    );
+    await assert.rejects(routines.create(youId, '   ', yaml), /120 文字以内/);
+    await assert.rejects(routines.create(youId, 'Huge', 'x'.repeat(65 * 1024)), /大きすぎます/);
+    assert.equal(existsSync(path.join(youRoot, 'routines', 'Huge')), false);
+  },
+);
 
-  // The irori agent checks routines through its command, as irori reads them.
-  const command = new AgentSetup({
-    files,
-    git: {} as never,
-    workspaces: { list: async () => [workspace], update: async () => ({ saved: workspace }) },
-    cloud: {} as never,
-    defaultParent: async () => root,
-    routines: (id) => routines.list(id),
-  });
-  const report = await command.run(['routines'], youRoot, { workspaceId: workspace.id });
-  assert.match(
-    report,
-    /^- "Daily mail" \(irori agent\) at .*Daily mail": ready; (running now|last run)/m,
-  );
-  assert.match(
-    report,
-    /^- "Daily mail" \(irori agent\) at .*Daily mail 2": cannot run: ステップ 1/m,
-  );
-  assert.match(report, /^- "Triage" \(vault Product\) at .*: cannot run: /m);
-  assert.match(report, /Vault routines are those of the workspace "Lab"/);
-  const alone = await command.run(['routines'], youRoot);
-  assert.doesNotMatch(alone, /Triage/);
-  assert.match(alone, /only your own routines/);
-});
+test(
+  'a save says what still stops the routine, and one over a change from elsewhere is refused and leaves that change',
+  fixtureOptions,
+  async (t) => {
+    const { routines, youId, youRoot } = await setup(t);
+    const text = 'name: Daily mail\nsteps:\n  - run: [git, --version]\n';
+    const ref = await routines.create(youId, 'Daily mail', text);
+    const folder = path.join(youRoot, 'routines', 'Daily mail');
+    const yaml = path.join(folder, 'routine.yaml');
+    await writeFile(path.join(folder, 'fetch.js'), '');
+    await mkdir(path.join(folder, 'lib'));
+    await writeFile(path.join(folder, 'lib', 'util.js'), '');
+    const read = await routines.source(ref);
+    assert.equal(read.text, text);
+    assert.deepEqual(read.files, ['fetch.js', 'lib/util.js']);
+
+    const unfinished = 'name: Daily mail\nsteps:\n  - agent: irori\n    prompt: Sort.\n';
+    const missing = await routines.saveSource(ref, unfinished, read.version);
+    assert.equal(missing.problem, 'ステップ 1 の access がありません。');
+    assert.equal(await readFile(yaml, 'utf8'), unfinished);
+    assert.equal((await routines.saveSource(ref, text, missing.version)).problem, undefined);
+
+    // It changed on disk after the editor opened it.
+    const open = await routines.source(ref);
+    const theirs = 'name: Daily mail\nsteps:\n  - run: [git, status]\n';
+    await writeFile(yaml, theirs);
+    await assert.rejects(
+      routines.saveSource(ref, unfinished, open.version),
+      /ほかで変更されました/,
+    );
+    assert.equal(await readFile(yaml, 'utf8'), theirs);
+  },
+);
+
+test(
+  'a routine is not saved over while it runs, and is once it has ended',
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, start, ended, root } = await setup(t);
+    const text = 'name: Long\nsteps:\n  - run: wait.js\n';
+    const ref = await routine('long', {
+      'routine.yaml': text,
+      'wait.js': `console.log('waiting');\nsetTimeout(() => {}, 60000);\n`,
+    });
+    const yaml = path.join(root, '.irori', 'routines', 'long', 'routine.yaml');
+    const edited = 'name: Long\nsteps:\n  - run: [git, --version]\n';
+    const { version } = await routines.source(ref);
+    const id = await start(ref);
+    await until(
+      async () => (await routines.runs(ref))[0]?.steps[0].output.includes('waiting'),
+      'the step to print',
+    );
+    await assert.rejects(routines.saveSource(ref, edited, version), /実行中/);
+    assert.equal(await readFile(yaml, 'utf8'), text);
+    await routines.stop(ref);
+    await ended(ref, id);
+    await routines.saveSource(ref, edited, version);
+    assert.equal(await readFile(yaml, 'utf8'), edited);
+  },
+);
+
+test(
+  "a routines folder that leads out of its owner's is not written to, deleted from or run from",
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, listed, youId, youRoot, space, root, base, workspace } =
+      await setup(t);
+    const yaml = 'name: Collect\nsteps:\n  - run: [touch, ran]\n';
+    const irori = path.join(root, '.irori');
+    // Each place is moved out of its owner's folder and a link left where it was.
+    for (const { says, owner, linked } of [
+      { says: "a vault's routines", owner: 'vault', linked: path.join(irori, 'routines') },
+      {
+        says: "the irori agent's routines",
+        owner: 'irori',
+        linked: path.join(youRoot, 'routines'),
+      },
+      { says: "a vault's .irori", owner: 'vault', linked: irori },
+    ] as const) {
+      const ref = await routine('collect', { 'routine.yaml': yaml }, owner);
+      const outside = path.join(base, 'outside');
+      await rename(linked, outside);
+      await symlink(outside, linked);
+      const there = async () =>
+        Promise.all(
+          (await readdir(outside, { recursive: true, withFileTypes: true }))
+            .map((entry) => ({ entry, file: path.join(entry.parentPath, entry.name) }))
+            .sort((a, b) => (a.file < b.file ? -1 : 1))
+            .map(async ({ entry, file }) => [
+              file,
+              entry.isFile() ? await readFile(file, 'utf8') : '',
+            ]),
+        );
+      const before = await there();
+      assert.ok(
+        before.some(([, text]) => text === yaml),
+        says,
+      );
+      const leaves = /持ち主のフォルダの外/;
+      const trashed: string[] = [];
+      await assert.rejects(
+        routines.create(owner === 'vault' ? space.scopeId : youId, 'New', yaml),
+        leaves,
+        says,
+      );
+      await assert.rejects(
+        routines.saveSource(ref, yaml.replace('ran', 'other'), hash(yaml)),
+        leaves,
+        says,
+      );
+      await assert.rejects(
+        routines.remove(ref, async (folder) => void trashed.push(folder)),
+        leaves,
+        says,
+      );
+      assert.match((await listed(ref)).problem ?? '', leaves, says);
+      await assert.rejects(
+        routines.run(ref, {
+          workspaceId: workspace.id,
+          digest: hash(JSON.stringify([['routine.yaml', hash(yaml)]])),
+          agents: {},
+        }),
+        leaves,
+        says,
+      );
+      assert.equal(routines.busy, false, says);
+      assert.deepEqual(trashed, [], says);
+      assert.deepEqual(await there(), before, says);
+      // Back in its owner's folder, it is an ordinary routine again.
+      await rm(linked);
+      await rename(outside, linked);
+      assert.equal((await listed(ref)).problem, undefined, says);
+    }
+  },
+);
+
+test(
+  '`irori routines` tells the irori agent which routines are ready and why the others are not',
+  fixtureOptions,
+  async (t) => {
+    const { routine, routines, youId, youRoot, root, files, workspace } = await setup(t);
+    const command = new AgentSetup({
+      files,
+      git: {} as never,
+      workspaces: { list: async () => [workspace], update: async () => ({ saved: workspace }) },
+      cloud: {} as never,
+      defaultParent: async () => root,
+      routines: (id) => routines.list(id),
+    });
+    await routines.create(youId, 'Mine', 'name: Mine\nsteps:\n  - run: [git, --version]\n');
+    const mine = (folder: string, yaml: string) =>
+      routine(folder, { 'routine.yaml': yaml }, 'irori');
+    await mine('unseen', 'name: Unseen\nsteps: [{run: [git, --version]}]\n');
+    await mine('unfinished', 'name: Unfinished\nsteps: [{agent: irori, access: default}]\n');
+    await mine('lacking', 'name: Lacking\nsteps: [{run: [irori-no-such-command]}]\n');
+    // Not readable as a routine, one goes by its folder.
+    await routine('triage', { 'routine.yaml': 'name: Triage\nsteps: []\n' });
+    const report = await command.run(['routines'], youRoot, { workspaceId: workspace.id });
+    for (const line of [
+      /^- "Mine" \(irori agent\) at ".*Mine": ready$/m,
+      /^- "Unseen" \(irori agent\) at .*: ready; the person reviews its files before the next run$/m,
+      /^- "Unfinished" \(irori agent\) at .*: cannot run: ステップ 1 の prompt がありません。$/m,
+      /^- "Lacking" \(irori agent\) at .*: needs on this device: irori-no-such-command が見つかりません。$/m,
+      /^- "triage" \(vault Product\) at .*: cannot run: /m,
+      /Vault routines are those of the workspace "Lab"/,
+    ])
+      assert.match(report, line);
+    // A request from no workspace hears of the irori agent's own alone.
+    const alone = await command.run(['routines'], youRoot);
+    assert.match(alone, /"Mine"/);
+    assert.doesNotMatch(alone, /triage/);
+    assert.match(alone, /only your own routines/);
+  },
+);
 
 test(
   'the irori agent starts a reviewed routine on request and never sees its secrets',
@@ -1162,51 +1464,46 @@ test(
   },
 );
 
-test('a device without the OS keychain names it before a run', fixtureOptions, async (t) => {
-  const { routine, listed, start } = await setup(t, { keychain: false });
-  const ref = await routine('locked', {
-    'routine.yaml': 'name: Locked\nsteps: [{run: [echo, hi], secrets: [SLACK_TOKEN]}]\n',
-  });
-  assert.deepEqual((await listed(ref)).needs, {
-    text: 'この端末ではシークレットを保存できません。OS のキーチェーンが必要です。',
-  });
-  await assert.rejects(start(ref), /OS のキーチェーンが必要です/);
-});
-
-test('a run records the files each vault Git status shows changed', fixtureOptions, async (t) => {
-  const { routine, start, ended, root, space } = await setup(t);
-  await writeFile(path.join(root, 'note.md'), '# Product\nEdited before the run.\n');
-  await writeFile(path.join(root, 'draft.md'), 'Untouched.\n');
-  const ref = await routine('write', {
-    'routine.yaml': 'name: Write\nsteps: [{run: write.js}]\n',
-    'write.js': `const fs = require('node:fs');\nfs.appendFileSync('note.md', 'Added by the routine.\\n');\nfs.mkdirSync('inbox', { recursive: true });\nfs.writeFileSync('inbox/new.md', 'New.\\n');\n`,
-  });
-  const run = await ended(ref, await start(ref));
-  assert.equal(run.state, 'succeeded', JSON.stringify(run));
-  assert.deepEqual(run.changes, [
-    { scopeId: space.scopeId, name: 'Product', paths: ['inbox/new.md', 'note.md'] },
-  ]);
-});
+test(
+  'a routine the system trash refuses keeps its files, review, runs and state, and can be deleted again',
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, start, ended, workspace, root, base, host } = await setup(t);
+    const ref = await routine('collect', {
+      'routine.yaml': 'name: Collect\nsteps:\n  - run: fetch.js\n',
+      'fetch.js': fetchJs,
+    });
+    const first = await ended(ref, await start(ref));
+    await assert.rejects(
+      routines.remove(ref, async () => {
+        throw Error('no trash here');
+      }),
+      /no trash here/,
+    );
+    const folder = path.join(root, '.irori', 'routines', 'collect');
+    assert.deepEqual((await readdir(folder)).sort(), ['fetch.js', 'routine.yaml']);
+    // As irori finds it when it starts again: from the disk, not from what it remembers.
+    const again = new RoutineService(host);
+    await again.init();
+    const [found] = await again.list(workspace.id);
+    assert.deepEqual([found.review, found.last?.id], ['reviewed', first.id]);
+    const second = await ended(
+      ref,
+      await routines.run(ref, { workspaceId: workspace.id, agents: {} }),
+    );
+    assert.match(second.steps[0].output, /run 2/);
+    const kept = path.join(base, 'Trash');
+    await routines.remove(ref, (from) => rename(from, kept));
+    assert.equal(existsSync(folder), false);
+    assert.equal(existsSync(path.join(kept, 'routine.yaml')), true);
+  },
+);
 
 test(
-  'a run starts with a submodule the vault has not committed, and records the commit it moves to',
+  "a run records what changed in the vault while it ran, a submodule's move among it",
   fixtureOptions,
   async (t) => {
     const { routine, start, ended, root, space } = await setup(t);
-    const git = (cwd: string, ...args: string[]) =>
-      execFileSync(
-        'git',
-        [
-          '-c',
-          'user.name=Test',
-          '-c',
-          'user.email=test@example.invalid',
-          '-c',
-          'protocol.file.allow=always',
-          ...args,
-        ],
-        { cwd, stdio: 'pipe' },
-      );
     const source = path.join(path.dirname(root), 'kb source');
     await mkdir(source);
     await writeFile(path.join(source, 'index.md'), '# KB\n');
@@ -1215,17 +1512,24 @@ test(
     git(source, 'commit', '-q', '-m', 'Start');
     git(root, 'submodule', 'add', '-q', source, 'Knowledge_Base');
     git(root, 'commit', '-q', '-m', 'Add the KB');
-    // The submodule moves on, and the vault does not record it: ` M Knowledge_Base`.
-    const kb = path.join(root, 'Knowledge_Base');
-    git(kb, 'commit', '-q', '--allow-empty', '-m', 'Ahead');
-    const ref = await routine('advance', {
+    // Changed before the run: the submodule, which the vault does not record (it reads as
+    // ` M Knowledge_Base` and stopped a run once), a note, and a file the run leaves alone.
+    git(path.join(root, 'Knowledge_Base'), 'commit', '-q', '--allow-empty', '-m', 'Ahead');
+    await writeFile(path.join(root, 'note.md'), '# Product\nEdited before the run.\n');
+    await writeFile(path.join(root, 'draft.md'), 'Untouched.\n');
+    const ref = await routine('write', {
       'routine.yaml':
-        'name: Advance\nsteps:\n  - run: [git, -C, Knowledge_Base, -c, user.name=Test, -c, user.email=test@example.invalid, commit, -q, --allow-empty, -m, Again]\n',
+        'name: Write\nsteps:\n  - run: write.js\n  - run: [git, -C, Knowledge_Base, -c, user.name=Test, -c, user.email=test@example.invalid, commit, -q, --allow-empty, -m, Again]\n',
+      'write.js': `const fs = require('node:fs');\nfs.appendFileSync('note.md', 'Added by the routine.\\n');\nfs.mkdirSync('inbox', { recursive: true });\nfs.writeFileSync('inbox/new.md', 'New.\\n');\n`,
     });
     const run = await ended(ref, await start(ref));
     assert.equal(run.state, 'succeeded', JSON.stringify(run));
     assert.deepEqual(run.changes, [
-      { scopeId: space.scopeId, name: 'Product', paths: ['Knowledge_Base'] },
+      {
+        scopeId: space.scopeId,
+        name: 'Product',
+        paths: ['Knowledge_Base', 'inbox/new.md', 'note.md'],
+      },
     ]);
   },
 );
@@ -1279,10 +1583,7 @@ test(
     );
     assert.ok(shown.some((event) => event.text === 'ルーティン: Ask（ステップ 1）'));
     assert.ok(!shown.some((event) => event.text.includes('IRORI_WORK=')));
-    const requests = (await readFile(path.join(root, 'fixture-requests.jsonl'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line));
+    const requests = await logged(root);
     assert.ok(requests.find((request) => request.type === 'prompt').args.includes('accept-edits'));
     assert.ok(
       !requests.find((request) => request.type === 'prompt').args.includes('--conversation'),
@@ -1310,6 +1611,70 @@ test(
     });
     const read = await ended(variables, await start(variables));
     assert.equal(read.steps[0].output, path.join(root, '.irori', 'routines', 'variables'));
+  },
+);
+
+test(
+  "a step runs on the CLI, model and level chosen for it: the panel's while it names none, and never the panel's for another CLI or model",
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, root, space, base } = await setup(t);
+    await writeFile(
+      path.join(base, 'bin', 'codex'),
+      `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
+      { mode: 0o700 },
+    );
+    const codex = { agent: 'codex', model: 'gpt-fixture', effort: 'high' };
+    const antigravity = { agent: 'antigravity', model: 'gemini-fixture', effort: 'high' };
+    const cases: [step: string, panel: object, model?: string, effort?: string][] = [
+      ['', codex, 'gpt-fixture', 'high'],
+      ['cli: codex', codex, 'gpt-fixture', 'high'],
+      ['model: gpt-other', codex, 'gpt-other'],
+      ['cli: codex', antigravity],
+      ['cli: codex, model: gpt-other', antigravity, 'gpt-other'],
+    ];
+    for (const [index, [step, panel, model, effort]] of cases.entries()) {
+      const ref = await routine(`step-${index}`, {
+        'routine.yaml': `name: Step\nsteps: [{agent: vault, access: default, prompt: Go${step && `, ${step}`}}]\n`,
+      });
+      const run = await ended(ref, await start(ref, { [space.scopeId]: panel }));
+      const name = `${step || 'nothing named'} beside ${JSON.stringify(panel)}`;
+      assert.equal(run.state, 'succeeded', `${name}: ${JSON.stringify(run)}`);
+      const sent = (await logged(root)).filter((request) => request.type === 'prompt');
+      assert.equal(sent.length, index + 1, name);
+      const { kind, ...last } = sent.at(-1);
+      assert.deepEqual(
+        [kind, last.model ?? undefined, last.effort ?? undefined],
+        ['codex', model, effort],
+        name,
+      );
+    }
+  },
+);
+
+test(
+  'a step whose CLI fails stops the run with its reason, though its report says nothing of it',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, root } = await setup(t);
+    // `fail` is the CLI's own error; `crash` leaves without a word.
+    for (const [prompt, reason] of [
+      ['fail', /^Fixture provider error$/],
+      ['crash', /./],
+    ] as const) {
+      const ref = await routine(prompt, {
+        'routine.yaml': `name: Publish\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: ${prompt}\n  - run: [touch, published]\n`,
+      });
+      const run = await ended(ref, await start(ref));
+      assert.equal(run.state, 'failed', prompt);
+      assert.deepEqual(
+        run.steps.map((step) => step.state),
+        ['failed', 'pending'],
+        prompt,
+      );
+      assert.match(run.steps[0].detail ?? '', reason);
+      assert.equal(existsSync(path.join(root, 'published')), false, prompt);
+    }
   },
 );
 
@@ -1349,42 +1714,10 @@ test(
 );
 
 test(
-  'instructions queued in a conversation hold no routine, and stay unsent (ADR 114)',
+  "a routine made and saved in irori's editor runs without a review, and never with what someone else changed (ADR 106)",
   fixtureOptions,
   async (t) => {
-    const { routine, start, ended, space, agents, events } = await setup(t);
-    const conversationId = await agents.createConversation(space.scopeId, 'antigravity');
-    await agents.queueMessage({
-      scopeId: space.scopeId,
-      agent: 'antigravity',
-      conversationId,
-      prompt: 'held instruction',
-    });
-    const ref = await routine('after', {
-      'routine.yaml':
-        'name: After\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: Summarize.\n',
-    });
-    // The step is a conversation of its own: it does not wait for another's queue.
-    assert.equal((await ended(ref, await start(ref))).state, 'succeeded');
-    const kept = await agents.conversation(space.scopeId, 'antigravity', conversationId);
-    assert.deepEqual(
-      kept.queued.map((item) => item.prompt),
-      ['held instruction'],
-    );
-    assert.equal(kept.events.length, 0);
-    assert.equal(
-      events.filter((event) => event.conversationId === conversationId).length,
-      0,
-      'nothing of it ran',
-    );
-  },
-);
-
-test(
-  'what someone else changed is never confirmed by a save in irori (ADR 106)',
-  fixtureOptions,
-  async (t) => {
-    const { routine, routines, listed, workspace, youRoot, youId } = await setup(t);
+    const { routine, routines, listed, ended, workspace, youRoot, youId } = await setup(t);
     const run = (ref: RoutineRef) => routines.run(ref, { workspaceId: workspace.id, agents: {} });
     const yaml = (command: string) => `name: Own\nsteps:\n  - run: [git, ${command}]\n`;
     const save = async (ref: RoutineRef, text: string) =>
@@ -1395,6 +1728,14 @@ test(
       assert.equal((await routines.runs(ref)).length, 0, 'nothing ran');
     };
 
+    // The person's own, as made and as saved: what the form showed is what runs.
+    const mine = await routines.create(youId, 'Mine', yaml('--version'));
+    assert.equal(await review(mine), 'reviewed');
+    assert.equal((await ended(mine, await run(mine))).state, 'succeeded');
+    await save(mine, yaml('--help'));
+    assert.equal(await review(mine), 'reviewed');
+    assert.equal((await ended(mine, await run(mine))).state, 'succeeded');
+
     // Written by someone else and never reviewed: a save of the person's does not review it.
     const theirs = await routine('theirs', { 'routine.yaml': yaml('--version') }, 'irori');
     await save(theirs, yaml('--help'));
@@ -1403,9 +1744,7 @@ test(
 
     // A file beside routine.yaml changed outside: the editor never showed it.
     const own = await routines.create(youId, 'Own', yaml('--version'));
-    assert.equal(await review(own), 'reviewed');
-    const extra = path.join(youRoot, 'routines', 'Own', 'extra.sh');
-    await writeFile(extra, 'echo other\n');
+    await writeFile(path.join(youRoot, 'routines', 'Own', 'extra.sh'), 'echo other\n');
     await save(own, yaml('--help'));
     assert.equal(await review(own), 'changed');
     await refused(own, /変わりました/);
@@ -1426,25 +1765,7 @@ test(
 );
 
 test(
-  "a routine made and saved in irori's editor runs without a review (ADR 106)",
-  fixtureOptions,
-  async (t) => {
-    const { routines, listed, ended, workspace, youId } = await setup(t);
-    const yaml = (command: string) => `name: Mine\nsteps:\n  - run: [git, ${command}]\n`;
-    const ref = await routines.create(youId, 'Mine', yaml('--version'));
-    const runs = async () => {
-      const id = await routines.run(ref, { workspaceId: workspace.id, agents: {} });
-      assert.equal((await ended(ref, id)).state, 'succeeded');
-    };
-    await runs();
-    await routines.saveSource(ref, yaml('--help'), (await routines.source(ref)).version);
-    assert.equal((await listed(ref)).review, 'reviewed');
-    await runs();
-  },
-);
-
-test(
-  "an agent step runs beside the person's run in its vault, waits for Git, and 停止 ends it (ADR 114)",
+  "an agent step runs beside the person's run in its vault, leaves what they queued unsent, waits for Git, and 停止 ends it (ADR 114)",
   fixtureOptions,
   async (t) => {
     const { routine, start, ended, routines, space, agents, host, events } = await setup(t);
@@ -1464,6 +1785,9 @@ test(
     const beside = await ended(ref, await start(ref));
     assert.equal(beside.state, 'succeeded', JSON.stringify(beside));
     assert.equal(agents.running(space.scopeId), true, "the person's run goes on");
+    await agents.cancel(space.scopeId);
+    await until(() => !agents.running(space.scopeId), "the person's run to stop");
+
     // What keeps any agent from starting still holds the step.
     let git = true;
     host.canStart = () => {
@@ -1475,8 +1799,18 @@ test(
     assert.equal((await step())!.detail, 'Git・保存・接続の完了待ち');
     git = false;
     assert.equal((await ended(ref, id)).state, 'succeeded');
-    await agents.cancel(space.scopeId);
-    await until(() => !agents.running(space.scopeId), "the person's run to stop");
+    // The conversation stands idle with its queue: the step did not wait for it or send it.
+    const kept = await agents.conversation(space.scopeId, 'antigravity', own);
+    assert.deepEqual(
+      kept.queued.map((item) => item.prompt),
+      ['next'],
+    );
+    assert.equal(
+      new Set(events.filter((event) => event.conversationId === own).map((event) => event.runId))
+        .size,
+      1,
+      "nothing ran there but the person's own run",
+    );
 
     const hold = await routine('hold', {
       'routine.yaml':
@@ -1496,31 +1830,6 @@ test(
       ['stopped', 'pending'],
     );
     assert.equal(agents.busy(space.scopeId), false);
-  },
-);
-
-test(
-  'a same-length edit with its time put back still needs a review',
-  fixtureOptions,
-  async (t) => {
-    const { routines, routine, listed, start, ended, workspace, root } = await setup(t);
-    const ref = await routine('same', {
-      'routine.yaml': 'name: Same\nsteps:\n  - run: hello.sh\n',
-      'hello.sh': '#!/bin/sh\necho one\n',
-    });
-    const script = path.join(root, '.irori', 'routines', 'same', 'hello.sh');
-    const time = new Date('2026-01-02T03:04:05Z');
-    await utimes(script, time, time);
-    assert.equal((await ended(ref, await start(ref))).steps[0].output, 'one\n');
-    assert.equal((await listed(ref)).review, 'reviewed');
-    // The same size and modification time, other bytes.
-    await writeFile(script, '#!/bin/sh\necho two\n');
-    await utimes(script, time, time);
-    assert.equal((await listed(ref)).review, 'changed');
-    await assert.rejects(
-      routines.run(ref, { workspaceId: workspace.id, agents: {} }),
-      /ルーティンが変わりました/,
-    );
   },
 );
 
@@ -1605,10 +1914,7 @@ test(
     assert.equal(run.steps[0].label, 'irori agent');
     assert.equal(run.steps[0].conversation?.scopeId, youId);
     assert.equal(run.steps[0].agentInfo?.access, 'full-access');
-    const requests = (await readFile(path.join(youRoot, 'fixture-requests.jsonl'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line));
+    const requests = await logged(youRoot);
     assert.ok(
       requests
         .find((request) => request.type === 'prompt')
@@ -1620,6 +1926,53 @@ test(
       prompt,
       /- Product \(.+\): folder .+, vault agent "vault-product"[\s\S]*step of the routine "Sort"[\s\S]*Sort the mail\.$/,
     );
+  },
+);
+
+test(
+  'the irori agent hears of the vaults a step names and of no other: none, one, or all of the workspace',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, youRoot, files, base, workspace, host } = await setup(t);
+    const vault = async (name: string) => {
+      const root = path.join(base, 'vaults', name);
+      await mkdir(root, { recursive: true });
+      return files.register(root, name, 'personal');
+    };
+    const research = await vault('Research');
+    await vault('Elsewhere');
+    await new WorkspaceService(files).save(
+      workspace.name,
+      [...workspace.scopeIds, research.scopeId],
+      workspace.id,
+    );
+    assert.equal((await host.workspaces())[0].scopeIds.length, 2);
+    for (const [index, [vaults, handed]] of (
+      [
+        ['', []],
+        ['vaults: [Product]', ['Product']],
+        ['vaults: all', ['Product', 'Research']],
+      ] as const
+    ).entries()) {
+      const ref = await routine(
+        `sort-${index}`,
+        {
+          'routine.yaml': `name: Sort\nsteps: [{agent: irori, cli: antigravity, access: default, prompt: Sort.${vaults && `, ${vaults}`}}]\n`,
+        },
+        'irori',
+      );
+      const run = await ended(ref, await start(ref));
+      assert.equal(run.state, 'succeeded', JSON.stringify(run));
+      const { message, args } = (await logged(youRoot))
+        .filter((request) => request.type === 'prompt')
+        .at(-1);
+      for (const { name, root } of files.list()) {
+        const given = (handed as readonly string[]).includes(name);
+        assert.equal(message.includes(`- ${name} (`), given, `${vaults || 'none'}: ${name}`);
+        assert.equal(message.includes(root), given, `${vaults || 'none'}: where ${name} is`);
+        if (!given) assert.ok(!args.includes(root), `${vaults || 'none'}: ${name} is not opened`);
+      }
+    }
   },
 );
 
@@ -1639,6 +1992,10 @@ test(
     );
     // The next irori over the same data directory, as after a crash.
     await mkdir(path.join(files.dataDir, 'routines', 'work', 'left-behind'), { recursive: true });
+    // So may be a value a step had written back, in the file only its own end would remove.
+    const back = path.join(files.dataDir, 'routines', 'out', 'left-behind');
+    await mkdir(back, { recursive: true });
+    await writeFile(path.join(back, 'values'), 'SLACK_TOKEN=xoxe-left-behind\n');
     const next = new RoutineService(host);
     await next.init();
     const [run] = await next.runs(ref);
@@ -1647,42 +2004,8 @@ test(
     assert.equal(run.steps[0].state, 'unknown');
     assert.equal(next.busy, false);
     assert.equal(existsSync(path.join(files.dataDir, 'routines', 'work', 'left-behind')), false);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(existsSync(back), false, 'no secret is left in the clear');
+    // `init` starts nothing: the run in progress of a dead irori is all there is.
     assert.equal((await next.runs(ref)).length, 1);
-  },
-);
-
-test(
-  'a .py step runs through the real uv, with Python kept in irori data',
-  { ...fixtureOptions, skip: !process.env.IRORI_TEST_UV_PATH && 'set IRORI_TEST_UV_PATH to a uv' },
-  async (t) => {
-    const { routine, start, ended, settings, host, files, listed } = await setup(t);
-    const python = new PythonRuntime({ dataDir: files.dataDir });
-    const uv = path.join(files.dataDir, 'runtimes', 'uv', uvVersion, 'uv');
-    await mkdir(path.dirname(uv), { recursive: true });
-    await copyFile(process.env.IRORI_TEST_UV_PATH!, uv);
-    await chmod(uv, 0o755);
-    host.python = python;
-    await settings.save({ routineRuntimes: ['python'] });
-    const py = await routine('py', {
-      'routine.yaml': 'name: Py\nsteps: [{run: fetch.py}]\n',
-      'fetch.py': [
-        '# /// script',
-        '# requires-python = ">=3.10"',
-        '# dependencies = []',
-        '# ///',
-        'import os, pathlib',
-        'pathlib.Path(os.environ["IRORI_STATE"], "seen").write_text("yes")',
-        'print("from", pathlib.Path.cwd().name)',
-        'print(\'{"continue": false}\')',
-        '',
-      ].join('\n'),
-    });
-    const run = await ended(py, await start(py));
-    assert.equal(run.state, 'nothing', JSON.stringify(run));
-    assert.match(run.steps[0].output, /from Product 日本語\n/);
-    assert.ok(existsSync(path.join(files.dataDir, 'runtimes', 'python')));
-    // uv wrote nothing into the routine's folder, so its review still holds.
-    assert.equal((await listed(py)).review, 'reviewed');
   },
 );

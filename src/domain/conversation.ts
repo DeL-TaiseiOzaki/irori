@@ -324,6 +324,8 @@ export function refuseUnseen(waiting: readonly QueuedMessage[], shown: readonly 
 
 /** The CLIs whose turn takes words sent while it works, at its next step (ADR 056). */
 export const steeringAgents: readonly AgentId[] = ['claude', 'codex'];
+/** The mark on words irori was handing to a run when it stopped (`AgentEvent.unconfirmed`). */
+export const mayNotHaveArrived = () => t('届いたか不明', 'May not have arrived');
 /** What became of a queued instruction sent now (ADR 056). */
 export interface SentNow {
   /** The conversation's queue afterwards. */

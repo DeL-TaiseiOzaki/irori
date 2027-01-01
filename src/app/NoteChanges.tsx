@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { noteChangeHunks, type NoteHunk } from '../domain/line-diff';
 import { t } from '../domain/i18n';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 import { Icon } from './Icon';
 
 export function NoteChanges({
@@ -35,7 +35,7 @@ export function NoteChanges({
           )}
         </p>
       ) : hunks.length === 0 ? (
-        <p>{t('変更はありません。', 'No changes.')}</p>
+        <p>{NONE}</p>
       ) : (
         hunks.map((hunk) => (
           <div key={hunk.line} className="note-hunk">

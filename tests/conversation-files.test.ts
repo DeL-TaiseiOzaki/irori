@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { spokenFiles } from '../src/domain/conversation-files';
 import { fileView } from '../src/domain/file-views';
-import { remoteFileBytes, type RemoteFilePiece } from '../src/domain/remote-control';
+import {
+  remoteFileBytes,
+  remotePieceBytes,
+  type RemoteFilePiece,
+} from '../src/domain/remote-control';
 import type { AgentEvent } from '../src/domain/types';
 import { noteImages, phoneFile } from '../src/host/conversation-file';
 import { LibraryStore } from '../src/host/page-libraries';
@@ -163,7 +167,8 @@ test('a page travels with its own files and the libraries its files name', async
 });
 
 test('a paired phone opens the files of a conversation in pieces, and no other', async (t) => {
-  const big = new Uint8Array(4 * 1024 * 1024).map((_, at) => at % 251);
+  // One byte more than a piece holds.
+  const big = new Uint8Array(remotePieceBytes + 1).map((_, at) => at % 251);
   const opened: string[] = [];
   const lab = await fixture(t, {
     conversation: async (_scopeId, _agent, id) => ({
@@ -223,7 +228,10 @@ test('a paired phone opens the files of a conversation in pieces, and no other',
     piece = await open('deck.pdf', { id: piece.id, offset: read });
     pieces.push(Buffer.from(piece.data, 'base64'));
   }
-  assert.equal(pieces.length, 3);
+  assert.deepEqual(
+    pieces.map((bytes) => bytes.length),
+    [remotePieceBytes, 1],
+  );
   assert.ok(Buffer.concat(pieces).equals(Buffer.from(big)));
   for (const path of ['gone.md', 'film.mp4', '.claude/settings.json', 'linked.md', '../x.md'])
     await assert.rejects(open(path), code('NOT_FOUND'));

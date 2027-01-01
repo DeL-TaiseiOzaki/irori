@@ -229,6 +229,7 @@ test('only a bundle irori can rewrite is offered the in-app update', async () =>
   assert.match((await translocated.unavailable()) ?? '', /アプリケーション」フォルダに移して/);
   const loose = new BundleInstaller('/opt/irori/irori');
   assert.match((await loose.unavailable()) ?? '', /バンドルを特定できない/);
+  // Root may write into a read-only folder, so there is no such copy to try.
   if (process.getuid?.() !== 0) {
     const readOnly = await macLayout();
     await chmod(readOnly.applications, 0o555);
@@ -240,26 +241,51 @@ test('only a bundle irori can rewrite is offered the in-app update', async () =>
   }
 });
 
-test('the relaunch script waits for irori to exit, opens the new bundle and removes the old', async () => {
+test('the relaunch script waits for irori to exit, opens the new bundle and removes the old', async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), 'irori-relaunch-'));
   const work = path.join(root, '.irori-update');
   await mkdir(path.join(work, 'previous.app'), { recursive: true });
-  const opened = path.join(root, 'opened');
-  const open = path.join(root, 'open');
-  await writeFile(open, `#!/bin/sh\nprintf '%s' "$1" > "${opened}"\n`);
-  await chmod(open, 0o755);
   const running = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
     stdio: 'ignore',
   });
   await new Promise((resolve) => running.once('spawn', resolve));
+  // Stand-ins on the script's search path: `sleep` notes each turn of the wait, and `open`
+  // what it opened and whether irori still ran then.
+  const bin = path.join(root, 'bin');
+  await mkdir(bin);
+  const waits = path.join(root, 'waits');
+  const opened = path.join(root, 'opened');
+  const open = path.join(bin, 'open');
+  const sleep = path.join(bin, 'sleep');
+  await writeFile(
+    sleep,
+    `#!/bin/sh\necho "$1" >> "${waits}"\nPATH='${process.env.PATH}' exec sleep "$1"\n`,
+  );
+  await writeFile(
+    open,
+    `#!/bin/sh\nkill -0 ${running.pid} 2>/dev/null && ran=' while irori ran'\nprintf '%s' "$1$ran" >> "${opened}"\n`,
+  );
+  await Promise.all([chmod(open, 0o755), chmod(sleep, 0o755)]);
   const bundle = path.join(root, 'irori.app');
   const script = spawn(
     '/bin/sh',
     ['-c', relaunchScript, 'irori-update', String(running.pid), bundle, work, open],
-    { stdio: 'ignore' },
+    { stdio: 'ignore', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } },
   );
+  t.after(() => {
+    running.kill();
+    script.kill();
+  });
   const finished = new Promise((resolve) => script.once('exit', resolve));
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  // Seen twice, irori running keeps it waiting; a script that went on instead has exited.
+  const deadline = Date.now() + 10_000;
+  while (
+    (await readFile(waits, 'utf8').catch(() => '')).split('\n').length < 3 &&
+    script.exitCode === null
+  ) {
+    assert(Date.now() < deadline, 'the script waits while irori runs');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   await assert.rejects(stat(opened), 'nothing opens while irori still runs');
   await stat(work);
   running.kill();

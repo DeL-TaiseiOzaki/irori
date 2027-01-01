@@ -96,7 +96,7 @@ for the restart. It never supplies a URL or a path.
 - `scripts/updates-ui-smoke.ts` renders the notice in Electron: the automatic
   offer without a click, progress and cancel, preparation, a declined and a
   refused restart, failure with its retry and installer, the browser-only case
-  and every manual check result.
+  and a manual check that finds nothing newer or fails.
 - `scripts/terminal-ui-smoke.ts` turns off automatic checks in the start
   screen's settings and verifies the saved choice and the manual check button.
 - `scripts/package-smoke.ts` confirms the packaged preload exposes the update

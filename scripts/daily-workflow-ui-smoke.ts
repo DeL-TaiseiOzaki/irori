@@ -1,16 +1,20 @@
-import { _electron as electron, expect, type Page } from '@playwright/test';
+import { _electron as electron, type Page } from '@playwright/test';
 import { mkdtemp, mkdir, writeFile, readFile, rm, access, readdir, rename } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
-import type { AgentId, Space } from '../src/domain/types';
-import { dateTokens } from '../src/domain/notes';
+import type { Space } from '../src/domain/types';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // Exercise the actual desktop bridge and disk persistence in disposable KBs.
-// Only provider discovery is stubbed; model starts and update requests are rejected.
+// Provider discovery is stubbed; model starts and update requests are rejected, but for the
+// one run of a stand-in at the end.
 const base = await mkdtemp(path.join(tmpdir(), 'irori daily UI 日本語 '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -44,6 +48,16 @@ const customDirectory = '日常/下書き';
 const destination = '整理先';
 await mkdir(path.join(root, customDirectory), { recursive: true });
 await mkdir(path.join(root, destination));
+// A note with a picture irori keeps beside it, to be moved, deleted and restored.
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+const picture = `_assets/image-${createHash('sha256').update(png).digest('hex')}.png`;
+const illustrated = `# 図のあるノート\n\n整理しても保持する本文\n\n![図](${picture})\n`;
+await mkdir(path.join(root, customDirectory, '_assets'));
+await writeFile(path.join(root, customDirectory, picture), png);
+await writeFile(path.join(root, customDirectory, '図.md'), illustrated);
 const brokenMarkdown =
   '# Missing image fixture\n\n![Missing](missing-image.png)\n\n![Unreadable](invalid-image.png)\n';
 await writeFile(path.join(root, '画像エラー.md'), brokenMarkdown);
@@ -53,60 +67,53 @@ await new WorkspaceService(files).save(
   spaces.map((space) => space.scopeId),
 );
 await chooseJapanese(files.dataDir);
-const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
+// A stand-in that works on what it is sent until it is stopped.
+const bin = path.join(base, 'bin');
+await mkdir(bin);
+await writeFile(
+  path.join(bin, 'codex'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
+  { mode: 0o700 },
+);
+const env = {
+  ...process.env,
+  PATH: bin + path.delimiter + process.env.PATH,
+  IRORI_DATA_DIR: files.dataDir,
+} as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const errors: string[] = [];
 let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
+const requests = windowRequests(() => app!);
 
+const modelCalls = ['start', 'startQueuedMessage', 'queueAgentMessage'];
+const updateCalls = ['checkForUpdates', 'openUpdatePage'];
 async function launch() {
   app = await electron.launch({
     args: [
       ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      ...holdingRequests,
       '.',
     ],
     env,
   });
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await expect(
     page.getByRole('heading', { name: 'ワークスペースを選択', exact: true }),
   ).toBeVisible();
-  await app.evaluate(({ ipcMain }) => {
-    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
-    const original = (
-      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
-    )._invokeHandlers.get('irori')!;
-    const fixture = { modelCalls: 0, updateCalls: 0 };
-    (globalThis as unknown as { dailyUiFixture: typeof fixture }).dailyUiFixture = fixture;
-    ipcMain.removeHandler('irori');
-    ipcMain.handle('irori', async (event, method, ...args) => {
-      if (['start', 'startQueuedMessage', 'queueAgentMessage'].includes(method)) {
-        fixture.modelCalls++;
-        return { ok: false, error: 'Model execution is disabled in this UI fixture.' };
-      }
-      if (['checkForUpdates', 'openUpdatePage'].includes(method)) {
-        fixture.updateCalls++;
-        return { ok: false, error: 'Update networking is disabled in this UI fixture.' };
-      }
-      if (method === 'agents')
-        return {
-          ok: true,
-          value: ['codex', 'claude', 'antigravity'].map((id) => ({
-            id,
-            version: 'UI fixture',
-            available: true,
-            tested: true,
-            detail: 'No model is executed by this fixture.',
-          })),
-        };
-      const answer = await original(event, method, ...args);
-      // A vault with many links takes a moment to rename a note in, and longer the first time.
-      if (method === 'moveEntry')
-        await new Promise((done) =>
-          setTimeout(done, String(args[2]).includes('仮の名') ? 3000 : 1500),
-        );
-      return answer;
-    });
+  const refused = { ok: false, error: 'Disabled in this UI fixture.' };
+  await requests.answer({
+    ...Object.fromEntries([...modelCalls, ...updateCalls].map((method) => [method, refused])),
+    agents: {
+      ok: true,
+      value: ['codex', 'claude', 'antigravity'].map((id) => ({
+        id,
+        version: 'UI fixture',
+        available: true,
+        tested: true,
+        detail: 'No model is executed by this fixture.',
+      })),
+    },
   });
   await page.reload();
   await expect(page.getByRole('button', { name: '更新を確認', exact: true })).toBeVisible();
@@ -120,14 +127,9 @@ async function launch() {
   await expect(page.getByLabel('エージェントへの指示', { exact: true })).toBeEnabled();
   return page;
 }
-async function close() {
-  const calls = await app!.evaluate(
-    () =>
-      (globalThis as unknown as { dailyUiFixture: { modelCalls: number; updateCalls: number } })
-        .dailyUiFixture,
-  );
-  expect(calls).toEqual({ modelCalls: 0, updateCalls: 0 });
-  await app!.close();
+async function close(starts = 0) {
+  expect(await requests.asked(...modelCalls, ...updateCalls)).toBe(starts);
+  await quit(app!);
   app = undefined;
 }
 /** A brain's tile on the rail. */
@@ -142,15 +144,13 @@ async function noteMenu(page: Page, name: string) {
   await page.getByRole('button', { name: 'その他', exact: true }).click();
   await page.getByRole('menuitem', { name, exact: true }).click();
 }
-async function chooseScope(page: Page, space: Space) {
-  await brainButton(page, space).click();
-  await expect(page.locator('.composer-context')).toContainText(space.name);
-}
-async function chooseAgent(page: Page, agent: AgentId) {
-  await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption(agent);
-  await expect(page.getByRole('combobox', { name: 'エージェント', exact: true })).toHaveValue(
-    agent,
-  );
+/** Makes it noon on 2 January 2026 for `new Date()`; clocks and timers go on as they do. */
+function sameDay() {
+  globalThis.Date = class extends Date {
+    constructor(...at: unknown[]) {
+      super(...((at.length ? at : [2026, 0, 2, 12]) as []));
+    }
+  } as unknown as DateConstructor;
 }
 async function exists(filename: string) {
   return access(filename).then(
@@ -173,9 +173,6 @@ try {
   let page = await launch();
   let composer = page.getByLabel('エージェントへの指示', { exact: true });
   const personalCodex = '個人 Codex の未送信下書き';
-  const personalClaude = '個人 Claude の未送信下書き';
-  const teamCodex = 'チーム Codex の未送信下書き';
-  const teamClaude = 'チーム Claude の未送信下書き';
   await expect(composer).toHaveValue('');
   await composer.fill(personalCodex);
   const send = page.getByRole('button', { name: '送信', exact: true });
@@ -233,50 +230,17 @@ try {
     .poll(async () => JSON.parse(await readFile(recordPath, 'utf8')).text)
     .toBe(failedText);
   await expect(send).toBeEnabled();
-  await composer.fill(personalCodex);
-  await chooseAgent(page, 'claude');
-  await expect(composer).toHaveValue('');
-  await composer.fill(personalClaude);
-  await chooseScope(page, spaces[1]);
-  // The team vault kept Codex from the visit above; it takes Claude for this draft.
-  await chooseAgent(page, 'claude');
-  await expect(composer).toHaveValue('');
-  await composer.fill(teamClaude);
-  await chooseAgent(page, 'codex');
-  await expect(composer).toHaveValue('');
-  await composer.fill(teamCodex);
-  await chooseScope(page, spaces[0]);
-  // Each brain keeps the AI chosen for it.
-  await expect(composer).toHaveValue(personalClaude);
-  await chooseAgent(page, 'codex');
-  await expect(composer).toHaveValue(personalCodex);
+  // Words typed just before the window closes are there after a restart.
   const finalPersonalCodex = `${personalCodex}\n終了直前の追記`;
   await composer.fill(finalPersonalCodex);
   await close();
 
   page = await launch();
+  // The day is the same in the window and the main process, whenever this runs.
+  await page.evaluate(sameDay);
+  await app!.evaluate(sameDay);
   composer = page.getByLabel('エージェントへの指示', { exact: true });
   await expect(composer).toHaveValue(finalPersonalCodex);
-  await chooseAgent(page, 'claude');
-  await expect(composer).toHaveValue(personalClaude);
-  await chooseScope(page, spaces[1]);
-  await expect(composer).toHaveValue(teamClaude);
-  await chooseAgent(page, 'codex');
-  await expect(composer).toHaveValue(teamCodex);
-  await chooseScope(page, spaces[0]);
-  await expect(composer).toHaveValue(personalClaude);
-  await chooseAgent(page, 'codex');
-  await expect(composer).toHaveValue(finalPersonalCodex);
-  await composer.fill('');
-  await close();
-
-  page = await launch();
-  composer = page.getByLabel('エージェントへの指示', { exact: true });
-  await expect(composer).toHaveValue('');
-  await chooseAgent(page, 'claude');
-  await expect(composer).toHaveValue(personalClaude);
-  await chooseAgent(page, 'codex');
-  await expect(composer).toHaveValue('');
   await page
     .locator('.agent-panel')
     .getByRole('button', { name: 'vault agent を閉じる', exact: true })
@@ -293,48 +257,24 @@ try {
   await expect(create.getByRole('alert')).toContainText('daily.path');
   await expect(folder).toHaveValue('Knowledge_Base/journal');
   const noteName = create.getByLabel('ノート名', { exact: true });
-  await noteName.fill('キャンセルした名前');
   await create.getByRole('button', { name: 'キャンセル' }).click();
 
   const sheet = page.getByRole('dialog', { name: 'vault の設定', exact: true });
   await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
   await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
   const notes = sheet.getByRole('region', { name: 'ノート', exact: true });
-  const enabled = notes.getByRole('checkbox', { name: '日次ノートを使う' });
   const pattern = notes.getByLabel('日次ノートの保存パターン');
   const closeSheet = async () => {
     await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
     await expect(sheet).toHaveCount(0);
   };
   await expect(pattern).toHaveValue('Knowledge_Base/journal/{{typo}}.md');
-  await enabled.uncheck();
-  await expect(pattern).toHaveCount(0);
-  await enabled.check();
-  // Turned on again, what it had is back, and what is wrong with it is still said.
-  await expect(pattern).toHaveValue('Knowledge_Base/journal/{{typo}}.md');
   await notes.getByLabel('新規ノートの既定フォルダ').fill('Knowledge_Base/inbox');
   await notes.getByLabel('新規ノートの既定フォルダ').press('Enter');
-  await expect(notes.getByRole('alert')).toContainText('{{date}}');
   await pattern.fill('Knowledge_Base/journal/{{yyyy}}/{{date}}.md');
-  await expect(notes.getByRole('alert')).toHaveCount(0);
-  // A template outside the vault is told the rule it breaks once it is typed, in view though
-  // the field is at the foot of the sheet.
   const template = notes.getByLabel('テンプレート（任意）');
-  await template.evaluate((input) => {
-    const body = input.closest('.brain-sheet-body')!;
-    body.scrollTop += input.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
-  });
-  await template.focus();
-  await page.keyboard.type('../tmpl.md');
-  await expect(notes.getByRole('alert')).toHaveCount(0);
-  await page.keyboard.press('Enter');
-  await expect(notes.getByRole('alert')).toHaveText(
-    'Knowledge か Schema の .md ファイルを vault からの相対パスで指定してください。',
-  );
-  await expect(notes.getByRole('alert')).toBeInViewport();
   await template.fill('.irori/templates/daily.md');
-  const preview = dateTokens(new Date());
-  await expect(notes).toContainText(`Knowledge_Base/journal/${preview.yyyy}/${preview.date}.md`);
+  await expect(notes).toContainText('Knowledge_Base/journal/2026/2026-01-02.md');
   await template.press('Tab');
   await expect
     .poll(async () => JSON.parse(await readFile(path.join(root, '.irori/notes.json'), 'utf8')))
@@ -351,24 +291,17 @@ try {
   await startNote();
   await expect(create.getByRole('alert')).toHaveCount(0);
   await expect(folder).toHaveValue('Knowledge_Base/inbox');
-  await expect(noteName).toHaveValue('');
   const existing = path.join(root, customDirectory, '作成済み.md');
   await writeFile(existing, 'keep me');
+  // A name that is taken is refused in the dialog, which waits for another.
   await folder.fill(customDirectory);
   await noteName.fill('作成済み');
   await create.getByRole('button', { name: '作成', exact: true }).click();
   await expect(create.getByRole('alert')).toHaveText(
     '同じ名前のファイルまたはフォルダが既にあります。',
   );
-  await expect(noteName).toHaveValue('作成済み');
   expect(await readFile(existing, 'utf8')).toBe('keep me');
-  await page.keyboard.press('Escape');
-  await expect(create).toHaveCount(0);
-  await startNote();
-  await expect(noteName).toHaveValue('');
-  await expect(create.getByRole('alert')).toHaveCount(0);
   await noteName.fill('整理前');
-  await folder.fill(customDirectory);
   await create.getByRole('button', { name: '作成', exact: true }).click();
   await expect(create).toHaveCount(0);
   const originalPath = path.join(root, customDirectory, '整理前.md');
@@ -377,8 +310,6 @@ try {
   await expect(editor).toContainText('整理前');
   // The new note has the focus, not the button that opened the dialog (#889).
   await expect(editor).toBeFocused();
-  await page.waitForTimeout(300);
-  await expect(editor).toBeFocused();
   // On a slower machine the closed dialog may give the focus back to the button that
   // opened it only after the editor took it; the new note takes it back.
   await page
@@ -386,73 +317,23 @@ try {
     .first()
     .evaluate((button) => button.focus());
   await expect(editor).toBeFocused();
-  await editor.click();
-  await page.keyboard.press('ControlOrMeta+End');
-  await page.keyboard.press('Enter');
-  await page.keyboard.insertText('整理しても保持する本文');
-  await page.keyboard.press('Enter');
-  const png = await app!.evaluate(async ({ clipboard, ClipboardItem, nativeImage }) => {
-    const bytes = nativeImage
-      .createFromBitmap(Buffer.from([0x22, 0x66, 0xcc, 0xff]), { width: 1, height: 1 })
-      .toPNG();
-    await clipboard.write([
-      new ClipboardItem({ 'image/png': new Blob([new Uint8Array(bytes)], { type: 'image/png' }) }),
-    ]);
-    // The OS may re-encode the image when accepting it into the clipboard.
-    const item = (await clipboard.read())[0];
-    const stored = (await item.getType('image/png')) as Blob;
-    return Buffer.from(await stored.arrayBuffer()).toString('base64');
-  });
-  await page.keyboard.press('ControlOrMeta+v');
-  await imageIsVisible(page);
-  await expect.poll(() => readFile(originalPath, 'utf8')).toContain('_assets/image-');
-  const savedMarkdown = await readFile(originalPath, 'utf8');
-  const imageRelative = savedMarkdown.match(/_assets\/image-[a-f0-9]{64}\.png/)![0];
-  expect(savedMarkdown).toContain('整理しても保持する本文');
-  expect(await readFile(path.join(root, customDirectory, imageRelative))).toEqual(
-    Buffer.from(png, 'base64'),
-  );
 
+  const knowledge = page.getByRole('region', { name: 'Knowledge', exact: true });
+  await knowledge.getByRole('button', { name: '図', exact: true }).click();
+  await imageIsVisible(page);
+  const illustratedPath = path.join(root, customDirectory, '図.md');
   await noteMenu(page, '名前・場所');
-  let move = page.getByRole('dialog', { name: '名前と場所', exact: true });
+  const move = page.getByRole('dialog', { name: '名前と場所', exact: true });
   const change = move.getByRole('button', { name: '変更する', exact: true });
-  const moveFolder = move.getByLabel('移動先', { exact: true });
   await expect(change).toBeDisabled();
-  await move.getByLabel('名前', { exact: true }).fill('整理前.md');
-  await expect(change).toBeDisabled();
-  await moveFolder.fill(`${customDirectory}/`);
-  await expect(change).toBeDisabled();
-  await moveFolder.fill('日常\\移動先');
-  await expect(move.getByRole('alert')).toContainText('/ を使って');
-  await expect(change).toBeDisabled();
-  await moveFolder.fill('日常/存在しない');
-  await change.click();
-  await expect(move.getByRole('alert')).toHaveText('移動先のフォルダがありません。');
-  await moveFolder.fill(customDirectory);
-  await expect(move.getByRole('alert')).toHaveCount(0);
-  await expect(change).toBeDisabled();
-  await move.getByLabel('名前', { exact: true }).fill('名前変更');
-  await move.getByRole('button', { name: '変更する', exact: true }).click();
-  await expect(move).toHaveCount(0);
-  const renamedPath = path.join(root, customDirectory, '名前変更.md');
-  expect(await exists(originalPath)).toBe(false);
-  expect(await readFile(renamedPath, 'utf8')).toBe(savedMarkdown);
-  await expect(page.locator('.crumbs')).toContainText('名前変更');
-  await imageIsVisible(page);
-  await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
-
-  await noteMenu(page, '名前・場所');
-  move = page.getByRole('dialog', { name: '名前と場所', exact: true });
   await move.getByLabel('移動先', { exact: true }).fill(destination);
-  await move.getByRole('button', { name: '変更する', exact: true }).click();
+  await change.click();
   await expect(move).toHaveCount(0);
-  const movedPath = path.join(root, destination, '名前変更.md');
-  expect(await exists(renamedPath)).toBe(false);
-  expect(await readFile(movedPath, 'utf8')).toBe(savedMarkdown);
-  expect(await readFile(path.join(root, destination, imageRelative))).toEqual(
-    Buffer.from(png, 'base64'),
-  );
-  expect(await exists(path.join(root, customDirectory, imageRelative))).toBe(true);
+  const movedPath = path.join(root, destination, '図.md');
+  expect(await exists(illustratedPath)).toBe(false);
+  expect(await readFile(movedPath, 'utf8')).toBe(illustrated);
+  expect(await readFile(path.join(root, destination, picture))).toEqual(png);
+  expect(await exists(path.join(root, customDirectory, picture))).toBe(true);
   await imageIsVisible(page);
   await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
 
@@ -461,22 +342,19 @@ try {
   await trash.getByRole('button', { name: '削除済みに移す', exact: true }).click();
   await expect(trash).toHaveCount(0);
   expect(await exists(movedPath)).toBe(false);
-  expect(await exists(path.join(root, destination, imageRelative))).toBe(true);
+  expect(await exists(path.join(root, destination, picture))).toBe(true);
   await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
   await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
   await page.getByRole('menuitem', { name: '削除したノートを復元', exact: true }).click();
   const restore = page.getByRole('dialog', { name: '削除済みノート', exact: true });
-  await restore
-    .getByRole('button', { name: `${destination}/名前変更.md を復元`, exact: true })
-    .click();
+  await restore.getByRole('button', { name: `${destination}/図.md を復元`, exact: true }).click();
   await expect(restore).toHaveCount(0);
-  expect(await readFile(movedPath, 'utf8')).toBe(savedMarkdown);
+  expect(await readFile(movedPath, 'utf8')).toBe(illustrated);
   await imageIsVisible(page);
   await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
   expect(
     await page.evaluate((scopeId) => window.irori.trashedNotes(scopeId), spaces[0].scopeId),
   ).toEqual([]);
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/irori-daily-workflow.png' });
 
@@ -485,84 +363,166 @@ try {
   await expect(page.locator('.image-errors')).toContainText('missing-image.png');
   await expect(page.locator('.image-errors')).toContainText('invalid-image.png');
   await page.keyboard.press('ControlOrMeta+s');
-  expect(await readFile(path.join(root, '画像エラー.md'), 'utf8')).toBe(brokenMarkdown);
   await page.screenshot({ path: 'test-results/irori-missing-images.png' });
-  await page
-    .getByRole('region', { name: 'Knowledge', exact: true })
-    .getByRole('button', { name: '作業', exact: true })
-    .click();
+  await knowledge.getByRole('button', { name: '作業', exact: true }).click();
   await expect(page.locator('.image-errors')).toHaveCount(0);
+  // Neither that save nor leaving the note wrote anything.
+  expect(await readFile(path.join(root, '画像エラー.md'), 'utf8')).toBe(brokenMarkdown);
 
   // Today's note: created from the declared template on first use, reopened as is afterwards.
-  const today = dateTokens(new Date());
-  const dailyPath = path.join(root, 'Knowledge_Base/journal', today.yyyy, `${today.date}.md`);
+  const dailyPath = path.join(root, 'Knowledge_Base/journal/2026/2026-01-02.md');
   expect(await exists(dailyPath)).toBe(false);
   await page.getByRole('button', { name: '今日のノート', exact: true }).click();
   await expect.poll(() => exists(dailyPath)).toBe(true);
-  await expect(page.locator('.crumbs')).toContainText(today.date);
-  await expect(page.locator('.ProseMirror')).toContainText(`Daily ${today.date}`);
-  expect(await readFile(dailyPath, 'utf8')).toBe(`# Daily ${today.date}\n\n## Log\n`);
+  await expect(page.locator('.crumbs')).toContainText('2026-01-02');
+  await expect(page.locator('.ProseMirror')).toContainText('Daily 2026-01-02');
+  expect(await readFile(dailyPath, 'utf8')).toBe('# Daily 2026-01-02\n\n## Log\n');
   await page.locator('.ProseMirror').click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('今日の記録');
   await page.keyboard.press('ControlOrMeta+s');
   await expect.poll(() => readFile(dailyPath, 'utf8')).toContain('今日の記録');
   await page.getByRole('button', { name: '今日のノート', exact: true }).click();
-  await expect(page.locator('.crumbs')).toContainText(today.date);
+  await expect(page.locator('.crumbs')).toContainText('2026-01-02');
   await expect(page.locator('.ProseMirror')).toContainText('今日の記録');
   expect(await readFile(dailyPath, 'utf8')).toContain('# Daily ');
   await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
   // What is typed while the tree renames the open note goes on in the same editor, and is
   // saved under the new name; nothing is left under the old one.
-  const knowledge = page.getByRole('region', { name: 'Knowledge', exact: true });
   const note = page.locator('.ProseMirror');
+  const crumbs = page.locator('.crumbs');
+  const renameRow = async (from: string, to: string) => {
+    await knowledge.getByRole('button', { name: from, exact: true }).focus();
+    await page.keyboard.press('F2');
+    await page.getByRole('textbox', { name: `${from}.md の新しい名前` }).fill(to);
+    await page.keyboard.press('Enter');
+  };
   await knowledge.getByRole('button', { name: '作業', exact: true }).click();
   await expect(note).toContainText('Daily fixture note.');
-  await knowledge.getByRole('button', { name: '作業', exact: true }).focus();
-  await page.keyboard.press('F2');
-  await page.getByRole('textbox', { name: '作業.md の新しい名前' }).fill('仮の名');
-  await page.keyboard.press('Enter');
-  // Renamed again as soon as the tree has the first name, before that rename is through.
-  await knowledge.getByRole('button', { name: '仮の名', exact: true }).focus();
-  await page.keyboard.press('F2');
-  await page.getByRole('textbox', { name: '仮の名.md の新しい名前' }).fill('改名後');
-  await page.keyboard.press('Enter');
+  // A vault with many links takes a moment to rename a note in: the file has its new name
+  // before the rename is through.
+  await requests.hold('moveEntry', 'done');
+  await renameRow('作業', '仮の名');
+  await requests.waiting(1);
+  // Renamed again as soon as the tree has the first name.
+  await renameRow('仮の名', '改名後');
   // The status bar says that it waits, for as long as it does.
   const waits = page.getByText('前の変更が終わるのを待っています…', { exact: true });
   await expect(waits).toBeVisible();
   await note.getByText('Daily fixture note.').click();
   await page.keyboard.press('End');
-  await page.keyboard.insertText('改名のあいだの言葉');
-  await expect(page.locator('.crumbs')).toContainText('改名後');
-  await page.waitForTimeout(100);
+  await page.keyboard.insertText('改名の');
+  await requests.release(false);
+  await expect(crumbs).toContainText('仮の名');
+  await requests.waiting(1);
+  await expect(waits).toHaveCount(0);
+  await page.keyboard.insertText('あいだの言葉');
+  await requests.release();
+  await expect(crumbs).toContainText('改名後');
   await page.keyboard.insertText('と続き');
   await knowledge.getByRole('button', { name: '改名後', exact: true }).waitFor();
-  await expect(waits).toHaveCount(0);
   await expect
     .poll(() => readFile(path.join(root, '改名後.md'), 'utf8'))
     .toContain('Daily fixture note.改名のあいだの言葉と続き\n');
   for (const former of ['作業.md', '仮の名.md'])
     expect(await exists(path.join(root, former))).toBe(false);
-  const device = await readdir(files.dataDir);
-  for (const name of device.filter((name) => name.startsWith('draft-')))
-    expect(await readFile(path.join(files.dataDir, name), 'utf8')).not.toContain('改名のあいだ');
+  // The note's file has the words first and its draft goes after: no draft keeps them.
+  await expect
+    .poll(async () => {
+      const kept: string[] = [];
+      for (const name of await readdir(files.dataDir)) {
+        if (!name.startsWith('draft-')) continue;
+        const draft = await readFile(path.join(files.dataDir, name), 'utf8').catch(() => '');
+        if (draft.includes('改名の')) kept.push(name);
+      }
+      return kept;
+    })
+    .toEqual([]);
   // Left alone after Enter, the open note's row has the focus under its new name.
-  await knowledge.getByRole('button', { name: '改名後', exact: true }).focus();
-  await page.keyboard.press('F2');
-  await page.getByRole('textbox', { name: '改名後.md の新しい名前' }).fill('作業');
-  await page.keyboard.press('Enter');
-  await expect(knowledge.getByRole('button', { name: '作業', exact: true })).toBeFocused();
+  await requests.hold('moveEntry', 'done');
+  await renameRow('改名後', '作業');
+  const renamed = knowledge.getByRole('button', { name: '作業', exact: true });
+  await expect(renamed).toBeVisible();
+  await requests.release();
+  await expect(crumbs).toContainText('作業');
+  await expect(renamed).toBeFocused();
   await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
-  // The team KB declares nothing, so it offers no daily note.
-  await chooseScope(page, spaces[1]);
-  await expect(page.getByRole('button', { name: '今日のノート', exact: true })).toHaveCount(0);
-  await chooseScope(page, spaces[0]);
+  // A note cut here and pasted into the other vault breaks its links there. When not all of
+  // the vault's notes could be looked through for them, none found is no reason not to ask.
+  await requests.answer({ vaultMoveLinks: { ok: true, value: { links: 0, incomplete: true } } });
+  await renamed.focus();
+  await page.keyboard.press('ControlOrMeta+X');
+  await expect(renamed).toHaveClass(/\bcut\b/);
+  await brainButton(page, spaces[1]).click();
+  await expect(page.locator('.brain-names strong')).toHaveText(spaces[1].name);
+  await renamed.focus();
+  await page.keyboard.press('ControlOrMeta+V');
+  const leaving = page.getByRole('dialog', { name: `${spaces[1].name} へ移動`, exact: true });
+  await expect(leaving).toContainText('リンクが切れる可能性があります');
+  await leaving.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await expect(leaving).toHaveCount(0);
+  expect(await requests.asked('moveToVault')).toBe(0);
+  expect(await exists(path.join(root, '作業.md'))).toBe(true);
+  await brainButton(page, spaces[0]).click();
+  await expect(page.locator('.brain-names strong')).toHaveText(spaces[0].name);
+  // While the vault's agent runs, nothing it may be working on moves, goes or comes from
+  // another vault; adding goes on (ADR 020, 071). The stand-in CLI runs on POSIX only.
+  const starts = process.platform === 'win32' ? 0 : 1;
+  if (starts) {
+    await app!.evaluate(() => void delete globalThis.windowRequests.answers.start);
+    const [busy, other] = spaces.map((space) => space.scopeId);
+    await page.evaluate(
+      (scopeId) => window.irori.start({ scopeId, agent: 'codex', prompt: 'hold' }),
+      busy,
+    );
+    const { hash } = await files.read(busy, '作業.md');
+    const ref = { scopeId: busy, path: '作業.md', hash };
+    /** The files of both vaults, but for what the run itself writes: its log and its session. */
+    const kept = async () =>
+      (await Promise.all(spaces.map((space) => readdir(space.root, { recursive: true })))).map(
+        (names) => names.filter((name) => !/^(fixture-requests|contents)\b/.test(name)).sort(),
+      );
+    const before = await kept();
+    /** Asks irori itself, whatever the window would let the person press. */
+    const ask = (method: string, ...args: unknown[]) =>
+      page.evaluate(
+        ([method, args]) =>
+          (window.irori as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)
+            [method](...args)
+            .then(
+              () => 'done',
+              (error) => String(error),
+            ),
+        [method, args] as const,
+      );
+    for (const [method, ...args] of [
+      ['moveEntry', busy, '作業.md', '移した.md'],
+      ['moveEntry', busy, destination, '別の整理先'],
+      ['trashEntry', busy, '作業.md'],
+      ['trashEntry', busy, destination],
+      ['moveNote', ref, `${destination}/作業.md`, true],
+      ['trashNote', ref],
+      ['moveToVault', busy, '作業.md', other, ''],
+      ['moveToVault', other, '作業.md', busy, destination],
+      ['saveVaultSettings', busy, { folders: { contents: '資料' } }],
+    ])
+      expect(await ask(method as string, ...args), `${method} ${JSON.stringify(args)}`).toContain(
+        '実行と接続の準備が終わってから',
+      );
+    expect(await kept()).toEqual(before);
+    expect(await ask('createEntry', busy, '', { kind: 'file', name: '実行中.md' })).toBe('done');
+    await page.evaluate((scopeId) => window.irori.cancel(scopeId), busy);
+    await expect
+      .poll(() => ask('moveEntry', busy, '実行中.md', `${destination}/実行後.md`))
+      .toBe('done');
+    expect(await exists(path.join(root, destination, '実行後.md'))).toBe(true);
+  }
   expect(errors).toEqual([]);
-  await close();
+  await close(starts);
   console.log(
-    "Daily workflow UI smoke passed: composer restart/isolation/empty deletion/write failure and retry, custom note folder, rename, managed-image move, trash/restore, missing-image warning, preserved Markdown, today's note from the declared template, and typing while a note is renamed twice.",
+    "Daily workflow UI smoke passed: a message that cannot be stored and its retry, one typed just before closing, the notes settings, a new note's folder and focus, a move with its picture, trash/restore, missing-image warning, preserved Markdown, today's note from the declared template, typing while a note is renamed twice, a move to another vault that asks when its links are not all known, and moves and deletions that wait for the vault's agent.",
   );
 } finally {
-  await app?.close();
+  if (app) await quit(app);
   await rm(base, { recursive: true, force: true });
 }

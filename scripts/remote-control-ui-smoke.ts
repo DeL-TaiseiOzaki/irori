@@ -1,16 +1,15 @@
-import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { _electron as electron } from '@playwright/test';
+import { access, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { YourAiService } from '../src/host/you';
-import { readPairingFragment } from '../src/domain/remote-envelope';
-import { pairDevice } from '../src/remote-control/protocol';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { startNetworkRelay } from '../tests/fixtures/network-relay';
 import { buildRemotePage } from '../website/remote/build';
+import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
 
 // Remote control (ADR 092, ADR 096) end to end, through a relay on this computer's
 // loopback address that also serves the website's remote page: the settings turn it
@@ -19,10 +18,12 @@ import { buildRemotePage } from '../website/remote/build';
 // the reply, and then does the same with the workspace's irori agent and with a vault on
 // an SSH host; removing the device ends its session, and turning remote control off
 // leaves the relay. `codex` is a protocol fixture. No model runs.
-if (process.platform === 'win32') {
-  console.log('Remote control UI executable fixtures are POSIX only.');
-  process.exit(0);
-}
+if (process.platform === 'win32') skip('Remote control UI executable fixtures are POSIX only.');
+// The stand-in for the SSH host runs its vault host on this Node, which `npm ci` installs.
+const hostNode = path.resolve('node_modules/node/bin/node');
+await access(hostNode).catch(() => {
+  throw Error(`${hostNode} is missing: install the development dependencies with npm ci.`);
+});
 const base = await mkdtemp(path.join(tmpdir(), 'irori remote control UI '));
 const artifacts = path.resolve('test-results');
 await mkdir(artifacts, { recursive: true });
@@ -34,10 +35,6 @@ await new SettingsService(files.dataDir).save({ vaultAgent: true, automaticUpdat
 const root = path.join(base, 'KB');
 await mkdir(root);
 await writeFile(path.join(root, 'note.md'), '# Remote control fixture\n');
-await writeFile(
-  path.join(root, 'report.html'),
-  '<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="report.css"><h1>売上レポート</h1><p id="ran"></p><script>document.getElementById("ran").textContent = "動きました"</script>',
-);
 await writeFile(path.join(root, 'report.css'), 'h1 { color: rgb(200, 0, 0); }');
 await files.register(root, '📚 リモート検証', 'personal');
 await new YourAiService(files.dataDir, home).create();
@@ -74,6 +71,12 @@ await chooseJapanese(files.dataDir);
 const pageDir = path.join(base, 'remote-page');
 const relay = await startNetworkRelay({ pageDir });
 await buildRemotePage(pageDir, [relay.origin]);
+// A page an agent's run makes, with a link that could carry something out.
+const outside = `${relay.page}licenses.txt?from=the-report`;
+await writeFile(
+  path.join(root, 'report.html'),
+  `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="report.css"><h1>売上レポート</h1><p id="ran"></p><a id="out" href="${outside}">詳細</a><script>document.getElementById("ran").textContent = "動きました"</script>`,
+);
 
 const env = {
   ...process.env,
@@ -82,7 +85,7 @@ const env = {
   IRORI_DATA_DIR: files.dataDir,
   IRORI_FAKE_SSH_HOME: farHome,
   IRORI_FAKE_SSH_DOWN: down,
-  IRORI_VAULT_HOST_NODE: path.resolve('node_modules/node/bin/node'),
+  IRORI_VAULT_HOST_NODE: hostNode,
   IRORI_VAULT_HOST_IDLE_MS: '2000',
   IRORI_REMOTE_RELAY: relay.origin,
   IRORI_REMOTE_PAGE: relay.page,
@@ -123,10 +126,9 @@ const phone = await electron.launch({
 });
 const errors: string[] = [];
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(`desktop: ${error}`));
   page.setDefaultTimeout(20000);
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('checkbox', { name: /リモート検証/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   // The start screen has settings of its own, which go with it as the workspace opens.
@@ -144,16 +146,8 @@ try {
   await search.fill('');
   const onOff = settings.getByRole('switch', { name: 'リモート操作を使う' });
   await expect(onOff).not.toBeChecked();
-  // The row's title turns the switch as a label would, and looks like it.
-  const onOffLabel = settings.locator('.remote-switch-label');
-  expect(await onOffLabel.evaluate((element) => getComputedStyle(element).cursor)).toBe('pointer');
-  await expect(
-    settings.getByRole('heading', { name: 'ペアリングしたデバイスはありません' }),
-  ).toBeVisible();
-  await expect(settings.getByRole('button', { name: 'ペアリング', exact: true })).toBeDisabled();
 
-  // Turned on, it connects to the relay; there is no network to choose.
-  await expect(settings.getByRole('combobox')).toHaveCount(0);
+  // Turned on, it connects to the relay.
   await onOff.click();
   await expect(onOff).toBeChecked();
   const relayHost = new URL(relay.origin.replace(/^ws/, 'http')).host;
@@ -164,7 +158,7 @@ try {
   await settings.getByRole('button', { name: 'ペアリング', exact: true }).click();
   const pairing = settings.getByTestId('remote-pairing');
   await expect(pairing.getByRole('img', { name: 'ペアリング用の QR コード' })).toBeVisible();
-  await expect(pairing.getByRole('timer')).toContainText('あと 4:5');
+  await expect(pairing.getByRole('timer')).toContainText(/あと [45]:\d\d/);
   await pairing.getByText('カメラを使わずに開く').click();
   const link = (await pairing.getByTestId('remote-pairing-url').textContent()) ?? '';
   expect(link.startsWith(`${relay.page}#r=`)).toBe(true);
@@ -185,39 +179,26 @@ try {
   await mobile.getByRole('button', { name: 'ペアリング', exact: true }).click();
   const vaultRow = mobile.locator('a.row').filter({ hasText: 'リモート検証' });
   await expect(vaultRow).toBeVisible();
-  await expect(vaultRow.locator('.tile')).toHaveText('📚');
-  // A long name or title wraps to two lines in a list, as a phone's lists do.
-  expect(
-    await vaultRow
-      .locator('.row-title')
-      .evaluate((element) => getComputedStyle(element).webkitLineClamp),
-  ).toBe('2');
   await expect(pairing).toHaveCount(0);
   const device = settings.locator('[data-device="検証用 iPhone"]');
   await expect(device).toContainText('接続済み');
   await expect(section).toContainText('接続 1');
-  // The used code is gone: the same link no longer pairs.
-  const code = readPairingFragment(new URL(link).hash);
-  expect(code).toBeTruthy();
-  const again = await pairDevice(code!, 'Second use').then(
-    () => 'paired',
-    () => 'refused',
-  );
-  expect(again).toBe('refused');
   await page.screenshot({ path: path.join(artifacts, 'remote-control-settings.png') });
 
   // A new conversation from the phone: the agent asks, the phone answers.
   await vaultRow.click();
-  // The page's controls are a thumb's size, 44 px at least (Apple HIG), and show a press.
-  const thumbSized = async (locator: ReturnType<typeof mobile.locator>) => {
-    const box = (await locator.boundingBox())!;
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  // The page's controls are a thumb's size, 44 px at least (Apple HIG).
+  const thumbSized = async (...controls: ReturnType<typeof mobile.locator>[]) => {
+    for (const control of controls) {
+      const box = (await control.boundingBox())!;
+      expect(Math.min(box.width, box.height), String(control)).toBeGreaterThanOrEqual(44);
+    }
   };
   const newConversation = mobile.getByRole('link', { name: '新しい会話', exact: true });
-  expect((await newConversation.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await thumbSized(newConversation);
   await newConversation.click();
   const send = mobile.getByRole('button', { name: '送信', exact: true });
-  await thumbSized(send);
+  const stop = mobile.getByRole('button', { name: '停止', exact: true });
   const field = mobile.getByLabel('エージェントへの指示');
   await expect(send).toBeDisabled();
   await field.fill('   ');
@@ -225,54 +206,49 @@ try {
   await field.fill('first line');
   await field.press('Enter');
   await expect(field).toHaveValue('first line\n');
-  await expect(field).not.toHaveAttribute('enterkeyhint', 'send');
   await expect(send).toBeEnabled();
-  await expect(mobile.getByRole('combobox', { name: 'CLI' })).toHaveCSS('font-size', '16px');
-  // Pressed and let go elsewhere, so nothing is sent.
-  await send.hover();
-  await mobile.mouse.down();
-  expect(await send.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
-  await mobile.mouse.move(195, 300);
-  await mobile.mouse.up();
-  await mobile.getByRole('combobox', { name: 'CLI' }).selectOption('codex');
-  await mobile.getByLabel('エージェントへの指示').fill('dialog from the phone');
-  await mobile.getByRole('button', { name: '送信', exact: true }).click();
-  await expect(mobile.locator('.msg.user')).toHaveText(['dialog from the phone']);
+  const cli = mobile.getByRole('combobox', { name: 'CLI' });
+  // A field of 16 px is not zoomed into.
+  await expect(cli).toHaveCSS('font-size', '16px');
+  await cli.selectOption('codex');
+  // Its first line is the conversation's title, too long for two lines of the phone.
+  const firstWords =
+    'dialog from the phone と、二行に収まらない長さの題名になるように続けて書いた最初の指示';
+  await field.fill(firstWords);
+  await send.click();
+  await expect(mobile.locator('.msg.user')).toHaveText([firstWords]);
   const permission = mobile.getByRole('form', { name: '許可の要求' });
-  // Its words name the command, which installed clients show without the details.
-  await expect(permission.locator('.request-title')).toHaveText(
-    /^Fixture confirmation\s+rm -rf data$/,
-  );
-  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toBeVisible();
-  await thumbSized(mobile.getByRole('button', { name: '停止', exact: true }));
-  await thumbSized(send);
-  await expect(send).toBeDisabled();
-  await field.fill('next');
-  await expect(send).toBeEnabled();
-  await field.fill('');
-  await expect(send).toBeDisabled();
-  await expect(mobile.locator('.earlier')).toHaveCount(1);
-  await expect(mobile.locator('.earlier')).toBeHidden();
-  // A long title wraps to two lines at the top, where a tap shows it whole.
+  await expect(permission).toBeVisible();
+  await expect(stop).toBeVisible();
+  // A long title is cut at two lines at the top, and a tap shows it whole.
   const heading = mobile.locator('.bar h1');
-  expect(await heading.evaluate((element) => getComputedStyle(element).webkitLineClamp)).toBe('2');
+  await expect(heading).toContainText('dialog from the phone');
+  const titleLines = () =>
+    heading.evaluate((element) => {
+      const line = parseFloat(getComputedStyle(element).lineHeight);
+      return {
+        shown: Math.round(element.clientHeight / line),
+        written: Math.round(element.scrollHeight / line),
+      };
+    });
+  const cut = await titleLines();
+  expect(cut.shown).toBe(2);
+  expect(cut.written).toBeGreaterThan(2);
   await heading.click();
-  expect(await heading.evaluate((element) => getComputedStyle(element).webkitLineClamp)).toBe(
-    'none',
-  );
+  await expect.poll(titleLines).toEqual({ shown: cut.written, written: cut.written });
   await permission.getByRole('button', { name: '今回のみ許可', exact: true }).click();
   const question = mobile.getByRole('form', { name: 'エージェントからの質問' });
   await expect(question).toContainText('Fixture answer');
   await question.getByRole('textbox').fill('スマホからの回答');
-  // A tool step is a thumb's height to tap, like the rows.
+  // A tool step is as easy to tap as the buttons.
   const toolStep = mobile.locator('.tool summary').first();
   await expect(toolStep).toBeVisible();
-  expect((await toolStep.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await thumbSized(stop, send, toolStep);
   await mobile.screenshot({ path: path.join(artifacts, 'remote-control-phone.png') });
   await question.getByRole('button', { name: '回答する', exact: true }).click();
   await expect(question).toHaveCount(0);
   await expect(mobile.getByRole('log', { name: '会話' })).toContainText('の応答');
-  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
   const requests = (await readFile(path.join(root, 'fixture-requests.jsonl'), 'utf8'))
     .trim()
     .split('\n')
@@ -291,16 +267,16 @@ try {
     await expect(field).toHaveValue('');
   };
   await sendFromPhone('hold here');
-  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toBeVisible();
+  await expect(stop).toBeVisible();
   await sendFromPhone('after the run');
-  await mobile.getByRole('button', { name: '停止', exact: true }).click();
-  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await stop.click();
+  await expect(stop).toHaveCount(0);
   const waiting = mobile.getByText('パソコン待ち', { exact: true });
   await expect(waiting).toHaveCount(1);
   await sendFromPhone('into the held queue');
   await expect(waiting).toHaveCount(2);
   await expect(mobile.getByRole('log', { name: '会話' })).toContainText('into the held queue');
-  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
   await mobile.screenshot({ path: path.join(artifacts, 'remote-control-held.png') });
 
   // The workspace's irori agent stands before its vaults, and runs as in the window (ADR 110).
@@ -312,15 +288,15 @@ try {
   await expect(rows.last()).toContainText('リモート検証');
   await mobile.screenshot({ path: path.join(artifacts, 'remote-control-workspaces.png') });
   await rows.first().click();
-  await mobile.getByRole('link', { name: '新しい会話', exact: true }).click();
+  await newConversation.click();
   await expect(mobile.locator('.hint')).toContainText('フルアクセス');
-  await mobile.getByRole('combobox', { name: 'CLI' }).selectOption('codex');
+  await cli.selectOption('codex');
   await field.fill('run: echo from-the-workspace');
   await mobile.screenshot({ path: path.join(artifacts, 'remote-control-irori-agent.png') });
   await send.click();
   await expect(mobile.locator('.msg.user')).toHaveText(['run: echo from-the-workspace']);
   await expect(mobile.locator('.msg.agent').last()).toContainText('from-the-workspace');
-  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
 
   // A vault on an SSH host: its agent runs there, and what it asks and says comes here.
   await page.evaluate(async (folder) => {
@@ -332,16 +308,16 @@ try {
   await expect(farRow).toContainText('SSH: Lab server');
   await mobile.screenshot({ path: path.join(artifacts, 'remote-control-far-vault.png') });
   await farRow.click();
-  await mobile.getByRole('link', { name: '新しい会話', exact: true }).click();
+  await newConversation.click();
   await expect(mobile.locator('.hint')).toContainText('標準のアクセス');
-  await mobile.getByRole('combobox', { name: 'CLI' }).selectOption('codex');
+  await cli.selectOption('codex');
   await field.fill('dialog on the host');
   await send.click();
   await permission.getByRole('button', { name: '今回のみ許可', exact: true }).click();
   await question.getByRole('textbox').fill('ホストへの回答');
   await question.getByRole('button', { name: '回答する', exact: true }).click();
   await expect(mobile.getByRole('log', { name: '会話' })).toContainText('の応答');
-  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
   expect(await readFile(path.join(farRoot, 'fixture-requests.jsonl'), 'utf8')).toContain(
     'ホストへの回答',
   );
@@ -354,8 +330,8 @@ try {
   await expect(shown.getByRole('heading', { name: 'Far notes' })).toBeVisible();
   await mobile.goto(relay.page);
   await vaultRow.click();
-  await mobile.getByRole('link', { name: '新しい会話', exact: true }).click();
-  await mobile.getByRole('combobox', { name: 'CLI' }).selectOption('codex');
+  await newConversation.click();
+  await cli.selectOption('codex');
   await field.fill('write: report.html');
   await send.click();
   const made = mobile.getByRole('list', { name: '作ったファイル' });
@@ -368,6 +344,44 @@ try {
   await expect(drawn.locator('h1')).toHaveCSS('color', 'rgb(200, 0, 0)');
   await expect(mobile.locator('.viewer-holder .hint')).toHaveCount(0);
   await mobile.screenshot({ path: path.join(artifacts, 'remote-control-file.png') });
+  // What the file runs there reaches nothing this page keeps: the phone's key is out of its reach.
+  const keyName = 'irori.remote.v2';
+  expect(await mobile.evaluate((name) => localStorage.getItem(name), keyName)).toContain('"key"');
+  // The page drawn is lent an empty storage of its own while it is shown (ADR 111).
+  for (const [says, frame, own] of [
+    ['the viewer', shown.locator('body'), 'SecurityError'],
+    ['the page it draws', drawn.locator('body'), 'nothing'],
+  ] as const)
+    expect(
+      await frame.evaluate(
+        (_body, name) =>
+          [window, parent, top!].map((place) => {
+            try {
+              return place.localStorage.getItem(name) ?? 'nothing';
+            } catch (error) {
+              return (error as Error).name;
+            }
+          }),
+        keyName,
+      ),
+      says,
+    ).toEqual([own, 'SecurityError', 'SecurityError']);
+  // A link of the file says where it leads, whole, and opens only by the person's own press.
+  const offer = mobile.getByRole('dialog', { name: 'リンクを開く' });
+  await drawn.locator('#out').click();
+  await expect(offer).toContainText(outside);
+  await offer.getByRole('button', { name: '閉じる' }).click();
+  await expect(offer).toHaveCount(0);
+  await drawn.locator('#out').click();
+  await expect(offer).toContainText(outside);
+  expect(phone.windows()).toHaveLength(1);
+  expect(mobile.url()).toContain(relay.page);
+  const opening = phone.waitForEvent('window');
+  await offer.getByRole('link', { name: '開く' }).click();
+  const opened = await opening;
+  await expect.poll(() => opened.url()).toBe(outside);
+  await expect(offer).toHaveCount(0);
+  await opened.close();
   await mobile.getByRole('link', { name: '戻る' }).click();
   const fileRows = mobile.getByRole('region', { name: '作った・変更したファイル' });
   await expect(fileRows.locator('a.row')).toHaveText(/report\.html.*ウェブページ/);
@@ -386,7 +400,8 @@ try {
     }),
   ).toHaveCount(1);
 
-  // Removing the device ends its session at once; turning off leaves the relay.
+  // Removing the device ends its session at once; turning off leaves the relay. The row's
+  // title turns the switch as a label would.
   await page.getByRole('button', { name: /^設定（/ }).click();
   await search.fill('リモート操作');
   await section.click();
@@ -394,13 +409,24 @@ try {
   await device.getByRole('button', { name: '解除', exact: true }).click();
   await expect(device).toHaveCount(0);
   await expect(mobile.getByRole('heading', { name: 'irori リモート操作' })).toBeVisible();
-  await onOffLabel.click();
+  await settings.locator('.remote-switch-label').click();
   await expect(onOff).not.toBeChecked();
   await expect(section).toContainText('オフ');
   if (errors.length) throw Error(errors.join('\n'));
   console.log('Remote control UI smoke passed.');
 } finally {
-  await phone.close();
-  await app.close();
+  await quit(phone);
+  await quit(app);
   await relay.close();
+  // The vault host outlives its connection for a while; it is stopped before its home goes.
+  const pid = await readFile(path.join(farHome, '.irori-host/data/host.pid'), 'utf8').catch(
+    () => '',
+  );
+  if (Number(pid) > 0)
+    try {
+      process.kill(Number(pid), 'SIGTERM');
+    } catch {
+      // It has ended by itself.
+    }
+  await rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

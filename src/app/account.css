@@ -1,13 +1,13 @@
 /* The settings' account section and the restore sheet (ADR 026). */
 .settings-account p {
-  margin: 0 0 6px;
-  font-size: 12.5px;
+  margin: 0 0 var(--spacing-1-5);
+  font-size: var(--type-body);
   color: var(--tx-2);
 }
 .settings-account .account-name {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--spacing-2);
   color: var(--tx);
 }
 .settings-account .account-hint {
@@ -16,53 +16,53 @@
 .account-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+  gap: var(--spacing-1-5);
+  margin-top: var(--spacing-2);
 }
 .account-passphrase,
 .modal .restore-list .restore-passphrase {
   display: grid;
   grid-template-columns: none;
-  gap: 4px;
+  gap: var(--spacing-1);
   border: 0;
-  margin: 8px 0 0;
-  font-size: 12px;
+  margin: var(--spacing-2) 0 0;
+  font-size: var(--type-label);
   color: var(--tx-2);
 }
 .restore-unavailable {
   display: block;
-  margin-top: 6px;
-  font-size: 12px;
+  margin-top: var(--spacing-1-5);
+  font-size: var(--type-label);
 }
 .restore-environment .restore-source,
 .restore-environment .restore-workspaces {
-  margin: 0 0 14px;
-  font-size: 13px;
+  margin: 0 0 var(--spacing-3);
+  font-size: var(--type-body);
   opacity: 0.8;
 }
 .restore-list {
-  margin: 0 0 14px;
+  margin: 0 0 var(--spacing-3);
   padding: 0;
   border: 0;
   min-width: 0;
 }
 .restore-list legend {
   padding: 0;
-  margin-bottom: 6px;
-  font-size: 12px;
+  margin-bottom: var(--spacing-1-5);
+  font-size: var(--type-label);
   font-weight: 600;
 }
 .modal .restore-list > :not(legend) {
   /* Each choice is Astryx's checkbox; a hairline between them. */
-  padding: 7px 2px;
+  padding: var(--spacing-2) var(--spacing-0-5);
   border-bottom: 1px solid var(--rule);
 }
 .restore-parent {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  font-size: 12px;
+  gap: var(--spacing-2-5);
+  font-size: var(--type-label);
 }
 /* A long path gives way at its start: the folder's own name stays in sight. */
 .restore-parent code {
@@ -73,45 +73,45 @@
   white-space: nowrap;
 }
 .restore-result .error-message {
-  margin-top: 8px;
+  margin-top: var(--spacing-2);
 }
 /* Signing gh in from the window, and the device's Git author (ADR 062). The words take
    the colours of the surface they are on: the settings' graphite, or a dialog's paper. */
 .settings-account .account-signed-in {
-  margin-bottom: 10px;
+  margin-bottom: var(--spacing-2-5);
   color: var(--tx);
 }
 .github-sign-in p {
-  margin: 0 0 6px;
-  font-size: 12.5px;
+  margin: 0 0 var(--spacing-1-5);
+  font-size: var(--type-body);
   color: var(--color-text-secondary);
 }
 .github-sign-in [role='status'] {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 8px;
+  gap: var(--spacing-1-5);
+  margin-top: var(--spacing-2);
 }
 .github-sign-in .github-code {
-  margin: 8px 0;
-  font: 600 22px/1.3 var(--font-mono);
+  margin: var(--spacing-2) 0;
+  font: 600 var(--type-heading)/1.3 var(--font-mono);
   letter-spacing: 0.12em;
   color: var(--color-text-primary);
   user-select: all;
 }
 .github-sign-in .error-message {
-  margin-top: 8px;
+  margin-top: var(--spacing-2);
 }
 .account-author {
   display: grid;
-  gap: 6px;
-  margin-top: 14px;
-  padding-top: 12px;
+  gap: var(--spacing-1-5);
+  margin-top: var(--spacing-3);
+  padding-top: var(--spacing-3);
   border-top: 1px solid var(--rule-soft);
 }
 .account-author h4 {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--type-body);
   font-weight: 600;
   color: var(--tx);
 }
@@ -120,10 +120,10 @@
 }
 .account-author label {
   display: grid;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--spacing-1);
+  font-size: var(--type-label);
   color: var(--tx-2);
 }
 .account-author .account-actions {
-  margin-top: 2px;
+  margin-top: var(--spacing-0-5);
 }

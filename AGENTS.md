@@ -59,6 +59,13 @@ Never expose raw IPC, Node access or shell execution to document content.
 Use disposable KBs for mutation tests. Keep credentials, provider transcripts
 and machine paths out of tracked evidence.
 
+For a change to a screen, a component or a style:
+
+1. Read [UI-DESIGN](docs/UI-DESIGN.md) first; it is the one basis for the interface.
+2. Take a colour, a spacing, a font size and a radius from a token, never written out;
+   `npm run check:design` (part of `npm test`) fails otherwise.
+3. Afterwards, open the changed screen in the real app and look at screenshots of it.
+
 For code changes, `npm run build` and `npm test` are required. For renderer
 changes, also run the UI smokes of the areas the change touches, by name
 (`npm run test:ui -- lanes git`, see [DEVELOPMENT](docs/DEVELOPMENT.md#verification));
@@ -69,6 +76,11 @@ may consume its allowance; run them only when agent execution testing is
 authorized. Do not bypass provider permissions or modify authentication to
 make a test pass. Mocks and model-API chat cannot substitute for a real local
 CLI acceptance test.
+
+For a new or changed test or UI smoke, read [TESTING](docs/TESTING.md) first: one test
+for each behaviour, at the lowest level that can show it, waiting for the thing itself and
+never for a time. `tests/test-rules.test.ts` (part of `npm test`) fails on what a file's
+text shows of a broken rule.
 
 Respond in Japanese; write code, identifiers, technical documents and commit
 messages in English.

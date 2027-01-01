@@ -18,53 +18,42 @@ function bridge() {
 }
 const files = (scopeId: string) => ({ type: 'files', scopeId }) as HostEvent;
 
-test('listeners share one bridge subscription, held only while one listens', () => {
+test('each listener present when an event arrives hears it once over one bridge subscription, whatever the others do', () => {
   const source = bridge();
-  const hub = eventHub(source);
+  const reported: unknown[] = [];
+  const hub = eventHub(source, (error) => reported.push((error as Error).message));
   assert.equal(source.subscriptions(), 0);
   const seen: string[] = [];
-  const stopA = hub.onEvent(() => seen.push('a'));
-  const stopB = hub.onEvent(() => seen.push('b'));
+  let stopC = () => {};
+  let stopLate: (() => void) | undefined;
+  const stopA = hub.onEvent(() => {
+    seen.push('a');
+    // Leaving or joining during an event changes who hears the next one, not this one.
+    stopC();
+    stopLate ??= hub.onEvent((event) => seen.push(`late ${event.type}`));
+  });
+  const stopB = hub.onEvent(() => {
+    seen.push('b');
+    throw Error('broken listener');
+  });
+  stopC = hub.onEvent(() => seen.push('c'));
   assert.equal(source.subscriptions(), 1);
   source.send(files('one'));
-  assert.deepEqual(seen, ['a', 'b']);
+  // In the order they subscribed, past the one that throws, which is reported.
+  assert.deepEqual(seen.splice(0), ['a', 'b', 'c']);
+  assert.deepEqual(reported, ['broken listener']);
+  // A listener that has left, twice over, takes nobody else with it.
   stopA();
   stopA();
   source.send(files('two'));
-  assert.deepEqual(seen, ['a', 'b', 'b']);
+  assert.deepEqual(seen.splice(0), ['b', 'late files']);
+  assert.equal(source.subscriptions(), 1);
+  // The subscription ends with the last listener, and the next one starts it again.
   stopB();
+  stopLate!();
   assert.equal(source.subscriptions(), 0);
-  hub.onEvent(() => seen.push('c'));
+  hub.onEvent(() => seen.push('d'));
+  assert.equal(source.subscriptions(), 1);
   source.send(files('three'));
-  assert.deepEqual(seen, ['a', 'b', 'b', 'c']);
-});
-
-test('an event goes to the listeners present when it arrived, in subscription order', () => {
-  const source = bridge();
-  const hub = eventHub(source);
-  const seen: string[] = [];
-  let stopB = () => {};
-  hub.onEvent(() => {
-    seen.push('a');
-    // Leaving or joining during an event changes who hears the next one, not this one.
-    stopB();
-    hub.onEvent(() => seen.push('late'));
-  });
-  stopB = hub.onEvent(() => seen.push('b'));
-  source.send(files('one'));
-  assert.deepEqual(seen, ['a', 'b']);
-});
-
-test('a listener that throws is reported and the others still hear the event', () => {
-  const source = bridge();
-  const reported: unknown[] = [];
-  const hub = eventHub(source, (error) => reported.push(error));
-  const seen: string[] = [];
-  hub.onEvent(() => {
-    throw Error('broken listener');
-  });
-  hub.onEvent((event) => seen.push(event.type));
-  source.send(files('one'));
-  assert.deepEqual(seen, ['files']);
-  assert.equal((reported[0] as Error).message, 'broken listener');
+  assert.deepEqual(seen, ['d']);
 });

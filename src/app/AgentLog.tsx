@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { AgentAnswers, AgentEvent, Question, RequestDecision, Space } from '../domain/types';
-import type { SubSession } from '../domain/conversation';
+import { mayNotHaveArrived, type SubSession } from '../domain/conversation';
 import { answerSummary, questionsAnswered } from '../domain/questions';
 import { stepView } from '../domain/agent-steps';
 import { cutJson, inputTarget } from '../domain/event-target';
@@ -642,9 +642,11 @@ const Message = memo(function Message({
 export interface LogActions {
   /** Edit one of the person's messages that started a run, and go on from before it. */
   edit?: (event: AgentEvent) => void;
+  /** Put words that may not have arrived back in the composer, to be sent as a new message. */
+  sendAgain?: (event: AgentEvent) => void;
   /** Copy the conversation through the end of a run into a new one. */
   fork?: (event: AgentEvent) => void;
-  /** Why neither can be done now (a run or a queue), shown on the buttons. */
+  /** Why no edit or copy can be made now (a run or a queue), shown on the buttons. */
   blocked?: string;
   /** Stop one sub-session of the conversation, by its task (ADR 114). */
   stopSubSession?: (task: string) => void;
@@ -745,7 +747,7 @@ export const AgentLog = memo(function AgentLog({
                 >
                   <MessageAttachments attachments={item.event.attachments} onError={onError} />
                   <span>{item.event.text}</span>
-                  {actions?.edit && starts.has(item.event.id!) && (
+                  {actions?.edit && starts.has(item.event.id!) && !item.event.unconfirmed && (
                     <button
                       type="button"
                       className="message-action edit"
@@ -767,6 +769,19 @@ export const AgentLog = memo(function AgentLog({
                     </button>
                   )}
                 </div>
+                {item.event.unconfirmed && (
+                  <div className="message-unconfirmed">
+                    <Icon name="question" size={13} />
+                    <span>{mayNotHaveArrived()}</span>
+                    {actions?.sendAgain && (
+                      <Button
+                        variant="ghost"
+                        label={t('もう一度送る', 'Send again')}
+                        onClick={() => actions.sendAgain!(item.event)}
+                      />
+                    )}
+                  </div>
+                )}
                 {item.event.about && <MessageAbout about={item.event.about} />}
               </Fragment>
             );

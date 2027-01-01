@@ -233,7 +233,7 @@ test('creation preserves legacy/foreign descriptor files and validates strict jo
   assert.deepEqual(f.starts, []);
 });
 
-test('accepted jobs are idempotent and polling is independent of a delayed native start', async (t) => {
+test('a job submitted twice runs once, and is followed while it starts, waits for the person, runs and ends', async (t) => {
   const gate = deferred();
   const starting = deferred();
   const conversationId = randomUUID(),
@@ -380,6 +380,61 @@ test('job ownership, cancellation before the run id, and revocation remain indep
   );
 });
 
+test('revoking a connection stops the jobs it has under way, and no other connection’s', async (t) => {
+  const f = await fixture(t);
+  const revoked = await f.create();
+  const kept = await f.create({ name: 'kept' });
+  const running = async ({ connection, descriptor }: typeof kept, requestKey: string) => {
+    const { body } = await request(descriptor, '/v1/jobs', {
+      method: 'POST',
+      body: { scopeId: f.first, task: 'Work on.', requestKey },
+    });
+    const job = () => f.service.jobs().find((item) => item.id === body.job.id)!;
+    assert.equal(body.job.connectionId, connection.id);
+    return (await until(job, ({ state }) => state === 'running')).runId!;
+  };
+  const stopped = [await running(revoked, 'one'), await running(revoked, 'two')];
+  const goesOn = await running(kept, 'one');
+  await f.service.revokeConnection(revoked.connection.id);
+  assert.deepEqual([...f.cancelled].sort(), stopped.sort());
+  assert.deepEqual(
+    f.service
+      .jobs()
+      .filter((job) => job.state === 'running')
+      .map((job) => job.runId),
+    [goesOn],
+  );
+});
+
+test("a connection file another program put in place of irori's is neither written nor deleted", async (t) => {
+  const others = {
+    'the command line’s own': '{"version":1,"legacy":true}',
+    'another irori’s': JSON.stringify({ version: 2, kind: 'desktop', id: randomUUID() }),
+  };
+  for (const [says, text] of Object.entries(others)) {
+    const f = await fixture(t);
+    const { connection } = await f.create();
+    const replace = () => writeFile(connection.connectionPath, text, { mode: 0o600 });
+    const stands = async (when: string) =>
+      assert.equal(await readFile(connection.connectionPath, 'utf8'), text, `${says}, ${when}`);
+    await replace();
+    await f.service.close();
+    await stands('closed');
+    // It does not open over it, and says whose name is taken.
+    await assert.rejects(f.service.init(), /"default" belongs to another local connection file/);
+    await stands('opened again');
+    await rm(connection.connectionPath);
+    await f.service.init();
+    await replace();
+    await f.service.revokeConnection(connection.id);
+    await stands('revoked');
+    // A revoked connection's leftover file is tidied up as the service opens: not this one.
+    await f.service.close();
+    await f.service.init();
+    await stands('opened once revoked');
+  }
+});
+
 test('completed results, request ownership and interrupted work survive closing and reopening the same service', async (t) => {
   const f = await fixture(t);
   const owner = await f.create();
@@ -441,7 +496,7 @@ test('completed results, request ownership and interrupted work survive closing 
   assert.equal(f.starts.length, startCount);
 });
 
-test('accepted request keys still resolve after the granted workspace leaves the catalog', async (t) => {
+test('a retry of an accepted job returns that job, though no job more is taken or the workspace is gone', async (t) => {
   let available = true;
   let workspaceId = '';
   let scopeId = '';
@@ -455,84 +510,129 @@ test('accepted request keys still resolve after the granted workspace leaves the
   });
   workspaceId = f.workspaceId;
   scopeId = f.first;
-  const owner = await f.create();
-  const body = { scopeId, task: 'Complete before removal.', requestKey: 'accepted-intent' };
-  const submitted = await request(owner.descriptor, '/v1/jobs', { method: 'POST', body });
-  const started = await until(
-    () => f.service.jobs().find((job) => job.id === submitted.body.job.id)!,
-    (job) => !!job.runId,
-  );
-  f.service.onAgentEvent({
-    conversationId: started.conversationId,
-    runId: started.runId!,
-    type: 'text',
-    text: 'Result from the accepted intent.',
-  });
-  f.service.onAgentEvent({
-    conversationId: started.conversationId,
-    runId: started.runId!,
-    type: 'done',
-    text: '',
-    outcome: 'completed',
-  });
+  const { descriptor } = await f.create();
+  const submit = (index: number, changes: object = {}) =>
+    request(descriptor, '/v1/jobs', {
+      method: 'POST',
+      body: { scopeId, task: `Task ${index}`, requestKey: `intent-${index}`, ...changes },
+    });
+  const started = (id: string) =>
+    until(
+      () => f.service.jobs().find((job) => job.id === id)!,
+      (job) => !!job.runId,
+    );
+  // Eight jobs run at once; a ninth has to wait, and a retry of the first does not.
+  const accepted = await Promise.all(Array.from({ length: 8 }, (_, index) => submit(index)));
+  assert.ok(accepted.every((reply) => reply.status === 202));
+  const full = await submit(8);
+  assert.equal(full.status, 409);
+  assert.equal(full.body.error.code, 'CAPACITY');
+  const retry = await submit(0);
+  assert.equal(retry.status, 202);
+  const { id } = accepted[0].body.job;
+  assert.equal(retry.body.job.id, id);
+  const first = await started(id);
+  const event = (extra: object) =>
+    f.service.onAgentEvent({
+      conversationId: first.conversationId,
+      runId: first.runId!,
+      type: 'text',
+      text: '',
+      ...extra,
+    });
+  event({ text: 'Result of the first.' });
+  event({ type: 'done', outcome: 'completed' });
+  const ninth = await submit(8);
+  assert.equal(ninth.status, 202);
+  await started(ninth.body.job.id);
+  assert.equal(f.starts.length, 9);
+
+  // The workspace is gone: the retry still has its result, and nothing new is taken.
   available = false;
-  const repeated = await request(owner.descriptor, '/v1/jobs', { method: 'POST', body });
+  const repeated = await submit(0);
   assert.equal(repeated.status, 202);
-  assert.equal(repeated.body.job.id, submitted.body.job.id);
+  assert.equal(repeated.body.job.id, id);
   assert.equal(repeated.body.job.state, 'succeeded');
-  assert.equal(repeated.body.job.result, 'Result from the accepted intent.');
-  assert.equal(f.starts.length, 1);
-  assert.equal(
-    (
-      await request(owner.descriptor, '/v1/jobs', {
-        method: 'POST',
-        body: { ...body, task: 'Different intent.' },
-      })
-    ).status,
-    409,
-  );
-  assert.equal(
-    (
-      await request(owner.descriptor, '/v1/jobs', {
-        method: 'POST',
-        body: { ...body, requestKey: 'new-intent' },
-      })
-    ).status,
-    403,
-  );
+  assert.equal(repeated.body.job.result, 'Result of the first.');
+  const different = await submit(0, { task: 'Different intent.' });
+  assert.equal(different.status, 409);
+  assert.equal(different.body.error.code, 'CONFLICT');
+  assert.equal((await submit(9)).status, 403);
+  assert.equal(f.starts.length, 9);
 });
 
-test('a late native start from a closed generation is cancelled without overwriting recovered state', async (t) => {
-  const gate = deferred(),
-    bound = deferred();
+test('what was under way before the service closed and opened again neither runs nor changes a job', async (t) => {
+  // main.ts opens the service again when a quit did not go through. Held over it: an agent's
+  // start, and the request for another job while it asks which vaults there are.
+  const start = deferred(),
+    bound = deferred(),
+    catalog = deferred(),
+    asked = deferred();
   const conversationId = randomUUID(),
     runId = randomUUID();
+  let holdCatalog = false;
+  let starts = 0;
+  let workspaceId = '';
+  let scopeId = '';
   const f = await fixture(t, {
+    catalog: async () => {
+      if (holdCatalog) {
+        holdCatalog = false;
+        asked.resolve();
+        await catalog.promise;
+      }
+      return {
+        workspaces: [{ id: workspaceId, name: 'Selected workspace', scopeIds: [scopeId] }],
+        vaults: [{ scopeId, name: 'First' }],
+      };
+    },
     start: async (_job, _connection, bind) => {
+      starts++;
       await bind(conversationId);
       bound.resolve();
-      await gate.promise;
+      await start.promise;
       return { conversationId, runId };
     },
   });
-  t.after(gate.resolve);
-  const owner = await f.create();
-  const accepted = await request(owner.descriptor, '/v1/jobs', {
-    method: 'POST',
-    body: { scopeId: f.first, task: 'Delayed.', requestKey: 'delayed' },
+  workspaceId = f.workspaceId;
+  scopeId = f.first;
+  t.after(() => {
+    start.resolve();
+    catalog.resolve();
   });
+  const owner = await f.create();
+  const submit = (requestKey: string) =>
+    request(owner.descriptor, '/v1/jobs', {
+      method: 'POST',
+      body: { scopeId, task: 'Held over the restart.', requestKey },
+    });
+  const accepted = await submit('held at its start');
   await bound.promise;
+  holdCatalog = true;
+  // Closing destroys this request's socket.
+  const sent = submit('held before it is accepted').catch(() => undefined);
+  await asked.promise;
   await f.service.close();
   await f.service.init();
-  gate.resolve();
+  await f.service.revokeConnection(owner.connection.id);
+  assert.ok(f.service.connections()[0].revokedAt);
+
+  start.resolve();
   await until(
     () => f.cancelled,
     (ids) => ids.includes(runId),
   );
-  assert.equal(
-    f.service.jobs().find((job) => job.id === accepted.body.job.id)!.state,
-    'interrupted',
+  catalog.resolve();
+  await sent;
+  // Let the old request go on, then put a change behind anything it would have asked for.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await f.create({ name: 'barrier', allowJobs: false });
+  assert.deepEqual(
+    f.service.jobs().map((job) => [job.id, job.state]),
+    [[accepted.body.job.id, 'interrupted']],
+    'only the job accepted before, as the restart left it',
   );
+  assert.equal(starts, 1);
   const persisted = JSON.parse(
     await readFile(
       path.join(f.data, 'external-access/jobs', `${accepted.body.job.id}.json`),
@@ -540,43 +640,6 @@ test('a late native start from a closed generation is cancelled without overwrit
     ),
   );
   assert.equal(persisted.state, 'interrupted');
-});
-
-test('active job capacity is bounded while retries keep their original identity', async (t) => {
-  const f = await fixture(t);
-  const owner = await f.create();
-  const body = (index: number) => ({
-    scopeId: f.first,
-    task: `Task ${index}`,
-    requestKey: `intent-${index}`,
-  });
-  const accepted = await Promise.all(
-    Array.from({ length: 8 }, (_, index) =>
-      request(owner.descriptor, '/v1/jobs', { method: 'POST', body: body(index) }),
-    ),
-  );
-  assert.ok(accepted.every((reply) => reply.status === 202));
-  const full = await request(owner.descriptor, '/v1/jobs', { method: 'POST', body: body(8) });
-  assert.equal(full.status, 409);
-  assert.equal(full.body.error.code, 'CAPACITY');
-  const retry = await request(owner.descriptor, '/v1/jobs', { method: 'POST', body: body(0) });
-  assert.equal(retry.status, 202);
-  assert.equal(retry.body.job.id, accepted[0].body.job.id);
-  const first = await until(
-    () => f.service.jobs().find((job) => job.id === retry.body.job.id)!,
-    (job) => !!job.runId,
-  );
-  f.service.onAgentEvent({
-    conversationId: first.conversationId,
-    runId: first.runId!,
-    type: 'done',
-    text: '',
-    outcome: 'completed',
-  });
-  assert.equal(
-    (await request(owner.descriptor, '/v1/jobs', { method: 'POST', body: body(8) })).status,
-    202,
-  );
 });
 
 test('an immediate native cancellation event cannot be overwritten by the event that revealed the run', async (t) => {

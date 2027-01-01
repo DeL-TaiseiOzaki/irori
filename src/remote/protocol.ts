@@ -50,7 +50,10 @@ export const forwardedReads = [
   'skills',
   'schemaSettings',
   'readSchemaFile',
-] as const satisfies readonly (VaultRead | 'skills' | 'schemaSettings' | 'readSchemaFile')[];
+  'skillFiles',
+] as const satisfies readonly (
+  VaultRead | 'skills' | 'schemaSettings' | 'readSchemaFile' | 'skillFiles'
+)[];
 export type ForwardedRead = (typeof forwardedReads)[number];
 export const isForwardedRead = (method: string): method is ForwardedRead =>
   (forwardedReads as readonly string[]).includes(method);

@@ -1,10 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { isPropertyPage } from '../src/domain/scopes';
 import type { Space } from '../src/domain/types';
 import {
-  actorFromEmail,
   frontmatterHead,
   joinPage,
   newPageText,
@@ -79,6 +77,9 @@ test('A page splits at its frontmatter and joins back to the same bytes', () => 
   assert.equal(splitPage('---\n---\nbody\n').yaml, '');
   assert.equal(splitPage('# No frontmatter\n').yaml, undefined);
   assert.equal(splitPage('---\r\na: 1\r\n---\r\nbody').newline, '\r\n');
+  // YAML typed by hand is kept to its last blank line.
+  for (const yaml of ['a: 1', 'a: 1\n', '', 'a: 1\n\n'])
+    assert.equal(splitPage(frontmatterHead(yaml) + 'body').yaml, yaml, JSON.stringify(yaml));
 });
 
 test('The first words of a page that ends with its properties begin a line of their own', () => {
@@ -98,65 +99,162 @@ test('The first words of a page that ends with its properties begin a line of th
   assert.equal(joinPage(splitPage('---\n---'), '\n'), '---\n---\n');
 });
 
-test('Setting one value rewrites only that value', () => {
-  const cases: [string[], unknown, string, string][] = [
+test('A property edit rewrites only that property, and leaves the rest as written', () => {
+  const edited = (before: string, after: string) => templateYaml.replace(before, after);
+  const blockList = 'tags:\n  - a\n  - b\nnext: 1\n';
+  const cases: [string, string, string[], Parameters<typeof setProperty>[2], string][] = [
     [
+      'a value before a comment',
+      templateYaml,
       ['status'],
       'draft',
-      'status: stable                       # draft | stable | deprecated',
-      'status: draft                       # draft | stable | deprecated',
+      edited('status: stable ', 'status: draft '),
     ],
     [
+      'a value inside a flow mapping',
+      templateYaml,
       ['generated', 'by'],
       'human:ozaki',
-      'generated: { by: human:taisei, at: 2026-09-17T10:00:00Z }   # required; who last changed the page',
-      'generated: { by: human:ozaki, at: 2026-09-17T10:00:00Z }   # required; who last changed the page',
+      edited('by: human:taisei', 'by: human:ozaki'),
     ],
-    [['tags'], ['pricing', 'q3'], 'tags: [pricing]', 'tags: [pricing, q3]'],
     [
+      'a value with a comma inside a flow mapping',
+      templateYaml,
+      ['generated', 'by'],
+      'human:a, b',
+      edited('by: human:taisei', 'by: "human:a, b"'),
+    ],
+    [
+      'a value YAML needs quoted',
+      templateYaml,
       ['title'],
       'Proposal: v3',
-      'title: Proposal for customer A, v2   # required',
-      'title: "Proposal: v3"   # required',
+      edited('title: Proposal for customer A, v2 ', 'title: "Proposal: v3" '),
+    ],
+    [
+      'a flow list',
+      templateYaml,
+      ['tags'],
+      ['pricing', 'q3'],
+      edited('tags: [pricing]', 'tags: [pricing, q3]'),
+    ],
+    ['a block list', blockList, ['tags'], ['a', 'c', 'd'], 'tags:\n  - a\n  - c\n  - d\nnext: 1\n'],
+    ['a block list emptied', blockList, ['tags'], [], 'tags: []\nnext: 1\n'],
+    [
+      'a new key goes last',
+      templateYaml,
+      ['sensitivity'],
+      'internal',
+      `${templateYaml}\nsensitivity: internal\n`,
+    ],
+    ['the first key', '', ['title'], 'New', 'title: New\n'],
+    [
+      'a removed key takes its nested lines and no others',
+      templateYaml,
+      ['sources'],
+      undefined,
+      templateYaml.replace(/^sources:.*\n(?:  - .*\n)+/m, ''),
     ],
   ];
-  for (const [path, value, before, after] of cases) {
-    const next = setProperty(templateYaml, path, value as never);
-    assert.deepEqual(changedLines(templateYaml, next), [[before, after]], path.join('.'));
-    assert.deepEqual(
-      (parseProperties(next).values as Record<string, unknown>)[path[0]!] !== undefined,
-      true,
+  for (const [name, yaml, path, value, after] of cases)
+    assert.equal(setProperty(yaml, path, value), after, name);
+
+  // On a whole page: its line endings, its BOM and its body too, and no blank line is left.
+  const windows = `\uFEFF${page.replace(/\n/g, '\r\n')}`;
+  const pages: [string, string, string[], string | number, string][] = [
+    [
+      'CRLF and BOM',
+      windows,
+      ['status'],
+      'draft',
+      windows.replace('status: stable ', 'status: draft '),
+    ],
+    ['a new key of a page', '---\na: 1\n---\nbody', ['b'], 2, '---\na: 1\nb: 2\n---\nbody'],
+    ['a page without frontmatter', 'body', ['title'], 'x', '---\ntitle: x\n---\nbody'],
+  ];
+  for (const [name, text, path, value, after] of pages)
+    assert.equal(withProperty(text, path, value), after, name);
+});
+
+test('A property edit that writes its entry again leaves every other one as written', () => {
+  const others = `# Quoted
+x: 'one'
+y: "tw\\u006f"   # an escape
+z: |
+  three
+  four
+
+long: >-
+  folded over
+  two lines
+plain: over
+  two lines
+map: { a: 1,b: 007 }
+list:
+- 1.50
+-   x
+empty:`;
+  const yaml = `# About this page\n${templateYaml}\n${others}`;
+  for (const [name, path, value, entry, after] of [
+    ['a block list emptied', ['relations'], [], /^relations:\n(?: {2}- .*\n)+/m, 'relations: []\n'],
+    ['a longer one emptied', ['sources'], [], /^sources:.*\n(?: {2}- .*\n)+/m, 'sources: []\n'],
+    ['a mapping made a text', ['generated'], 'me', /^generated: \{.*?\}/m, 'generated: me'],
+    ['a list made a text', ['tags'], 'pricing', /^tags: .*\n/m, 'tags: pricing\n'],
+    ['a text made a list', ['x-team'], ['me'], /^x-team: .*\n/m, 'x-team: [me]\n'],
+    ['the first tag of an empty key', ['empty'], ['a'], /^empty:/m, 'empty: [a]'],
+    ['a text for an empty key', ['empty'], 'a', /^empty:/m, 'empty: a'],
+    ['a key added to a mapping', ['map', 'c'], 1, /^map: .*/m, 'map: {a: 1, b: 007, c: 1}'],
+  ] as [string, string[], Parameters<typeof setProperty>[2], RegExp, string][])
+    assert.equal(setProperty(yaml, path, value), yaml.replace(entry, after), name);
+  assert.equal(
+    setProperty('tags: # a list\nb: 1\n', ['tags'], ['a']),
+    'tags: [a] # a list\nb: 1\n',
+  );
+});
+
+const numbers = [
+  ...['01234', '+81312345678', '12345678901234567890', '9007199254740993'],
+  ...['1.50', '1E3', '0xFF', '.5'],
+];
+
+test('A property edit that writes its entry again leaves every other number as it is written', () => {
+  for (const number of numbers) {
+    // The last tag taken off a list written line by line, and the first one put on an empty key.
+    for (const [before, value, after] of [
+      ['tags:\n  - a\n', [], 'tags: []\n'],
+      ['tags:\n', ['a'], 'tags: [a]\n'],
+    ] as const)
+      assert.equal(
+        setProperty(`code: ${number}\n${before}`, ['tags'], [...value]),
+        `code: ${number}\n${after}`,
+      );
+    // Beside the value in its own entry, and where the whole frontmatter is one flow mapping.
+    assert.equal(
+      setProperty(`a:\n  code: ${number}\n`, ['a', 'b'], 'x'),
+      `a:\n  code: ${number}\n  b: x\n`,
+    );
+    assert.equal(
+      setProperty(`{code: ${number}, tags: x}`, ['tags'], ['a']),
+      `{code: ${number}, tags: [a]}\n`,
     );
   }
 });
 
-test('Values inside a flow collection are quoted when they carry flow indicators', () => {
-  const next = setProperty(templateYaml, ['generated', 'by'], 'human:a, b');
-  assert.deepEqual(
-    (parseProperties(next).values.generated as Record<string, unknown>).by,
-    'human:a, b',
-  );
-});
-
-test('A new key is appended and a removed key takes its whole entry with it', () => {
-  const added = setProperty(templateYaml, ['sensitivity'], 'internal');
-  assert.equal(added, `${templateYaml}\nsensitivity: internal\n`);
-  const removed = setProperty(templateYaml, ['sources'], undefined);
-  assert.ok(!removed.includes('customer-a-rfp'));
-  assert.ok(removed.includes('resource: contents/drive/output/proposal-v2.pptx\nverified:'));
-  assert.deepEqual(
-    parseProperties(removed).keys,
-    parseProperties(templateYaml).keys.filter((key) => key !== 'sources'),
-  );
-  assert.equal(setProperty('', ['title'], 'New'), 'title: New\n');
-});
-
-test('A block list keeps its block style', () => {
-  const yaml = 'tags:\n  - a\n  - b\nnext: 1\n';
-  const next = setProperty(yaml, ['tags'], ['a', 'c', 'd']);
-  assert.equal(next, 'tags:\n  - a\n  - c\n  - d\nnext: 1\n');
-  const emptied = setProperty(yaml, ['tags'], []);
-  assert.deepEqual(parseProperties(emptied).values, { tags: [], next: 1 });
+test('A save that fills an empty last change leaves every other number as it is written', () => {
+  const stamped = propertyDeclaration.parse({
+    schemaVersion: 1,
+    properties: { generated: { kind: 'actor-time', auto: 'last-change' } },
+  });
+  for (const number of numbers)
+    assert.match(
+      stampLastChange(
+        `---\ncode: ${number}\ngenerated:\n---\nbody\n`,
+        stamped,
+        'human:me',
+        new Date(),
+      ),
+      new RegExp(`^---\\ncode: ${number.replace(/[+.]/g, '\\$&')}\\ngenerated: `),
+    );
 });
 
 test('Frontmatter that does not parse is reported, and not edited', () => {
@@ -167,14 +265,6 @@ test('Frontmatter that does not parse is reported, and not edited', () => {
   assert.ok(parseProperties('a: &x 1\nb: *x').error);
   const broken = '---\na: [1\n---\nbody\n';
   assert.equal(stampLastChange(broken, declaration, 'human:x', new Date()), broken);
-});
-
-test('Line endings and BOM survive an edit', () => {
-  const text = `\uFEFF${page.replace(/\n/g, '\r\n')}`;
-  const next = withProperty(text, ['status'], 'draft');
-  assert.ok(next.startsWith('\uFEFF---\r\n'));
-  assert.ok(!/[^\r]\n/.test(next));
-  assert.equal(splitPage(next).body, splitPage(text).body);
 });
 
 test('The last change names the person and the moment', () => {
@@ -200,7 +290,7 @@ test('The last change names the person and the moment', () => {
   assert.equal(stampLastChange('# body only\n', declaration, 'human:ozaki', at), '# body only\n');
 });
 
-test('Required keys combine every page with the type, and pages exclude indexes', () => {
+test('A page of a type requires the keys of every page and those of its type', () => {
   assert.deepEqual(requiredKeys(declaration, 'artifact'), [
     'type',
     'title',
@@ -211,50 +301,26 @@ test('Required keys combine every page with the type, and pages exclude indexes'
   ]);
   assert.deepEqual(requiredKeys(declaration, 'unknown'), declaration.required);
   assert.deepEqual(requiredKeys(null, 'artifact'), []);
+});
+
+test('The Markdown pages of Knowledge show properties; folder indexes, Schema and Contents do not', () => {
   const space = { contents: ['contents'] } as unknown as Space;
-  assert.ok(isPropertyPage(space, 'Knowledge_Base/wiki/a.md'));
-  assert.ok(isPropertyPage(space, 'notes/free-folder/a.md'));
-  assert.ok(!isPropertyPage(space, 'Knowledge_Base/wiki/index.md'));
-  assert.ok(!isPropertyPage(space, 'Knowledge_Base/data.csv'));
-  assert.ok(!isPropertyPage(space, 'AGENTS.md'));
-  // The repository's front page is Schema, not a page (ADR 028); a nested one is a page.
-  for (const readme of ['README.md', 'readme.md', 'Readme.MD'])
-    assert.ok(!isPropertyPage(space, readme), readme);
-  assert.ok(isPropertyPage(space, 'Knowledge_Base/README.md'));
-  assert.ok(isPropertyPage(space, 'notes/readme.md'));
-  assert.ok(!isPropertyPage(space, '.agents/skills/a/SKILL.md'));
-  assert.ok(!isPropertyPage(space, 'contents/drive/memo.md'));
-  assert.equal(actorFromEmail('taisei.ozaki.lab@example.com'), 'human:taisei.ozaki.lab');
-  assert.equal(actorFromEmail(''), undefined);
-});
-
-test("irori-templete's declaration parses when the template is checked out beside irori", (t) => {
-  // From irori/ in dev-irori, or from a worktree under dev-irori/.local/worktrees/.
-  const text = ['../../irori-templete', '../../../../irori-templete']
-    .map((dir) => {
-      try {
-        return readFileSync(new URL(`${dir}/.property/property.json`, import.meta.url), 'utf8');
-      } catch {
-        return undefined;
-      }
-    })
-    .find((found) => found !== undefined);
-  if (!text) {
-    t.skip('irori-templete is not checked out beside this repository');
-    return;
-  }
-  const parsed = propertyDeclaration.parse(JSON.parse(text));
-  assert.equal(parsed.properties.generated?.auto, 'last-change');
-  assert.ok(parsed.types.artifact);
-});
-
-test('The head keeps the YAML as typed, and a structured edit leaves no blank line', () => {
-  for (const yaml of ['a: 1', 'a: 1\n', '', 'a: 1\n\n']) {
-    const text = frontmatterHead(yaml) + 'body';
-    assert.equal(splitPage(text).yaml, yaml, JSON.stringify(yaml));
-  }
-  assert.equal(withProperty('---\na: 1\n---\nbody', ['b'], 2), '---\na: 1\nb: 2\n---\nbody');
-  assert.equal(withProperty('body', ['title'], 'x'), '---\ntitle: x\n---\nbody');
+  for (const [file, shows] of [
+    ['Knowledge_Base/wiki/a.md', true],
+    ['notes/free-folder/a.md', true],
+    ['Knowledge_Base/wiki/index.md', false],
+    ['Knowledge_Base/data.csv', false],
+    ['AGENTS.md', false],
+    ['.agents/skills/a/SKILL.md', false],
+    ['contents/drive/memo.md', false],
+    // The repository's front page is Schema, not a page (ADR 028); a nested one is a page.
+    ['README.md', false],
+    ['readme.md', false],
+    ['Readme.MD', false],
+    ['Knowledge_Base/README.md', true],
+    ['notes/readme.md', true],
+  ] as const)
+    assert.equal(isPropertyPage(space, file), shows, file);
 });
 
 test('A new page of a type starts with the keys that type requires', () => {

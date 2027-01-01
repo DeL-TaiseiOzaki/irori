@@ -178,23 +178,6 @@ test('a Claude Code step says its call in words, and one irori does not know is 
   assert.equal(stepView(tool({ text: 'Read', details: '{}' })).awaits, false);
 });
 
-test('a step whose result the CLI marked failed is failed, whichever CLI took it', () => {
-  const call = tool({ text: 'Bash', call: 'c3', details: JSON.stringify({ command: 'ls old' }) });
-  const result = tool({ text: 'Bash の結果', call: 'c3', result: true, details: 'ls: old: none' });
-  assert.equal(stepView(call, { ...result, outcome: 'failed' }).failed, true);
-  assert.equal(stepView(call, result).failed, false);
-  // A step that came only as its result, as the Antigravity CLI reports a refused command.
-  const refused = tool({
-    text: 'run_command',
-    call: 'step-2',
-    result: true,
-    outcome: 'failed',
-    details: JSON.stringify({ name: 'run_command', error: { message: 'denied' } }),
-  });
-  assert.equal(stepView(refused).failed, true);
-  assert.equal(stepView({ ...refused, outcome: undefined }).failed, false);
-});
-
 test('an Antigravity CLI step reads as Claude Code’s, its call and what came back in words', () => {
   // As the CLI reports a tool: its `tool_info` when the step starts, again with the output once done.
   const info = (name: string, parameters: Record<string, unknown>, end?: object) =>
@@ -258,6 +241,10 @@ test('an Antigravity CLI step reads as Claude Code’s, its call and what came b
     failed: true,
     awaits: false,
   });
+  // One that came with its reason alone is read as the CLI's all the same.
+  const bare = { name: 'run_command', error: { message: 'denied' } };
+  const { verb, output, failed } = stepView({ ...refused, details: JSON.stringify(bare) });
+  assert.deepEqual([verb, output, failed], ['Bash', 'denied', true]);
   // An edit shows the lines it takes out and puts in; a write, what it writes.
   const edit = stepView(
     tool({

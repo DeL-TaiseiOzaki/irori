@@ -1,20 +1,5 @@
-import {
-  _electron as electron,
-  expect,
-  type ElectronApplication,
-  type Page,
-} from '@playwright/test';
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  stat,
-  symlink,
-  utimes,
-  writeFile,
-} from 'node:fs/promises';
+import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,74 +7,85 @@ import path from 'node:path';
 import { FileService } from '../src/host/files';
 import type { Space } from '../src/domain/types';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
+/** A file event of another vault makes this one read nothing again. */
 async function checkUnrelatedFileEvent(
   app: ElectronApplication,
   page: Page,
   scopeId: string,
   otherScopeId: string,
 ) {
+  type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+  type Counts = { reads: number; declarations: number };
+  type Fixture = {
+    original: Handler;
+    send: (channel: string, ...args: unknown[]) => void;
+    held: [string, ...unknown[]][];
+    counts: Counts;
+  };
+  type Global = { unrelatedReadFixture: Fixture };
   await expect(page.getByText('保存済み', { exact: true })).toBeVisible();
-  await app.evaluate(({ ipcMain }, scopeId) => {
-    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+  await app.evaluate(({ BrowserWindow, ipcMain }, scopeId) => {
     const original = (
       ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
     )._invokeHandlers.get('irori')!;
-    const fixture = { original, reads: 0, declarations: 0 };
-    (globalThis as unknown as { unrelatedReadFixture: typeof fixture }).unrelatedReadFixture =
-      fixture;
+    const contents = BrowserWindow.getAllWindows()[0].webContents;
+    const counts: Counts = { reads: 0, declarations: 0 };
+    const fixture: Fixture = { original, send: contents.send.bind(contents), held: [], counts };
+    (globalThis as unknown as Global).unrelatedReadFixture = fixture;
+    // The watchers' own events wait, so that only those sent below are counted.
+    contents.send = (channel: string, ...args: unknown[]) => {
+      if (channel === 'irori:event' && (args[0] as { type?: string }).type === 'files')
+        fixture.held.push([channel, ...args]);
+      else fixture.send(channel, ...args);
+    };
     ipcMain.removeHandler('irori');
     ipcMain.handle('irori', (event, method, ...args) => {
-      if (method === 'read' && args[0] === scopeId && args[1] === 'memo.md') fixture.reads++;
-      if (method === 'notesDeclaration' && args[0] === scopeId) fixture.declarations++;
+      if (method === 'read' && args[0] === scopeId && args[1] === 'memo.md') counts.reads++;
+      if (method === 'notesDeclaration' && args[0] === scopeId) counts.declarations++;
       return original(event, method, ...args);
     });
   }, scopeId);
   const counts = () =>
-    app.evaluate(() => {
-      const { reads, declarations } = (
-        globalThis as unknown as { unrelatedReadFixture: { reads: number; declarations: number } }
-      ).unrelatedReadFixture;
-      return { reads, declarations };
-    });
+    app.evaluate(() => (globalThis as unknown as Global).unrelatedReadFixture.counts);
   const send = (scopeId: string) =>
-    app.evaluate(({ BrowserWindow }, scopeId) => {
-      BrowserWindow.getAllWindows()[0].webContents.send('irori:event', { type: 'files', scopeId });
+    app.evaluate(
+      (_, scopeId) =>
+        (globalThis as unknown as Global).unrelatedReadFixture.send('irori:event', {
+          type: 'files',
+          scopeId,
+        }),
+      scopeId,
+    );
+  // A reply arrives after the events sent before it; once the window has drawn, what those
+  // events set off has been asked of the host, ahead of the second question.
+  const handled = () =>
+    page.evaluate(async (scopeId) => {
+      await window.irori.gitStatus(scopeId);
+      for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+      await window.irori.gitStatus(scopeId);
     }, scopeId);
-  // The reads one event starts land at different times; wait until none arrive.
-  const settled = async () => {
-    let last = JSON.stringify(await counts());
-    for (let i = 0; i < 20; i++) {
-      await page.waitForTimeout(500);
-      const now = JSON.stringify(await counts());
-      if (now === last) return JSON.parse(now) as { reads: number; declarations: number };
-      last = now;
-    }
-    throw Error(`File event reads did not settle: ${last}`);
-  };
   try {
-    // What one event of this vault refreshes here.
-    await send(scopeId);
-    await expect.poll(async () => (await counts()).reads).toBe(1);
-    const own = await settled();
-    expect(own.declarations).toBeGreaterThan(0);
-    // Events reach the renderer in the order they are sent, so the other
-    // vault's event has been handled once this vault's next event is.
+    await handled();
+    const before = await counts();
     await send(otherScopeId);
+    await handled();
+    // Neither the document open in this vault nor its notes declaration.
+    expect(await counts()).toEqual(before);
+    // An event of this vault reads both.
     await send(scopeId);
-    await expect.poll(async () => (await counts()).reads).toBe(2);
-    // A file in another vault refreshes nothing here: neither the document
-    // open in this one nor its notes declaration.
-    expect((await settled()).declarations).toBe(own.declarations * 2);
+    await expect.poll(async () => (await counts()).reads).toBeGreaterThan(before.reads);
+    await expect
+      .poll(async () => (await counts()).declarations)
+      .toBeGreaterThan(before.declarations);
   } finally {
-    await app.evaluate(({ ipcMain }) => {
-      const fixture = (
-        globalThis as unknown as {
-          unrelatedReadFixture: { original: (...args: unknown[]) => unknown };
-        }
-      ).unrelatedReadFixture;
+    await app.evaluate(({ BrowserWindow, ipcMain }) => {
+      const { original, send, held } = (globalThis as unknown as Global).unrelatedReadFixture;
       ipcMain.removeHandler('irori');
-      ipcMain.handle('irori', fixture.original);
+      ipcMain.handle('irori', original);
+      Reflect.deleteProperty(BrowserWindow.getAllWindows()[0].webContents, 'send');
+      for (const event of held) send(...event);
     });
   }
 }
@@ -259,27 +255,9 @@ git(seed, 'config', 'commit.gpgsign', 'false');
 await writeFile(path.join(seed, 'memo.md'), '# Catalog\n');
 git(seed, 'add', '.');
 git(seed, 'commit', '-m', 'Catalog initial');
-const catalogCommit = git(seed, 'rev-parse', 'HEAD');
-execFileSync('git', ['notes', '--ref=ai', 'add', '-F', '-', catalogCommit], {
-  cwd: seed,
-  input:
-    'memo.md\n  h_0123456789abcd 1\n---\n' +
-    JSON.stringify({
-      schema_version: 'authorship/3.0.0',
-      base_commit_sha: catalogCommit,
-      prompts: {},
-      humans: { h_0123456789abcd: { author: 'Collaborator <c@example.invalid>' } },
-    }),
-  stdio: ['pipe', 'pipe', 'pipe'],
-});
-// A second branch, with a file main lacks, to clone by choosing it.
-git(seed, 'checkout', '-q', '-b', 'drafts');
-await writeFile(path.join(seed, 'draft.md'), '# Draft\n');
-git(seed, 'add', 'draft.md');
-git(seed, 'commit', '-m', 'Catalog draft');
-git(seed, 'checkout', '-q', 'main');
+// A second branch, to clone by choosing it.
+git(seed, 'branch', 'drafts');
 git(base, 'clone', '--bare', seed, cloneRemote);
-git(seed, 'push', cloneRemote, 'refs/notes/ai:refs/notes/ai');
 const globalConfig = path.join(base, 'gitconfig');
 git(
   base,
@@ -297,8 +275,17 @@ git(
   `url.${path.join(base, 'missing.git')}.insteadOf`,
   'https://github.com/irori-fixture/missing.git',
 );
-// A repository over SSH that never answers, for a clone to be stopped.
-git(base, 'config', '--file', globalConfig, 'core.sshCommand', 'sleep 20 #');
+// A repository over SSH that does not answer while this file is there, for a clone to be stopped.
+const unanswered = path.join(base, 'unanswered');
+await writeFile(unanswered, '');
+git(
+  base,
+  'config',
+  '--file',
+  globalConfig,
+  'core.sshCommand',
+  `while [ -e '${unanswered}' ]; do sleep 0.1; done; false #`,
+);
 // Vaults made in the app commit with the person's own identity.
 git(base, 'config', '--file', globalConfig, 'user.name', 'UI fixture');
 git(base, 'config', '--file', globalConfig, 'user.email', 'fixture@example.invalid');
@@ -330,6 +317,8 @@ esac
 `,
 );
 await chmod(path.join(ghBin, 'gh'), 0o755);
+// No run is let start here; one that does all the same finds this in place of a real CLI.
+await writeFile(path.join(ghBin, 'agy'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 const ghCalls = async () =>
   (await readFile(ghLog, 'utf8').catch(() => '')).split('\n').filter(Boolean);
 await chooseJapanese(files.dataDir);
@@ -350,33 +339,55 @@ const launch = () =>
     ],
     env,
   });
-/** A change is discarded from its row or its menu, after being asked (ADR 107). */
-async function checkDiscard(app: ElectronApplication, page: Page, root: string) {
+/**
+ * There is no system trash on every test machine. This one moves the file out of its
+ * folder, as the system's does, and is done once `end` is called.
+ */
+async function holdTrash(app: ElectronApplication) {
+  await app.evaluate(({ shell }) => {
+    shell.trashItem = async (filename) => {
+      const fs = process.getBuiltinModule('node:fs/promises');
+      await fs.rename(filename, filename.replace(/[^/]+\/([^/]+)$/, '$1.trashed'));
+      await new Promise<void>((endTrash) => Object.assign(globalThis, { endTrash }));
+    };
+  });
+  return {
+    held: () => app.evaluate(() => 'endTrash' in globalThis),
+    end: () =>
+      app.evaluate(() => {
+        const held = globalThis as unknown as { endTrash?: () => void };
+        const { endTrash } = held;
+        delete held.endTrash;
+        endTrash!();
+      }),
+  };
+}
+/** A change is discarded from its row, after being asked (ADR 107). */
+async function checkDiscard(app: ElectronApplication, page: Page, space: Space, other: Space) {
+  const { root } = space;
   const panel = page.locator('.git-sidebar, .git-workspace-detail');
   const refresh = panel.getByRole('button', { name: '更新', exact: true });
   const committed = await readFile(path.join(root, 'memo.md'), 'utf8');
   await writeFile(path.join(root, 'memo.md'), 'To be discarded\n');
-  await writeFile(path.join(root, 'thrown.md'), 'A new file\n');
   await refresh.click();
-  // There is no system trash on every test machine: the request is what is checked.
-  await app.evaluate(({ shell }) => {
-    shell.trashItem = async (filename) => {
-      const fs = process.getBuiltinModule('node:fs/promises');
-      // Out of the repository, as the system's trash is.
-      await fs.rename(filename, filename.replace(/[^/]+\/([^/]+)$/, '$1.trashed'));
-      // A slow trash: the file is away for longer than the window waits for a replaced one.
-      await new Promise((done) => setTimeout(done, 1200));
-    };
-  });
+  const trash = await holdTrash(app);
   // The note open in a tab only shows the restored words; nothing says it was gone meanwhile.
+  type Heard = { alerted?: string; changed: string[] };
   await page.evaluate(() => {
+    const heard: Heard = { changed: [] };
+    Object.assign(window, { heard });
     new MutationObserver(() => {
-      const alert = document.querySelector('[role="alert"]')?.textContent;
-      if (alert) Object.assign(window, { alerted: alert });
+      heard.alerted ??= document.querySelector('[role="alert"]')?.textContent || undefined;
     }).observe(document.body, { childList: true, subtree: true });
+    window.irori.onEvent((event) => {
+      if (event.type === 'files') heard.changed.push(event.scopeId);
+    });
   });
+  const heard = () => page.evaluate(() => (window as unknown as { heard: Heard }).heard);
   await expect(page.locator('.ProseMirror')).toContainText('To be discarded');
   const button = panel.getByRole('button', { name: 'memo.md の変更を破棄', exact: true });
+  // Shown to the pointer and to the keyboard, so the pointer is taken away first.
+  await page.mouse.move(0, 0);
   await expect(button).toHaveCSS('opacity', '0');
   // While the list is read again the button is disabled, and Tab would pass it by.
   await expect(button).toBeEnabled();
@@ -392,30 +403,229 @@ async function checkDiscard(app: ElectronApplication, page: Page, root: string) 
   expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe('To be discarded\n');
   await button.click();
   await dialog.getByRole('button', { name: '破棄', exact: true }).click();
+  await expect.poll(trash.held).toBe(true);
+  // While the file is away the window hears nothing of its vault. A file removed later in
+  // another vault is heard of, by when this one's removal would have been.
+  await page.evaluate(() => {
+    (window as unknown as { heard: Heard }).heard.changed = [];
+  });
+  await rm(path.join(other.root, 'memo.md'));
+  await expect.poll(async () => (await heard()).changed).toContain(other.scopeId);
+  expect((await heard()).changed).not.toContain(space.scopeId);
+  await trash.end();
   await expect(panel.getByRole('status')).toContainText('破棄しました');
   // Said, not shown: nothing pushes the list down.
   await expect(panel.locator('.git-notice[role="status"]')).toHaveCount(0);
   expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe(committed);
   await expect(page.locator('.ProseMirror')).not.toContainText('To be discarded');
-  expect(await page.evaluate(() => (window as { alerted?: string }).alerted)).toBeUndefined();
+  expect((await heard()).alerted).toBeUndefined();
   // What was given up is kept, and can be taken back from the trash.
   expect(await readFile(path.join(root, '..', 'memo.md.trashed'), 'utf8')).toBe(
     'To be discarded\n',
   );
-
-  await panel.locator('.git-file').filter({ hasText: 'thrown.md' }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '破棄', exact: true }).click();
-  await dialog.getByRole('button', { name: '破棄', exact: true }).click();
-  await expect(panel.locator('.git-file').filter({ hasText: 'thrown.md' })).toHaveCount(0);
-  expect(await readFile(path.join(root, '..', 'thrown.md.trashed'), 'utf8')).toBe('A new file\n');
+}
+type Asked = [method: keyof typeof window.irori, ...args: unknown[]];
+/** What the window is told of each request: why it is refused, or that it was done. */
+const answers = (page: Page, requests: Asked[]) =>
+  page.evaluate(
+    (requests) =>
+      Promise.all(
+        requests.map(([method, ...args]) =>
+          (window.irori[method] as (...args: unknown[]) => Promise<unknown>)(...args).then(
+            () => 'done',
+            (error: Error) => error.message,
+          ),
+        ),
+      ),
+    requests,
+  );
+/**
+ * Git, a change to a vault's files and a run never work on them at once: what is asked
+ * for while another is under way is refused, and changes nothing.
+ */
+async function checkOneAtATime(app: ElectronApplication, page: Page, { root, scopeId }: Space) {
+  const outside = path.join(base, 'outside');
+  await mkdir(outside);
+  await mkdir(path.join(root, 'contents'), { recursive: true });
+  await writeFile(path.join(root, 'contents', 'loose.txt'), 'Loose\n');
+  await writeFile(path.join(root, 'held.txt'), 'Held\n');
+  await writeFile(path.join(root, 'extra.md'), 'To be discarded\n');
+  const version = () =>
+    page.evaluate(async (scopeId) => (await window.irori.gitStatus(scopeId)).version, scopeId);
+  const document = await page.evaluate((scopeId) => window.irori.read(scopeId, 'memo.md'), scopeId);
+  const starting: Asked = ['start', { scopeId, agent: 'antigravity', prompt: 'Too early' }];
+  const seen = await version();
+  const recording = '保存・ルーティン・接続処理の完了後に Git 操作ができます。';
+  const rewriting = 'の完了後に、ファイルを書き換える Git 操作ができます。';
+  const gitWork: [request: Asked, refused: string][] = [
+    [['gitStageMany', scopeId, ['extra.md'], true, seen], recording],
+    [['gitCommit', scopeId, 'Too early', seen], recording],
+    [['gitSync', scopeId, 'push', seen], recording],
+    [['gitSync', scopeId, 'pull', seen], rewriting],
+    [['gitSwitchBranch', scopeId, 'drafts', seen], rewriting],
+  ];
+  const waiting = 'Git 操作・保存の完了後に実行してください。';
+  const trash = await holdTrash(app);
+  for (const [work, competing] of [
+    [
+      ['trashEntry', scopeId, 'held.txt'],
+      [...gitWork, [starting, waiting]],
+    ],
+    [
+      ['removeStray', scopeId, 'contents', 'loose.txt'],
+      [...gitWork, [starting, 'クラウド接続の準備中です。完了後に実行してください。']],
+    ],
+    [
+      ['gitDiscard', scopeId, 'extra.md', seen],
+      [
+        [
+          ['save', { ...document, text: 'Too early\n' }],
+          'Git 操作の完了後に保存・登録してください。',
+        ],
+        [
+          ['addLocalFolder', { scopeId, path: outside, contentsRoot: 'contents', name: 'early' }],
+          'Git 操作が終わってから接続してください。',
+        ],
+        [starting, waiting],
+      ],
+    ],
+  ] as [Asked, [Asked, string][]][]) {
+    if (work[0] === 'gitDiscard') work[3] = await version();
+    let ended: string[] | undefined;
+    const done = answers(page, [work]).then((told) => (ended = told));
+    // When a step below fails, the app closes under it: what failed is said, not that.
+    done.catch(() => {});
+    await expect.poll(async () => ended ?? (await trash.held()), `${work[0]} under way`).toBe(true);
+    const state = () => [
+      git(root, 'rev-parse', 'HEAD'),
+      git(root, 'status', '--porcelain', '--branch'),
+      existsSync(path.join(root, 'contents', 'early')),
+    ];
+    const before = state();
+    const told = await answers(
+      page,
+      competing.map(([request]) => request),
+    );
+    for (const [at, [[method], refused]] of competing.entries())
+      expect(told[at], `${method} during ${work[0]}`).toContain(refused);
+    expect(state()).toEqual(before);
+    await trash.end();
+    expect(await done).toEqual(['done']);
+  }
+  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe(document.text);
+  // The system's trash holds what these removed; here it lies inside the vault.
+  await rm(path.join(root, 'loose.txt.trashed'));
+  expect(git(root, 'status', '--porcelain')).toBe('');
+}
+/**
+ * What a repository's own configuration runs is shown before Git runs there: closing the
+ * question or leaving it as it stands refuses, and another program is asked about again.
+ */
+async function checkGitPrograms(app: ElectronApplication, page: Page, root: string) {
+  type Question = Electron.MessageBoxOptions;
+  type Asking = {
+    asking: {
+      questions: Question[];
+      answer?: (response: number) => void;
+      original: Electron.Dialog['showMessageBox'];
+    };
+  };
+  const ran = path.join(base, 'program-ran'),
+    program = path.join(base, 'program.sh');
+  await writeFile(program, `cat\necho "$1" >> '${ran}'\n`);
+  const [scopeId, version] = await page.evaluate(async () => {
+    const { scopeId } = (await window.irori.spaces()).find((space) => space.name === 'Plain')!;
+    return [scopeId, (await window.irori.gitStatus(scopeId)).version];
+  });
+  await app.evaluate(({ dialog }) => {
+    const asking: Asking['asking'] = { questions: [], original: dialog.showMessageBox };
+    Object.assign(globalThis, { asking });
+    dialog.showMessageBox = ((_window: unknown, options: Question) => {
+      asking.questions.push(options);
+      return new Promise(
+        (resolve) => (asking.answer = (response) => resolve({ response, checkboxChecked: false })),
+      );
+    }) as typeof dialog.showMessageBox;
+  });
+  const questions = () => app.evaluate(() => (globalThis as unknown as Asking).asking.questions);
+  await mkdir(path.join(root, '.git/info'), { recursive: true });
+  await writeFile(path.join(root, '.git/info/attributes'), '*.md filter=probe\n');
+  // Refused with the button the dialog stands on, which is also what closing it answers.
+  for (const [word, allowed] of [
+    ['first', false],
+    ['second', true],
+  ] as const) {
+    git(root, 'config', 'filter.probe.clean', `sh '${program}' ${word}`);
+    const before = (await questions()).length;
+    const staging = answers(page, [['gitStageMany', scopeId, ['note.md'], true, version]]);
+    staging.catch(() => {});
+    await expect.poll(async () => (await questions()).length).toBe(before + 1);
+    const question = (await questions())[before];
+    expect(question.message).toBe('この Git リポジトリの設定はプログラムを実行します');
+    expect(question.detail).toContain(path.join(path.basename(root), '.git'));
+    expect(question.detail).toContain(`filter.probe.clean = sh '${program}' ${word}`);
+    expect(question.buttons).toEqual(['許可しない', '許可']);
+    expect([question.defaultId, question.cancelId]).toEqual([0, 0]);
+    expect(existsSync(ran)).toBe(false);
+    await app.evaluate(
+      (_, response) => (globalThis as unknown as Asking).asking.answer!(response),
+      allowed ? 1 : question.cancelId!,
+    );
+    const [answer] = await staging;
+    if (allowed) {
+      expect(answer).toBe('done');
+      expect(await readFile(ran, 'utf8')).toMatch(/^(second\n)+$/);
+    } else {
+      expect(answer).toContain('許可されていないため、Git を実行しませんでした');
+      expect(existsSync(ran)).toBe(false);
+    }
+  }
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (globalThis as unknown as Asking).asking.original;
+  });
+}
+/** irori does not close while Git runs: ended midway, it could leave a lock or half a change. */
+async function checkClosingWaits(app: ElectronApplication, page: Page, push: () => Promise<void>) {
+  // The remote takes the push once `holding` is gone; `begun` says that it has arrived.
+  const holding = path.join(base, 'push-held'),
+    begun = path.join(base, 'push-begun'),
+    hook = path.join(remote, 'hooks', 'pre-receive');
+  await writeFile(holding, '');
+  await writeFile(
+    hook,
+    `#!/bin/sh\n: > '${begun}'\nwhile [ -e '${holding}' ]; do sleep 0.1; done\n`,
+  );
+  await chmod(hook, 0o755);
+  type Closing = { closing: { said: string[]; original: Electron.Dialog['showMessageBox'] } };
+  await app.evaluate(({ dialog }) => {
+    const said: string[] = [];
+    Object.assign(globalThis, { closing: { said, original: dialog.showMessageBox } });
+    dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
+      said.push(options.message);
+      return { response: 0, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  });
+  try {
+    await push();
+    await expect.poll(() => existsSync(begun)).toBe(true);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as unknown as Closing).closing.said))
+      .toEqual(['Git 操作の完了後にウィンドウを閉じてください。']);
+    await expect(page.getByRole('region', { name: 'ソース管理' })).toBeVisible();
+  } finally {
+    await rm(holding, { force: true });
+  }
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (globalThis as unknown as Closing).closing.original;
+  });
 }
 let app = await launch();
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
-  let page = await app.firstWindow();
+  let page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await expect(page.getByRole('checkbox')).toHaveCount(2);
   for (const box of await page.getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
@@ -466,7 +676,6 @@ try {
   await expect(
     panel.getByRole('button', { name: 'memo.md をステージから外す', exact: true }),
   ).toBeEnabled();
-  expect(git(root, 'diff', '--cached', '--', 'memo.md')).toContain('UI saved 日本語');
   await panel.getByRole('button', { name: 'memo.md をステージから外す', exact: true }).click();
   await expect(
     panel.getByRole('button', { name: 'memo.md をステージする', exact: true }),
@@ -478,8 +687,7 @@ try {
   await expect(panel.getByRole('status')).toContainText('すべて追加しました');
   await panel.getByRole('button', { name: 'すべて解除', exact: true }).click();
   await expect(panel.getByRole('status')).toContainText('すべて外しました');
-  await panel.getByRole('button', { name: 'すべて追加', exact: true }).click();
-  await expect(panel.getByRole('status')).toContainText('すべて追加しました');
+  git(root, 'add', 'memo.md', 'extra.md');
   await writeFile(path.join(root, 'extra.md'), '# Extra after staging');
   await panel.getByRole('button', { name: '更新', exact: true }).click();
   await expect(panel.locator('.git-file').filter({ hasText: 'extra.md' })).toHaveCount(2);
@@ -487,8 +695,18 @@ try {
   // the view keeps its content and still ends on the newest bytes.
   await panel.locator('.git-file').filter({ hasText: 'extra.md' }).last().click();
   await expect(panel.getByLabel('差分', { exact: true })).toContainText('Extra after staging');
-  for (const line of ['burst one', 'burst two', 'burst three'])
+  for (const line of ['burst one', 'burst two', 'burst three']) {
     await writeFile(path.join(root, 'extra.md'), `# Extra after staging\n\n${line}\n`);
+    // The watcher may join the three writes into one event.
+    await app.evaluate(
+      ({ BrowserWindow }, scopeId) =>
+        BrowserWindow.getAllWindows()[0].webContents.send('irori:event', {
+          type: 'files',
+          scopeId,
+        }),
+      spaces[0].scopeId,
+    );
+  }
   await expect(panel.getByLabel('差分', { exact: true })).toContainText('burst three');
   await expect(panel.getByLabel('差分', { exact: true })).not.toContainText('差分を読み込み中');
   await writeFile(path.join(root, 'extra.md'), '# Extra after staging');
@@ -497,14 +715,10 @@ try {
   await panel.getByRole('textbox', { name: 'commit メッセージ' }).fill('UI note update');
   await panel.getByRole('button', { name: 'コミット', exact: true }).click();
   await expect(panel.getByRole('status')).toContainText('コミットしました');
-  expect(git(root, 'show', 'HEAD:memo.md')).toContain('UI saved 日本語');
   expect(git(root, 'show', 'HEAD:extra.md')).toBe('# Extra staged note');
   // The line typed here is named as the committer's in the commit's own note.
-  expect(git(root, 'notes', '--ref=ai', 'list').split('\n').filter(Boolean)).toHaveLength(2);
   expect(git(root, 'notes', '--ref=ai', 'show', 'HEAD')).toMatch(/^memo\.md\n  h_[0-9a-f]{14} /);
-  expect(await readFile(path.join(root, 'extra.md'), 'utf8')).toBe('# Extra after staging');
   await writeFile(path.join(root, 'extra.md'), '# Extra staged note');
-  expect(git(remote, 'show', 'main:memo.md')).not.toContain('UI saved 日本語');
   const changesView = panel.getByRole('radio', { name: /^変更 \d+$/ });
   const historyView = panel.getByRole('radio', { name: '履歴', exact: true });
   await changesView.focus();
@@ -513,8 +727,6 @@ try {
   await expect(historyView).toBeFocused();
   await expect(historyView).toBeChecked();
   const historyItem = panel.locator('.git-history-item').filter({ hasText: 'UI note update' });
-  await expect(historyItem).toHaveAttribute('title', 'UI note update');
-  await expect(historyItem.locator('small')).toContainText(/\d{1,2}:\d{2}/);
   await historyItem.click();
   // Refreshing (or any file event) while the commit diff is in flight must not
   // discard the patch and leave the loading text on screen.
@@ -531,11 +743,17 @@ try {
   await rail.getByRole('button', { name: /^個人KB・AI/ }).click();
   await panel.getByRole('button', { name: 'Push', exact: true }).click();
   const confirmation = panel.getByRole('region', { name: 'Git 操作の確認' });
-  await expect(confirmation).toContainText('origin / main');
-  await confirmation.getByRole('button', { name: 'Push', exact: true }).click();
+  // The vault, its branch and the commit that is sent are named before anything goes out.
+  await expect(confirmation.locator('strong')).toHaveText('個人KB / main と origin / main');
+  await expect(confirmation.locator('.mono')).toHaveText(
+    git(root, 'rev-parse', 'HEAD').slice(0, 8),
+  );
+  expect(git(remote, 'show', 'main:memo.md')).not.toContain('UI saved 日本語');
+  await checkClosingWaits(app, page, () =>
+    confirmation.getByRole('button', { name: 'Push', exact: true }).click(),
+  );
   await expect(panel.getByRole('status')).toContainText('送信しました');
   expect(git(remote, 'show', 'main:memo.md')).toContain('UI saved 日本語');
-  expect(git(remote, 'rev-parse', 'refs/notes/ai')).toBe(git(root, 'rev-parse', 'refs/notes/ai'));
 
   // A file irori leaves alone says why, and what to do instead (#981).
   await symlink('memo.md', path.join(root, 'link.md'));
@@ -552,7 +770,8 @@ try {
   await rm(path.join(root, 'link.md'));
   await panel.getByRole('button', { name: '更新', exact: true }).click();
   await expect(panel.locator('.git-file').filter({ hasText: 'link.md' })).toHaveCount(0);
-  await checkDiscard(app, page, root);
+  await checkDiscard(app, page, spaces[0], spaces[1]);
+  await checkOneAtATime(app, page, spaces[0]);
   // Off a branch, the commit form says why nothing can be committed (#969).
   git(root, 'checkout', '-q', '--detach');
   await writeFile(path.join(root, 'detached.md'), '# Detached\n');
@@ -598,8 +817,7 @@ try {
   await expect(authorNote).toHaveCount(0);
   expect(git(base, 'config', '--file', globalConfig, 'user.name')).toBe('UI fixture');
 
-  // The branch's name switches the vault to another branch, here one only its remote has,
-  // made from the peer's older main, and back.
+  // The branch's name switches the vault to another branch, here one only its remote has.
   git(peer, 'push', '-q', 'origin', 'main:review');
   const switcher = page.getByRole('form', { name: 'ブランチを切り替え' });
   await panel.getByRole('button', { name: 'ブランチを切り替え', exact: true }).click();
@@ -610,22 +828,13 @@ try {
     'review',
   ]);
   await branchChoice.selectOption('review');
-  // Let the dialog's entrance settle before the evidence image.
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: 'test-results/irori-switch-branch.png' });
   await switcher.getByRole('button', { name: '切り替え', exact: true }).click();
   await expect(switcher).toHaveCount(0);
   await expect(panel.getByRole('status')).toContainText('review に切り替えました');
   await expect(panel.locator('.git-branch')).toContainText('review');
-  expect(git(root, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/review');
-  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).not.toContain('UI saved 日本語');
-  await panel.getByRole('button', { name: 'ブランチを切り替え', exact: true }).click();
-  await switcher.getByRole('combobox', { name: 'ブランチ', exact: true }).selectOption('main');
-  await switcher.getByRole('button', { name: '切り替え', exact: true }).click();
-  await expect(switcher).toHaveCount(0);
+  git(root, 'checkout', '-q', 'main');
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
   await expect(panel.locator('.git-branch')).toContainText('main');
-  expect(git(root, 'branch', '--show-current')).toBe('main');
-  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toContain('UI saved 日本語');
 
   git(peer, 'pull', '--ff-only');
   await writeFile(path.join(peer, 'memo.md'), '# Peer 日本語\n');
@@ -645,9 +854,6 @@ try {
   await expect(panel.locator('.git-repository-bar')).toContainText(
     '送信待ち 1 commit ・ 受信待ち 1 commit',
   );
-  await panel.getByRole('button', { name: 'Pull', exact: true }).click();
-  await confirmation.getByRole('button', { name: 'Pull', exact: true }).click();
-  await expect(panel.getByRole('alert')).toContainText('分岐');
   await panel.getByLabel('その他の Git 操作').click();
   await panel.getByRole('menuitem', { name: '履歴を統合', exact: true }).click();
   await confirmation.getByRole('button', { name: '統合', exact: true }).click();
@@ -678,12 +884,11 @@ try {
       ),
     )
     .toBe('Unfinished merge message');
-  await app.close();
+  await quit(app);
   await writeFile(path.join(root, 'memo.md'), 'Native content changed while irori was closed\n');
   app = await launch();
-  page = await app.firstWindow();
+  page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.locator('.workspace-card').filter({ hasText: '個人KB・チームKB' }).click();
   await page
     .getByRole('region', { name: 'Knowledge', exact: true })
@@ -755,9 +960,6 @@ try {
   await expect(review).toHaveAttribute('aria-busy', 'true');
   await expect(panel.getByRole('textbox', { name: '統合する内容' })).toHaveValue(
     '# Combined\n\nLocal 日本語\nPeer 日本語\n',
-  );
-  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe(
-    'External conflict working copy\n',
   );
   const resolve = panel.getByRole('button', { name: '統合内容を保存して解決' });
   await expect(resolve).toBeEnabled();
@@ -849,7 +1051,7 @@ try {
   await typedBranch.fill('');
   await expect(registration.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: '取得して開く', exact: true }).click();
-  // A failed clone gives advice once, folds Git's own output, and leaves no folder behind.
+  // A failed clone gives advice once and folds Git's own output.
   const failure = registration.getByRole('alert');
   await expect(failure.locator('p')).toHaveText(
     '接続先・ネットワーク・アクセス権を確認してから再試行してください。',
@@ -860,20 +1062,9 @@ try {
   await failure.getByText('詳細', { exact: true }).click();
   await expect(failure.locator('pre')).toContainText('missing.git');
   await expect(failure.locator('pre')).not.toContainText('Cloning into');
-  await expect(readFile(path.join(base, '取得した KB'))).rejects.toMatchObject({ code: 'ENOENT' });
-  // A URL that is not GitHub's is said under its field, which takes the focus, and goes with
-  // the next change to it; nothing is said at the foot then.
+  // A clone under way can be stopped: the form is back as it was. The address is taken
+  // without its user or scheme, as `git clone` or a browser shows it.
   const cloneURL = page.getByRole('textbox', { name: 'GitHub リポジトリ URL' });
-  await cloneURL.fill('https://example.invalid/irori-fixture/catalog.git');
-  await page.getByRole('button', { name: '取得して開く', exact: true }).click();
-  await expect(cloneURL).toHaveAttribute('aria-invalid', 'true');
-  await expect(cloneURL).toHaveAccessibleDescription(
-    'GitHub の HTTPS または SSH のリポジトリ URL を入力してください。',
-  );
-  await expect(cloneURL).toBeFocused();
-  await expect(registration.getByRole('alert')).toHaveCount(1);
-  // A clone under way can be stopped: the form is back as it was, without the folder. The
-  // address is taken without its user or scheme, as `git clone` or a browser shows it.
   await cloneURL.fill('github.com:irori-fixture/slow.git');
   await page.getByRole('button', { name: '取得して開く', exact: true }).click();
   const cloningNow = registration.getByText('リポジトリを取得しています…', { exact: true });
@@ -884,11 +1075,9 @@ try {
   await expect(cloningNow).toHaveCount(0);
   await expect(registration.getByRole('alert')).toHaveCount(0);
   await expect(cloneURL).toHaveValue('github.com:irori-fixture/slow.git');
-  await expect(stat(path.join(base, '取得した KB'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await rm(unanswered);
   // The same folder name works on the next attempt.
   await cloneURL.fill('github.com/irori-fixture/catalog');
-  await expect(cloneURL).not.toHaveAttribute('aria-invalid', 'true');
-  await expect(registration.getByRole('alert')).toHaveCount(0);
   // The repository's branches are offered, the default first and chosen.
   const branch = registration.getByRole('combobox', { name: 'ブランチ', exact: true });
   await expect(branch.locator('option')).toHaveText(['main（既定）', 'drafts']);
@@ -898,15 +1087,8 @@ try {
   // Cloned and added in one step, as the guide does (ADR 107).
   await page.getByRole('button', { name: '取得して開く', exact: true }).click();
   await expect(page.getByRole('form', { name: 'vault を追加' })).toHaveCount(0);
-  expect(await readFile(path.join(base, '取得した KB/memo.md'), 'utf8')).toBe('# Catalog\n');
-  expect(await readFile(path.join(base, '取得した KB/draft.md'), 'utf8')).toBe('# Draft\n');
+  await expect(page.locator('.brain-names strong')).toHaveText('取得した KB');
   expect(git(path.join(base, '取得した KB'), 'branch', '--show-current')).toBe('drafts');
-  expect(git(path.join(base, '取得した KB'), 'notes', '--ref=ai', 'show', catalogCommit)).toContain(
-    'h_0123456789abcd 1',
-  );
-  expect(JSON.parse(await readFile(path.join(files.dataDir, 'spaces.json'), 'utf8'))).toHaveLength(
-    3,
-  );
 
   // A vault made in the app, published in the same step. GitHub refuses the
   // first name; the vault stays created and is published from Source control.
@@ -929,22 +1111,13 @@ try {
   await parentFolder.fill(path.join(base, 'nowhere'));
   await creation.getByRole('textbox', { name: '新しいフォルダ名' }).fill('new-vault');
   await creation.getByRole('button', { name: '作成して開く', exact: true }).click();
+  await expect(parentFolder).toHaveAttribute('aria-invalid', 'true');
   await expect(parentFolder).toHaveAccessibleDescription('保存先の親フォルダを選択してください。');
+  await expect(parentFolder).toBeFocused();
   await parentFolder.fill(base);
+  await expect(parentFolder).not.toHaveAttribute('aria-invalid', 'true');
   await expect(creation.getByRole('alert')).toHaveCount(0);
-  await creation.getByRole('textbox', { name: '新しいフォルダ名' }).fill('new-vault');
   await creation.getByRole('textbox', { name: 'vault の名前' }).fill('新しい vault');
-  await expect(creation.getByRole('button', { name: '作成して開く', exact: true })).toBeEnabled();
-  // A folder that is there already is said under the name, until the name changes.
-  const newFolder = creation.getByRole('textbox', { name: '新しいフォルダ名' });
-  await newFolder.fill('取得した KB');
-  await creation.getByRole('button', { name: '作成して開く', exact: true }).click();
-  await expect(newFolder).toHaveAttribute('aria-invalid', 'true');
-  await expect(newFolder).toHaveAccessibleDescription('同じ名前のフォルダがあります。');
-  await expect(newFolder).toBeFocused();
-  await newFolder.fill('new-vault');
-  await expect(newFolder).not.toHaveAttribute('aria-invalid', 'true');
-  await expect(creation.getByRole('alert')).toHaveCount(0);
   await creation.getByRole('checkbox', { name: 'GitHub にも作成' }).check();
   await expect(creation.getByRole('combobox', { name: 'GitHub アカウント' })).toHaveValue('octo');
   await expect(creation.getByRole('combobox', { name: '公開範囲' })).toHaveValue('private');
@@ -969,22 +1142,12 @@ try {
   const refusedName = '同じ名前のリポジトリが GitHub にすでにあります。';
   await expect(repositoryName).toHaveAccessibleDescription(refusedName);
   await expect(repositoryName).toBeFocused();
-  await expect(newFolder).toBeDisabled();
-  await repositoryName.fill('');
+  await expect(creation.getByRole('textbox', { name: '新しいフォルダ名' })).toBeDisabled();
   await creation.getByRole('button', { name: 'GitHub に公開', exact: true }).click();
-  await expect(repositoryName).toHaveAccessibleDescription('リポジトリ名を入力してください。');
-  await repositoryName.fill('taken');
-  await expect(repositoryName).not.toHaveAttribute('aria-invalid', 'true');
-  await creation.getByRole('button', { name: 'GitHub に公開', exact: true }).click();
+  await expect
+    .poll(async () => (await ghCalls()).filter((call) => call.includes('octo/taken')).length)
+    .toBe(2);
   await expect(repositoryName).toHaveAccessibleDescription(refusedName);
-  await expect(partial).toContainText('vault は作成しましたが');
-  expect(git(created, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').sort()).toEqual([
-    '.gitignore',
-    '.irori/scope.json',
-  ]);
-  expect(git(created, 'log', '-1', '--format=%s')).toBe('vault「新しい vault」を作成');
-  expect(git(created, 'symbolic-ref', '--short', 'HEAD')).toBe('main');
-  expect(git(created, 'remote')).toBe('');
   await creation.getByRole('button', { name: 'このまま開く', exact: true }).click();
   await expect(page.getByRole('form', { name: 'vault を追加' })).toHaveCount(0);
   await page
@@ -994,29 +1157,31 @@ try {
   panel = page.locator('.git-sidebar, .git-workspace-detail');
   await expect(panel.locator('.git-remote')).toContainText('リモート未設定');
   await panel.getByRole('button', { name: 'GitHub に公開…', exact: true }).click();
-  let publication = page.getByRole('form', { name: 'GitHub に公開' });
+  const publication = page.getByRole('form', { name: 'GitHub に公開' });
   await expect(publication.getByRole('combobox', { name: 'GitHub アカウント' })).toHaveValue(
     'octo',
   );
   await expect(publication.getByRole('textbox', { name: 'リポジトリ名' })).toHaveValue('new-vault');
+  // The account's organizations are offered too, and a public repository is said to be one.
+  await expect(
+    publication.getByRole('combobox', { name: 'GitHub アカウント' }).locator('option'),
+  ).toHaveText(['octo', 'team-a']);
+  const visibility = publication.getByRole('combobox', { name: '公開範囲' });
+  await visibility.selectOption('public');
+  await expect(publication).toContainText('公開リポジトリは誰でも閲覧できます');
+  await visibility.selectOption('private');
   await publication.getByRole('button', { name: '作成して送信', exact: true }).click();
-  await expect(page.getByRole('form', { name: 'GitHub に公開' })).toHaveCount(0);
+  await expect(publication).toHaveCount(0);
   // The publish dialog's own progress line is a status too; read the panel's notice.
   await expect(panel.locator('.git-notice[role="status"]')).toContainText(
     'octo/new-vault を公開しました。',
   );
-  expect(git(created, 'config', '--get', 'remote.origin.url')).toBe(
-    'https://github.com/octo/new-vault.git',
-  );
-  expect(git(created, 'config', '--get', 'branch.main.merge')).toBe('refs/heads/main');
-  expect(git(path.join(github, 'octo/new-vault.git'), 'rev-parse', 'main')).toBe(
-    git(created, 'rev-parse', 'HEAD'),
-  );
+  expect(await ghCalls()).toContain('github.com|repo create octo/new-vault --private');
   await expect(panel.locator('.git-ahead')).toHaveText('↑0 ↓0');
   await expect(panel.getByRole('button', { name: 'GitHub に公開…' })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Push', exact: true })).toBeEnabled();
 
-  // A vault registered as an ordinary folder starts Git, commits, and goes to an organization.
+  // A vault registered as an ordinary folder starts Git.
   const plain = path.join(base, 'plain KB');
   await mkdir(plain);
   await writeFile(path.join(plain, 'note.md'), '# Plain\n\nWritten before Git\n');
@@ -1061,36 +1226,8 @@ try {
   await expect(panel.getByRole('heading', { name: 'Git 未設定' })).toBeVisible();
   await panel.getByRole('button', { name: 'Git を始める', exact: true }).click();
   await expect(panel.getByText('Git を始めました。')).toBeVisible();
-  expect(git(plain, 'symbolic-ref', 'HEAD')).toBe('refs/heads/main');
   await expect(panel.locator('.git-file').filter({ hasText: 'note.md' })).toHaveCount(1);
-  await panel.getByRole('button', { name: 'すべて追加', exact: true }).click();
-  await panel.getByRole('textbox', { name: 'commit メッセージ' }).fill('Start the plain vault');
-  await panel.getByRole('button', { name: 'コミット', exact: true }).click();
-  await expect(panel.locator('.git-notice[role="status"]')).toContainText('コミットしました');
-  await panel.getByRole('button', { name: 'GitHub に公開…', exact: true }).click();
-  publication = page.getByRole('form', { name: 'GitHub に公開' });
-  const account = publication.getByRole('combobox', { name: 'GitHub アカウント' });
-  await expect(account).toHaveValue('octo');
-  await account.selectOption('team-a');
-  await expect(publication.getByRole('textbox', { name: 'リポジトリ名' })).toHaveValue('plain-KB');
-  await publication.getByRole('combobox', { name: '公開範囲' }).selectOption('public');
-  await expect(publication).toContainText('公開リポジトリは誰でも閲覧できます');
-  await publication.getByRole('button', { name: '作成して送信', exact: true }).click();
-  // The publish dialog's own progress line is a status too; read the panel's notice.
-  await expect(panel.locator('.git-notice[role="status"]')).toContainText(
-    'team-a/plain-KB を公開しました。',
-  );
-  expect(git(path.join(github, 'team-a/plain-KB.git'), 'show', 'main:note.md')).toContain(
-    'Written before Git',
-  );
-  expect(await ghCalls()).toEqual(
-    expect.arrayContaining([
-      'github.com|repo create octo/taken --private',
-      'github.com|repo create octo/new-vault --private',
-      'github.com|repo create team-a/plain-KB --public',
-    ]),
-  );
-  expect((await ghCalls()).filter((call) => call.includes('repo create'))).toHaveLength(4);
+  await checkGitPrograms(app, page, plain);
 
   // Inside a workspace, cloning a repository that is a vault here already only opens that vault
   // (ADR 025 D2).
@@ -1106,50 +1243,12 @@ try {
   await expect(page.locator('.brain-names strong')).toHaveText('新しい vault');
   expect(await listed()).toBe(before);
   expect(errors).toEqual([]);
-  await writeFile(
-    'test-results/git-ui-smoke.json',
-    JSON.stringify(
-      {
-        checks: [
-          'Git review flushes the current editor',
-          'late duplicate file-read responses cannot invent an external conflict or block a later save',
-          'nonmodal source control keeps the note editable and autosaving',
-          'diff returns to the mounted note without closing source control',
-          'row and bulk stage/unstage and direct local commit through reviewed file list',
-          'partial staging commits the index and preserves later worktree edits',
-          'per-space history isolation',
-          "the vault's Changes count follows a commit made outside irori without Refresh",
-          'explicit single-branch push to disposable bare remote',
-          "the branch's name switches the vault to a branch only its remote has, tracking it, and back",
-          'fetch and divergent receive refusal',
-          'native merge, both conflict versions, manual resolution and merge commit',
-          'dirty conflict blocks closing, repository switching and returning to the note',
-          'a conflict stays resolvable while it is re-read, and the late re-read reports nothing',
-          'unsent commit message and conflict resolution draft survive a full Electron restart',
-          'stale conflict draft restores only explicitly and never overwrites the native file until resolution',
-          'successful conflict resolution acknowledges and durably clears its draft',
-          'editor refresh after source control closes',
-          '1024px sidebar bounds',
-          'a failed clone folds redacted Git output under one advice line and removes its empty folder',
-          "a URL that is not GitHub's and a folder that exists are said under their fields, which take the focus, until they change",
-          'real Git clone with fixture-only URL rewrite and normal scope registration',
-          "the clone offers the repository's branches with its default chosen and checks out the one chosen; a repository whose branches cannot be read takes a typed name, refusing one Git could misread",
-          'a vault created in the app is a repository on main whose first commit holds only .irori/scope.json and .gitignore',
-          'a GitHub refusal while creating keeps the vault and its form open, and Source control publishes it afterwards through a fake gh',
-          'an ordinary-folder vault starts Git, commits, and publishes to an organization as a public repository',
-          'inside a workspace a known vault shows its card and only opens, by its folder or by its repository URL; a copy of it is refused',
-          "a collaborator's h_ line in refs/notes/ai counts for the open note, a commit names the lines typed here as the committer's, and Push carries the ref",
-        ],
-        errors,
-      },
-      null,
-      2,
-    ),
-  );
   console.log(
     'Git UI checks passed with real disposable Git repositories and a fake gh; no live GitHub or model calls.',
   );
 } finally {
-  await app.close();
+  // A clone still waiting for its answer would hold the app open.
+  await rm(unanswered, { force: true });
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

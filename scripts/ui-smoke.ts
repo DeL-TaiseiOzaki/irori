@@ -1,4 +1,4 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -6,6 +6,7 @@ import { processTree } from './process-metrics';
 import { FileService } from '../src/host/files';
 import { sessionKey } from '../src/agents/sessions';
 import { SettingsService } from '../src/host/settings';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 const base = await mkdtemp(path.join(tmpdir(), 'irori UI 日本語 '));
 const kb = path.join(base, 'KB folder');
 await mkdir(kb);
@@ -65,7 +66,7 @@ const sampler = setInterval(() => {
       sampling = false;
     });
 }, 500);
-const page = await app.firstWindow();
+const page = await firstWindow(app);
 page.on('pageerror', (error) => errors.push(String(error)));
 // Display choices live in the rail's settings, which stay open for several choices;
 // the side lists their parts, and a part shows when it is chosen.
@@ -524,11 +525,11 @@ try {
         throw Error(`${agent} UI run timed out`);
       }
       if (agent === 'claude') {
-        await expect(conflict).toContainText(marker, { timeout: 10000 });
+        await expect(conflict).toContainText(marker);
         await expect(conflict).toContainText('実行中の下書き');
         await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
       }
-      await expect(page.locator('.document-editor')).toContainText(marker, { timeout: 10000 });
+      await expect(page.locator('.document-editor')).toContainText(marker);
       const bytes = await readFile(path.join(kb, '日本語 note.md'), 'utf8');
       if (!bytes.includes(marker)) throw Error(`${agent} did not mutate the note`);
       realResults.push({
@@ -577,7 +578,7 @@ try {
   expect(errors).toEqual([]);
 } finally {
   clearInterval(sampler);
-  await app.close();
+  await quit(app);
 }
 
 if (process.env.IRORI_UI_REAL_AGENTS !== '1') {
@@ -611,7 +612,7 @@ if (process.env.IRORI_UI_REAL_AGENTS !== '1') {
       timeout: 30000,
     });
     try {
-      const window = await restarted.firstWindow();
+      const window = await firstWindow(restarted);
       window.on('pageerror', (error) => errors.push(String(error)));
       // The chosen theme and pane width survive the restart, before a workspace
       // is opened: the renderer's own storage does not persist on a file URL.
@@ -645,7 +646,7 @@ if (process.env.IRORI_UI_REAL_AGENTS !== '1') {
       if (cycle === 2) await window.screenshot({ path: 'test-results/irori-session-recovery.png' });
       expect(errors).toEqual([]);
     } finally {
-      await restarted.close();
+      await quit(restarted);
     }
   }
   const report = {

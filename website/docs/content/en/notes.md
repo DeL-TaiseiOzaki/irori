@@ -46,7 +46,7 @@ Write an image or an HTML page on a line of its own:
 - Select words and choose **Highlight** (Ctrl/⌘+Shift+H) to mark them as `==words==`. Type `:` and two or more letters to pick an emoji.
 - A `mermaid` code block shows its diagram. **Edit** shows the code, and **Diagram only** hides it again.
 - Point at an HTML page in a note for **Open on the stage** and **Full window**. See what a page can do under [HTML pages](files.md#section-5).
-- Footnotes (`[^name]`) and wiki links (`[[page|label]]`) show as a reader sees them. Typing `]]` or `]` turns what you typed into a wiki link or footnote mark. Double-click one to edit its text; Backspace removes it whole.
+- Footnotes (`[^name]`) and wiki links (`[[page|label]]`) show as a reader sees them. Typing `]]` or `]` turns what you typed into a wiki link or footnote mark. Typing `!` right before a wiki link embeds it (`![[page]]`). Double-click one to edit its text; Backspace removes it whole.
 - An edit rewrites only the block you edited. The other blocks and the end of the file stay exactly as written, marks included. Other HTML, and Markdown the editor cannot write back, show their source when you click them.
 
 A note with three or more headings has short lines at its right edge. Point at them to open the **Outline**, and press a heading to go to it. They are hidden when there is little room.

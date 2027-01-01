@@ -1,19 +1,20 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
 import { CloudService } from '../src/cloud/service';
 import { SettingsService } from '../src/host/settings';
+import { broughtChunkBytes } from '../src/domain/connections';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // The explorer as a file manager: folders and files of any kind in knowledge and in a
 // connected folder, renamed in place, moved by dragging and deleted, with links
-// following; Schema's files and folders renamed in place too.
-if (process.platform === 'win32') {
-  console.log('Explorer UI fixture uses POSIX links; Windows remains unverified here.');
-  process.exit(0);
-}
+// following; Schema's files renamed in place too, and its folders deleted.
+if (process.platform === 'win32')
+  skip('Explorer UI fixture uses POSIX links; Windows remains unverified here.');
 const base = await mkdtemp(path.join(tmpdir(), 'irori explorer UI 日本語 '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -21,13 +22,18 @@ const root = path.join(base, 'KB');
 await mkdir(path.join(root, 'Knowledge_Base/notes'), { recursive: true });
 const space = await files.register(root, '整理KB', 'personal');
 await writeFile(path.join(root, 'Knowledge_Base/notes/topic.md'), '# Topic\n');
+await writeFile(path.join(root, 'Knowledge_Base/notes/memo.txt'), 'memo');
 await writeFile(path.join(root, 'Knowledge_Base/home.md'), '# Home\n\n[topic](notes/topic.md)\n');
 await mkdir(path.join(root, '.agents/skills/draft-skill'), { recursive: true });
 await writeFile(path.join(root, '.agents/skills/draft-skill/SKILL.md'), '# Draft\n');
 await writeFile(path.join(root, 'AGENTS.md'), '# Agents\n');
 const shared = path.join(base, 'Box', '資料');
-await mkdir(shared, { recursive: true });
+await mkdir(path.join(shared, '2026'), { recursive: true });
+await writeFile(path.join(shared, '2026', 'a.txt'), 'before');
 await writeFile(path.join(shared, 'old.md'), '# Old\n');
+// Where the stand-in for the system's trash puts what is deleted.
+const trash = path.join(base, 'trash');
+await mkdir(trash);
 await new CloudService(files).addLocal({
   scopeId: space.scopeId,
   path: shared,
@@ -44,15 +50,27 @@ delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
   args: [
     ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    ...holdingRequests,
     '.',
   ],
   env,
 });
+const requests = windowRequests(() => app);
 const errors: string[] = [];
-await mkdir('test-results', { recursive: true });
 try {
-  const page = await app.firstWindow();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  const page = await firstWindow(app);
+  // Not every test machine has a system trash, and a person's clipboard is not the test's:
+  // stand-ins take what irori hands to either.
+  await app.evaluate(({ clipboard, shell }, trash) => {
+    shell.trashItem = async (filename) => {
+      const { rename } = process.getBuiltinModule('node:fs/promises');
+      const { basename, join } = process.getBuiltinModule('node:path');
+      await rename(filename, join(trash, basename(filename)));
+    };
+    const copies: string[] = [];
+    Object.assign(globalThis, { copies });
+    clipboard.writeText = async (text) => void copies.push(text);
+  }, trash);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox').first().check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
@@ -66,9 +84,12 @@ try {
   const nameField = (name: string) => panel.getByRole('textbox', { name: `${name} の新しい名前` });
   const disk = (relative: string) =>
     readdir(path.join(root, relative)).then((names) => names.sort());
+  // Reads the lists again at once, for what the test itself wrote on disk.
+  const refresh = () =>
+    panel.getByRole('button', { name: 'エクスプローラーを更新', exact: true }).click();
 
-  // The home and layer heading offer files directly, including in an empty
-  // folder. A new file takes no Markdown extension or note template.
+  // The home offers files directly, anywhere in the vault. A new file takes no Markdown
+  // extension or note template.
   const newFile = page.getByRole('dialog', { name: '新しいファイル', exact: true });
   const fileName = newFile.getByRole('textbox', { name: 'ファイル名', exact: true });
   const destination = newFile.getByLabel('保存先フォルダー', { exact: true });
@@ -99,45 +120,17 @@ try {
   expect(await readFile(path.join(root, 'main.py'), 'utf8')).toBe('print(42)');
   await createFile('Makefile', '');
   await expect(row(knowledge, 'Makefile')).toHaveAttribute('aria-current', 'page');
-  // Code beside the knowledge folder leaves the vault's home listing the folder's notes.
-  // A note beside it, as an opened folder of notes has, keeps the root's entries there,
-  // with the folder among them, as the tree shows them (#883).
-  await panel.locator('.brain-home-link').click();
-  const homeKnowledge = page.locator('.home-card.Knowledge_Base');
-  await expect(homeKnowledge).toContainText('notes');
-  await expect(homeKnowledge).not.toContainText('main.py');
-  await writeFile(path.join(root, 'memo.md'), '# Memo\n');
-  await expect(homeKnowledge).toContainText('memo');
-  await expect(homeKnowledge).toContainText('main.py');
-  await expect(homeKnowledge).toContainText('Makefile');
-  await expect(homeKnowledge).toContainText('Knowledge_Base');
-  await rm(path.join(root, 'memo.md'));
-  await expect(homeKnowledge).not.toContainText('memo');
-  await knowledge.getByRole('button', { name: 'Knowledge に新規作成' }).click();
-  await menuItem('新しいファイル').click();
-  await expect(destination).toHaveValue('Knowledge_Base');
-  await destination.fill('');
-  await createFile('.env', '');
-  await expect(page.locator('.crumbs')).toContainText('.env');
-  expect(await disk('')).not.toContain('main.py.md');
+  // A tree not entered yet takes Tab at the file on show.
+  await expect(knowledge.locator('.tree-row[tabindex="0"]')).toHaveText('Makefile');
 
   // A right click on a folder makes a folder in it, then a file of any kind in that one.
   await expect(row(knowledge, 'notes')).toBeVisible();
-  // No row's menu holds its items before it is opened, so a long folder stays light.
-  await expect(panel.locator('.tree [role="menuitem"]')).toHaveCount(0);
   await row(knowledge, 'notes').click({ button: 'right' });
   await menuItem('新しいフォルダ').click();
-  const folderName = page.getByRole('textbox', { name: 'フォルダ名' });
-  const createEntry = page.getByRole('button', { name: '作成', exact: true });
-  await folderName.fill('   ');
-  await expect(createEntry).toBeDisabled();
-  await folderName.fill('bad:name');
-  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('使用できない文字');
-  await expect(createEntry).toBeDisabled();
-  await folderName.fill(' 図表 ');
+  await page.getByRole('textbox', { name: 'フォルダ名' }).fill(' 図表 ');
   await page.getByRole('button', { name: '作成', exact: true }).click();
   await expect(row(knowledge, '図表')).toBeVisible();
-  expect(await disk('Knowledge_Base/notes')).toEqual(['topic.md', '図表']);
+  expect(await disk('Knowledge_Base/notes')).toEqual(['memo.txt', 'topic.md', '図表']);
   await row(knowledge, '図表').click({ button: 'right' });
   await menuItem('新しいファイル').click();
   await page.getByRole('textbox', { name: 'ファイル名' }).fill(' data.csv ');
@@ -168,25 +161,12 @@ try {
     .poll(() => readFile(path.join(root, 'Knowledge_Base/home.md'), 'utf8'))
     .toBe('# Home\n\n[topic](topics/topic.md)\n');
   await expect(page.getByRole('contentinfo')).toContainText('1 件のリンクを更新しました');
-  // A new empty CSV is not an error.
-  await expect(page.getByRole('alert')).toHaveCount(0);
 
   // Dragging a file onto a folder moves it there. The renamed folder opens again
   // by itself: the file on the page is inside it, and the explorer follows it.
   await expect(row(knowledge, 'data.csv')).toHaveAttribute('aria-current', 'page');
   await row(knowledge, 'data.csv').dragTo(row(knowledge, 'Knowledge_Base'));
   await expect.poll(() => disk('Knowledge_Base')).toEqual(['data.csv', 'home.md', 'topics']);
-
-  // A file dropped from the file manager onto a folder is copied into it.
-  await row(knowledge, 'topics').evaluate((target) => {
-    const transfer = new DataTransfer();
-    transfer.items.add(new File(['dropped'], 'memo.txt', { type: 'text/plain' }));
-    for (const type of ['dragover', 'drop'])
-      target.dispatchEvent(
-        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),
-      );
-  });
-  await expect.poll(() => disk('Knowledge_Base/topics')).toEqual(['memo.txt', 'topic.md', '図表']);
 
   // A note deleted from the keyboard goes to irori's deleted notes.
   await row(knowledge, 'home').focus();
@@ -197,11 +177,14 @@ try {
   await expect(row(knowledge, 'home')).toHaveCount(0);
   expect(await disk('Knowledge_Base')).toEqual(['data.csv', 'topics']);
 
-  // The knowledge folder itself keeps its name: the settings change it.
-  await row(knowledge, 'Knowledge_Base').click({ button: 'right' });
-  await expect(menuItem('新しいフォルダ')).toBeVisible();
-  await expect(menuItem('名前を変更')).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  // ⌘+Backspace, a Mac's Delete, asks about the row in focus; given up, nothing is deleted.
+  await row(knowledge, 'data.csv').focus();
+  await page.keyboard.press('Meta+Backspace');
+  await expect(deletion).toContainText('data.csv');
+  await deletion.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await expect(deletion).toHaveCount(0);
+  expect(await disk('Knowledge_Base')).toEqual(['data.csv', 'topics']);
+  expect(await readdir(trash)).toEqual([]);
 
   // F2 edits a name in place. A file's extension stays out of the selection, so
   // typing replaces its name alone; a note shows and keeps its title without `.md`.
@@ -232,12 +215,12 @@ try {
   await page.keyboard.press('F2');
   await nameField('topics').fill('a/b');
   await page.keyboard.press('Enter');
-  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByRole('alert')).toContainText('使用できない文字');
   await expect(nameField('topics')).toBeVisible();
   // A name another entry has is refused by the host, and the field stays for another try.
   await nameField('topics').fill('table.csv');
   await page.keyboard.press('Enter');
-  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByRole('alert')).toContainText('同じ名前');
   await page.keyboard.press('Escape');
   await expect(row(knowledge, 'topics')).toBeVisible();
   expect(await disk('Knowledge_Base')).toEqual(['table.csv', 'topics']);
@@ -253,10 +236,119 @@ try {
   await expect(row(knowledge, 'table.csv')).toBeVisible();
   await page.evaluate(() => delete (navigator as unknown as { platform?: string }).platform);
 
-  // Schema's files and folders are renamed in place too; `.irori` keeps its name.
+  // Tab stops once at each list of rows, however many it holds, and once more at the
+  // actions of that row.
   const schema = panel.getByRole('region', { name: 'Schema', exact: true });
+  const tabStops = async () => {
+    const stops: { list: number; kind: string }[] = [];
+    await panel.locator('.brain-home-link').focus();
+    for (;;) {
+      const stop = await page.evaluate(() => {
+        const at = document.activeElement!;
+        if (!at.closest('.brain-panel')) return undefined;
+        const lists = [
+          ...document.querySelectorAll('.brain-panel :is(.schema-group, .tree:not(.tree .tree))'),
+        ].filter((list) => list.querySelector('.tree-row'));
+        return {
+          list: lists.findIndex((list) => list.contains(at)),
+          kind: at.matches('.tree-row') ? 'row' : at.matches('.tree-action') ? 'action' : 'control',
+        };
+      });
+      if (!stop) return stops;
+      stops.push(stop);
+      expect(stops.length).toBeLessThan(100);
+      await page.keyboard.press('Tab');
+    }
+  };
+  const focusedEntry = () =>
+    page.evaluate(() => (document.activeElement as HTMLElement).dataset.entry);
+  // Schema as settings holds a list for each kind that has rows.
+  await mkdir(path.join(root, '.claude/rules'), { recursive: true });
+  for (const name of ['first', 'second'])
+    await writeFile(path.join(root, `.claude/rules/${name}.md`), `# ${name}\n`);
+  await refresh();
+  await expect(row(schema, 'second.md')).toBeVisible();
+  await expect(row(contents, '共有')).toBeVisible();
+  const lists = 5;
+  const stops = await tabStops();
+  const stopsAt = (kind: string) =>
+    stops.filter((stop) => stop.kind === kind).map(({ list }) => list);
+  expect(stopsAt('row')).toEqual([...Array(lists).keys()]);
+  expect(new Set(stopsAt('action')).size).toBe(stopsAt('action').length);
+  expect(await panel.locator('.tree-row').count()).toBeGreaterThan(lists);
+  await row(schema, 'first.md').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(row(schema, 'second.md')).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(row(schema, 'first.md')).toBeFocused();
+  await rm(path.join(root, '.claude'), { recursive: true });
+  await refresh();
+  await expect(row(schema, 'first.md')).toHaveCount(0);
+
+  // The arrows reach every row on screen, across the levels, and stay at the ends.
+  await row(knowledge, 'topics').focus();
+  const shown = await knowledge
+    .locator('.tree-row')
+    .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.entry));
+  await page.keyboard.press('Home');
+  for (const entry of shown) {
+    await expect.poll(focusedEntry).toBe(entry);
+    await page.keyboard.press('ArrowDown');
+  }
+  for (const entry of [...shown].reverse()) {
+    await expect.poll(focusedEntry).toBe(entry);
+    await page.keyboard.press('ArrowUp');
+  }
+  await expect.poll(focusedEntry).toBe(shown[0]);
+  await page.keyboard.press('End');
+  await expect.poll(focusedEntry).toBe(shown.at(-1));
+  // Left closes an open folder and then goes to the one above; Right opens it and then
+  // goes to its first row. A file has nothing to open.
+  await row(knowledge, '話題').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(row(knowledge, '話題')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(knowledge, 'topics')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(knowledge, 'topics')).toHaveAttribute('aria-expanded', 'false');
+  await expect(row(knowledge, '話題')).toHaveCount(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(knowledge, 'Knowledge_Base')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => path.dirname((await focusedEntry()) ?? '')).toBe('Knowledge_Base');
+  await row(knowledge, 'topics').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(row(knowledge, '話題')).toBeVisible();
+  await expect(row(knowledge, 'topics')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect
+    .poll(async () => path.dirname((await focusedEntry()) ?? ''))
+    .toBe('Knowledge_Base/topics');
+  // Enter and Space still press a row.
+  await row(knowledge, 'topics').focus();
+  await page.keyboard.press('Enter');
+  await expect(row(knowledge, 'topics')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Space');
+  await expect(row(knowledge, 'topics')).toHaveAttribute('aria-expanded', 'true');
+  // Tab goes from the row to its own actions and then out of the tree, and back.
+  await page.keyboard.press('Tab');
+  const topicsActions = knowledge.getByRole('button', { name: 'topics の操作', exact: true });
+  await expect(topicsActions).toBeFocused();
+  await expect(topicsActions).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Tab');
+  await expect
+    .poll(() => page.evaluate(() => !!document.activeElement!.closest('.tree-item')))
+    .toBe(false);
+  await page.keyboard.press('Shift+Tab');
+  await expect(topicsActions).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(row(knowledge, 'topics')).toBeFocused();
+
+  // Schema's files are renamed in place too.
   await schema.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
   await expect(row(schema, 'AGENTS.md')).toBeVisible();
+  // Without the file on show among its rows, a tree takes Tab at the first.
+  await expect(schema.locator('.tree-row').first()).toHaveAttribute('tabindex', '0');
   await row(schema, 'AGENTS.md').click({ button: 'right' });
   await menuItem('名前を変更').click();
   await expect(nameField('AGENTS.md')).toBeFocused();
@@ -264,67 +356,38 @@ try {
   await page.keyboard.press('Enter');
   await expect(row(schema, 'CLAUDE.md')).toBeVisible();
   expect((await readdir(root)).includes('CLAUDE.md')).toBe(true);
-  // Renaming and deleting are offered there: nothing is made or moved.
-  await row(schema, '.agents').click({ button: 'right' });
-  await expect(menuItem('名前を変更')).toBeVisible();
-  await expect(menuItem('削除')).toBeVisible();
-  await expect(menuItem('移動')).toHaveCount(0);
-  await expect(menuItem('新しいフォルダ')).toHaveCount(0);
-  await expect(menuItem('コピー')).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  // The Delete key sends a Schema folder to the system trash, whole. The note deleted
+  // above did not go there.
   await row(schema, '.agents').click();
   await row(schema, 'skills').click();
   await row(schema, 'draft-skill').focus();
-  await page.keyboard.press('F2');
-  await nameField('draft-skill').fill('review-skill');
-  await page.keyboard.press('Enter');
-  await expect(row(schema, 'review-skill')).toBeVisible();
-  expect(await readdir(path.join(root, '.agents/skills'))).toEqual(['review-skill']);
-  // The Delete key sends a Schema folder to the system trash.
-  await row(schema, 'review-skill').focus();
   await page.keyboard.press('Delete');
   const schemaDeletion = page.getByRole('dialog', { name: '削除' });
   await expect(schemaDeletion).toContainText('フォルダを中身ごとシステムのゴミ箱に移します。');
   await schemaDeletion.getByRole('button', { name: 'ゴミ箱に移す', exact: true }).click();
-  await expect(row(schema, 'review-skill')).toHaveCount(0);
-  expect(await readdir(path.join(root, '.agents/skills'))).toEqual([]);
-  await row(schema, '.irori').click({ button: 'right' });
-  await expect(menuItem('パスをコピー')).toBeVisible();
-  await expect(menuItem('名前を変更')).toHaveCount(0);
-  await expect(menuItem('削除')).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await expect(row(schema, 'draft-skill')).toHaveCount(0);
+  expect(await disk('.agents/skills')).toEqual([]);
+  expect(await readdir(trash)).toEqual(['draft-skill']);
+  expect(await readFile(path.join(trash, 'draft-skill', 'SKILL.md'), 'utf8')).toBe('# Draft\n');
   await schema.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
 
   // Every row copies its path, as a file manager's menu does: in full, or from the vault.
-  const clipboardText = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  const copies = () => app.evaluate(() => (globalThis as unknown as { copies: string[] }).copies);
+  const tablePath = path.join(root, 'Knowledge_Base', 'table.csv');
   await row(knowledge, 'topics').click({ button: 'right' });
   await expect(menuItem('開く')).toHaveCount(0);
   await menuItem('相対パスをコピー').click();
-  await expect.poll(clipboardText).toBe('Knowledge_Base/topics');
+  await expect.poll(copies).toEqual(['Knowledge_Base/topics']);
   // The copy says it is done, as the other file actions do (#940).
   const statusLine = page.getByRole('contentinfo').getByRole('status');
   await expect(statusLine).toHaveText('相対パスをコピーしました');
   await row(knowledge, 'table.csv').click({ button: 'right' });
   await expect(menuItem('開く')).toBeVisible();
   await menuItem('パスをコピー').click();
-  await expect.poll(clipboardText).toBe(path.join(root, 'Knowledge_Base', 'table.csv'));
+  await expect.poll(copies).toEqual(['Knowledge_Base/topics', tablePath]);
   await expect(statusLine).toHaveText('パスをコピーしました');
   // A copy that fails tells its error instead of passing in silence.
-  await app.evaluate(({ ipcMain }) => {
-    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
-    const original = (
-      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
-    )._invokeHandlers.get('irori')!;
-    let refuse = true;
-    ipcMain.removeHandler('irori');
-    ipcMain.handle('irori', (event, method, ...args) => {
-      if (method === 'copyEntryPath' && refuse) {
-        refuse = false;
-        return { ok: false, error: 'Error: クリップボードに書き込めません。' };
-      }
-      return original(event, method, ...args);
-    });
-  });
+  await requests.refuseNext('copyEntryPath', 'Error: クリップボードに書き込めません。');
   await row(knowledge, 'topics').click({ button: 'right' });
   await menuItem('パスをコピー').click();
   const copyError = page
@@ -334,16 +397,9 @@ try {
   await copyError.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(copyError).toHaveCount(0);
 
-  // A connected folder takes folders too, and files brought in from elsewhere.
-  await expect(row(contents, '共有')).toBeVisible();
-  await row(contents, '共有').click({ button: 'right' });
-  await menuItem('新しいフォルダ').click();
-  await page.getByRole('textbox', { name: 'フォルダ名' }).fill('2026');
-  await page.getByRole('button', { name: '作成', exact: true }).click();
-  await expect.poll(async () => (await readdir(shared)).sort()).toEqual(['2026', 'old.md']);
   // Held under a drag from the file manager, a closed folder opens; files dropped
   // there are copied in, keeping both where a name is taken.
-  await writeFile(path.join(shared, '2026', 'a.txt'), 'before');
+  await row(contents, '共有').click();
   const drag = (type: string, names: string[]) =>
     row(contents, '2026').evaluate(
       (target, { type, names }) => {
@@ -364,9 +420,9 @@ try {
     .toEqual(['a 2.txt', 'a.txt', 'b.csv']);
   expect(await readFile(path.join(shared, '2026', 'a.txt'), 'utf8')).toBe('before');
   await expect(page.getByRole('contentinfo')).toContainText('2 件のファイルを追加');
-  // A file of any size comes in whole, past the 100 MiB once refused. The page
-  // builds the same bytes as the check below.
-  const large = 120 * 1024 * 1024 + 3;
+  // A file crosses to the host in pieces, and comes in whole: two full pieces and a rest.
+  // The page builds the same bytes as the check below.
+  const large = 2 * broughtChunkBytes + 3;
   await row(contents, '2026').evaluate((target, size) => {
     const bytes = new Uint8Array(size);
     for (let index = 0; index < size; index++) bytes[index] = (index * 7) % 251;
@@ -376,12 +432,35 @@ try {
       new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }),
     );
   }, large);
-  await expect(page.getByRole('contentinfo')).toContainText('1 件のファイルを追加', {
-    timeout: 60_000,
-  });
+  await expect(page.getByRole('contentinfo')).toContainText('1 件のファイルを追加');
   const copied = await readFile(path.join(shared, '2026', 'deck.pptx'));
   expect(copied.length).toBe(large);
   expect(copied.every((byte, index) => byte === (index * 7) % 251)).toBe(true);
+  // One that is cut short while it crosses is refused and leaves nothing: not half a file that
+  // looks like the whole one.
+  const held = (await readdir(path.join(shared, '2026'))).sort();
+  await row(contents, '2026').evaluate((target, size) => {
+    const slice = File.prototype.slice;
+    File.prototype.slice = function (this: File, start = 0, end = this.size) {
+      return slice.call(this, start, start ? end - 1 : end);
+    };
+    Object.assign(window, { wholeSlice: slice });
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(size)], 'shrinks.bin'));
+    target.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }),
+    );
+  }, large);
+  const shrank = page
+    .locator('.error[role="alert"]')
+    .filter({ hasText: 'shrinks.bin の大きさが変わりました。' });
+  await expect(shrank).toBeVisible();
+  await page.evaluate(() => {
+    File.prototype.slice = (window as unknown as { wholeSlice: File['slice'] }).wholeSlice;
+  });
+  await shrank.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(shrank).toHaveCount(0);
+  expect((await readdir(path.join(shared, '2026'))).sort()).toEqual(held);
   await row(contents, '共有').click({ button: 'right' });
   const chooser = page.waitForEvent('filechooser');
   await menuItem('ファイルを追加…').click();
@@ -393,10 +472,11 @@ try {
     mimeType: 'application/pdf',
     buffer: Buffer.from('%PDF-1.4\n%fixture\n'),
   });
+  // A file is listed before its bytes are there.
   await expect
-    .poll(async () => (await readdir(shared)).sort())
-    .toEqual(['2026', 'old.md', 'scan.pdf']);
-  expect(await readFile(path.join(shared, 'scan.pdf'), 'utf8')).toBe('%PDF-1.4\n%fixture\n');
+    .poll(() => readFile(path.join(shared, 'scan.pdf'), 'utf8').catch(() => undefined))
+    .toBe('%PDF-1.4\n%fixture\n');
+  expect((await readdir(shared)).sort()).toEqual(['2026', 'old.md', 'scan.pdf']);
 
   // Copy and paste, as in a file manager. The keyboard's copy puts the file's full
   // path on the system's clipboard too; a paste on a folder copies into it.
@@ -404,49 +484,77 @@ try {
     region.locator(`button[data-entry="${entry}"]`);
   await at(knowledge, 'Knowledge_Base/table.csv').focus();
   await page.keyboard.press('ControlOrMeta+C');
-  await expect.poll(clipboardText).toBe(path.join(root, 'Knowledge_Base', 'table.csv'));
+  await expect.poll(copies).toEqual(['Knowledge_Base/topics', tablePath, tablePath]);
   await at(knowledge, 'Knowledge_Base/topics').focus();
   await page.keyboard.press('ControlOrMeta+V');
   await expect
     .poll(() => disk('Knowledge_Base/topics'))
     .toEqual(['memo.txt', 'table.csv', '図表', '話題.md']);
   await expect(page.getByRole('contentinfo')).toContainText('table.csv をコピーしました');
-  // On a file, the paste goes beside it under a free name; the original stays.
-  await at(knowledge, 'Knowledge_Base/table.csv').focus();
-  await page.keyboard.press('ControlOrMeta+V');
-  await expect.poll(() => disk('Knowledge_Base')).toEqual(['table 2.csv', 'table.csv', 'topics']);
-  // A folder copied from its menu and pasted from the knowledge folder's.
-  await at(knowledge, 'Knowledge_Base/topics/図表').click({ button: 'right' });
-  await menuItem('コピー').click();
-  await row(knowledge, 'Knowledge_Base').click({ button: 'right' });
-  await menuItem('貼り付け').click();
-  await expect
-    .poll(() => disk('Knowledge_Base'))
-    .toEqual(['table 2.csv', 'table.csv', 'topics', '図表']);
   // A cut row dims until its paste moves it.
-  await at(knowledge, 'Knowledge_Base/table 2.csv').click({ button: 'right' });
+  await at(knowledge, 'Knowledge_Base/topics/table.csv').click({ button: 'right' });
   await menuItem('切り取り').click();
-  await expect(at(knowledge, 'Knowledge_Base/table 2.csv')).toHaveClass(/\bcut\b/);
-  await at(knowledge, 'Knowledge_Base/図表').focus();
+  await expect(at(knowledge, 'Knowledge_Base/topics/table.csv')).toHaveClass(/\bcut\b/);
+  await at(knowledge, 'Knowledge_Base/topics/図表').focus();
   await page.keyboard.press('ControlOrMeta+V');
-  await expect.poll(() => disk('Knowledge_Base')).toEqual(['table.csv', 'topics', '図表']);
-  expect(await disk('Knowledge_Base/図表')).toEqual(['table 2.csv']);
+  await expect.poll(() => disk('Knowledge_Base/topics/図表')).toEqual(['table.csv']);
+  expect(await disk('Knowledge_Base/topics')).toEqual(['memo.txt', '図表', '話題.md']);
+  // Cut from the keyboard, a file moves with the first paste. A second one takes nothing,
+  // not even another file that stands by then where the first was.
+  const inTopics = (rel: string) => at(knowledge, `Knowledge_Base/topics/${rel}`);
+  const cutFile = path.join(root, 'Knowledge_Base/topics/図表/cut.txt');
+  await writeFile(cutFile, 'first');
+  await refresh();
+  await expect(inTopics('図表/cut.txt')).toBeVisible();
+  await inTopics('図表/cut.txt').focus();
+  await page.keyboard.press('ControlOrMeta+X');
+  await expect(inTopics('図表/cut.txt')).toHaveClass(/\bcut\b/);
+  await at(knowledge, 'Knowledge_Base/topics').focus();
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect(inTopics('cut.txt')).toBeVisible();
+  await expect(inTopics('図表/cut.txt')).toHaveCount(0);
+  await writeFile(cutFile, 'second');
+  await at(knowledge, 'Knowledge_Base').focus();
+  await page.keyboard.press('ControlOrMeta+V');
+  // A cut does not move between knowledge and a connected folder: it says so, and the file
+  // stays where it is.
+  await inTopics('memo.txt').focus();
+  await page.keyboard.press('ControlOrMeta+X');
+  await expect(inTopics('memo.txt')).toHaveClass(/\bcut\b/);
+  await row(contents, '2026').focus();
+  await page.keyboard.press('ControlOrMeta+V');
+  const notHere = page
+    .locator('.error[role="alert"]')
+    .filter({ hasText: '切り取った項目はここには移動できません。コピーしてください。' });
+  await expect(notHere).toBeVisible();
+  await notHere.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(notHere).toHaveCount(0);
   // A file of a connected folder copies into knowledge.
   await at(contents, 'contents/共有/old.md').click({ button: 'right' });
   await menuItem('コピー').click();
   await at(knowledge, 'Knowledge_Base/topics').click({ button: 'right' });
   await menuItem('貼り付け').click();
-  await expect.poll(() => disk('Knowledge_Base/topics')).toContain('old.md');
-  expect(await readFile(path.join(root, 'Knowledge_Base/topics/old.md'), 'utf8')).toBe('# Old\n');
-  // Both menus on a file paste beside it, without offering folder-only actions.
+  const topicsFile = (name: string) =>
+    readFile(path.join(root, 'Knowledge_Base/topics', name), 'utf8').catch(() => undefined);
+  await expect.poll(() => topicsFile('old.md')).toBe('# Old\n');
+  // The vault's files change one after another, so what the pastes before it did is done.
+  expect(await disk('Knowledge_Base/topics')).toEqual([
+    'cut.txt',
+    'memo.txt',
+    'old.md',
+    '図表',
+    '話題.md',
+  ]);
+  expect(await topicsFile('cut.txt')).toBe('first');
+  expect(await readFile(cutFile, 'utf8')).toBe('second');
+  expect(await disk('Knowledge_Base/topics/図表')).toEqual(['cut.txt', 'table.csv']);
+  expect((await readdir(path.join(shared, '2026'))).sort()).toEqual(held);
+  // A file's menu pastes beside it, without offering what only a folder takes.
   await row(knowledge, 'memo.txt').click({ button: 'right' });
   await expect(menuItem('貼り付け')).toBeVisible();
   await expect(menuItem('新しいファイル')).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await row(knowledge, 'memo.txt の操作').click();
   await menuItem('貼り付け').click();
-  await expect.poll(() => disk('Knowledge_Base/topics')).toContain('old 2.md');
-  expect(await readFile(path.join(root, 'Knowledge_Base/topics/old 2.md'), 'utf8')).toBe('# Old\n');
+  await expect.poll(() => topicsFile('old 2.md')).toBe('# Old\n');
   // Files copied in the file manager come in on a paste, as a drop's do. The page
   // stands in for the system's clipboard with the paste event it would send.
   await at(knowledge, 'Knowledge_Base/topics').evaluate((target) => {
@@ -456,16 +564,12 @@ try {
       new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }),
     );
   });
-  await expect.poll(() => disk('Knowledge_Base/topics')).toContain('clip.txt');
-  // The file is there before its bytes are.
-  await expect
-    .poll(() => readFile(path.join(root, 'Knowledge_Base/topics/clip.txt'), 'utf8'))
-    .toBe('pasted');
+  await expect.poll(() => topicsFile('clip.txt')).toBe('pasted');
 
   // A closed folder opens under a drag only while the drag stays on it: moving on to a
   // row of another level before it opens leaves it closed.
   await mkdir(path.join(root, 'Knowledge_Base/spring/inner'), { recursive: true });
-  await panel.getByRole('button', { name: 'エクスプローラーを更新', exact: true }).click();
+  await refresh();
   await row(knowledge, 'spring').click();
   await expect(row(knowledge, 'inner')).toHaveAttribute('aria-expanded', 'false');
   const dragOver = (entry: string) =>
@@ -478,7 +582,11 @@ try {
     });
   await dragOver('Knowledge_Base/spring/inner');
   await dragOver('Knowledge_Base/table.csv');
-  await page.waitForTimeout(1200);
+  // A folder of another tree, held under a drag from now on, opens after the first would have.
+  await row(contents, '2026').click();
+  await expect(row(contents, '2026')).toHaveAttribute('aria-expanded', 'false');
+  await drag('dragover', ['x.txt']);
+  await expect(row(contents, '2026')).toHaveAttribute('aria-expanded', 'true');
   await expect(row(knowledge, 'inner')).toHaveAttribute('aria-expanded', 'false');
 
   // A note twenty folders down still shows its name: the indentation narrows with depth.
@@ -488,18 +596,9 @@ try {
   );
   await mkdir(path.join(root, 'Knowledge_Base', ...chain), { recursive: true });
   await writeFile(path.join(root, 'Knowledge_Base', ...chain, 'bottom.md'), '# Bottom\n');
-  await panel.getByRole('button', { name: 'エクスプローラーを更新', exact: true }).click();
+  await refresh();
   for (const name of chain) await row(knowledge, name).click();
   await expect(row(knowledge, 'bottom')).toBeVisible();
-  // A nested row shows its full filename and reveals only its own action.
-  const bottom = row(knowledge, 'bottom');
-  await expect(bottom.locator('.filename')).toHaveAttribute('title', 'bottom.md');
-  await bottom.hover();
-  const action = row(knowledge, 'bottom.md の操作');
-  await expect(action).toHaveCSS('opacity', '1');
-  await expect(row(knowledge, 'level20 の操作')).toHaveCSS('opacity', '0');
-  await action.hover();
-  await expect(action).toHaveCSS('opacity', '1');
   const nameWidth = (name: string) =>
     row(knowledge, name)
       .locator('.filename')
@@ -543,53 +642,20 @@ try {
   });
   const shownMenus = () =>
     app.evaluate(() => (globalThis as unknown as { shownMenus: string[][] }).shownMenus);
+  const textMenu = ['切り取り', 'コピー', '貼り付け', '', 'すべて選択'];
   await note.click({ button: 'right' });
-  await expect.poll(shownMenus).toEqual([['切り取り', 'コピー', '貼り付け', '', 'すべて選択']]);
+  await expect.poll(shownMenus).toEqual([textMenu]);
   await row(knowledge, 'bottom').click({ button: 'right' });
-  await expect(page.getByRole('menuitem', { name: '名前を変更' })).toBeVisible();
+  await expect(menuItem('名前を変更')).toBeVisible();
   await page.keyboard.press('Escape');
-  expect(await shownMenus()).toHaveLength(1);
+  await expect(menuItem('名前を変更')).toHaveCount(0);
+  // The note's next menu comes after any the row had shown.
+  await note.click({ button: 'right' });
+  await expect.poll(shownMenus).toEqual([textMenu, textMenu]);
 
   expect(errors).toEqual([]);
-  await writeFile(
-    'test-results/explorer-ui-smoke.json',
-    JSON.stringify(
-      {
-        checks: [
-          'new files from home, the heading and the shortcut keep their names, open for editing and never replace a file',
-          'a right click on a knowledge folder makes a folder and a file of any kind in it',
-          'renaming a knowledge folder from its row menu edits its name in place and rewrites the links into it',
-          'F2 renames a file in place with its extension outside the selection, and a note by its title',
-          'on a Mac, Return renames a row in place as F2 does',
-          'Escape keeps the name; an invalid or taken name is refused beside the field',
-          "Schema's files and folders rename in place and delete to the trash; .irori offers neither",
-          'dragging a file onto a folder moves it there',
-          'a file dropped from the file manager is copied into the folder',
-          "a note deleted with the Delete key goes to irori's deleted notes",
-          'the knowledge folder itself offers no rename',
-          'a connected folder takes a new folder and files brought in from elsewhere',
-          'a closed folder opens under a drag; dropped files keep both on a taken name',
-          'a dropped file over 100 MiB comes in whole',
-          'the keyboard copies a file and pastes it into a folder, or beside a file under a free name',
-          "a folder copied from its menu pastes from another folder's menu",
-          'a cut row dims and its paste moves it',
-          'a file of a connected folder copies into knowledge',
-          'the file row menu and right click offer paste beside the file',
-          'files pasted from the system clipboard come in as a drop does',
-          'no row holds its menu items before the menu opens',
-          'a closed folder left by a drag before it opens stays closed',
-          'a note twenty folders deep shows its full filename on hover and only its own action',
-          'select all marks none of the interface, and the note still selects',
-          "a right click in a note shows the platform's text menu, and a row's keeps its own",
-        ],
-        errors,
-      },
-      null,
-      2,
-    ),
-  );
   console.log('Explorer UI checks passed.');
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

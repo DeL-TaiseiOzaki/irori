@@ -122,7 +122,10 @@ file.
   sent (up to 20 and 1 MiB per conversation) and the run in progress. It is
   deleted when empty. Claiming a queued instruction removes it from the queue
   and records the run, with the instruction, in one atomic write before the
-  person's message is appended and the CLI starts.
+  person's message is appended and the CLI starts. An instruction sent now
+  stays in the record while it is handed to the run in progress, with that
+  run's id (`handing`), and does not wait: it is out of the queue, its count and
+  what starts next until the run took it or it is put back.
 - Files are private (0600, folders 0700) and must be ordinary files; a file
   that is a link is listed as damaged and deleted as a link only.
 
@@ -165,7 +168,7 @@ file.
   instruction that the place it was pressed in did not show; a send from the
   phone only joins (ADR 106, [REMOTE-CONTROL](REMOTE-CONTROL.md)). A run never
   passes its conversation's waiting queue. `startNextQueued(scopeId,
-  conversationId?)` starts the named conversation's next, or the oldest among
+conversationId?)` starts the named conversation's next, or the oldest among
   conversations not running; with `follows`, which a window says when nobody
   asked, only behind a run that completed here. What a column has read names the
   conversation it was read for (`src/domain/conversation-reading.ts`), so moving
@@ -180,7 +183,12 @@ file.
   instruction starts at once. A routine's step and a hand-off refuse it.
 - A run the host could not see finish is shown as unconfirmed on the next start
   and never sent again. If the host stopped between claiming a queued
-  instruction and writing it, the message is written from the claim.
+  instruction and writing it, the message is written from the claim. If it
+  stopped while an instruction sent now was on its way to the CLI (`handing`),
+  the next start writes its words into that run as the person's, with
+  `unconfirmed`: the log marks them **届いたか不明**, and **もう一度送る** puts them
+  back in the composer. They are not queued, sent again or retold to a new
+  session, since the CLI may have taken them (ADR 056 decision 6).
 - The irori agent's hand-off to a vault through `irori call`
   continues in one vault conversation per irori agent conversation
   (`handedBy`), apart from the person's own conversations.
@@ -251,18 +259,20 @@ reach the folder through `irori sessions` (ADR 081).
 ## Verification
 
 - `tests/session-files.test.ts`: a conversation as one file (first line,
-  events, file mode, nothing in the data directory), a rename keeping the
+  events, file mode), a rename keeping the
   events byte for byte, the list and one conversation as text, a rewind and a
   copy, the folders of before moved (a damaged one kept whole, an empty one and
   a link removed, a second start). `tests/harnesses.test.ts` keeps one through
   the agent service with protocol fixtures in
-  `~/irori/sessions`; `tests/irori-command.test.ts` runs `irori sessions` as the
-  irori agent and a vault agent; `tests/remote-hosts-agents.test.ts` finds a vault
-  host's in its `<data>/sessions`.
+  `~/irori/sessions` and nowhere else; `tests/irori-command.test.ts` runs
+  `irori sessions` as the irori agent and a vault agent;
+  `tests/remote-hosts-agents.test.ts` finds a vault host's in its
+  `<data>/sessions`.
 - `tests/conversations.test.ts`: the file, title and file modes; appends,
   streamed ids across writes and the 1 MiB mark; a damaged first line, a damaged
   and a cut line; the queue across conversations and restart; a claim
-  interrupted before its message; limits; rename, pin, archive and delete.
+  interrupted before its message; limits; rename, pin, archive and delete; the
+  irori agent's history per workspace.
 - `tests/sessions.test.ts`: the device id; resume only with the same access; a
   failed resume and the next turn; another device id; another checkout; a
   damaged device id (Codex protocol fixture).
@@ -274,12 +284,13 @@ reach the folder through `irori sessions` (ADR 081).
 - `tests/send-now.test.ts`: an instruction sent now into a Codex turn
   (`turn/steer`) and a Claude Code turn (`priority: 'next'`), recorded in that
   run; one that does not fit, or that the turn refuses, stopping the run and
-  starting; without a run, ahead of older ones; another owner refused.
+  starting; without a run, ahead of older ones; another owner refused; one on
+  its way to the CLI when irori stops, marked by the next start and run again
+  only when sent again.
 - `tests/conversation-migration.test.ts`: records of a vault and the irori
   agent, a handle alone, damaged and misfiled records, the old files unchanged
   and a second run.
-- `scripts/conversations-ui-smoke.ts`: the migrated conversation, a conversation
-  kept as a folder before 0.3.29 moved to `~/irori/sessions`, 新しい会話, a
-  send waiting behind another conversation's run, rename, pin, archive, delete,
-  restart, and the irori agent's separate history.
+- `scripts/conversations-ui-smoke.ts`: a conversation kept as a folder before
+  0.3.29 moved to `~/irori/sessions`, 新しい会話, a conversation running beside
+  another's run, rename, pin, archive, delete and restart.
 - Real CLIs were not run for this change.

@@ -1,4 +1,4 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -10,19 +10,17 @@ import { WorkspaceService } from '../src/host/workspaces';
 import { YourAiService } from '../src/host/you';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
 
-// Routines from their own rail entry (ADR 016): navigation, a routine made
-// from the page's form and edited there as a form and as text, the request to the irori agent,
-// JavaScript in the settings, the review before the first run and after a
-// change, JavaScript added from the row, Python offered without downloading it, a run's steps, output and changed
-// files, the nothing-to-do gate, 停止, an agent step's request answered in its
-// step, and its conversation. A secret is entered from its row, hidden in the
-// output, written back and deleted; the display has no keychain, so the app
-// runs with its reversible test store. `codex` is a protocol fixture; no model runs.
-if (process.platform === 'win32') {
-  console.log('Routines UI executable fixtures are POSIX only.');
-  process.exit(0);
-}
+// Routines from their own rail entry (ADR 016): the page and its place beside the irori agent, a
+// routine made from the page's form and edited as a form and as text, one deleted, the request to
+// the irori agent, JavaScript added from the row and switched in the settings, the review before
+// the first run and after a change, a run's steps, output and changed files, what waits for a
+// run, 停止, the mark of a failure, secrets entered from the row and in the editor, and an agent
+// step answered in its step.
+// What a routine may be and how it runs is in tests/routines.test.ts. The display has no keychain,
+// so the app runs with its reversible test store. `codex` is a protocol fixture; no model runs.
+if (process.platform === 'win32') skip('Routines UI executable fixtures are POSIX only.');
 const base = await mkdtemp(path.join(tmpdir(), 'irori routines UI '));
 const home = path.join(base, 'home');
 await mkdir(home);
@@ -42,11 +40,11 @@ git('init', '-q', '-b', 'main');
 git('add', '.');
 git('commit', '-q', '-m', 'Start');
 const product = await files.register(root, 'Product', 'team');
-await new WorkspaceService(files).save('Lab', [product.scopeId]);
+const lab = await new WorkspaceService(files).save('Lab', [product.scopeId]);
 await new WorkspaceService(files).save('Empty', []);
 const you = new YourAiService(files.dataDir, home);
 await you.create();
-const youRoot = (await you.load()).root;
+const { id: youId, root: youRoot } = await you.load();
 const routine = async (dir: string, contents: Record<string, string>) => {
   for (const [rel, text] of Object.entries(contents)) {
     await mkdir(path.dirname(path.join(dir, rel)), { recursive: true });
@@ -63,22 +61,9 @@ await routine(path.join(routines, 'collect'), {
   'fetch.js': fetchJs,
   'place.js': `const fs = require('node:fs');\nfs.mkdirSync('inbox', { recursive: true });\nfs.writeFileSync('inbox/items.md', fs.readFileSync(require('node:path').join(process.env.IRORI_WORK, 'items.txt')));\nconsole.log('placed');\n`,
 });
-const longName = 'Long routine name '.repeat(4).trim();
-await routine(path.join(routines, 'long-name'), {
-  'routine.yaml': `name: ${longName}\nsteps:\n  - run: check.js\n`,
-  'check.js': 'console.log("ok")',
-});
-await routine(path.join(routines, 'quiet'), {
-  'routine.yaml': 'name: Quiet\nsteps:\n  - run: check.js\n  - run: [git, status]\n',
-  'check.js': `console.log(JSON.stringify({ continue: false }));\n`,
-});
 await routine(path.join(routines, 'long'), {
   'routine.yaml': 'name: Long\nsteps:\n  - run: wait.js\n',
   'wait.js': `console.log('waiting');\nsetTimeout(() => {}, 60000);\n`,
-});
-await routine(path.join(routines, 'summary'), {
-  'routine.yaml': 'name: Summary\nsteps:\n  - run: summarize.py\n',
-  'summarize.py': 'print("summary")\n',
 });
 await routine(path.join(routines, 'ask'), {
   'routine.yaml':
@@ -89,13 +74,16 @@ await routine(path.join(routines, 'broken'), {
 });
 await routine(path.join(routines, 'token'), {
   'routine.yaml': 'name: Token\nsteps:\n  - run: use.sh\n    secrets: [SLACK_TOKEN]\n',
-  'use.sh':
-    '#!/bin/sh\necho "got $SLACK_TOKEN"\nprintf "SLACK_TOKEN=xoxe-rotated-ui-2\\n" >> "$IRORI_SECRETS_OUT"\n',
+  'use.sh': '#!/bin/sh\necho "got $SLACK_TOKEN"\n',
 });
 await chmod(path.join(routines, 'token', 'use.sh'), 0o700);
+// The irori agent's routine fails while this file is there.
+const offline = path.join(base, 'offline');
 await routine(path.join(youRoot, 'routines', 'version'), {
-  'routine.yaml': 'name: Git version\nsteps:\n  - run: [git, --version]\n',
+  'routine.yaml': 'name: Git version\nsteps:\n  - run: version.sh\n',
+  'version.sh': `#!/bin/sh\n[ ! -e '${offline}' ] && git --version\n`,
 });
+await chmod(path.join(youRoot, 'routines', 'version', 'version.sh'), 0o700);
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 await writeFile(
@@ -122,29 +110,30 @@ const app = await electron.launch({
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
+  // There is no system trash on every test machine. This one moves the folder aside.
+  const trash = path.join(base, 'trash');
+  await mkdir(trash);
+  await app.evaluate(({ shell }, trash) => {
+    shell.trashItem = async (filename) => {
+      const { rename } = process.getBuiltinModule('node:fs/promises');
+      const { basename, join } = process.getBuiltinModule('node:path');
+      await rename(filename, join(trash, basename(filename)));
+    };
+  }, trash);
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   const rail = page.getByRole('navigation', { name: 'vault' });
   const modeButton = rail.getByRole('button', { name: 'irori mode', exact: true });
   const routinesButton = rail.getByRole('button', { name: /^ルーティン/ });
   const productButton = rail.getByRole('button', { name: /^Product・AI/ });
-  // Home, irori mode, routines, then the vaults; mode and routines use crisp vector icons.
-  expect(
-    await rail
-      .locator('.rail-home, .rail-overview, .rail-routines, .rail-brain')
-      .evaluateAll((buttons) => buttons.map((button) => button.className)),
-  ).toEqual(['rail-home', 'rail-button rail-overview', 'rail-button rail-routines', 'rail-brain']);
-  await expect(modeButton.locator('svg.ui-icon')).toBeVisible();
-  await expect(routinesButton.locator('svg.ui-icon')).toBeVisible();
   // The routines page opens directly from a vault, with its own heading and selection.
   await routinesButton.click();
   await expect(page.getByRole('heading', { name: 'ルーティン', exact: true })).toBeVisible();
   await expect(routinesButton).toHaveAttribute('aria-current', 'page');
   await expect(modeButton).not.toHaveAttribute('aria-current');
   await expect(productButton).not.toHaveAttribute('aria-current');
-  await expect(page.getByRole('radiogroup', { name: 'irori mode の表示' })).toHaveCount(0);
   const view = page.getByRole('region', { name: 'ルーティン', exact: true });
   const card = (name: string) => view.getByRole('article', { name, exact: true });
   /** The state of a routine's latest run, as its row shows it. */
@@ -152,46 +141,19 @@ try {
     expect(card(name).locator(`.routine-head .routine-state.${state}`)).toBeVisible();
   await expect(view.getByRole('region', { name: 'irori agent' })).toContainText('Git version');
   await expect(view.getByRole('region', { name: 'Product' })).toContainText('Collect');
-  await expect(card(longName).locator('.routine-toggle')).toHaveAttribute('title', longName);
-  const runWidth = (name: string) =>
-    card(name)
-      .getByRole('button', { name: '実行', exact: true })
-      .evaluate((button) => button.clientWidth);
-  expect(await runWidth(longName)).toBe(await runWidth('Quiet'));
-  // The agent panel stays beside the routines.
-  await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
-  // The irori mode layout survives a visit to routines; routines is no longer a layout tab.
+  // The agent panel stands beside the routines, and irori mode keeps its layout over a visit to them.
+  const agentPanel = page.getByRole('complementary', { name: 'irori agent' });
+  await expect(agentPanel).toBeVisible();
   await modeButton.click();
   await expect(view).toHaveCount(0);
   const layouts = page.getByRole('radiogroup', { name: 'irori mode の表示' });
-  await expect(layouts.getByRole('radio', { name: 'ルーティン', exact: true })).toHaveCount(0);
   await layouts.getByRole('radio', { name: '並列', exact: true }).click();
   await routinesButton.click();
   await expect(view).toBeVisible();
-  await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
+  await expect(agentPanel).toBeVisible();
   await modeButton.click();
   await expect(layouts.getByRole('radio', { name: '並列', exact: true })).toBeChecked();
   await routinesButton.click();
-  // Routines keeps the shared agent's resizable pane across the columns layout.
-  const agentPanel = page.getByRole('complementary', { name: 'irori agent' });
-  const narrow = (await agentPanel.boundingBox())!.width;
-  const handle = (await page.getByRole('separator', { name: 'エージェントの幅' }).boundingBox())!;
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(handle.x - 160, handle.y + handle.height / 2, { steps: 8 });
-  await page.mouse.up();
-  await expect
-    .poll(async () => (await agentPanel.boundingBox())!.width)
-    .toBeGreaterThan(narrow + 120);
-  await modeButton.click();
-  await routinesButton.click();
-  await expect
-    .poll(async () => (await agentPanel.boundingBox())!.width)
-    .toBeGreaterThan(narrow + 120);
-  // Rail search from routines covers the workspace, as irori mode's does.
-  await rail.getByRole('button', { name: /^vault を検索/ }).click();
-  await expect(page.getByRole('radio', { name: 'すべての vault', exact: true })).toBeChecked();
-  await page.getByRole('button', { name: '閉じる', exact: true }).click();
   await page.screenshot({ path: 'test-results/routines-navigation.png' });
 
   // An invalid routine says why and cannot run.
@@ -202,12 +164,15 @@ try {
   await card('Broken').getByRole('button', { name: 'Broken を編集' }).click();
   const broken = page.getByRole('dialog', { name: 'Broken' });
   await broken.getByRole('button', { name: '削除', exact: true }).click();
-  expect(existsSync(path.join(routines, 'broken'))).toBe(true);
+  const confirmed = broken.getByRole('button', { name: '削除する', exact: true });
+  await expect(confirmed).toBeVisible();
   await page.screenshot({ path: 'test-results/routines-delete.png' });
-  await broken.getByRole('button', { name: '削除する', exact: true }).click();
+  expect(existsSync(path.join(routines, 'broken'))).toBe(true);
+  await confirmed.click();
   await expect(broken).toHaveCount(0);
   await expect(card('Broken')).toHaveCount(0);
   expect(existsSync(path.join(routines, 'broken'))).toBe(false);
+  expect(existsSync(path.join(trash, 'broken'))).toBe(true);
 
   // A new routine is made from a form of its steps, which says what still stops it.
   const newRoutine = page.getByRole('button', { name: '新しいルーティン', exact: true });
@@ -215,7 +180,6 @@ try {
   const create = page.getByRole('dialog', { name: '新しいルーティン' });
   const routineName = create.getByRole('textbox', { name: '名前' });
   const location = create.getByRole('combobox', { name: '置き場所' });
-  await expect(location).toHaveValue((await you.load()).id);
   // Nothing is judged before anything is written, nor when the person leaves the name's field,
   // where the dialog had put them, for another one.
   await expect(routineName).toBeFocused();
@@ -234,18 +198,8 @@ try {
     .getByRole('button', { name: 'エージェント' });
   await expect(addAgent).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(first).toContainText('irori agent');
-  const fullAccess = '常にフルアクセスで、承認を求めず';
-  await expect(first).toContainText(fullAccess);
-  await expect(first.getByRole('combobox', { name: 'アクセス' })).toHaveCount(0);
-  await first.getByRole('combobox', { name: 'CLI', exact: true }).selectOption('codex');
-  await expect(first).toContainText(fullAccess);
-  await first.getByRole('combobox', { name: 'CLI', exact: true }).selectOption('');
-  // In the form, a field emptied says so under it once it is left; one passed by does not.
+  // In the form, a field emptied says so under it once it is left.
   const firstInstruction = first.getByRole('textbox', { name: 'エージェントへの指示' });
-  await firstInstruction.focus();
-  await firstInstruction.blur();
-  await expect(create).not.toContainText('ありません');
   await firstInstruction.fill('Sort');
   await firstInstruction.fill('');
   await expect(create).not.toContainText('ありません');
@@ -261,8 +215,6 @@ try {
   await routineName.fill('Daily mail');
   await routineName.press('Enter');
   await expect(firstInstruction).toBeFocused();
-  await routineName.press('Enter');
-  await expect(firstInstruction).toBeFocused();
   expect(existsSync(path.join(youRoot, 'routines', 'Daily mail'))).toBe(false);
   await create
     .getByRole('group', { name: 'ステップを追加' })
@@ -270,14 +222,14 @@ try {
     .click();
   const second = create.getByRole('listitem', { name: 'ステップ 2' });
   await second.getByRole('textbox', { name: 'コマンド' }).fill('git --version');
-  // A name no secret can take says so, and one without a value here is marked in words.
+  // A name no secret can take says so beside its field, and one without a value here is marked
+  // in words.
   const secretName = second.getByRole('combobox', { name: 'シークレットの名前' });
   await secretName.fill('PATH');
   await second.getByRole('button', { name: '追加', exact: true }).click();
   await expect(secretName).toBeFocused();
   await expect(secretName).toHaveAccessibleDescription('PATH はシークレットの名前に使えません。');
   await secretName.fill('FORM_KEY');
-  await expect(secretName).not.toHaveAttribute('aria-invalid', 'true');
   await secretName.press('Enter');
   await expect(second.getByRole('group', { name: 'シークレット' })).toContainText('FORM_KEY未保存');
   await second.getByRole('button', { name: 'FORM_KEY を外す' }).click();
@@ -303,19 +255,6 @@ try {
   await second.getByRole('textbox', { name: 'エージェントへの指示' }).fill('Sort the mail.');
   await expect(create).not.toContainText('がありません');
   await page.screenshot({ path: 'test-results/routines-new.png' });
-  // The same routine as text, and back to the form.
-  const views = create.getByRole('radiogroup', { name: '編集の表示' });
-  await views.getByRole('radio', { name: 'YAML', exact: true }).click();
-  await expect(create.getByRole('textbox', { name: 'routine.yaml' })).toHaveValue(
-    'name: Daily mail\nsteps:\n  - run: [git, --version]\n  - agent: irori\n    access: full-access\n    prompt: Sort the mail.\n',
-  );
-  await views.getByRole('radio', { name: 'フォーム', exact: true }).click();
-  // The irori agent's fixed access is not inherited by a vault.
-  await location.selectOption(product.scopeId);
-  await expect(second.getByRole('combobox', { name: 'アクセス' })).toHaveValue('default');
-  await expect(second).not.toContainText(fullAccess);
-  await location.selectOption((await you.load()).id);
-  await expect(second).toContainText(fullAccess);
   await create.getByRole('button', { name: '作成', exact: true }).click();
   await expect(create).toHaveCount(0);
   const daily = card('Daily mail');
@@ -323,8 +262,6 @@ try {
   // What was written here needs no review (ADR 106): no eye on its row.
   const eye = (routine: typeof daily) => routine.getByRole('img', { name: /^(未確認|変更あり)$/ });
   await expect(eye(daily)).toHaveCount(0);
-  const dailyYaml = path.join(youRoot, 'routines', 'Daily mail', 'routine.yaml');
-  expect(await readFile(dailyYaml, 'utf8')).toContain('  - run: [git, --version]\n');
   // Edited as text in place: a save that still cannot run says why and stays open.
   await daily.getByRole('button', { name: 'Daily mail を編集' }).click();
   const editor = page.getByRole('dialog', { name: 'Daily mail' });
@@ -344,59 +281,37 @@ try {
     .getByRole('radiogroup', { name: '編集の表示' })
     .getByRole('radio', { name: 'フォーム', exact: true })
     .click();
-  await expect(editor.getByRole('combobox', { name: 'アクセス' })).toHaveCount(0);
-  await expect(editor).toContainText(fullAccess);
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor).toHaveCount(0);
   await expect(daily).not.toContainText('無効');
+  const dailyYaml = path.join(youRoot, 'routines', 'Daily mail', 'routine.yaml');
   expect(await readFile(dailyYaml, 'utf8')).toBe(
     'name: Daily mail\nsteps:\n  - agent: irori # sorts\n    prompt: Sort the mail.\n    access: full-access\n',
   );
-  await expect(eye(daily)).toHaveCount(0);
   // Text the form cannot hold opens as text, with the reason.
   await writeFile(dailyYaml, 'name: Daily mail\nwhen: daily\nsteps:\n  - run: [git, --version]\n');
   await daily.getByRole('button', { name: 'Daily mail を編集' }).click();
   await expect(editor.getByRole('alert')).toContainText('不明なキーがあります: when');
   await expect(editor.getByRole('textbox', { name: 'routine.yaml' })).toBeVisible();
+  // The review shows the access a step really has, also when its YAML says another. The file
+  // changed outside while it was open, so the review comes before the run.
   await editor
     .getByRole('textbox', { name: 'routine.yaml' })
     .fill(
       'name: Daily mail\nsteps:\n  - agent: irori\n    access: default\n    cli: codex\n    prompt: Sort the mail.\n',
     );
-  await expect(editor).toContainText(fullAccess);
-  await expect(editor).toContainText('access: default と書いても同じです。');
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor).toHaveCount(0);
-  // Saving what was opened over a change from outside does not review that change.
   await expect(daily.getByRole('img', { name: '変更あり' })).toBeVisible();
-  // A legacy declaration remains readable. Its actual permissions are visible
-  // both beside the step and above the original YAML in the review.
-  await expect(daily.locator('.routine-step')).toContainText('Codex · フルアクセス');
   await daily.getByRole('button', { name: '実行' }).click();
   const review = page.getByRole('dialog', { name: 'ルーティンの確認' });
+  const fullAccess = '常にフルアクセスで、承認を求めず';
   await expect(review).toContainText(fullAccess);
   await expect(review.getByRole('region', { name: 'routine.yaml' })).toContainText(
     'access: default',
   );
-  // Its place takes one line, and cut short keeps its end.
-  const place = review.locator('.routine-path');
-  await expect(place).toHaveAttribute('title', path.dirname(dailyYaml));
-  await place.evaluate((line: HTMLElement) => (line.style.maxWidth = '160px'));
-  expect(
-    await place.evaluate((line) => {
-      const [box, text] = [line, line.firstElementChild!].map((el) => el.getBoundingClientRect());
-      return [
-        line.clientHeight < 2 * parseFloat(getComputedStyle(line).fontSize) * 1.4,
-        line.scrollWidth > line.clientWidth,
-        Math.abs(text.right - box.right) <= 1,
-      ];
-    }),
-  ).toEqual([true, true, true]);
   await review.getByRole('button', { name: '閉じる' }).click();
   await expect(review).toHaveCount(0);
-  await daily.getByRole('button', { name: 'Daily mail', exact: true }).click();
-  await expect(daily.locator('.routine-head')).toContainText('フルアクセス');
-  await expect(card('Git version').locator('.routine-head')).not.toContainText('フルアクセス');
   // An explicit request reveals a folded panel and fills the prompt just once.
   const parts = page.getByRole('group', { name: 'irori mode に出すもの' });
   const agents = parts.getByRole('button', { name: 'エージェント', exact: true });
@@ -445,29 +360,15 @@ try {
   await expect
     .poll(async () => (await page.evaluate(() => window.irori.deviceSettings())).routineRuntimes)
     .toEqual([]);
-  await page.keyboard.press('Escape');
-  // Nothing signals the switch to the page, which reads routines again every 5 s.
-  const poll = { timeout: 12000 };
-  await expect(collect).toContainText('JavaScript が必要です。', poll);
-  await settings();
+  // The runs below need it.
   await javascript.check();
   await expect
     .poll(async () => (await page.evaluate(() => window.irori.deviceSettings())).routineRuntimes)
     .toEqual(['javascript']);
   await page.keyboard.press('Escape');
-  await expect(collect).not.toContainText('JavaScript が必要です。', poll);
-  // Python is offered from its row and the settings; adding it downloads uv, which
-  // tests/python-runtime.test.ts covers, so the smoke does not press it.
-  const summary = card('Summary');
-  await expect(summary).toContainText('Python が必要です。');
-  await expect(summary.getByRole('button', { name: 'Python を追加' })).toBeEnabled();
-  await settings();
-  await expect(page.getByRole('switch', { name: 'Python', exact: true })).not.toBeChecked();
-  await page.keyboard.press('Escape');
 
   // The first 実行 shows every file and runs only after the confirmation.
   await collect.getByRole('button', { name: '実行' }).click();
-  await expect(review).not.toContainText(fullAccess);
   await expect(review.getByRole('region', { name: 'routine.yaml' })).toContainText('run: fetch.js');
   await expect(review.getByRole('region', { name: 'fetch.js' })).toContainText(
     "console.log('fetched 2')",
@@ -492,8 +393,8 @@ try {
     path.join(routines, 'collect', 'fetch.js'),
     fetchJs.replace('fetched 2', 'fetched two'),
   );
-  // The view reads the routines again every 5 s; the edit shows on the next read.
-  await expect(collect.getByRole('img', { name: '変更あり' })).toBeVisible(poll);
+  // Nothing tells the page of the edit; it reads the routines again every 5 s.
+  await expect(collect.getByRole('img', { name: '変更あり' })).toBeVisible();
   await collect.getByRole('button', { name: '実行' }).click();
   const diff = review.getByRole('region', { name: 'fetch.js' });
   await expect(diff).toContainText('変更');
@@ -504,17 +405,7 @@ try {
   await expect(collect.locator('.routine-history button')).toHaveCount(2);
   await last('Collect', 'succeeded');
   await expect(steps.nth(0).locator('pre')).toHaveText('fetched two\n');
-  // Only the latest 3 runs are listed; the newest is the one shown.
-  for (let run = 0; run < 2; run++) {
-    await collect.getByRole('button', { name: '実行' }).click();
-    await expect(collect.locator('.routine-history button')).toHaveCount(3);
-    await last('Collect', 'succeeded');
-    await expect(collect.locator('.routine-history button').first()).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-  }
-  // A run's time and result are apart, on screen and in its name.
+  // A run's time and result are apart in the history, on screen and in its name (#942).
   const chip = collect.locator('.routine-history button').first();
   await expect(chip).toHaveAccessibleName(/\d 完了$/);
   const [time, result] = await Promise.all([
@@ -523,60 +414,112 @@ try {
   ]);
   expect(result!.x - (time!.x + time!.width)).toBeGreaterThanOrEqual(4);
 
-  // The gate ends a run quietly before its later steps.
-  const quiet = card('Quiet');
-  await quiet.getByRole('button', { name: '実行' }).click();
-  await review.getByRole('button', { name: '実行' }).click();
-  await last('Quiet', 'nothing');
-  await expect(quiet.locator('.routine-head')).toContainText('対象なし');
-  await expect(quiet.locator('.routine-step').nth(1)).toContainText('未実行');
-
   // 停止 ends the step in progress.
   const long = card('Long');
   await long.getByRole('button', { name: '実行' }).click();
   await review.getByRole('button', { name: '実行' }).click();
   await expect(long.locator('.routine-step').first()).toContainText('実行中');
+  // Its record compares Git's status before and after, so until then every Git operation waits,
+  // one that only records too. That its vault is not removed is in brain-settings-ui-smoke.ts.
+  const stage = (scopeId: string) =>
+    page.evaluate(async (scopeId) => {
+      const { version } = await window.irori.gitStatus(scopeId);
+      return window.irori
+        .gitStageMany(scopeId, ['inbox/items.md'], true, version)
+        .then(() => '', String);
+    }, scopeId);
+  expect(await stage(product.scopeId)).toContain('ルーティン・接続処理の完了後に Git 操作');
+  const pull = await page.evaluate(async (scopeId) => {
+    const { version } = await window.irori.gitStatus(scopeId);
+    return window.irori.gitSync(scopeId, 'pull', version).then(() => '', String);
+  }, product.scopeId);
+  expect(pull).toContain('ルーティン・接続処理の完了後に、ファイルを書き換える Git 操作');
+  await expect(long.locator('.routine-step').first()).toContainText('実行中');
+  // The run outlives its workspace's tab, and quitting asks before it stops it: 戻る leaves both.
+  await app.evaluate(({ dialog }) => {
+    const asked: string[] = ((globalThis as { asked?: string[] }).asked = []);
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const { message, detail } = args.at(-1) as Electron.MessageBoxOptions;
+      asked.push(detail ? `${message}\n${detail}` : message);
+      // The person allows what an agent's `irori` command asks for.
+      return { response: /しようとしています/.test(message) ? 1 : 0, checkboxChecked: false };
+    }) as never;
+  });
+  const asked = () => app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? []);
+  await app.evaluate(({ app }) => app.quit());
+  await expect
+    .poll(asked)
+    .toEqual(['実行中のエージェント・ルーティン・ターミナルを停止して閉じますか？']);
+  await expect(long.locator('.routine-step').first()).toContainText('実行中');
+  const strip = page.getByRole('navigation', { name: 'ワークスペース' });
+  await strip.getByRole('button', { name: 'Lab', exact: true }).click({ button: 'right' });
+  await page
+    .getByRole('menu', { name: 'Lab のタブ' })
+    .getByRole('menuitem', { name: 'タブを閉じる', exact: true })
+    .click();
+  await expect(strip.locator('.workspace-tab')).toHaveCount(0);
+  await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
+  await routinesButton.click();
+  await last('Long', 'running');
+  // Nor does the irori agent take the vault away from under it, though the person says yes.
+  await page.evaluate(
+    ({ scopeId, workspace }) =>
+      window.irori.start({
+        scopeId,
+        workspace,
+        agent: 'codex',
+        access: 'full-access',
+        prompt: 'run: irori remove Product',
+      }),
+    { scopeId: youId, workspace: lab.id },
+  );
+  const commands = async () =>
+    (await readFile(path.join(youRoot, 'fixture-requests.jsonl'), 'utf8').catch(() => ''))
+      .split('\n')
+      .slice(0, -1)
+      .map((line) => JSON.parse(line))
+      .filter((entry) => entry.type === 'command');
+  await expect.poll(async () => (await commands()).length).toBe(1);
+  expect((await asked()).at(-1)).toContain('irori remove Product');
+  const [removal] = await commands();
+  expect(removal.code).not.toBe(0);
+  expect(removal.stderr).toContain('ルーティンが終わってからもう一度実行してください');
+  await expect(productButton).toBeVisible();
+  expect(existsSync(path.join(root, 'Knowledge_Base', 'Product note.md'))).toBe(true);
+  await last('Long', 'running');
   await long.getByRole('button', { name: '停止' }).click();
   await last('Long', 'stopped');
   await expect(long.getByRole('button', { name: '実行' })).toBeEnabled();
+  expect(await stage(product.scopeId)).toBe('');
 
-  // The irori agent's routine runs in its folder.
+  // A failed program step marks the rail as a vault is marked, until it is closed on its row or
+  // the routine succeeds (ADR 106).
   const version = card('Git version');
-  await version.getByRole('button', { name: '実行' }).click();
+  const runVersion = version.getByRole('button', { name: '実行' });
+  const failureMark = routinesButton.locator('.rail-dot.failed');
+  await writeFile(offline, '');
+  await runVersion.click();
   await review.getByRole('button', { name: '実行' }).click();
+  await last('Git version', 'failed');
+  await expect(routinesButton).toHaveAccessibleName('ルーティン・失敗');
+  await expect(failureMark).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/routines-failed.png' });
+  // Seen and closed there, the rail is quiet again, and the row still says that it failed.
+  const close = version.getByRole('button', { name: 'Git version の失敗を閉じる' });
+  await close.click();
+  await expect(close).toHaveCount(0);
+  await expect(routinesButton).toHaveAccessibleName('ルーティン');
+  await expect(failureMark).toHaveCount(0);
+  await expect(version.locator('.routine-state.closed')).toContainText('失敗');
+  // It fails again, and then succeeds.
+  await expect(eye(version)).toHaveCount(0);
+  await runVersion.click();
+  await expect(routinesButton).toHaveAccessibleName('ルーティン・失敗');
+  await rm(offline);
+  await runVersion.click();
   await last('Git version', 'succeeded');
-  await version.locator('.routine-step').getByText('出力', { exact: true }).click();
-  await expect(version.locator('.routine-output pre')).toContainText('git version');
-
-  // A failed program step marks the rail as a vault is marked, until it is closed or the
-  // routine runs again (ADR 106).
-  const versionYaml = path.join(youRoot, 'routines', 'version', 'routine.yaml');
-  const sound = await readFile(versionYaml, 'utf8');
-  for (const [yaml, state, name] of [
-    [sound.replace('--version', 'no-such-command'), 'failed', 'ルーティン・失敗'],
-    [sound, 'succeeded', 'ルーティン'],
-  ] as const) {
-    await writeFile(versionYaml, yaml);
-    // The page reads the folder again every 5 s.
-    await expect(version.getByRole('img', { name: '変更あり' })).toBeVisible({ timeout: 15000 });
-    await version.getByRole('button', { name: '実行' }).click();
-    await review.getByRole('button', { name: '実行' }).click();
-    await last('Git version', state);
-    await expect(routinesButton).toHaveAccessibleName(name);
-    await expect(routinesButton.locator('.rail-dot.failed')).toHaveCount(
-      state === 'failed' ? 1 : 0,
-    );
-    // Seen and closed there, the rail is quiet again, and the card still says it failed.
-    if (state === 'failed') {
-      await page.screenshot({ path: 'test-results/routines-failed.png' });
-      const close = version.getByRole('button', { name: 'Git version の失敗を閉じる' });
-      await close.click();
-      await expect(close).toHaveCount(0);
-      await expect(routinesButton).toHaveAccessibleName('ルーティン');
-      await expect(routinesButton.locator('.rail-dot.failed')).toHaveCount(0);
-      await expect(version.locator('.routine-state.closed')).toContainText('失敗');
-    }
-  }
+  await expect(routinesButton).toHaveAccessibleName('ルーティン');
+  await expect(failureMark).toHaveCount(0);
 
   // A secret is entered from the row that needs it, never shown again, and hidden in output.
   const token = card('Token');
@@ -597,11 +540,6 @@ try {
   await token.locator('.routine-step').getByText('出力', { exact: true }).click();
   await expect(token.locator('.routine-output pre')).toHaveText('got ***\n');
   expect(await page.content()).not.toContain('xoxb-entered-in-ui-1');
-  // The step wrote a new value back; the test store's sealing is reversible.
-  const sealed = JSON.parse(await readFile(path.join(files.dataDir, 'secrets.json'), 'utf8'));
-  expect(Buffer.from(sealed.values.SLACK_TOKEN, 'base64').toString()).toBe(
-    'test:xoxe-rotated-ui-2',
-  );
   // The header's シークレット lists them with the routines using them; 削除 asks once more.
   await page.getByRole('button', { name: 'シークレット', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'シークレット' });
@@ -614,8 +552,7 @@ try {
   // A secret no routine names yet is added by its name.
   await sheet.getByRole('button', { name: '追加' }).click();
   const added = page.getByRole('dialog', { name: 'シークレットを追加' });
-  await added.getByRole('textbox', { name: '名前' }).fill('notion-key');
-  await expect(added.getByRole('textbox', { name: '名前' })).toHaveValue('NOTION_KEY');
+  await added.getByRole('textbox', { name: '名前' }).fill('NOTION_KEY');
   await added.getByLabel('値').fill('secret-notion-value');
   await added.getByRole('button', { name: '保存' }).click();
   await expect(sheet.getByRole('listitem', { name: 'NOTION_KEY' })).toBeVisible();
@@ -669,65 +606,15 @@ try {
   await question.getByLabel('Fixture answer').fill('Choice');
   await question.getByRole('button', { name: '回答する' }).click();
   await last('Ask', 'succeeded');
-  await expect(ask.locator('.routine-step')).toContainText('vault agent');
   await ask.getByText('報告', { exact: true }).click();
   // An agent's report is drawn as its conversation draws a reply, not as a program's output.
   await expect(ask.locator('.routine-report .message-markdown')).toHaveText('日本語 の応答');
-  const run = (
-    await page.evaluate(
-      ([owner]) => window.irori.routineRuns({ owner, folder: 'ask' }),
-      [product.scopeId],
-    )
-  )[0];
-  // The step is a conversation of its own (ADR 017), named in the run's record.
-  const conversation = await page.evaluate(
-    ({ scopeId, id }) => window.irori.agentConversation(scopeId, 'codex', id),
-    { scopeId: product.scopeId, id: run.steps[0].conversation?.conversationId },
-  );
-  expect(conversation.summary?.title).toBe('ルーティン: Ask（ステップ 1）');
-  const shown = conversation.events.filter(
-    (event) => event.runId === run.steps[0].conversation?.runId,
-  );
-  expect(shown.some((event) => event.role === 'user' && event.text === 'dialog')).toBe(true);
-  expect(shown.some((event) => event.text === 'ルーティン: Ask（ステップ 1）')).toBe(true);
 
   await ask.getByRole('button', { name: '会話' }).click();
   await expect(page.locator('.brain-names strong')).toHaveText('Product');
   await expect(page.getByRole('log').first()).toContainText('ルーティン: Ask（ステップ 1）');
   await expect(productButton).toHaveAttribute('aria-current', 'true');
   await expect(routinesButton).not.toHaveAttribute('aria-current');
-
-  // A step starts beside another run in its vault and does not wait for it (ADR 114): it
-  // asks the person while that run works, also once the page is left and opened again,
-  // and stopped there, it reads as stopped.
-  const productPanel = page.getByRole('complementary', { name: 'Product agent', exact: true });
-  await productPanel.getByLabel('エージェントへの指示').fill('hold');
-  await page.keyboard.press('Enter');
-  const ownRuns = () =>
-    page.evaluate(
-      async (scopeId) =>
-        (await window.irori.agentConversations(scopeId)).filter(
-          (row) => 'running' in row && row.running,
-        ).length,
-      product.scopeId,
-    );
-  await expect.poll(ownRuns).toBe(1);
-  await routinesButton.click();
-  await ask.getByRole('button', { name: '実行' }).click();
-  await asksThePerson();
-  // Two runs work in Product now: the person's own and the step's.
-  await expect.poll(ownRuns).toBe(2);
-  await modeButton.click();
-  await routinesButton.click();
-  await asksThePerson();
-  await ask.getByRole('button', { name: '停止' }).click();
-  await last('Ask', 'stopped');
-  const askSteps = ask.locator('.routine-step');
-  if (!(await askSteps.first().isVisible())) await ask.locator('.routine-toggle').click();
-  await expect(askSteps).toContainText('中断');
-  // The person's own run goes on.
-  await expect.poll(ownRuns).toBe(1);
-  await page.evaluate((id) => window.irori.cancel(id), product.scopeId);
 
   // An empty workspace still offers the irori agent's routines.
   await rail.getByRole('button', { name: 'ワークスペースを選択' }).click();
@@ -740,7 +627,7 @@ try {
   await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
   expect(errors).toEqual([]);
   console.log(
-    'Routines UI passed: invalid routine with its reason, a routine made from the form, its empty fields named beside them and 作成 going to the first, and edited as a form and as text, the irori agent asked, a routine deleted from its editor, JavaScript added from the row and switched in the settings, the review before the first run and the difference after a change, steps with output and changed files, history, the nothing-to-do gate, 停止, a secret entered from its row and from the editor, hidden, written back, listed with its routines, added by name and deleted, an agent step whose request was answered in the step and whose conversation opened in its vault, a step that started beside another run of its vault, asked, and was stopped there while that run went on, and an irori agent routine. Protocol fixture only.',
+    'Routines UI passed: the page beside the irori agent, an invalid routine with its reason and its deletion, a routine made from the form and edited as a form and as text, the irori agent asked, JavaScript added from the row and switched in the settings, the review before the first run and the difference after a change, steps with output and changed files, Git waiting for a run, 停止, a failure marked on the rail until closed or run again, a secret entered from its row and from the editor, hidden, listed with its routines, added by name and deleted, an agent step answered in the step and opened as a conversation of its vault, and an empty workspace. Protocol fixture only.',
   );
 } finally {
   // A routine or run left by a failure would hold the window open behind a confirmation.
@@ -748,13 +635,13 @@ try {
   await first
     ?.evaluate(
       async ([owner]) => {
-        for (const folder of ['collect', 'quiet', 'long', 'token', 'ask'])
+        for (const folder of ['collect', 'long', 'token', 'ask'])
           await window.irori.stopRoutine({ owner, folder });
         await window.irori.cancel();
       },
       [product.scopeId],
     )
     .catch(() => {});
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

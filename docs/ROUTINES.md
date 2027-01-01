@@ -354,7 +354,7 @@ line) and no saved session. Document content cannot start a routine.
   instruction queued, waiting for Git, and **停止** during an agent step; an
   irori agent routine handing a named vault; an
   unfinished run marked unknown and not repeated; a new routine's folder
-  name and template, a new routine given its text, the folder's files for
+  name, a new routine given its text, the folder's files for
   the editor, an edit refused after a crossing change, a deletion (refused
   while running and for a link; the trash, the records and the state), and
   `irori routines` with and without a workspace; `irori run` refusing a missing
@@ -375,17 +375,17 @@ line) and no saved session. Document content cannot start a routine.
   forms, and the write-back reader.
 - `scripts/routines-ui-smoke.ts` in the app: an invalid routine's reason,
   a routine made from **新しいルーティン**'s form (a program step moved above an
-  agent step, the reason shown until the prompt is written, the same routine
-  as YAML), edited as text (a save that still cannot run stays open) and as a
-  form (keeping a comment), text the form cannot show opening as text, **irori agent に頼む** filling the
-  message box, JavaScript added from the row and switched in 設定, the review and the difference, a run's steps,
-  output, changed files and history, the gate, **停止**, a secret entered from
-  its row, listed in the review, hidden in the output, written back, listed
-  with its routine in the **シークレット** sheet and deleted there, a secret
-  added by name, and a step's secret entered and added from the editor's chips
-  (with the reversible test store, since the display has no keychain), an agent step's request
-  answered in the step and its conversation opened in its vault, and an irori
-  agent routine.
+  agent step, the reason shown until the prompt is written), edited as text (a
+  save that still cannot run stays open) and as a form (keeping a comment), text
+  the form cannot show opening as text, **irori agent に頼む** filling the message
+  box, JavaScript added from the row and switched in 設定, the review and the
+  difference, a run's steps, output, changed files and history, **停止**, a secret
+  entered from its row, listed in the review, hidden in the output, listed with
+  its routine in the **シークレット** sheet and deleted there, a secret added by name,
+  and a step's secret entered and added from the editor's chips (with the
+  reversible test store, since the display has no keychain), an agent step's
+  request answered in the step and its conversation opened in its vault, and an
+  irori agent routine.
 - `npm run test:routines` (`scripts/routines-acceptance.ts`) runs real Claude
   Code and Codex, or the one named, as agent steps in a disposable Git vault,
   and uses the person's allowance: a `run` step's output turned into a note by

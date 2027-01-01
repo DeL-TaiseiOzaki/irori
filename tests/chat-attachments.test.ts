@@ -6,12 +6,7 @@ import path from 'node:path';
 import { AgentService } from '../src/agents/service';
 import { AttachmentStore } from '../src/agents/attachments';
 import { FileService } from '../src/host/files';
-import {
-  attachmentName,
-  attachmentImageType,
-  attachmentSize,
-  attachmentByteLimit,
-} from '../src/domain/attachments';
+import { attachmentName, attachmentImageType } from '../src/domain/attachments';
 import {
   elicitationContent,
   elicitationQuestions,
@@ -29,13 +24,6 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
 );
-
-test('Attachment sizes use the same binary units as the upload limit', () => {
-  assert.equal(attachmentSize(1023), '1023 B');
-  assert.equal(attachmentSize(1024), '1 KiB');
-  assert.equal(attachmentSize(1024 ** 2), '1.0 MiB');
-  assert.equal(attachmentSize(attachmentByteLimit), '25.0 MiB');
-});
 
 test('Attached files are kept by id under a safe name and live as long as their conversation', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori attachments '));
@@ -176,6 +164,31 @@ async function setup(t: any, cli: string, script: string) {
   const space = await files.register(root, 'KB', 'personal');
   return { base, root, files, space };
 }
+
+test('A file attached to an instruction that waits is kept past the day an unsent one has', async (t) => {
+  const { files, space } = await setup(t, 'codex', '#!/bin/sh\nexit 1\n');
+  const service = new AgentService(files, () => {});
+  t.after(() => service.cancel());
+  const [waiting, unsent] = [
+    await service.attachments.stage('waiting.txt', Buffer.from('waits')),
+    await service.attachments.stage('unsent.txt', Buffer.from('forgotten')),
+  ];
+  const queued = await service.queueMessage({
+    scopeId: space.scopeId,
+    agent: 'codex',
+    conversationId: service.createConversation(space.scopeId, 'codex'),
+    prompt: 'Read it later',
+    attachments: [waiting],
+  });
+  assert.deepEqual(queued[0].attachments, [waiting]);
+  const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  for (const { id } of [waiting, unsent])
+    await utimes(path.join(service.attachments.root, id), old, old);
+  // irori prunes as it starts.
+  await new AttachmentStore(files.dataDir).prune();
+  assert.deepEqual(await readdir(service.attachments.root), [waiting.id]);
+  assert.equal(await readFile(await service.attachments.path(waiting), 'utf8'), 'waits');
+});
 
 // Codex's app server, played without a model: it records the turn's input, asks
 // a question and an MCP form, and records the answers it gets back.

@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
+import diskFs, { promises as fs } from 'node:fs';
 import {
   appendFile,
   mkdtemp,
@@ -61,7 +61,7 @@ async function header(file: string) {
 /** What follows a conversation file's first line. */
 const afterHeader = (text: string) => text.slice(text.indexOf('\n') + 1);
 
-test('A conversation is one file of metadata and events, made on its first instruction and titled by its first line', async (t) => {
+test('A conversation is written with its first instruction and titled by that instruction’s first line; only its owner and CLI write to it, under an id the host gave', async (t) => {
   const { dataDir, open, store, owner, placement, input, file } = await fixture(t);
   const id = store.reserve(owner.id, 'antigravity');
   // A reserved id writes nothing until an instruction arrives.
@@ -296,6 +296,91 @@ test('A damaged first line is listed and never replaced; a damaged line is skipp
   );
 });
 
+test('Rewriting a conversation’s file keeps every line irori cannot read, and changes nothing when the disk refuses it', async (t) => {
+  const { dataDir, open, store, placement, input, file } = await fixture(t);
+  await new DeviceIdentity(dataDir).id();
+  const id = randomUUID();
+  const eventIds = [randomUUID(), randomUUID()];
+  for (const [n, eventId] of eventIds.entries()) {
+    const runId = randomUUID();
+    await store.begin(id, placement, { runId, eventId }, input(`message ${n}`));
+    await store.finish(id, { runId, type: 'done', text: '完了', outcome: 'completed' });
+  }
+  // One damaged line before the message done again, one after it, and a last line cut by a
+  // crash in the middle of a character.
+  const written = (await readFile(file(id), 'utf8')).split('\n');
+  written.splice(2, 0, '{"text":"damaged before');
+  written.splice(5, 0, '{"text":"damaged after"}');
+  const damaged = Buffer.concat([
+    Buffer.from(`${written.join('\n')}{"text":"半分`),
+    Buffer.from('の').subarray(0, 2),
+  ]);
+  await writeFile(file(id), damaged);
+  const rest = (bytes: Buffer) => bytes.subarray(bytes.indexOf(10) + 1);
+  const rewrites: [name: string, rewrite: (of: ConversationStore) => Promise<unknown>][] = [
+    ['rename', (of) => of.rename(id, 'renamed')],
+    ['rewind', (of) => of.rewind(id, eventIds[1])],
+  ];
+  for (const [name, rewrite] of rewrites) {
+    const before = await readFile(file(id));
+    const of = open();
+    const { title } = (await of.read(id)).meta;
+    const full = t.mock.method(diskFs, 'fsync', (_: number, done: (error: Error) => void) =>
+      done(Object.assign(Error('disk full'), { code: 'ENOSPC' })),
+    );
+    await assert.rejects(rewrite(of), { code: 'ENOSPC' }, name);
+    full.mock.restore();
+    assert.ok(before.equals(await readFile(file(id))), `${name}: the old file is whole`);
+    assert.deepEqual(await readdir(path.dirname(file(id))), [`${id}.jsonl`], name);
+    const kept = await of.read(id);
+    assert.equal(kept.meta.title, title, name);
+    assert.equal(kept.events.length, 4, name);
+    await rewrite(of);
+    const after = await readFile(file(id));
+    if (name === 'rename') assert.ok(rest(before).equals(rest(after)), 'the events, byte for byte');
+    const [was, now] = [before, after].map((bytes) => rest(bytes).toString('utf8').split('\n'));
+    for (const [n, line] of was.entries())
+      if (!line.includes('"id"') || n < 3) assert.equal(now[n], line, `${name}: line ${n + 2}`);
+  }
+  const value = await open().read(id);
+  assert.equal(value.meta.title, 'renamed');
+  assert.equal(value.damaged, 3);
+  assert.deepEqual(
+    value.events.map((event) => event.text),
+    ['message 0', '完了'],
+  );
+});
+
+test('What a later version adds to the first line is kept when this one rewrites it', async (t) => {
+  const { open, store, placement, input, file } = await fixture(t);
+  const id = randomUUID();
+  await store.enqueue(id, placement, input('from a later version'));
+  const added = { folder: '研究', later: { nested: [1, 2] } };
+  await writeFile(file(id), JSON.stringify({ ...(await header(file(id))), ...added }) + '\n');
+  await open().rename(id, 'renamed');
+  const { title, folder, later } = await header(file(id));
+  assert.deepEqual({ title, folder, later }, { title: 'renamed', ...added });
+});
+
+test('A conversation is neither done again from a message nor copied through a run while that run goes on', async (t) => {
+  const { dataDir, store, placement, input, file } = await fixture(t);
+  const id = randomUUID();
+  const earlier = { runId: randomUUID(), eventId: randomUUID() };
+  await store.begin(id, placement, earlier, input('earlier'));
+  await store.finish(id, { runId: earlier.runId, type: 'done', text: '', outcome: 'completed' });
+  const now = { runId: randomUUID(), eventId: randomUUID() };
+  await store.begin(id, placement, now, input('at work'));
+  const before = await readFile(file(id), 'utf8');
+  for (const { eventId } of [earlier, now])
+    await assert.rejects(store.rewind(id, eventId), /実行中/);
+  await assert.rejects(
+    store.fork(id, now.eventId, randomUUID(), async (refs) => refs),
+    /実行中/,
+  );
+  assert.equal(await readFile(file(id), 'utf8'), before);
+  assert.deepEqual(await readdir(path.join(dataDir, 'sessions')), [`${id}.jsonl`]);
+});
+
 test('Pending instructions stay on this device, come back paused and run oldest first across conversations', async (t) => {
   const { dataDir, open, store, owner, placement, input } = await fixture(t);
   const x = randomUUID();
@@ -347,48 +432,143 @@ test('Pending instructions stay on this device, come back paused and run oldest 
   await assert.rejects(stat(path.join(dataDir, 'conversation-state', `${y}.json`)));
 });
 
-test('A claimed run is never sent again after an interruption, and its message comes back from the claim', async (t) => {
-  const { dataDir, open, store, placement, input } = await fixture(t);
-  const id = randomUUID();
-  const [first] = await store.enqueue(id, placement, input('first'));
-  await store.enqueue(id, placement, input('second'));
-  const runId = randomUUID();
-  await store.begin(id, placement, { runId, eventId: randomUUID() }, input('first'), first.id);
-  store.event(id, { runId, type: 'text', text: '途中まで' });
-  await store.flush();
-  let recovered = await open().read(id);
-  assert.equal(recovered.activeRunId, undefined);
-  assert.deepEqual(
-    recovered.queued.map((item) => item.prompt),
-    ['second'],
-  );
-  assert.equal(recovered.events[1].text, '途中まで');
-  assert.match(recovered.events.at(-1)!.text, /未確認.*再送していません/);
-
-  // The host stopped between the claim and the message: the claim holds the message.
-  const other = randomUUID();
-  await store.enqueue(other, placement, input('placeholder'));
-  const state = path.join(dataDir, 'conversation-state', `${other}.json`);
-  const record = JSON.parse(await readFile(state, 'utf8'));
-  const eventId = randomUUID();
-  const claimed = randomUUID();
-  record.queued = [];
-  record.active = {
-    runId: claimed,
-    eventId,
-    at: new Date().toISOString(),
-    input: { prompt: '取り出した指示' },
-  };
-  await writeFile(state, JSON.stringify(record));
-  recovered = await open().read(other);
-  assert.deepEqual(
-    recovered.events.map((event) => [event.id === eventId, event.role, event.text.slice(0, 8)]),
+test('A run a crash interrupted is never sent again, and its instruction is not lost', async (t) => {
+  const { dataDir, open, store, placement, input, file } = await fixture(t);
+  const prompt = 'the instruction that was sent';
+  const afterCrash: [
+    name: string,
+    left: (text: string, eventId: string) => string,
+    damaged: number,
+  ][] = [
+    ['its message and a part of the reply were written', (text) => text, 0],
+    ['the host stopped before the message was written', (text) => text.split('\n')[0] + '\n', 0],
     [
-      [true, 'user', '取り出した指示'],
-      [false, undefined, '前回の実行結果は'],
+      'the line of its message was cut after its id',
+      (text, eventId) => text.slice(0, text.indexOf('"text":', text.indexOf(eventId)) + 20),
+      1,
     ],
-  );
-  await assert.rejects(stat(state), 'nothing is left to recover or send');
+  ];
+  for (const [name, left, damaged] of afterCrash) {
+    const id = randomUUID();
+    const eventId = randomUUID();
+    const runId = randomUUID();
+    const [first] = await store.enqueue(id, placement, input(prompt));
+    await store.enqueue(id, placement, input('second'));
+    await store.begin(id, placement, { runId, eventId }, input(prompt), first.id);
+    store.event(id, { runId, type: 'text', text: '途中まで' });
+    await store.flush();
+    const text = await readFile(file(id), 'utf8');
+    const crashed = left(text, eventId);
+    await writeFile(file(id), crashed);
+
+    const restarted = open();
+    const recovered = await restarted.read(id);
+    assert.equal(recovered.activeRunId, undefined, name);
+    assert.equal(recovered.damaged, damaged, name);
+    assert.deepEqual(
+      recovered.queued.map((item) => item.prompt),
+      ['second'],
+      name,
+    );
+    const [message, ...rest] = recovered.events;
+    assert.deepEqual([message.id, message.role, message.text], [eventId, 'user', prompt], name);
+    assert.deepEqual(
+      rest.map((event) => event.type),
+      crashed === text ? ['text', 'error'] : ['error'],
+      name,
+    );
+    if (crashed === text) assert.equal(rest[0].text, '途中まで', name);
+    assert.match(rest.at(-1)!.text, /未確認.*再送していません/, name);
+    // With the queue empty too, nothing is left to recover or send.
+    await restarted.removeQueued(id, recovered.queued[0].id);
+    const state = path.join(dataDir, 'conversation-state', `${id}.json`);
+    await assert.rejects(stat(state), { code: 'ENOENT' }, name);
+  }
+});
+
+test('Words being handed to a run when irori stops are in the conversation once, marked unless the run had them', async (t) => {
+  const { open, store, placement, input, file } = await fixture(t);
+  const words = 'the words sent now';
+  type Left = { id: string; runId: string; item: string };
+  const end = { type: 'done', text: '', outcome: 'completed' } as const;
+  const said = ({ id, runId, item }: Left) =>
+    store.event(id, { id: item, runId, type: 'status', role: 'user', text: words });
+  const stops: [name: string, before: (left: Left) => Promise<unknown>, end: string[]][] = [
+    ['the run goes on', async () => {}, ['words, marked', 'error']],
+    [
+      'the run has just ended',
+      ({ id, runId }) => store.finish(id, { runId, ...end }),
+      ['done', 'words, marked'],
+    ],
+    [
+      'the run took them, and they were written',
+      (left) => {
+        said(left);
+        return store.flush();
+      },
+      ['words', 'error'],
+    ],
+    [
+      'they were written, and another run has begun since',
+      async (left) => {
+        said(left);
+        await store.finish(left.id, { runId: left.runId, ...end });
+        const [next] = await store.queuedItems(left.id);
+        const run = { runId: randomUUID(), eventId: randomUUID() };
+        await store.begin(left.id, placement, run, input(next.prompt), next.id);
+        await store.enqueue(left.id, placement, input('waits'));
+      },
+      ['words', 'done', 'status', 'error'],
+    ],
+    [
+      'the line that says so was cut short',
+      async (left) => {
+        said(left);
+        await store.flush();
+        const text = await readFile(file(left.id), 'utf8');
+        await writeFile(file(left.id), text.slice(0, text.indexOf(words) + 5));
+      },
+      ['words, marked', 'error'],
+    ],
+  ];
+  for (const [name, before, expected] of stops) {
+    const id = randomUUID();
+    const runId = randomUUID();
+    await store.begin(id, placement, { runId, eventId: randomUUID() }, input('first'));
+    const [{ id: item }] = await store.enqueue(id, placement, input(words));
+    await store.enqueue(id, placement, input('waits'));
+    const handed = await store.handOver(id, item, runId);
+    assert.deepEqual(
+      handed.map((entry) => entry.prompt),
+      ['waits'],
+      name,
+    );
+    await assert.rejects(store.removeQueued(id, item), /送信待ちにありません/, name);
+    await before({ id, runId, item });
+    for (const next of [open(), open()]) {
+      const { events, queued } = await next.read(id);
+      assert.deepEqual(
+        events
+          .slice(1)
+          .map((event) =>
+            event.text === words ? `words${event.unconfirmed ? ', marked' : ''}` : event.type,
+          ),
+        expected,
+        name,
+      );
+      assert.deepEqual(
+        queued.map((entry) => entry.prompt),
+        ['waits'],
+        name,
+      );
+      // A new session hears what was said, not what may never have been.
+      assert.equal(
+        (await next.said(id)).some((entry) => entry.text === words),
+        !expected.includes('words, marked'),
+        name,
+      );
+    }
+  }
 });
 
 test('The list tells a failed last run and a closed conversation after a restart, until its next run (ADR 106)', async (t) => {
@@ -446,6 +626,25 @@ test('Queue count and byte limits refuse additions without dropping accepted ins
   for (let i = 0; i < 5; i++) await store.enqueue(another, placement, input('\0'.repeat(32000)));
   await assert.rejects(store.enqueue(another, placement, input('\0'.repeat(32000))), /保存容量/);
   assert.equal((await open().read(another)).queued.length, 5);
+});
+
+test('An instruction a run did not take goes back to the front of its queue, whatever became of the queue meanwhile', async (t) => {
+  const { open, store, placement, input } = await fixture(t);
+  for (const [says, waiting, meanwhile] of [
+    ['nothing else waits and no run goes on', 0, 0],
+    ['others wait', 2, 0],
+    ['the queue was filled again', 19, 1],
+  ] as const) {
+    const id = randomUUID();
+    const [item] = await store.enqueue(id, placement, input('the one sent now'));
+    for (let i = 0; i < waiting; i++) await store.enqueue(id, placement, input(`waits ${i}`));
+    await store.handOver(id, item.id, randomUUID());
+    for (let i = 0; i < meanwhile; i++) await store.enqueue(id, placement, input(`new ${i}`));
+    const others = await store.queuedItems(id);
+    await store.returnQueued(id, item);
+    for (const of of [store, open()])
+      assert.deepEqual(await of.queuedItems(id), [item, ...others], says);
+  }
 });
 
 test('Rename, pin, archive and delete change only irori’s copy', async (t) => {
@@ -507,7 +706,7 @@ test('Rename, pin, archive and delete change only irori’s copy', async (t) => 
   }
 });
 
-test('A vanished or replaced history cannot block other conversations or quitting', async (t) => {
+test('A conversation whose file is lost or replaced ends its run, keeps its queue, is not made again and holds up no other', async (t) => {
   const { dataDir, placement, input, file, open } = await fixture(t);
   const failed: (string | undefined)[] = [];
   const store = new ConversationStore(dataDir, new DeviceIdentity(dataDir), (_, id) =>
@@ -516,51 +715,59 @@ test('A vanished or replaced history cannot block other conversations or quittin
   const good = randomUUID();
   const runId = randomUUID();
   await store.begin(good, placement, { runId, eventId: randomUUID() }, input('keep working'));
-  const ids: string[] = [];
-  for (const replacement of posix ? ['missing', 'directory', 'link'] : ['missing', 'directory']) {
+  /** Lost while the run went on: told at once. At the last write, ending the run tells it. */
+  const told: string[] = [];
+  let lostRuns = 0;
+  for (const replacement of [
+    'missing',
+    'missing at the last write',
+    'directory',
+    ...(posix ? ['link'] : []),
+  ]) {
+    const lastWrite = replacement === 'missing at the last write';
     const id = randomUUID();
-    ids.push(id);
+    lostRuns++;
     const lost = randomUUID();
     await store.begin(id, placement, { runId: lost, eventId: randomUUID() }, input('lost'));
-    const [queued] = await store.enqueue(id, placement, input('keep queued'));
+    const queued = lastWrite
+      ? undefined
+      : (await store.enqueue(id, placement, input('keep queued')))[0];
     await rm(file(id));
     if (replacement === 'directory') await mkdir(file(id));
     if (replacement === 'link') await symlink(file(good), file(id));
-    store.event(id, { runId: lost, type: 'text', text: 'never write here' });
     store.event(good, { runId, type: 'tool', text: replacement });
+    if (!lastWrite) {
+      told.push(id);
+      store.event(id, { runId: lost, type: 'text', text: 'never write here' });
+      await store.flush();
+      store.event(id, { runId: lost, type: 'text', text: 'late output' });
+      await store.flush();
+      assert.deepEqual(failed, told, replacement);
+    }
+    await assert.rejects(store.finish(id, { runId: lost, type: 'done', text: 'end' }), replacement);
     await store.flush();
-    store.event(id, { runId: lost, type: 'text', text: 'late output' });
-    await store.flush();
-    assert.deepEqual(failed, ids);
-    await assert.rejects(store.finish(id, { runId: lost, type: 'done', text: 'end' }));
-    await assert.rejects(store.saveNative(id, undefined));
-    if (replacement === 'missing') await assert.rejects(stat(file(id)), { code: 'ENOENT' });
-    const saved = JSON.parse(
-      await readFile(path.join(dataDir, 'conversation-state', `${id}.json`), 'utf8'),
-    );
-    assert.equal(saved.active, undefined);
-    assert.equal(saved.queued[0].id, queued.id);
-    await store.removeQueued(id, queued.id);
+    assert.deepEqual(failed, told, replacement);
+    await assert.rejects(store.saveNative(id, undefined), replacement);
+    if (replacement.startsWith('missing'))
+      await assert.rejects(stat(file(id)), { code: 'ENOENT' }, replacement);
+    const state = path.join(dataDir, 'conversation-state', `${id}.json`);
+    if (queued) {
+      const saved = JSON.parse(await readFile(state, 'utf8'));
+      assert.equal(saved.active, undefined, replacement);
+      assert.equal(saved.queued[0].id, queued.id, replacement);
+      await store.removeQueued(id, queued.id);
+    } else {
+      // With nothing waiting, neither its run nor itself is left for the next instruction.
+      await assert.rejects(stat(state), { code: 'ENOENT' }, replacement);
+      assert.equal(await store.latest(placement.owner.id, placement.agent), good, replacement);
+    }
     await store.remove(id);
   }
   await store.finish(good, { runId, type: 'done', text: 'done', outcome: 'completed' });
   await store.flush();
   const events = (await open().read(good)).events;
-  assert.equal(events.length, ids.length + 2);
+  assert.equal(events.length, lostRuns + 2);
   assert.ok(events.every((event) => event.runId === runId));
-});
-
-test('A history lost just before the final write releases the run without recreating it', async (t) => {
-  const { store, placement, input, file } = await fixture(t);
-  const id = randomUUID();
-  const runId = randomUUID();
-  await store.begin(id, placement, { runId, eventId: randomUUID() }, input('start'));
-  await rm(file(id));
-  await assert.rejects(store.finish(id, { runId, type: 'done', text: 'done' }));
-  await store.flush();
-  assert.equal(await store.latest(placement.owner.id, placement.agent), undefined);
-  await assert.rejects(stat(file(id)), { code: 'ENOENT' });
-  await store.remove(id);
 });
 
 test('A device write error keeps buffered lines for the next flush', async (t) => {
@@ -625,52 +832,6 @@ test('Line and paragraph separators and lone carriage returns stay inside their 
   assert.equal(events[2].details, '{"a":" "}');
 });
 
-test('Long histories keep the newest events, join buffered text and count earlier and damaged events', async (t) => {
-  const { store, placement, input, file } = await fixture(t);
-  const id = randomUUID();
-  const runId = randomUUID();
-  await store.begin(id, placement, { runId, eventId: randomUUID() }, input('first'));
-  for (let index = 0; index < 1005; index++)
-    store.event(id, { runId, type: 'tool', text: String(index) });
-  const reply = randomUUID();
-  store.event(id, { id: reply, runId, type: 'text', text: 'saved' });
-  await store.flush();
-  await appendFile(file(id), '{broken}\n');
-  store.event(id, { id: reply, runId, type: 'text', text: ' and buffered' });
-  let value = await store.read(id);
-  assert.equal(value.events.length, 1000);
-  assert.equal(value.earlier, 7);
-  assert.equal(value.events[0].text, '6');
-  assert.equal(value.events.at(-1)?.text, 'saved and buffered');
-  assert.equal(value.damaged, 1);
-  await store.finish(id, { runId, type: 'done', text: 'done', outcome: 'completed' });
-  value = await store.read(id);
-  assert.equal(value.events.length, 1000);
-  assert.equal(value.earlier, 8);
-  assert.equal(value.events[0].text, '7');
-  assert.equal(value.damaged, 1);
-});
-
-test('The history byte window keeps whole UTF-8 replies including the event crossing its limit', async (t) => {
-  const { store, placement, input } = await fixture(t);
-  const id = randomUUID();
-  const runId = randomUUID();
-  await store.begin(id, placement, { runId, eventId: randomUUID() }, input('first'));
-  const text = 'あ'.repeat(1024 * 1024);
-  const replies = Array.from({ length: 4 }, () => randomUUID());
-  for (const reply of replies) store.event(id, { id: reply, runId, type: 'text', text });
-  await store.finish(id, { runId, type: 'done', text: 'done', outcome: 'completed' });
-  const value = await store.read(id);
-  assert.equal(value.earlier, 2);
-  assert.equal(value.damaged, 0);
-  assert.deepEqual(
-    value.events.slice(0, -1).map((event) => event.id),
-    replies.slice(1),
-  );
-  assert.ok(value.events.slice(0, -1).every((event) => event.text === text));
-  assert.equal(value.events.at(-1)?.type, 'done');
-});
-
 test('Large tool histories open within a bounded heap while their full details stay on disk', async (t) => {
   const { dataDir, store, placement, input, file } = await fixture(t);
   const id = randomUUID();
@@ -678,18 +839,19 @@ test('Large tool histories open within a bounded heap while their full details s
   await store.begin(id, placement, { runId, eventId: randomUUID() }, input('first'));
   await store.finish(id, { runId, type: 'done', text: 'done', outcome: 'completed' });
   const details = 'x'.repeat(256 * 1024);
-  for (let batch = 0; batch < 20; batch++)
+  for (let batch = 0; batch < 10; batch++)
     await appendFile(
       file(id),
       Array.from({ length: 20 }, () =>
         jsonLine(storedLine({ runId, type: 'tool', text: 'tool', details })),
       ).join(''),
     );
-  assert.ok((await stat(file(id))).size > 100 * 1024 * 1024);
+  // Held whole, this is more than the heap below; without the copy in `ViewWindow` it was.
+  assert.ok((await stat(file(id))).size > 50 * 1024 * 1024);
   const { stdout } = await promisify(execFile)(
     process.execPath,
     [
-      '--max-old-space-size=64',
+      '--max-old-space-size=40',
       '--import',
       'tsx',
       '--input-type=module',
@@ -704,10 +866,10 @@ test('Large tool histories open within a bounded heap while their full details s
     { timeout: 30000 },
   );
   const value = JSON.parse(stdout);
-  assert.equal(value.count, 402);
+  assert.equal(value.count, 202);
   assert.equal(value.earlier, 0);
   assert.equal(value.damaged, 0);
-  assert.deepEqual(value.details, Array(400).fill(viewDetails));
+  assert.deepEqual(value.details, Array(200).fill(viewDetails));
 });
 
 test('Workspace activity follows only the vaults of each active turn', async (t) => {
@@ -794,7 +956,7 @@ test('The irori agent keeps a history per workspace; a vault keeps one wherever 
   assert.equal(await restarted.pending(vault.id, b), 1);
 });
 
-test('Each conversation keeps the model and level its last run used, the CLI’s default included', async (t) => {
+test('Each conversation goes on with the model, thinking level and access its last run used, after a restart and in a copy', async (t) => {
   const { open, store, placement, input, file } = await fixture(t);
   const deep = randomUUID();
   const plain = randomUUID();
@@ -803,8 +965,8 @@ test('Each conversation keeps the model and level its last run used, the CLI’s
     await store.begin(id, placement, { runId, eventId: randomUUID() }, input('x', extra));
     await store.finish(id, { runId, type: 'done', text: '完了', outcome: 'completed' });
   };
-  await run(deep, { model: 'openai/gpt-deep', effort: 'high' });
-  await run(plain, {});
+  await run(deep, { model: 'openai/gpt-deep', effort: 'high', access: 'full-access' });
+  await run(plain, { access: 'default' });
   // One conversation's choice is its own: the other keeps the CLI's default.
   assert.equal((await header(file(deep))).model, 'openai/gpt-deep');
   assert.equal((await header(file(deep))).effort, 'high');
@@ -821,14 +983,18 @@ test('Each conversation keeps the model and level its last run used, the CLI’s
       [null, undefined],
     ],
   );
+  const { events, meta } = await restarted.read(deep);
+  assert.equal(meta.access, 'full-access');
+  assert.equal((await restarted.read(plain)).meta.access, 'default');
   // A copy goes on with what the conversation had.
-  const { events } = await restarted.read(deep);
   const copy = await restarted.fork(deep, events.at(-1)!.id!, randomUUID(), async (refs) => refs);
   assert.deepEqual([copy.model, copy.effort], ['openai/gpt-deep', 'high']);
+  assert.equal((await restarted.read(copy.id)).meta.access, 'full-access');
   // Going back to the CLI's default is kept too, rather than the last one named.
-  await run(deep, { effort: 'low' });
+  await run(deep, { effort: 'low', access: 'default' });
   assert.equal((await header(file(deep))).model, null);
   assert.equal((await header(file(deep))).effort, 'low');
+  assert.equal((await header(file(deep))).access, 'default');
   await run(deep, {});
   assert.equal((await header(file(deep))).effort, undefined);
 });

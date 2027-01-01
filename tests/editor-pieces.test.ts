@@ -4,9 +4,10 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
 import remarkGfm from 'remark-gfm';
+import { customInputRules } from '@milkdown/kit/prose';
 import { deleteSelection, setBlockType } from '@milkdown/kit/prose/commands';
 import { history, redo, undo } from '@milkdown/kit/prose/history';
-import { inputRules, textblockTypeInputRule } from '@milkdown/kit/prose/inputrules';
+import { inputRules, textblockTypeInputRule, undoInputRule } from '@milkdown/kit/prose/inputrules';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
 import {
   EditorState,
@@ -17,14 +18,8 @@ import {
 } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { undoOf } from '../src/editor/own-undo';
-import { linesCoded, piecesCoded } from '../src/editor/piece-editing';
-import {
-  preserveTree,
-  readPiece,
-  typedPieces,
-  writingStyle,
-  type Mdast,
-} from '../src/editor/pieces';
+import { embedTyped, linesCoded, piecesCoded } from '../src/editor/piece-editing';
+import { preserveTree, readPiece, typedPieces, type Mdast } from '../src/editor/pieces';
 
 /** The editor's reading of a note: its top-level block types and its pieces. */
 function read(source: string) {
@@ -32,12 +27,14 @@ function read(source: string) {
   const tree = processor.runSync(processor.parse(source)) as unknown as { children: Mdast[] };
   preserveTree(tree, source);
   const pieces: string[] = [];
+  const texts: string[] = [];
   const walk = (node: Mdast) => {
     if (node.type === 'iroriInline') pieces.push(node.value!);
+    if (node.type === 'text') texts.push(node.value!);
     node.children?.forEach(walk);
   };
   tree.children.forEach(walk);
-  return { tree, blocks: tree.children.map((node) => node.type), pieces };
+  return { tree, blocks: tree.children.map((node) => node.type), pieces, texts };
 }
 
 /** What the editor writes back: pieces and literal blocks as the HTML they are saved as. */
@@ -94,18 +91,24 @@ test('A list, a table and a paragraph with footnote marks and wiki links stay ed
 });
 
 test('A callout is a quote whose marker is a piece; its title and text stay its own', () => {
-  const source = '> [!note] 前提\n> 先方との合意事項として扱わない。\n';
-  const { tree, blocks, pieces } = read(source);
-  assert.deepEqual(blocks, ['blockquote']);
-  assert.deepEqual(pieces, ['[!note]']);
-  assert.equal(write(tree), source);
+  for (const [marker, source] of [
+    ['[!note]', '> [!note] 前提\n> 先方との合意事項として扱わない。\n'],
+    ['[!NOTE]', '> [!NOTE]\n> A marker alone on its line.\n'],
+    ['[!TIP]', '> [!TIP]\n>\n> A marker alone in its paragraph.\n'],
+  ]) {
+    const { tree, blocks, pieces, texts } = read(source);
+    assert.deepEqual(blocks, ['blockquote'], source);
+    assert.deepEqual(pieces, [marker]);
+    assert.equal(write(tree), source);
+    // Milkdown drops an empty text and the node before it, which would be the marker.
+    assert.ok(texts.every(Boolean), source);
+  }
   // A marker past the quote's first line is not a callout's; that quote stays literal.
   assert.deepEqual(read('> 前提\n> [!note] 途中\n').blocks, ['iroriLiteral']);
 });
 
 test('What the editor cannot write back stays literal text', () => {
   for (const source of [
-    '$$\nx^2\n$$\n',
     '<div>raw</div>\n',
     ':::note\ntext\n:::\n',
     '{{ template }} [^a]\n',
@@ -126,19 +129,16 @@ test('A piece shows its label; typed text is a piece once it closes', () => {
   assert.deepEqual(readPiece('[[a/b#節]]'), { kind: 'wiki', label: 'a/b › 節' });
   assert.deepEqual(readPiece('![[図表]]'), { kind: 'embed', label: '図表' });
   assert.deepEqual(readPiece('[!warning]-'), { kind: 'callout', label: 'warning' });
+  assert.deepEqual(readPiece('$x_1$'), { kind: 'math', label: '$x_1$' });
+  // An escape and an entity show their character, a `<br>` only breaks the line.
+  assert.deepEqual(readPiece('\\$'), { kind: 'character', label: '$' });
+  assert.deepEqual(readPiece('&#x20;'), { kind: 'character', label: ' ' });
+  assert.equal(readPiece('<br>').kind, 'break');
   const typed = (text: string) => [...text.matchAll(typedPieces)].map((match) => match[0]);
   assert.deepEqual(typed('本文[[ページ]]と[^note]'), ['[[ページ]]', '[^note]']);
+  assert.deepEqual(typed('本文![[ページ]]'), ['![[ページ]]']);
   assert.deepEqual(typed('[!tip] 本文[[ページ]'), ['[!tip]']);
-});
-
-test('An edit writes bullets and dividers as the note already does', () => {
-  assert.deepEqual(writingStyle('---\ntitle: x\n---\n\n- one\n\n---\n'), {
-    bullet: '-',
-    rule: '-',
-  });
-  assert.deepEqual(writingStyle('* one\n\n***\n'), { bullet: '*', rule: '*' });
-  // Code is not the note's own writing; a note without either writes `-` and `---`.
-  assert.deepEqual(writingStyle('```\n* x\n***\n```\n\nText.\n'), { bullet: '-', rule: '-' });
+  assert.deepEqual(typed('cost $5 and $10, then $a*b$ and $x$.'), ['$a*b$', '$x$']);
 });
 
 /** Lines with pieces, images and breaks, and what holds only text. */
@@ -158,7 +158,7 @@ const schema = new Schema({
     },
     irori_inline: { group: 'inline', inline: true, attrs: { value: {} } },
   },
-  marks: { strong: {}, inlineCode: { code: true } },
+  marks: { strong: {}, link: { attrs: { href: {} } }, inlineCode: { code: true } },
 });
 const piece = (value: string) => schema.node('irori_inline', { value });
 const text = (value: string) => schema.text(value);
@@ -286,4 +286,139 @@ test('A line that becomes a code block keeps what its pieces, images and breaks 
   // Taking a piece out of a line is still that.
   const taken = changed([line(text('a'), piece('$x$'))], 2, 3, deleteSelection);
   assert.deepEqual(taken.blocks, [['paragraph', 'a']]);
+});
+
+/** A line with the cursor in it, or a passage of it chosen, typed into with the rule for `!`. */
+function typing(content: Node[], from: number, to = from) {
+  const rules = customInputRules({ rules: [embedTyped] });
+  const doc = schema.node('doc', null, [line(...content)]);
+  const selection = TextSelection.create(doc, from + 1, to + 1);
+  let state = EditorState.create({ doc, selection, plugins: [history(), rules] });
+  const dispatch = (tr: Transaction) => {
+    state = state.apply(tr);
+    state.doc.check();
+  };
+  return {
+    type: (typed: string) => {
+      const { from, to } = state.selection;
+      const write = () => state.tr.insertText(typed, from, to);
+      const view = { state, dispatch, composing: false } as unknown as EditorView;
+      if (!rules.props.handleTextInput!.call(rules, view, from, to, typed, write))
+        dispatch(write());
+    },
+    /** What an input method puts in the line, which the rules see once it is done. */
+    compose: async (typed: string) => {
+      dispatch(state.tr.insertText(typed));
+      const view = {
+        get state() {
+          return state;
+        },
+        dispatch,
+        composing: false,
+      } as unknown as EditorView;
+      rules.props.handleDOMEvents!.compositionend!.call(rules, view, {} as CompositionEvent);
+      await new Promise((resolve) => setTimeout(resolve));
+    },
+    press: (command: Command) => assert.ok(command(state, dispatch)),
+    /** The line, with the cursor as a bar. */
+    shown: () => {
+      const { parent, parentOffset } = state.selection.$from;
+      const part = (from: number, to: number) =>
+        parent.textBetween(from, to, '', ({ attrs }) => attrs.value ?? attrs.src);
+      return `${part(0, parentOffset)}|${part(parentOffset, parent.content.size)}`;
+    },
+    line: () => state.doc.firstChild!,
+  };
+}
+
+test('A ! typed right before a wiki link makes the link an embed, which the note is read as', () => {
+  const strong = [schema.mark('strong')];
+  const bold = schema.node('irori_inline', { value: '[[Page]]' }, undefined, strong);
+  for (const [content, from, to, shown] of [
+    [[text('Look '), piece('[[Page]]'), text(' here')], 5, 5, 'Look |![[Page]] here'],
+    [[piece('[[Page#Heading|Label]]')], 0, 0, '|![[Page#Heading|Label]]'],
+    [[text('Look'), piece('[[pic.png|80]]')], 4, 4, 'Look|![[pic.png|80]]'],
+    // As a table's cell writes it.
+    [[piece('[[Page\\|Label]]')], 0, 0, '|![[Page\\|Label]]'],
+    [[piece('[[A]]'), piece('[[B]]')], 1, 1, '[[A]]|![[B]]'],
+    [[bold, text(' here')], 0, 0, '|![[Page]] here'],
+    // In place of the words before the link.
+    [[text('Look at '), piece('[[Page]]')], 4, 8, 'Look|![[Page]]'],
+  ] as [Node[], number, number, string][]) {
+    const note = typing(content, from, to);
+    note.type('!');
+    assert.equal(note.shown(), shown);
+    const link = content.find(({ attrs }) => shown.includes(`|!${attrs.value}`))!;
+    const embed = note.line().children.find(({ attrs }) => attrs.value === `!${link.attrs.value}`)!;
+    assert.deepEqual(embed.marks, link.marks, shown);
+    const children = note
+      .line()
+      .children.map((node): Mdast =>
+        node.isText
+          ? { type: 'text', value: node.text }
+          : { type: 'iroriInline', value: node.attrs.value },
+      );
+    const saved = write({ children: [{ type: 'paragraph', children }] });
+    assert.equal(saved, `${shown.replace('|!', '!')}\n`);
+    const again = read(saved).tree.children[0].children!;
+    assert.deepEqual(
+      again.map(({ type, value }) => ({ type, value })),
+      children,
+      shown,
+    );
+  }
+});
+
+test('A ! typed anywhere but right before a wiki link stays a character', () => {
+  const address = schema.text('Page', [schema.mark('link', { href: 'page.md' })]);
+  const picture = schema.node('image', { src: 'cat.png' });
+  for (const [content, at, shown] of [
+    [[address], 0, '!|Page'],
+    [[picture], 0, '!|cat.png'],
+    [[text('words')], 0, '!|words'],
+    [[text('words')], 5, 'words!|'],
+    [[text(' '), piece('[[Page]]')], 0, '!| [[Page]]'],
+    [[piece('[[Page]]')], 1, '[[Page]]!|'],
+    [[piece('![[Page]]')], 0, '!|![[Page]]'],
+    [[piece('[^1]')], 0, '!|[^1]'],
+    // Escaped, as the other marks typed here are.
+    [[text('\\'), piece('[[Page]]')], 1, '\\!|[[Page]]'],
+  ] as [Node[], number, string][]) {
+    const note = typing(content, at);
+    note.type('!');
+    assert.equal(note.shown(), shown);
+  }
+});
+
+test('A ! an input method writes before a wiki link makes the embed, and a full-width one does not', async () => {
+  for (const [typed, shown] of [
+    ['すごい!', 'すごい|![[Page]]'],
+    ['すごい！', 'すごい！|[[Page]]'],
+  ]) {
+    const note = typing([piece('[[Page]]')], 0);
+    await note.compose(typed);
+    assert.equal(note.shown(), shown);
+  }
+});
+
+test('One undo takes a link made an embed back, with no ! and the words typed before it', () => {
+  const note = typing([piece('[[Page]]')], 0);
+  for (const letter of 'Look!') note.type(letter);
+  assert.equal(note.shown(), 'Look|![[Page]]');
+  note.press(undo);
+  assert.equal(note.shown(), 'Look|[[Page]]');
+  note.press(redo);
+  assert.equal(note.shown(), 'Look|![[Page]]');
+  // In place of chosen words, those are back too.
+  const chosen = typing([text('Look at '), piece('[[Page]]')], 4, 8);
+  chosen.type('!');
+  chosen.press(undo);
+  assert.equal(chosen.shown(), 'Look| at [[Page]]');
+});
+
+test('Backspace right after a ! that made an embed leaves the ! beside the link', () => {
+  const note = typing([text('Look'), piece('[[Page]]')], 4);
+  note.type('!');
+  note.press(undoInputRule);
+  assert.equal(note.shown(), 'Look!|[[Page]]');
 });

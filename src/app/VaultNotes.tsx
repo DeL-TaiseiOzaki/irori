@@ -13,15 +13,9 @@ import type { Space } from '../domain/types';
 import { useFieldProblems } from './FieldProblem';
 import { useResource } from './useResource';
 import { useTypedFields, type VaultApply } from './VaultApply';
+import { vaultNoteLabels } from './settings-search';
 
 const host = window.irori;
-
-export const vaultNoteLabels = {
-  directory: ['新規ノートの既定フォルダ', 'Default folder for new notes'],
-  enabled: ['日次ノートを使う', 'Enable daily notes'],
-  pattern: ['日次ノートの保存パターン', 'Daily note path pattern'],
-  template: ['テンプレート（任意）', 'Template (optional)'],
-} as const;
 
 type NoteField = keyof ReturnType<typeof noteFieldProblems>;
 type TextField = 'directory' | 'pattern' | 'template';

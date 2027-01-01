@@ -38,7 +38,8 @@ test('An edit undone back to the opened document writes the file as it was opene
   );
 });
 
-test('Each document is written once, however often its text is asked for', () => {
+test('A long note is not written again for each letter typed in it', () => {
+  // Each document is written once, however often its text is asked for.
   const writer = markdownWriter<Doc>('a\n', (markdown) => markdown);
   writer.open(new Doc('a\n'));
   let written = 0;
@@ -54,24 +55,23 @@ test('Each document is written once, however often its text is asked for', () =>
   assert.equal(written, afterOpened);
   assert.equal(writer.text(new Doc('abc\n'), serialize), 'abc\n');
   assert.equal(written, afterOpened + 1);
-});
 
-test('A note is slow to write when its last writing took long enough to be felt', () => {
+  // One whose last writing took long enough to be felt is slow: the editor waits for a pause.
   let clock = 0;
-  const writer = markdownWriter<Doc>(
+  const timed = markdownWriter<Doc>(
     'short\n',
     (markdown) => markdown,
     () => clock,
   );
-  writer.open(new Doc('short\n'));
-  assert.equal(writer.slow, false);
-  writer.text(new Doc('long\n'), (doc) => {
+  timed.open(new Doc('short\n'));
+  assert.equal(timed.slow, false);
+  timed.text(new Doc('long\n'), (doc) => {
     clock += 50;
     return doc.content;
   });
-  assert.equal(writer.slow, true);
-  writer.text(new Doc('short again\n'), (doc) => doc.content);
-  assert.equal(writer.slow, false);
+  assert.equal(timed.slow, true);
+  timed.text(new Doc('short again\n'), (doc) => doc.content);
+  assert.equal(timed.slow, false);
   // A long note is taken to be slow before its first writing.
   assert.equal(markdownWriter<Doc>('x'.repeat(20_000), (markdown) => markdown).slow, true);
 });

@@ -4,7 +4,7 @@ import type { SourceRef } from '../domain/knowledge';
 import { referencePreview } from '../domain/reference-preview';
 import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 import { Icon } from './Icon';
 import { useResource } from './useResource';
 import { errorText } from './ErrorMessage';
@@ -218,9 +218,7 @@ export function ReferencePicker({
                 </Button>
               );
             })}
-            {search.data && !found.length && (
-              <p>{t('一致するノートはありません。', 'No matching notes.')}</p>
-            )}
+            {search.data && !found.length && <p>{NONE}</p>}
           </div>
           <section
             id={previewId}
@@ -246,9 +244,7 @@ export function ReferencePicker({
                     )}
                   </p>
                 ) : (
-                  <p className="reference-excerpt">
-                    {preview.data.excerpt || t('本文はありません。', 'This note has no body text.')}
-                  </p>
+                  <p className="reference-excerpt">{preview.data.excerpt || NONE}</p>
                 )}
                 {preview.data.truncated && <small>{t('本文の一部', 'Excerpt')}</small>}
               </>

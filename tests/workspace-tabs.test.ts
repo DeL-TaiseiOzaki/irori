@@ -24,41 +24,57 @@ const tab = (id: string, scopeIds: string[] = [id], key = id): WorkspaceTab => (
 });
 const keys = (tabs: WorkspaceTab[]) => tabs.map((item) => item.key);
 
-test('An irori run marks every copy of its workspace, even without a vault, until its last run ends', () => {
+test('A tab is marked while an agent of its workspace runs, and waiting for an answer goes before running', () => {
+  // Two tabs of workspace a, another with the same vault, one without any, one with another vault.
   const tabs = [
     tab('a', ['shared']),
-    tab('b', ['shared']),
     tab('a', ['shared'], 'copy'),
+    tab('b', ['shared']),
     tab('c', []),
+    tab('d', ['other']),
   ];
-  const first = { workspaceId: 'a' };
-  const empty = { workspaceId: 'c' };
-  const marks = (runs: Record<string, typeof first>, waiting: string[] = []) =>
-    tabs.map(tabActivity(['irori'], [], runs, waiting));
-  assert.deepEqual(marks({ first, empty }), ['running', undefined, 'running', 'running']);
-  assert.deepEqual(marks({ first, second: first, empty }, ['first']), [
-    'waiting',
-    undefined,
-    'waiting',
-    'running',
-  ]);
-  assert.deepEqual(marks({ second: first }), ['running', undefined, 'running', undefined]);
-  assert.deepEqual(marks({}), [undefined, undefined, undefined, undefined]);
-});
-
-test('A vault run marks every workspace with that vault, and a pending answer takes priority', () => {
-  const tabs = [tab('a', ['shared']), tab('b', ['shared']), tab('c', ['other'])];
-  const runs = { one: { workspaceId: 'a' } };
-  assert.deepEqual(tabs.map(tabActivity(['shared'], [], runs, ['one'])), [
-    'waiting',
-    'running',
-    undefined,
-  ]);
-  assert.deepEqual(tabs.map(tabActivity(['irori'], ['shared'], runs, [])), [
-    'waiting',
-    'waiting',
-    undefined,
-  ]);
+  const [a, c] = [{ workspaceId: 'a' }, { workspaceId: 'c' }];
+  const [runs, waits, none] = ['running', 'waiting', undefined] as const;
+  type Runs = Record<string, { workspaceId: string }>;
+  for (const [says, running, asking, iroriRuns, iroriWaits, marks] of [
+    ['nothing runs', [], [], {}, [], [none, none, none, none, none]],
+    // An irori agent's run marks its own workspace alone, even one without a vault.
+    [
+      'irori runs in a and c',
+      ['irori'],
+      [],
+      { one: a, two: c },
+      [],
+      [runs, runs, none, runs, none],
+    ],
+    [
+      'one of two runs of a waits',
+      ['irori'],
+      [],
+      { one: a, more: a, two: c },
+      ['one'],
+      [waits, waits, none, runs, none],
+    ],
+    ['the last run of a goes on', ['irori'], [], { more: a }, [], [runs, runs, none, none, none]],
+    // A vault's run marks every workspace with that vault.
+    [
+      'a vault runs, irori waits in a',
+      ['shared'],
+      [],
+      { one: a },
+      ['one'],
+      [waits, waits, runs, none, none],
+    ],
+    [
+      'a vault waits, irori runs in a',
+      ['irori'],
+      ['shared'],
+      { one: a },
+      [],
+      [waits, waits, waits, none, none],
+    ],
+  ] as [string, string[], string[], Runs, string[], ('running' | 'waiting' | undefined)[]][])
+    assert.deepEqual(tabs.map(tabActivity(running, asking, iroriRuns, iroriWaits)), marks, says);
 });
 
 test('A tab opens after the tab on show, or at the end; one open comes on show where it is', () => {
@@ -142,27 +158,47 @@ test('A window has alone only what no other window has open', () => {
   );
 });
 
-test('A tab dragged out takes its place along, and nothing else, to its new window', () => {
+test('A dragged tab reaches the host as its workspace, a place there is, a name and a screen point, and nothing else', () => {
   const workspace = '0b5e8f8e-5b0e-4c43-9a59-1c4d4b6e2f10';
   const vault = '7f1d2c3b-4a5e-4f60-8b7a-9c0d1e2f3a4b';
   const place = { level: 'brain', overviewView: 'columns', scopeId: vault, side: vault };
-  const accepts = (...args: unknown[]) => hostArguments.moveTab.safeParse(args).success;
-  assert.ok(accepts({ id: workspace }));
-  assert.ok(accepts({ id: workspace, place }, { x: -1280, y: 40 }));
-  assert.ok(!accepts({ id: workspace, place: { ...place, level: 'settings' } }));
-  assert.ok(!accepts({ id: workspace, place: { ...place, scopeId: '../vault' } }));
   // irori mode's files view goes along with the file it showed (ADR 068).
   const reading = { scopeId: vault, path: 'Knowledge_Base/Note.md' };
-  assert.ok(
-    accepts({ id: workspace, place: { ...place, overviewView: 'files', overviewFile: reading } }),
-  );
-  assert.ok(!accepts({ id: workspace, place: { ...place, overviewFile: { path: 'Note.md' } } }));
-  assert.ok(
-    !accepts({ id: workspace, place: { ...place, overviewFile: { ...reading, line: 3 } } }),
-  );
-  assert.ok(!accepts({ id: workspace, profile: { name: 'other' } }));
-  assert.ok(!accepts({ id: workspace }, { x: 10.5, y: 0 }));
-  assert.ok(hostArguments.movedTab.safeParse([]).success);
+  const moved = (change: object) => ({ id: workspace, place: { ...place, ...change } });
+  const at = { x: -1280, y: 40 };
+  for (const [request, taken, refused] of [
+    [
+      'moveTab',
+      [
+        [{ id: workspace }],
+        [moved({}), at],
+        [moved({ overviewView: 'files', overviewFile: reading })],
+      ],
+      [
+        [moved({ level: 'settings' })],
+        [moved({ scopeId: '../vault' })],
+        [moved({ overviewFile: { path: 'Note.md' } })],
+        [moved({ overviewFile: { ...reading, line: 3 } })],
+        [{ id: workspace, profile: { name: 'other' } }],
+        [{ id: workspace }, { x: 10.5, y: 0 }],
+      ],
+    ],
+    ['movedTab', [[]], []],
+    [
+      'dragTab',
+      [[], [{ name: '作業', at }]],
+      [
+        [undefined],
+        [{ name: '作業', at: { x: 1.5, y: 18 } }],
+        [{ name: 'x'.repeat(121), at }],
+        [{ name: '作業', at, id: 'other' }],
+      ],
+    ],
+  ] as ['moveTab' | 'movedTab' | 'dragTab', unknown[][], unknown[][]][]) {
+    const accepts = (args: unknown[]) => hostArguments[request].safeParse(args).success;
+    for (const args of taken) assert.ok(accepts(args), `${request} ${JSON.stringify(args)}`);
+    for (const args of refused) assert.ok(!accepts(args), `${request} ${JSON.stringify(args)}`);
+  }
 });
 
 test('A tab dropped into the tabs stands where it was let go, beside one of its workspace too', () => {
@@ -176,7 +212,7 @@ test('A tab dropped into the tabs stands where it was let go, beside one of its 
   assert.deepEqual(keys(again), ['b2', 'a', 'b', 'c']);
 });
 
-test('A window whose one tab joins another window is left with none', () => {
+test('A window is left with none only when the tab that goes is the one tab it has', () => {
   const windows = new WindowTabs();
   windows.set(1, [tab('a')]);
   windows.set(2, [tab('a'), tab('b')]);
@@ -189,16 +225,6 @@ test('A window whose one tab joins another window is left with none', () => {
   assert.ok(!windows.onlyTab(2, 'a'));
   assert.ok(!windows.onlyTab(3, 'a'));
   assert.ok(!windows.onlyTab(4, 'a'));
-});
-
-test('Where a dragged tab is goes to the host as a name and a screen point, or nothing', () => {
-  const accepts = (...args: unknown[]) => hostArguments.dragTab.safeParse(args).success;
-  assert.ok(accepts());
-  assert.ok(accepts({ name: '作業', at: { x: -1280, y: 18 } }));
-  assert.ok(!accepts(undefined));
-  assert.ok(!accepts({ name: '作業', at: { x: 1.5, y: 18 } }));
-  assert.ok(!accepts({ name: 'x'.repeat(121), at: { x: 0, y: 0 } }));
-  assert.ok(!accepts({ name: '作業', at: { x: 0, y: 0 }, id: 'other' }));
 });
 
 test('A tab dragged along its strip stands before the other tab it was let go at', () => {

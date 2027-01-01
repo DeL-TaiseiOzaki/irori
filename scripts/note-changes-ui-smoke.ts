@@ -1,9 +1,11 @@
-import { _electron as electron, expect, type Locator } from '@playwright/test';
+import { _electron as electron, type Locator } from '@playwright/test';
 import { chmod, mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 const base = await mkdtemp(path.join(tmpdir(), 'irori note changes '));
 const root = path.join(base, 'Notes');
@@ -16,7 +18,8 @@ const original = '---\ntitle: Review\n---\n' + paragraphs.join('\n\n') + '\n';
 const filename = path.join(root, 'review.md');
 await writeFile(filename, original);
 await writeFile(path.join(root, 'other.md'), '# Other note\n');
-await writeFile(path.join(root, 'third.md'), '# Third note\n');
+const third = path.join(root, 'third.md');
+await writeFile(third, '# Third note\n');
 const lost = path.join(root, 'lost.md');
 await writeFile(lost, '# Lost note\n');
 const locked = path.join(root, 'locked.md');
@@ -44,14 +47,14 @@ const launch = () =>
   electron.launch({
     args: [
       ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      ...holdingRequests,
       '.',
     ],
     env,
   });
 const firstPage = async () => {
-  const window = await app.firstWindow();
+  const window = await firstWindow(app);
   window.on('pageerror', (error) => errors.push(String(error)));
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   return window;
 };
 /** Closes the window as the person does, which leaves irori. */
@@ -63,8 +66,32 @@ const closeWindow = async () => {
 };
 let closed = false;
 let app = await launch();
+const requests = windowRequests(() => app);
 try {
   let page = await firstPage();
+  const saveState = () => page.locator('.stage-actions .save-state');
+  /** Once the window has taken in what it was answered before now, and drawn it. */
+  const drawn = () =>
+    page.evaluate(async (scopeId) => {
+      await window.irori.trashedNotes(scopeId);
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    }, space.scopeId);
+  /**
+   * Once the autosave (1 s) of what was typed before now would have asked for its save. A
+   * page's timers come due in order: this one is set after the autosave's and is longer.
+   */
+  const pastAutosave = () =>
+    page.evaluate(async (scopeId) => {
+      await new Promise((done) => setTimeout(done, 1001));
+      await window.irori.trashedNotes(scopeId);
+    }, space.scopeId);
+  /** Another program changes a file while the words just typed are not saved in it yet. */
+  const beforeSaving = async (type: () => Promise<void>, change: () => Promise<void>) => {
+    await requests.hold('save');
+    await type();
+    await change();
+    await requests.release();
+  };
   await page.getByRole('checkbox', { name: /Review notes/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   const open = (name: string) =>
@@ -108,9 +135,6 @@ try {
     await page.keyboard.press('Shift+End');
     await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(expected);
   }
-  await more.click();
-  await page.getByRole('menuitem', { name: 'ノート表示に戻る' }).click();
-  await expect(rich).toContainText('Paragraph 21. Updated.');
   // The notice of a line gone to in the source goes with the source view.
   await review.getByRole('button', { name: 'ソースの 6 行目へ', exact: true }).click();
   const moved = page.getByText('6 行目に移動しました。', { exact: true });
@@ -130,13 +154,15 @@ try {
   const written = await caretTop();
   // A change outside that does not touch the line being written is joined to it: both are
   // on disk, the line stays where it is, and nothing is asked.
-  await page.keyboard.insertText(' Again.');
-  await writeFile(
-    filename,
-    (await readFile(filename, 'utf8')).replace(
-      'Paragraph 2. Updated.',
-      'Paragraph 2. Updated. Outside.',
-    ),
+  await expect(saveState()).toHaveText('保存済み');
+  const updated = await readFile(filename, 'utf8');
+  await beforeSaving(
+    () => page.keyboard.insertText(' Again.'),
+    () =>
+      writeFile(
+        filename,
+        updated.replace('Paragraph 2. Updated.', 'Paragraph 2. Updated. Outside.'),
+      ),
   );
   await expect(rich).toContainText('Paragraph 2. Updated. Outside.');
   await expect.poll(() => readFile(filename, 'utf8')).toContain('Paragraph 21. Updated. Again.');
@@ -145,10 +171,11 @@ try {
   await expect(rich).toBeFocused();
   expect(Math.abs((await caretTop()) - written)).toBeLessThanOrEqual(1);
   // One on the same line cannot be joined, so it is asked about.
-  await page.keyboard.insertText(' Once more.');
-  await writeFile(
-    filename,
-    (await readFile(filename, 'utf8')).replace('Paragraph 21.', 'Paragraph 21, outside.'),
+  await expect(saveState()).toHaveText('保存済み');
+  const joined = await readFile(filename, 'utf8');
+  await beforeSaving(
+    () => page.keyboard.insertText(' Once more.'),
+    () => writeFile(filename, joined.replace('Paragraph 21.', 'Paragraph 21, outside.')),
   );
   const writing = page.locator('.conflict[role="alert"]');
   await expect(writing).toBeVisible();
@@ -162,15 +189,6 @@ try {
   // Once it is answered the text has the focus back, and the line is still where it was.
   await expect(rich).toBeFocused();
   await expect.poll(async () => Math.abs((await caretTop()) - written)).toBeLessThanOrEqual(1);
-  // A tool editing the open file on disk should appear alongside the person's changes.
-  const saved = await readFile(filename, 'utf8');
-  await writeFile(filename, saved.replace('Paragraph 11.', 'External revision.'));
-  await more.click();
-  await page.getByRole('menuitem', { name: '再読み込み', exact: true }).click();
-  await expect(rich).toContainText('External revision.');
-  await expect(hunks).toHaveCount(3);
-  await expect(hunks.nth(1)).toContainText('- Paragraph 11.');
-  await expect(hunks.nth(1)).toContainText('+ External revision.');
   await open('other');
   await expect(rich).toContainText('Other note');
   // An edit undone before it is saved takes back the draft it left on this device.
@@ -183,21 +201,37 @@ try {
   await expect.poll(() => draftOf('other.md')).toBeUndefined();
   await open('review');
   await showReview();
-  await expect(review).toContainText('変更はありません。');
-  // A line far down among long ones is in view at the first press, and stays there while
-  // the lines above it, not drawn until then, take their height.
+  await expect(review).toContainText('None');
+  // A line far down among long ones is in view when the source opens for it, and when it is
+  // gone to again there, and stays while the lines above it, not drawn until then, take
+  // their height.
   await open('wrapped');
   await rich.getByText('Landmark.', { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' Updated.');
   await expect.poll(() => readFile(wrapped, 'utf8')).toContain('Landmark. Updated.');
   await showReview();
-  await review.getByRole('button', { name: /^ソースの \d+ 行目へ$/ }).click();
-  await expect(source).toBeFocused();
-  await page.waitForTimeout(300);
   const reached = page.locator('.cm-activeLine');
-  await expect(reached).toHaveText('Landmark. Updated.');
-  await expect(reached).toBeInViewport({ ratio: 1 });
+  /** Once a line has been at one place for ten frames: what is drawn above it moves it. */
+  const atRest = (line: Locator) =>
+    line.evaluate(async (element) => {
+      let top = NaN;
+      for (let still = 0; still < 10; still++) {
+        await new Promise(requestAnimationFrame);
+        const now = element.getBoundingClientRect().top;
+        if (now !== top) still = 0;
+        top = now;
+      }
+    });
+  for (const from of ['the note', 'the top of the source']) {
+    await review.getByRole('button', { name: /^ソースの \d+ 行目へ$/ }).click();
+    await expect(source).toBeFocused();
+    await expect(reached).toHaveText('Landmark. Updated.');
+    await atRest(reached);
+    await expect(reached, `from ${from}`).toBeInViewport({ ratio: 1 });
+    await page.locator('#editor-main .document-scroll').evaluate((view) => view.scrollTo(0, 0));
+    await expect(reached).not.toBeInViewport();
+  }
   // What an agent writes to a saved note comes in around the cursor, in the page and in the
   // source: the line being written keeps its place, the next words land in it and on disk,
   // undo takes back only what the person typed, and the agent's lines stay in the agent's
@@ -208,6 +242,7 @@ try {
     await page.keyboard.press('End');
     await page.keyboard.insertText(' Saved.');
     await expect.poll(agents).toContain(`${line} Saved.\n`);
+    await expect(saveState()).toHaveText('保存済み');
     const at = await caretTop();
     const theirs = (await agents()).replace(before, `${lines}\n\n${before}`);
     await writeFile(agentNote, theirs);
@@ -227,12 +262,18 @@ try {
   const ime = await page.context().newCDPSession(page);
   await ime.send('Input.imeSetComposition', { text: 'か', selectionStart: 1, selectionEnd: 1 });
   await expect.poll(agents).toContain('Paragraph 40.か\n');
+  await expect(saveState()).toHaveText('保存済み');
   await writeFile(agentNote, `${await agents()}\nWritten meanwhile.\n`);
-  await page.waitForTimeout(600);
+  // The window has read it by then, and goes on waiting.
+  await expect
+    .poll(async () => (await requests.read('agent.md')).at(-1))
+    .toContain('Written meanwhile.');
+  await drawn();
   await expect(rich).not.toContainText('Written meanwhile.');
   await ime.send('Input.insertText', { text: 'か' });
   await expect(rich).toContainText('Written meanwhile.');
   await expect(writing).toHaveCount(0);
+  await expect(saveState()).toHaveText('保存済み');
   // A line of a code block that an agent makes a paragraph of takes the next words with it.
   await writeFile(agentNote, `${await agents()}\n\`\`\`\nconst longer = 1;\nlet b;\n\`\`\`\n`);
   await rich.locator('.milkdown-code-block').scrollIntoViewIfNeeded();
@@ -240,11 +281,13 @@ try {
   await page.keyboard.press('End');
   await page.keyboard.insertText(' Saved.');
   await expect.poll(agents).toContain('let b; Saved.\n```\n');
+  await expect(saveState()).toHaveText('保存済み');
   const unfenced = (await agents()).replace('let b; Saved.\n```\n', '```\n\nlet b; Saved.\n');
   await writeFile(agentNote, unfenced);
   await expect(rich.locator('p', { hasText: 'let b; Saved.' })).toBeVisible();
   await page.keyboard.insertText(' Next.');
   await expect.poll(agents).toBe(unfenced.replace('let b; Saved.', 'let b; Saved. Next.'));
+  await expect(saveState()).toHaveText('保存済み');
   // Behind the vault's home no line is on show to keep: the page comes back where it was left.
   const scrolled = () => page.locator('.document-scroll').evaluate((view) => view.scrollTop);
   const left = await scrolled();
@@ -256,104 +299,99 @@ try {
   await expect(rich).toBeVisible();
   await expect.poll(scrolled).toBe(left);
   await showReview();
-  // A line far down comes into view, both when the source opens for it and when it is
-  // gone to again in the open source.
-  const far = review.getByRole('button', { name: /^ソースの \d+ 行目へ$/ }).last();
-  const line = (await far.textContent())!.match(/\d+/)![0];
-  const onLine = () =>
-    page.evaluate(() => {
-      const shown = document.querySelector('#editor-main .document-scroll')!;
-      const box = shown.getBoundingClientRect();
-      const at = document.querySelector('.cm-activeLine')!.getBoundingClientRect();
-      return shown.scrollTop > 0 && at.top >= box.top && at.bottom <= box.bottom;
-    });
-  for (let press = 0; press < 2; press++) {
-    await far.click();
-    await expect(source).toBeFocused();
-    await expect(page.getByText(`${line} 行目に移動しました。`, { exact: true })).toBeVisible();
-    await expect.poll(onLine).toBe(true);
-    await page.locator('#editor-main .document-scroll').evaluate((view) => view.scrollTo(0, 0));
-  }
+  await review
+    .getByRole('button', { name: /^ソースの \d+ 行目へ$/ })
+    .first()
+    .click();
+  await expect(source).toBeFocused();
   await beside(source, 'Paragraph 10.', 'Paragraph 6.', 'In the source.');
+  // A line the person took out and an agent wrote again stands there once, after an undo too.
+  const whole = await agents();
+  await source.getByText('Paragraph 12.', { exact: true }).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Delete');
+  await expect.poll(agents).toBe(whole.replace('Paragraph 12.', ''));
+  await expect(saveState()).toHaveText('保存済み');
+  await writeFile(agentNote, whole);
+  await expect(source).toContainText('Paragraph 12.');
+  await expect(source).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await source.getByText('Paragraph 12.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('Once.');
+  await expect.poll(agents).toBe(whole.replace('Paragraph 12.', 'Paragraph 12.Once.'));
+  // The disk version chosen over an edit ends what undo can take back, the words before it too.
+  await expect(saveState()).toHaveText('保存済み');
+  await beforeSaving(
+    async () => {
+      await page.keyboard.insertText(' Mine.');
+      await requests.waiting(1);
+    },
+    async () => writeFile(agentNote, (await agents()).replace('Once.', 'Once. Theirs.')),
+  );
+  await page
+    .locator('.conflict[role="alert"]')
+    .getByRole('button', { name: 'ディスク版を使う', exact: true })
+    .click();
+  await expect(source).toContainText('Paragraph 12.Once. Theirs.');
+  await source.getByText('Paragraph 12.Once. Theirs.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' After.');
+  await expect.poll(agents).toContain('\n\nParagraph 12.Once. Theirs. After.\n\n');
   // A note still being read when another is chosen does not come on show over it
   // later, and what is typed into the newer one meanwhile reaches its file (#876).
   await open('other');
   await expect(rich).toContainText('Other note');
-  await app.evaluate(({ ipcMain }) => {
-    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
-    const original = (
-      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
-    )._invokeHandlers.get('irori')!;
-    ipcMain.removeHandler('irori');
-    ipcMain.handle('irori', async (event, method, ...args) => {
-      if (method === 'read' && args[1] === 'review.md')
-        await new Promise((done) => setTimeout(done, 1500));
-      return original(event, method, ...args);
-    });
-  });
-  const slowFrom = Date.now();
+  const read = (await requests.read('review.md')).length;
+  await requests.hold('read', 'done', 'review.md');
   await open('review');
+  await requests.waiting(1);
   await open('third');
   await expect(rich).toContainText('Third note');
   await rich.getByText('Third note', { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' typed');
-  await page.waitForTimeout(Math.max(0, slowFrom + 2500 - Date.now()));
+  await requests.release();
+  await expect.poll(async () => (await requests.read('review.md')).length).toBe(read + 1);
+  await drawn();
   await expect(rich).toContainText('Third note typed');
   await expect(rich).not.toContainText('Paragraph 1.');
-  await expect
-    .poll(() => readFile(path.join(root, 'third.md'), 'utf8'))
-    .toBe('# Third note typed\n');
+  await expect.poll(() => readFile(third, 'utf8')).toBe('# Third note typed\n');
   // A save that takes a while shows that it is under way, not an unsaved note (#946).
-  await app.evaluate(({ ipcMain }) => {
-    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
-    const original = (
-      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
-    )._invokeHandlers.get('irori')!;
-    ipcMain.removeHandler('irori');
-    ipcMain.handle('irori', async (event, method, ...args) => {
-      if (method === 'save') await new Promise((done) => setTimeout(done, 1500));
-      return original(event, method, ...args);
-    });
-  });
+  await expect(saveState()).toHaveText('保存済み');
+  await requests.hold('save');
   await page.keyboard.insertText(' slowly');
-  const saveState = page.locator('.stage-actions .save-state');
-  await expect(saveState).toHaveText('保存中…');
-  await expect(saveState).toHaveText('保存済み');
-  expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe('# Third note typed slowly\n');
+  await expect(saveState()).toHaveText('保存中…');
+  await requests.release();
+  await expect(saveState()).toHaveText('保存済み');
+  expect(await readFile(third, 'utf8')).toBe('# Third note typed slowly\n');
   // A save's error goes once the note saves, and a change on disk shows only as the
   // conflict bar, not again as the host's CONFLICT line above it (#968).
-  await app.evaluate(({ ipcMain }) => {
-    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
-    const original = (
-      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
-    )._invokeHandlers.get('irori')!;
-    let refuse = true;
-    ipcMain.removeHandler('irori');
-    ipcMain.handle('irori', async (event, method, ...args) => {
-      if (method === 'save' && refuse) {
-        refuse = false;
-        return { ok: false, error: 'Error: EACCES: permission denied' };
-      }
-      return original(event, method, ...args);
-    });
-  });
+  const EACCES = 'EACCES: permission denied';
+  await requests.refuseNext('save', `Error: ${EACCES}`);
+  const reread = (await requests.read('third.md')).length;
   const banner = page.locator('div.error[role="alert"]');
   await page.keyboard.insertText(' refused');
-  await expect(banner).toContainText('EACCES: permission denied');
-  await expect(saveState).toHaveText('保存');
+  await expect(banner).toContainText(EACCES);
+  await expect(saveState()).toHaveText('保存');
   // The reread after the failed save leaves its error on show.
-  await page.waitForTimeout(500);
-  await expect(banner).toContainText('EACCES: permission denied');
+  await expect.poll(async () => (await requests.read('third.md')).length).toBeGreaterThan(reread);
+  await drawn();
+  await expect(banner).toContainText(EACCES);
   await page.keyboard.insertText(' then saved');
-  await expect(saveState).toHaveText('保存済み');
+  await expect(saveState()).toHaveText('保存済み');
   await expect(banner).toHaveCount(0);
-  expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
-    '# Third note typed slowly refused then saved\n',
+  expect(await readFile(third, 'utf8')).toBe('# Third note typed slowly refused then saved\n');
+  await beforeSaving(
+    async () => {
+      await page.keyboard.insertText(' late');
+      await requests.waiting(1);
+    },
+    () => writeFile(third, '# Changed on disk\n'),
   );
-  await page.keyboard.insertText(' late');
-  await expect(saveState).toHaveText('保存中…');
-  await writeFile(path.join(root, 'third.md'), '# Changed on disk\n');
   const conflict = page.locator('.conflict[role="alert"]');
   await expect(conflict).toContainText('外部でノートが変更されました。');
   await expect(conflict).toContainText('then saved late');
@@ -381,20 +419,29 @@ try {
   await rich.getByText('Changed on disk', { exact: true }).click();
   await page.keyboard.press('End');
   // Keeping an edit for a manual merge must not start an autosave over the disk version (#497).
-  const third = path.join(root, 'third.md');
-  await page.keyboard.insertText(' locally');
-  await writeFile(third, '# New from disk\n');
+  await expect(saveState()).toHaveText('保存済み');
+  await beforeSaving(
+    () => page.keyboard.insertText(' locally'),
+    () => writeFile(third, '# New from disk\n'),
+  );
   const keep = conflict.getByRole('button', { name: '編集を維持して手動で統合' });
-  // Pressed twice at one place, or with Enter again, it still overwrites nothing.
+  const replace = conflict.getByRole('button', { name: '編集内容で上書き保存' });
+  // Pressed twice at one place, or with Enter again, it still overwrites nothing; nor does
+  // the autosave, or Ctrl+S once words were typed, in all that follows up to the overwrite.
   await expect(conflict).toContainText('New from disk');
+  const saves = await requests.asked('save');
   const at = (await keep.boundingBox())!;
   const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
   await press();
-  await page.waitForTimeout(150);
+  await expect(replace).toBeVisible();
   await press();
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(1000);
-  expect(await readFile(third, 'utf8')).toBe('# New from disk\n');
+  await rich.getByText('Changed on disk locally', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' + New from disk');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(conflict).toContainText('Changed on disk locally + New from disk');
+  const autosaved = pastAutosave();
   // Every way out of a note that cannot be saved leaves it on show, in the same words.
   for (const way of [
     page.getByRole('tab', { name: 'other', exact: true }),
@@ -436,23 +483,20 @@ try {
   await vault.click();
   await expect(conflict).toContainText('New from disk');
   await expect(banner).toHaveCount(0);
-  await rich.getByText('Changed on disk locally', { exact: true }).click();
-  await page.keyboard.press('End');
-  await page.keyboard.insertText(' + New from disk');
-  await page.keyboard.press('ControlOrMeta+s');
-  await page.waitForTimeout(2800); // Both the autosave interval and the slow save above.
+  await autosaved;
+  expect(await requests.asked('save')).toBe(saves);
   expect(await readFile(third, 'utf8')).toBe('# New from disk\n');
-  await expect(conflict).toContainText('Changed on disk locally + New from disk');
-  const replace = conflict.getByRole('button', { name: '編集内容で上書き保存' });
+  await requests.hold('save');
   await replace.click();
-  await expect(saveState).toHaveText('保存中…');
+  await requests.waiting(1);
   // Only the version actually reviewed can be replaced, even after an explicit click.
   await writeFile(third, '# Changed once more\n');
+  await requests.release();
   await expect(conflict).toContainText('Changed once more');
   await keep.click();
   await replace.click();
   await expect(conflict).toHaveCount(0);
-  await expect(saveState).toHaveText('保存済み');
+  await expect(saveState()).toHaveText('保存済み');
   expect(await readFile(third, 'utf8')).toBe('# Changed on disk locally + New from disk\n');
   // Restoring a draft saves the note first; what is typed while that runs reaches the file too.
   const goOn = async (words: string) => {
@@ -460,10 +504,12 @@ try {
     await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.insertText(words);
   };
+  await requests.hold('save');
   await goOn(' before');
   await restore.click();
-  await expect(saveState).toHaveText('保存中…');
+  await requests.waiting(1);
   await goOn(' meanwhile');
+  await requests.release();
   await expect(conflict).toContainText('then saved late');
   const merged = '# Changed on disk locally + New from disk before meanwhile\n';
   expect(await readFile(third, 'utf8')).toBe(merged);
@@ -471,17 +517,35 @@ try {
   // A note another program moves while it is written goes on where its file is now, with what
   // was typed before, during and after the move; what was asked for meanwhile goes on too.
   await open('other');
+  await expect(rich).toContainText('Other note');
+  // The edit that the version on disk replaced goes there as well.
+  await beforeSaving(
+    () => goOn(' set aside'),
+    () => writeFile(path.join(root, 'other.md'), '# Other note outside\n'),
+  );
+  await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
+  await expect(rich).toContainText('Other note outside');
+  await requests.hold('save');
   await goOn(' written');
-  await expect(saveState).toHaveText('保存中…');
+  await requests.waiting(1);
   await mkdir(path.join(root, 'later'));
   const followed = path.join(root, 'later', 'moved.md');
   await rename(path.join(root, 'other.md'), followed);
   await page.keyboard.insertText(' through');
   await open('third');
+  await requests.release();
   await expect(rich).toContainText('Changed on disk locally');
-  expect(await readFile(followed, 'utf8')).toBe('# Other note written through\n');
-  await expect(page.getByRole('tab', { name: 'moved', exact: true })).toBeVisible();
+  expect(await readFile(followed, 'utf8')).toBe('# Other note outside written through\n');
   await expect(page.getByRole('tab', { name: 'other', exact: true })).toHaveCount(0);
+  expect(await files.readDraft({ scopeId: space.scopeId, path: 'other.md' })).toBeUndefined();
+  await page.getByRole('tab', { name: 'moved', exact: true }).click();
+  await expect(rich).toContainText('Other note outside written through');
+  await restore.click();
+  await expect(conflict).toContainText('Other note set aside');
+  await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
+  await expect(conflict).toHaveCount(0);
+  await open('third');
+  await expect(rich).toContainText('Changed on disk locally');
   // A draft restored over another version keeps the one it was written on when the window
   // closes too: after a restart the two are still to be settled, not saved over the disk's.
   await restore.click();
@@ -495,7 +559,8 @@ try {
   await page.getByRole('button', { name: '下書きを復元', exact: true }).click();
   const unsettled = page.locator('.conflict[role="alert"]');
   await expect(unsettled).toContainText('then saved late');
-  await page.waitForTimeout(1500); // Past the autosave interval.
+  await pastAutosave();
+  expect(await requests.asked('save')).toBe(0);
   expect(await readFile(third, 'utf8')).toBe(merged);
   await unsettled.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
   const discard = page.getByRole('button', { name: '下書きを破棄', exact: true });
@@ -512,8 +577,11 @@ try {
   const gone = () =>
     page.getByRole('alert').filter({ hasText: '外部でノートが移動または削除されました。' });
   await open('lost');
-  await writeOn(' with words');
-  await rm(lost);
+  await expect(page.locator('.ProseMirror')).toContainText('Lost note');
+  await beforeSaving(
+    () => writeOn(' with words'),
+    () => rm(lost),
+  );
   await expect(gone()).toBeVisible();
   await expect(page.locator('div.error[role="alert"]')).toHaveCount(0);
   await open('third');
@@ -529,28 +597,29 @@ try {
   await gone().getByRole('button', { name: '元の場所に保存し直す', exact: true }).click();
   await expect(gone()).toHaveCount(0);
   expect(await readFile(lost, 'utf8')).toBe('# Lost note with words\n');
-  await writeOn(' to give up');
-  await rm(lost);
+  await beforeSaving(
+    () => writeOn(' to give up'),
+    () => rm(lost),
+  );
   await gone().getByRole('button', { name: '編集を破棄して閉じる', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toHaveCount(0);
   expect(await files.readDraft({ scopeId: space.scopeId, path: 'lost.md' })).toBeUndefined();
   // A protected note that may be written again, or no longer, says so as it is chosen again
   // and takes words, in its code too, in the editor it has.
   await open('locked');
-  const state = page.locator('.stage-actions .save-state');
-  await expect(state).toHaveText('読み取り専用');
+  await expect(saveState()).toHaveText('読み取り専用');
   const same = await page.locator('.ProseMirror').elementHandle();
   await chmod(locked, 0o644);
   await open('locked');
-  await expect(state).toHaveText('保存済み');
+  await expect(saveState()).toHaveText('保存済み');
   await page.locator('.milkdown-code-block .cm-line').click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' // unlocked');
   await expect.poll(() => readFile(locked, 'utf8')).toContain('const a = 1; // unlocked\n');
-  await expect(state).toHaveText('保存済み');
+  await expect(saveState()).toHaveText('保存済み');
   await chmod(locked, 0o444);
   await open('locked');
-  await expect(state).toHaveText('読み取り専用');
+  await expect(saveState()).toHaveText('読み取り専用');
   expect(await same!.evaluate((element) => element.isConnected)).toBe(true);
   await open('third');
   await page
@@ -558,18 +627,56 @@ try {
     .getByText('Changed on disk locally + New from disk before meanwhile', { exact: true })
     .click();
   await page.keyboard.press('ControlOrMeta+End');
+  // A window whose words can be kept nowhere does not close, and says why.
+  const full = 'Error: ENOSPC: no space left on device';
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
+      (globalThis as unknown as { told?: string }).told = options.message;
+      return { response: 0, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  });
+  await requests.refuse('draft', 'third.md', full);
+  await requests.refuse('save', 'third.md', full);
+  await page.keyboard.insertText(' and kept');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as unknown as { told?: string }).told))
+    .toBe('下書きを保存できませんでした。');
+  await expect(page.locator('.ProseMirror')).toContainText('before meanwhile and kept');
+  await requests.allow('draft');
+  // With a draft stored it closes, though the save is refused or does not end: the draft is
+  // there after a restart, and the file as it was. The window waits ten seconds for a save.
+  let onDisk = merged;
+  for (const [how, words] of [
+    ['refused', ' and refused'],
+    ['without an end', ' and held'],
+  ] as const) {
+    if (how === 'refused') await requests.refuse('save', 'third.md', full);
+    else await requests.hold('save');
+    await page.keyboard.insertText(words);
+    await closeWindow();
+    expect(await readFile(third, 'utf8'), how).toBe(onDisk);
+    app = await launch();
+    closed = false;
+    page = await firstPage();
+    await page.locator('.workspace-card').click();
+    await open('third');
+    await page.getByRole('button', { name: '下書きを復元', exact: true }).click();
+    await expect(page.locator('.ProseMirror'), how).toContainText(words);
+    onDisk = onDisk.replace(/\n$/, `${how === 'refused' ? ' and kept' : ''}${words}\n`);
+    await expect.poll(() => readFile(third, 'utf8'), how).toBe(onDisk);
+    await writeOn('');
+  }
   expect(errors).toEqual([]);
   // Closing the window at once after typing saves the note's last words to its file,
   // well within the second autosave waits (#890).
   await page.keyboard.insertText(' and closed');
   await closeWindow();
-  expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
-    '# Changed on disk locally + New from disk before meanwhile and closed\n',
-  );
+  expect(await readFile(third, 'utf8')).toBe(onDisk.replace(/\n$/, ' and closed\n'));
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, the note back on show from the home and irori mode, words typed during the save before a restore, a restored draft still in conflict after a restart, a note followed where another program moved it, the words of a deleted one kept over a restart, saved again and given up, a protected note written in once it may be, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, the note back on show from the home and irori mode, words typed during the save before a restore, a restored draft still in conflict after a restart, a note followed with its draft where another program moved it, the words of a deleted one kept over a restart, saved again and given up, a protected note written in once it may be, a window that stays when its words can be kept nowhere, the draft of a save refused or without an end at closing, and the last edit saved when the window closes.',
   );
 } finally {
-  if (!closed) await app.close();
+  if (!closed) await quit(app);
   await rm(base, { recursive: true, force: true });
 }

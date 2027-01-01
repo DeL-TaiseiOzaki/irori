@@ -18,6 +18,7 @@
     "test:routines": "tsx scripts/routines-acceptance.ts",
     "typecheck": "tsc --noEmit",
     "format:check": "prettier --check src prompts scripts tests",
+    "check:design": "tsx scripts/design-values.ts",
     "test:lifecycle": "tsx scripts/lifecycle-agents.ts",
     "setup:electron": "node node_modules/electron/install.js",
     "start:container": "node scripts/start.mjs --container",

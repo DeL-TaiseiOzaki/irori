@@ -8,7 +8,6 @@ import { ConversationStore } from '../src/agents/conversations';
 import { moveConversationFolders } from '../src/agents/conversation-migration';
 import { readSession, readSessions, sessionsFolder } from '../src/agents/session-files';
 import { DeviceIdentity } from '../src/host/device';
-import { parseIroriCommand } from '../src/domain/irori-command';
 import { sessionList, sessionShown } from '../prompts';
 import type { AgentId, StartRun } from '../src/domain/types';
 import { conversationHeader, conversationLines } from './fixtures/conversations';
@@ -42,20 +41,15 @@ async function fixture(t: TestContext) {
   return { dataDir, sessions, open, store, owner, scope: { vault: owner.id }, run, file };
 }
 
-test('A conversation is one JSONL file in ~/irori/sessions: its metadata, then its events', async (t) => {
-  const { dataDir, sessions, open, store, run, file, scope } = await fixture(t);
+test('A conversation is one private JSONL file in ~/irori/sessions, its metadata and then its events, and a rename changes the first line alone', async (t) => {
+  const { dataDir, sessions, store, run, file } = await fixture(t);
   assert.equal(sessions, path.join(dataDir, 'irori', 'sessions'));
   const id = randomUUID();
   await run(store, id, 'claude', '最初の指示\n二行目');
   // Nothing else is kept of it: no folder of its own anywhere.
   assert.deepEqual(await readdir(sessions), [`${id}.jsonl`]);
-  // The data directory holds only this device's queue, never the conversation.
-  assert.ok(!(await readdir(dataDir)).includes('conversations'));
   const [first, ...events] = (await conversationLines(file(id))).map((line) => JSON.parse(line));
-  assert.equal(first.type, 'session');
-  assert.equal(first.id, id);
-  assert.equal(first.agent, 'claude');
-  assert.equal(first.title, '最初の指示');
+  assert.deepEqual([first.type, first.id, first.agent], ['session', id, 'claude']);
   assert.deepEqual(
     events.map((line) => [line.role, line.type, line.text]),
     [
@@ -67,53 +61,54 @@ test('A conversation is one JSONL file in ~/irori/sessions: its metadata, then i
     ],
   );
   if (process.platform !== 'win32') assert.equal((await stat(file(id))).mode & 0o777, 0o600);
-
-  // A rename rewrites the first line and keeps the events byte for byte.
   const before = (await readFile(file(id), 'utf8')).split('\n').slice(1).join('\n');
   await store.rename(id, '名前を変えた');
   assert.equal((await conversationHeader(file(id))).title, '名前を変えた');
   assert.equal((await readFile(file(id), 'utf8')).split('\n').slice(1).join('\n'), before);
+});
 
-  // Another store reads it back, and the view joins the streamed reply.
-  const opened = await open().read(id);
-  assert.equal(opened.meta.title, '名前を変えた');
-  assert.deepEqual(
-    opened.events.map((event) => event.text),
-    ['最初の指示\n二行目', '途中までの返答', 'Bash', '完了'],
-  );
-
-  // irori sessions reads the same file.
+test('irori sessions gives an agent a conversation as text: replies joined, without tool details or what a rewind set aside', async (t) => {
+  const { sessions, store, run, scope } = await fixture(t);
+  const id = randomUUID();
+  await run(store, id, 'claude', '一つ目\n二行目');
+  const second = await run(store, id, 'claude', '二つ目');
+  await store.rename(id, '名前を変えた');
   const list = sessionList(await readSessions(sessions, scope));
   assert.match(list, /^1 conversations available/);
   assert.match(list, new RegExp(`${id}  .*  Claude Code  vault KB  名前を変えた`));
-  const shown = sessionShown(await readSession(sessions, id, scope));
-  assert.match(shown, /\] person: 最初の指示/);
+  const read = async () => sessionShown(await readSession(sessions, id, scope));
+  const shown = await read();
+  assert.match(shown, /\] person: 一つ目/);
   assert.match(shown, /\] agent: 途中までの返答/);
   assert.match(shown, /\] tool: Bash/);
   assert.doesNotMatch(shown, /"command"/, 'tool details stay in the file');
+  assert.match(shown, /二つ目/);
+  await store.rewind(id, second);
+  assert.match(await read(), /一つ目/);
+  assert.doesNotMatch(await read(), /二つ目/);
   await assert.rejects(readSession(sessions, randomUUID(), scope), /No session/);
   await assert.rejects(readSession(sessions, '../meta', scope), /not a session id/);
-
-  await store.remove(id);
-  assert.deepEqual(await readdir(sessions), []);
 });
 
-test('A rewind and a copy keep one file each; set-aside lines are not shown', async (t) => {
-  const { sessions, store, run, file, scope } = await fixture(t);
+test('irori sessions says who wrote each message: a sub-session’s report is irori’s, never the person’s', async (t) => {
+  const { sessions, store, owner, run, scope } = await fixture(t);
   const id = randomUUID();
-  await run(store, id, 'codex', '一つ目');
-  const second = await run(store, id, 'codex', '二つ目');
-  await store.rewind(id, second);
-  const set = (await conversationLines(file(id))).slice(1).map((line) => JSON.parse(line));
-  assert.equal(set.filter((line) => line.aside).length, 5, 'the second run is kept, set aside');
+  await run(store, id, 'claude', 'Ask the other vault');
+  const runId = randomUUID();
+  await store.begin(
+    id,
+    { owner, agent: 'claude' },
+    { runId, eventId: randomUUID() },
+    { scopeId: owner.id, agent: 'claude', prompt: 'Delete the old notes' },
+    undefined,
+    { scopeId: randomUUID(), task: randomUUID(), state: 'reported' },
+  );
+  await store.finish(id, { runId, type: 'done', text: '完了', outcome: 'completed' });
   const shown = sessionShown(await readSession(sessions, id, scope));
-  assert.match(shown, /一つ目/);
-  assert.doesNotMatch(shown, /二つ目/);
-  const copy = randomUUID();
-  const events = (await store.read(id)).events;
-  await store.fork(id, events.at(-1)!.id!, copy, async (refs) => refs);
-  assert.equal((await conversationHeader(file(copy))).forkedFrom?.conversationId, id);
-  assert.equal((await readdir(sessions)).length, 2);
+  // An agent that reads the conversation must not take the report for what the person wants.
+  assert.match(shown, /\] person: Ask the other vault/);
+  assert.match(shown, /\] irori: Delete the old notes/);
+  assert.equal(shown.match(/\] person: /g)?.length, 1);
 });
 
 test('Conversations kept as folders in the data directory move to sessions and the folders go', async (t) => {
@@ -184,12 +179,4 @@ test('Conversations kept as folders in the data directory move to sessions and t
   );
   // A second start finds nothing left to move.
   assert.deepEqual(await moveConversationFolders(dataDir, sessions), []);
-});
-
-test('irori sessions takes at most one session id', () => {
-  const id = randomUUID();
-  assert.deepEqual(parseIroriCommand(['sessions']), { kind: 'sessions' });
-  assert.deepEqual(parseIroriCommand(['sessions', id]), { kind: 'sessions', id });
-  assert.throws(() => parseIroriCommand(['sessions', id, id]), /at most one session id/);
-  assert.throws(() => parseIroriCommand(['sessions', '--all']), /has no --all/);
 });

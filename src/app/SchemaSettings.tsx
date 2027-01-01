@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { Document, Entry, Space } from '../domain/types';
 import { t } from '../domain/i18n';
 import { kindWord } from '../domain/layers';
@@ -28,6 +28,7 @@ import {
   writeSkillText,
   type HookEntry,
   type SchemaSettings,
+  type SkillFiles,
 } from '../domain/schema-settings';
 import { ownHookFiles, skillFolderOf, skillRootOf } from '../domain/schema-sources';
 import { agentNames } from '../domain/types';
@@ -41,8 +42,9 @@ import { Crumbs } from './NoteBar';
 import { StageView } from './StageView';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
+import { useRowKeys } from './useRowKeys';
 import { useSchemaDrafts, type SchemaDrafts, type SchemaWords } from './schema-drafts';
-import { Button } from './controls';
+import { Button, NONE } from './controls';
 import './schema-settings.css';
 
 const host = window.irori;
@@ -134,6 +136,13 @@ function DraftDot() {
       <span className="sr-only">{label}</span>
     </span>
   );
+}
+
+/** One kind's heading and rows, the rows one Tab stop as the other layers' trees are. */
+function RowGroup(props: ComponentProps<'div'>) {
+  const group = useRef<HTMLDivElement>(null);
+  const { handlers } = useRowKeys(group);
+  return <div {...props} {...handlers} ref={group} />;
 }
 
 /** The Schema section as settings: what the agent reads, grouped by what it is. */
@@ -263,7 +272,7 @@ export function SchemaList({
   return (
     <div className="schema-list">
       {groups.map((group) => (
-        <div
+        <RowGroup
           key={group.kind}
           className="schema-group"
           role="group"
@@ -290,9 +299,7 @@ export function SchemaList({
               {group.error}
             </small>
           )}
-          {!group.items.length && !group.error && (
-            <small className="tree-empty">{t('まだありません', 'None yet')}</small>
-          )}
+          {!group.items.length && !group.error && <small className="tree-empty">{NONE}</small>}
           {group.items.map((item) => {
             const current = selected?.kind === group.kind && selected.key === item.key;
             const key = `${item.key}-${item.badge ?? ''}`;
@@ -358,7 +365,7 @@ export function SchemaList({
             );
           })}
           {group.note && <small className="tree-empty">{group.note}</small>}
-        </div>
+        </RowGroup>
       ))}
     </div>
   );
@@ -671,6 +678,33 @@ function useSettingFile(scopeId: string, path?: string) {
     };
   }, [scopeId, path, reads]);
   return { doc, setDoc, error, reload: () => setReads((count) => count + 1) };
+}
+
+/**
+ * The files of a skill package as its form read them, which a deletion expects. What the
+ * form itself writes since (`wrote`, with no hash for a file it deleted) is no change to it.
+ */
+function useSkillFiles(scopeId: string, name?: string) {
+  const files = useRef(Promise.resolve<SkillFiles>({}));
+  const keep = (next: Promise<SkillFiles>) => {
+    files.current = next;
+    // A failed reading is said by the deletion that needs it.
+    next.catch(() => {});
+  };
+  const reload = () => {
+    if (name) keep(host.skillFiles(scopeId, name));
+  };
+  useEffect(reload, [scopeId, name]);
+  return {
+    read: () => files.current,
+    reload,
+    wrote: (file: string, hash?: string) =>
+      keep(
+        files.current.then(({ [file]: _, ...others }) =>
+          hash ? { ...others, [file]: hash } : others,
+        ),
+      ),
+  };
 }
 
 /** Gives up what was typed, for what the file holds. */
@@ -1088,6 +1122,7 @@ function SkillForm({
     scopeId,
     target.key ? skillPath(data.skills, target.key) : undefined,
   );
+  const files = useSkillFiles(scopeId, target.key);
   const read = doc ? readSkillText(doc.text) : undefined;
   // The host's YAML reading is the authority when the package is valid.
   const listed = data.skills.skills.find((skill) => skill.name === target.key);
@@ -1156,8 +1191,14 @@ function SkillForm({
                 // A renamed package stays in the skill folder it was in.
                 const renamed = `${parentPath(kept)}/${form.name}/${skillFile}`;
                 if (words.base !== doc!.hash) throw changedMeanwhile();
-                await host.moveSkill(scopeId, target.key, form.name);
-                await host.writeSchemaFile(scopeId, renamed, text, doc!.hash);
+                // A refusal leaves the folder where it was: what is typed stays with a listed skill.
+                await host.moveSkill(scopeId, target.key, form.name, { [skillFile]: doc!.hash });
+                await host
+                  .writeSchemaFile(scopeId, renamed, text, doc!.hash)
+                  .catch(async (reason) => {
+                    await host.moveSkill(scopeId, form.name, target.key!).catch(() => {});
+                    throw reason;
+                  });
                 words.forget();
                 return onSelect({ kind: 'skill', key: form.name });
               }
@@ -1221,6 +1262,7 @@ function SkillForm({
                 words.forget();
                 fields.restart();
                 reload();
+                files.reload();
               }}
             />
           )}
@@ -1235,7 +1277,9 @@ function SkillForm({
                     `${skillFolder(data.skills, target.key!)}/ and every file in it`,
                   ),
                   async () => {
-                    await host.moveSkill(scopeId, target.key!, null);
+                    // The text the form shows is the one that may go.
+                    const expected = { ...(await files.read()), [skillFile]: doc!.hash };
+                    await host.moveSkill(scopeId, target.key!, null, expected);
                     words.forget();
                     onSelect(undefined);
                   },
@@ -1262,6 +1306,7 @@ function SkillForm({
           disabled={disabled}
           run={run}
           onDelete={onDelete}
+          onWrote={files.wrote}
         />
       ) : null}
     </>
@@ -1277,6 +1322,7 @@ function Attachments({
   disabled,
   run,
   onDelete,
+  onWrote,
 }: {
   scopeId: string;
   /** The package's folder, such as `.agents/skills/digest`. */
@@ -1286,6 +1332,8 @@ function Attachments({
   disabled: boolean;
   run: FormProps['run'];
   onDelete: FormProps['onDelete'];
+  /** One of the files was written, or with no hash deleted, from here. */
+  onWrote: (file: string, hash?: string) => void;
 }) {
   // The file being edited: an existing one's path, or '' for a new one.
   const [open, setOpen] = useState<string>();
@@ -1377,7 +1425,7 @@ function Attachments({
           ))}
         </ul>
       ) : (
-        <p className="hint">{t('添付ファイルはありません。', 'No attached files.')}</p>
+        <p className="hint">{NONE}</p>
       )}
       {open === '' && (
         <form
@@ -1388,7 +1436,8 @@ function Attachments({
             if (!fields.pass()) return;
             void run(
               async () => {
-                await host.writeSchemaFile(scopeId, `${folder}/${file}`, text, null);
+                const next = await host.writeSchemaFile(scopeId, `${folder}/${file}`, text, null);
+                onWrote(file, next?.hash);
                 added.forget();
                 setOpen(file);
                 return t(`${file} を追加しました。`, `Added ${file}.`);
@@ -1477,6 +1526,7 @@ function Attachments({
                 edited.values.text,
                 edited.base!,
               );
+              onWrote(open, next?.hash);
               edited.forget();
               setDoc(next ?? undefined);
               return saved();
@@ -1509,6 +1559,7 @@ function Attachments({
                   onClick={() =>
                     onDelete(t('添付ファイル', 'the attached file'), doc.path, async () => {
                       await host.writeSchemaFile(scopeId, doc.path, null, doc.hash);
+                      onWrote(open);
                       edited.forget();
                       setOpen(undefined);
                     })

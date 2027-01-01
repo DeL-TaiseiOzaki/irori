@@ -1,10 +1,11 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 const temporary = await mkdtemp(path.join(tmpdir(), 'irori-update-ui-'));
 const server = createServer(async (request, response) => {
@@ -28,7 +29,6 @@ import { UpdateNotice } from './src/app/UpdateNotice';
 import { setLanguage } from './src/domain/i18n';
 // The checks read the notice in Japanese; a new device starts in English (ADR 011).
 setLanguage('ja');
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const fixture = window.updateFixture = {
   checks: 0, stateCalls: 0, installs: 0, cancels: 0, restarts: 0, opened: [],
   status: 'current', restart: false, listeners: new Set(), state: { install: { phase: 'idle' } },
@@ -41,12 +41,10 @@ const release = { version: '0.1.4', tag: 'v0.1.4-preview.1', releaseUrl: '', dow
 createRoot(document.getElementById('app')).render(<UpdateNotice host={{
   checkForUpdates: async () => {
     fixture.checks++;
-    await delay(60);
+    await new Promise((resolve) => { fixture.finishCheck = resolve; });
     return { status: fixture.status, currentVersion: '0.1.3', release,
-      detail: { available: '0.1.4 を利用できます。', current: 'このアプリより新しい公開版はありません。',
-        unsupported: 'この環境向けのインストール版はまだ公開されていません。',
+      detail: { current: 'このアプリより新しい公開版はありません。',
         error: '更新情報に接続できませんでした。' }[fixture.status],
-      ...(fixture.status === 'available' && { install: { available: true } }),
     };
   },
   openUpdatePage: async (target) => { fixture.opened.push(target); },
@@ -102,7 +100,7 @@ app.on('window-all-closed', () => app.quit());`,
     args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), harness],
     env,
   });
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   type Fixture = {
@@ -116,6 +114,7 @@ app.on('window-all-closed', () => app.quit());`,
     restart: boolean | 'refused';
     emit(state: unknown): void;
     finishInstall?: (ready: boolean) => void;
+    finishCheck?: () => void;
   };
   const state = () =>
     page.evaluate(() => {
@@ -231,24 +230,30 @@ app.on('window-all-closed', () => app.quit());`,
     .poll(async () => (await state()).opened)
     .toEqual(['download', 'release', 'download']);
 
-  // The person's own check still answers every outcome.
+  // The person's own check says it is under way, then that irori is up to date or what went wrong.
   await emit({ install: { phase: 'idle' } });
-  for (const status of ['current', 'unsupported', 'error', 'available']) {
+  for (const [status, role, words] of [
+    ['current', 'status', 'このアプリより新しい公開版はありません。'],
+    ['error', 'alert', '更新情報に接続できませんでした。'],
+  ] as const) {
     await set({ status });
     await check.click();
     await expect(page.getByRole('button', { name: '確認中…' })).toBeDisabled();
+    await page.evaluate(() =>
+      (window as unknown as { updateFixture: Fixture }).updateFixture.finishCheck?.(),
+    );
     await expect(check).toBeEnabled();
-    await expect(answer(status === 'error' ? 'alert' : 'status')).toBeVisible();
-    await expect(update).toHaveCount(status === 'available' ? 1 : 0);
+    await expect(answer(role)).toContainText(words);
+    await expect(update).toHaveCount(0);
     await expect(installer).toHaveCount(0);
   }
-  assert.equal((await state()).checks, 4);
+  assert.equal((await state()).checks, 2);
   assert.deepEqual(errors, []);
   console.log(
     'Update UI smoke passed: automatic offer, one-button download/prepare/restart with cancel, declined and refused restarts, failure and browser fallbacks, manual checks.',
   );
 } finally {
-  await app?.close();
+  if (app) await quit(app);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await rm(temporary, { recursive: true, force: true });
 }

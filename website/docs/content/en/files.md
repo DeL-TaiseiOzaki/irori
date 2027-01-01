@@ -27,6 +27,8 @@ Code and other text files, such as `.py`, `Makefile`, or `.gitignore`, open in t
 
 Select a file in a vault's Contents to open it in the center. [Google Drive](drive.md) materials can open while their connection is available. The Knowledge and Contents lists follow the file on show: the folders above it open and its row is selected. To add, move, or copy files, see [organizing files and folders](notes.md).
 
+With the keyboard, Tab stops once at each list. ↑ and ↓ move along its rows, and Home and End go to the first and the last. → opens a folder, then steps into it; ← closes it, or goes to the folder above. Enter opens the row, and Tab from a row reaches its actions button.
+
 PDF and Office viewers are for reading. Edit those documents in their original applications. Markdown and other text materials can be edited in irori when their connection permits writing.
 
 ## Use materials in notes

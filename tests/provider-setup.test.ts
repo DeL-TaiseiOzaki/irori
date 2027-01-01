@@ -13,40 +13,34 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import spawn from 'cross-spawn';
 import {
   agentCommand,
-  launch,
+  liveChildren,
   onSearchPath,
   parseCommands,
   sameCommandUnder,
   version,
 } from '../src/agents/process';
 import { hostArguments } from '../src/domain/host-requests';
-import {
-  accountCommandLine,
-  accountCommands,
-  accountFolderVariables,
-  takesAccounts,
-  updateOutcome,
-  type Provider,
-} from '../src/domain/providers';
+import { takesAccounts, updateOutcome, type Provider } from '../src/domain/providers';
 import { CliAccounts } from '../src/host/cli-accounts';
 import { agentIds, type AgentId, type AgentInfo } from '../src/domain/types';
 import {
   inSystemFolder,
   lastWords,
   ProviderSetup,
-  testInstallers,
   updatePlan,
   vendorInstallers,
   type Installer,
 } from '../src/host/provider-setup';
 
 const posix = { skip: process.platform === 'win32' && 'POSIX executable fixture' };
+/** For a test in which a stand-in waits: one that is not ended fails, and does not hold the run. */
+const waits = { ...posix, timeout: 60_000 };
 const windows = { skip: process.platform !== 'win32' && 'Windows PowerShell and cmd fixture' };
 
 /** A stand-in CLI: it answers `--version` from a file beside it, and `update` moves that on. */
@@ -83,7 +77,7 @@ const standInCmd = (name: string) =>
     'exit /b 64',
     ':login',
     // Waits for the person while a file is there, with a program of its own running.
-    'if exist "%USERPROFILE%\\wait" ping -n 30 127.0.0.1 >nul',
+    `if exist "%USERPROFILE%\\wait" (>"%USERPROFILE%\\${name}.waiting" echo in& ping -n 30 127.0.0.1 >nul)`,
     `>"%USERPROFILE%\\${name}.account" echo in`,
     'exit /b 0',
   ].join('\r\n');
@@ -175,10 +169,12 @@ const from = (url: string, env?: Record<string, string>): Installer => ({
   ...(env && { env }),
 });
 const one = (list: Provider[], id: AgentId) => list.find((item) => item.id === id)!;
+// The real clock, also while a test holds `setTimeout`.
+const realTimeout = setTimeout;
 const until = async (met: () => boolean) => {
   for (let tries = 0; !met(); tries++) {
-    if (tries > 400) throw Error('Timed out waiting');
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    if (tries > 1000) throw Error('Timed out waiting');
+    await new Promise((resolve) => realTimeout(resolve, 10));
   }
 };
 /** Whether a process has ended; one that ended and waits to be reaped has. */
@@ -195,17 +191,37 @@ const gone = (pid: number) => {
     return false;
   }
 };
+/** Ends a process a test started, when the program under test has not. */
+const stop = (pid: number) => {
+  if (pid && !gone(pid)) process.kill(pid, 'SIGKILL');
+};
 
 test('the installers are the vendors’ own, over HTTPS, for every CLI and system', () => {
+  // The script each vendor's page says to run, and the shell it names (ADR 115). irori runs
+  // what it fetches there, so another address or shell is a decision, not a detail.
+  const approved = {
+    claude: ['https://claude.ai/install.sh bash', 'https://claude.ai/install.ps1 powershell'],
+    codex: [
+      'https://chatgpt.com/codex/install.sh sh',
+      'https://chatgpt.com/codex/install.ps1 powershell',
+    ],
+    antigravity: [
+      'https://antigravity.google/cli/install.sh bash',
+      'https://antigravity.google/cli/install.ps1 powershell',
+    ],
+  };
   for (const id of agentIds)
-    for (const system of ['unix', 'windows'] as const) {
-      const { url, shell } = vendorInstallers[id][system];
-      assert.equal(new URL(url).protocol, 'https:');
-      assert.equal(shell === 'powershell', system === 'windows');
-    }
-  assert.equal(new URL(vendorInstallers.claude.unix.url).host, 'claude.ai');
-  assert.equal(new URL(vendorInstallers.codex.unix.url).host, 'chatgpt.com');
-  assert.equal(new URL(vendorInstallers.antigravity.unix.url).host, 'antigravity.google');
+    assert.deepEqual(
+      (['unix', 'windows'] as const).map((system) => {
+        const { url, shell } = vendorInstallers[id][system];
+        return `${url} ${shell}`;
+      }),
+      approved[id],
+      id,
+    );
+  // Without it Codex's installer asks questions nobody is there to answer.
+  for (const system of ['unix', 'windows'] as const)
+    assert.equal(vendorInstallers.codex[system].env?.CODEX_NON_INTERACTIVE, '1', system);
 });
 
 test('a CLI is updated by what installed it', () => {
@@ -543,8 +559,6 @@ test('a failed installer says so in its own words, and can be tried again', posi
     '/fails.sh':
       '#!/bin/sh\nprintf "\\033[31mUnsupported system\\033[0m\\n" >&2\necho "Nothing was installed" >&2\nexit 3\n',
     '/nothing.sh': '#!/bin/sh\necho "All done"\n',
-    '/empty.sh': '',
-    '/page.sh': '<!DOCTYPE html>\n<html><body>Sign in to continue</body></html>\n',
   });
   const setup = (installer: Installer) =>
     new ProviderSetup({ agents, env, installers: { claude: installer } });
@@ -562,18 +576,6 @@ test('a failed installer says so in its own words, and can be tried again', posi
     setup(from(source.url('/nothing.sh'))).install('claude'),
     /見つかりません|is not found/,
   );
-  // Nothing to run: a missing script, an empty one, a page in its place, a server that is not there.
-  for (const url of [
-    source.url('/missing.sh'),
-    source.url('/empty.sh'),
-    source.url('/page.sh'),
-    'http://127.0.0.1:1/x',
-  ])
-    await assert.rejects(
-      setup(from(url)).install('claude'),
-      /取得できません|could not be fetched/,
-      url,
-    );
   // After a failure the CLI can be tried again.
   const again = setup(from(source.url('/fails.sh')));
   await assert.rejects(again.install('claude'));
@@ -626,19 +628,6 @@ test(
     });
     assert.equal((await readFile(path.join(home, 'codex.given'), 'utf8')).trim(), '1');
     assert.match((await readFile(path.join(home, 'codex.hash'), 'utf8')).trim(), /^[0-9A-F]{64}$/);
-    // Its account, by how a `.cmd` ends: signed in, and out again.
-    assert.equal(one(await setup.signIn('codex'), 'codex').signedIn, true);
-    assert.equal(one(await setup.signOut('codex'), 'codex').signedIn, false);
-    // A sign-in that waits is stopped by ending its launcher, found by its command line.
-    await writeFile(path.join(home, 'wait'), '');
-    const waiting = setup.signIn('codex');
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    assert.equal(one(await setup.list(), 'codex').task, 'signIn');
-    const stopped = Date.now();
-    await setup.stop('codex');
-    assert.equal(one(await waiting, 'codex').signedIn, false);
-    assert.ok(Date.now() - stopped < 20_000);
-    await rm(path.join(home, 'wait'));
     // The CLI's own update, through a launcher that is a `.cmd` in a folder with a space.
     assert.match(home, / /);
     assert.equal(one(await setup.update('codex'), 'codex').version, '2.0.0');
@@ -655,7 +644,29 @@ test(
   },
 );
 
-test('a script is taken only over HTTPS all the way, and only so much of it', async () => {
+test(
+  'on Windows a CLI’s account is read, signed in to and out of through its .cmd, and a sign-in that waits is stopped',
+  windows,
+  async (t) => {
+    const { home, env, agents } = await device(t);
+    await mkdir(path.join(home, '.local', 'bin'), { recursive: true });
+    await writeFile(path.join(home, '.local', 'bin', 'codex.cmd'), `${standInCmd('codex')}\r\n`);
+    await writeFile(path.join(home, 'codex.version'), '1.0.0\r\n');
+    const setup = new ProviderSetup({ agents, env });
+    assert.equal(one(await setup.list(), 'codex').signedIn, false);
+    assert.equal(one(await setup.signIn('codex'), 'codex').signedIn, true);
+    assert.equal(one(await setup.signOut('codex'), 'codex').signedIn, false);
+    await writeFile(path.join(home, 'wait'), '');
+    const waiting = setup.signIn('codex');
+    await until(() => existsSync(path.join(home, 'codex.waiting')));
+    assert.equal(one(await setup.list(), 'codex').task, 'signIn');
+    // Left to its end, the sign-in would have signed the account in.
+    await setup.stop('codex');
+    assert.equal(one(await waiting, 'codex').signedIn, false);
+  },
+);
+
+test('a script is run only when it came whole, over HTTPS all the way and within its size', async () => {
   const refused = /取得できません|could not be fetched/;
   const source = 'https://vendor.example/install.sh';
   const asked: string[] = [];
@@ -695,13 +706,22 @@ test('a script is taken only over HTTPS all the way, and only so much of it', as
   await assert.rejects(setup({ [source]: moved(source) }).install('claude'), refused);
   // Nor a redirect to what is no address.
   await assert.rejects(setup({ [source]: moved('https://') }).install('claude'), refused);
-  // A page in place of the script.
-  await assert.rejects(
-    setup({
+  // No script: a server that is not there, a missing file, an empty one, or a page in its
+  // place, as a sign-in wall gives, whether or not it says that it is one.
+  const page = '<!DOCTYPE html>\n<html><body>Sign in to continue</body></html>\n';
+  const nothing: Record<string, Record<string, () => Response>> = {
+    'no server': {},
+    'a missing file': { [source]: () => new Response('Not here', { status: 404 }) },
+    'an empty file': { [source]: () => new Response('') },
+    'a page': {
       [source]: () => new Response('<p>Blocked</p>', { headers: { 'content-type': 'text/html' } }),
-    }).install('claude'),
-    refused,
-  );
+    },
+    'a page sent as text': {
+      [source]: () => new Response(page, { headers: { 'content-type': 'text/plain' } }),
+    },
+  };
+  for (const [name, answers] of Object.entries(nothing))
+    await assert.rejects(setup(answers).install('claude'), refused, name);
   // More than a script's size, with no length said beforehand, is not read to its end.
   let sent = 0;
   const endless = () =>
@@ -848,7 +868,7 @@ test('a CLI npm installed is updated by npm, into its own prefix', posix, async 
 
 test(
   'an installer that does not end is stopped before the CLI can be tried again',
-  posix,
+  { ...posix, timeout: 60_000 },
   async (t) => {
     const { home, env, agents } = await device(t);
     const source = await served(t, {
@@ -858,13 +878,28 @@ test(
       agents,
       env,
       installers: { claude: from(source.url('/hangs.sh')) },
-      // Long enough for the script to have said who it is, on any runner.
-      timeout: 3000,
+      timeout: 60_000,
     });
-    await assert.rejects(setup.install('claude'), /時間内|in time/);
-    // The script and what it started are gone by the time the failure is told.
-    for (const name of ['pid', 'child'])
-      assert.equal(gone(Number(await readFile(path.join(home, name), 'utf8'))), true, name);
+    // The minute passes once the script has said who it is, however long that took.
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const install = setup.install('claude');
+    const failure = assert.rejects(install, /時間内|in time/);
+    const said = (name: string) => {
+      const file = path.join(home, name);
+      return existsSync(file) ? Number(/^(\d+)\n/.exec(readFileSync(file, 'utf8'))?.[1] ?? 0) : 0;
+    };
+    await until(() => said('pid') > 0 && said('child') > 0);
+    const [script, child] = [said('pid'), said('child')];
+    t.after(() => [script, child].forEach(stop));
+    t.mock.timers.tick(59_999);
+    assert.equal(gone(script), false);
+    assert.equal(setup.busy, true);
+    t.mock.timers.tick(1);
+    await failure;
+    t.mock.timers.reset();
+    // The script is gone by the time the failure is told, and what it started is killed.
+    assert.equal(gone(script), true);
+    await until(() => gone(child));
     assert.equal(one(await setup.list(), 'claude').task, undefined);
     assert.equal(setup.busy, false);
   },
@@ -879,14 +914,18 @@ test(
     // Its update starts a helper that outlives it and keeps its output.
     await writeFile(
       path.join(home, '.local', 'bin', 'agy'),
-      `#!/bin/sh\nif [ "$1" = update ]; then (sleep 30; echo late) & echo $! > "$HOME/helper"; echo "updated"; exit 0; fi\necho 1.0.0\n`,
+      `#!/bin/sh\nif [ "$1" = update ]; then sleep 600 & echo $! > "$HOME/helper"; echo "updated"; exit 0; fi\necho 1.0.0\n`,
       { mode: 0o755 },
     );
+    const helper = () => Number(readFileSync(path.join(home, 'helper'), 'utf8'));
     const setup = new ProviderSetup({ agents, env, timeout: 20_000 });
-    const start = Date.now();
-    assert.equal(one(await setup.update('antigravity'), 'antigravity').available, true);
-    assert.ok(Date.now() - start < 10_000, 'the update was told as ended once the CLI ended');
-    process.kill(Number(await readFile(path.join(home, 'helper'), 'utf8')), 'SIGKILL');
+    try {
+      assert.equal(one(await setup.update('antigravity'), 'antigravity').available, true);
+      assert.equal(gone(helper()), false, 'told as ended while the helper still ran');
+    } finally {
+      // Before the folder that names it is removed.
+      if (existsSync(path.join(home, 'helper'))) stop(helper());
+    }
   },
 );
 
@@ -894,16 +933,22 @@ test(
   'the version is asked again after an update that left the launcher as it was',
   posix,
   async (t) => {
-    const { home, bin } = await device(t);
-    // The real version check, which keeps an answer while the file it found is unchanged.
-    const before = { HOME: process.env.HOME, PATH: process.env.PATH };
-    process.env.HOME = home;
-    process.env.PATH = [bin, '/usr/bin', '/bin'].join(':');
-    t.after(() => Object.assign(process.env, before));
+    const { bin, env } = await device(t);
+    // The real version check, which keeps an answer while the file it found is unchanged. It
+    // looks for the CLI on irori's own search path, which this test alone changes.
+    const before = process.env.PATH;
+    process.env.PATH = bin + path.delimiter + before;
+    t.after(() => void (process.env.PATH = before));
     // A launcher that stays the same file across versions, as a version manager's is.
-    await writeFile(path.join(bin, 'agy'), standIn('agy'), { mode: 0o755 });
-    await writeFile(path.join(home, 'agy.version'), '1.0.0\n');
+    const newest = path.join(bin, 'newest');
+    await writeFile(
+      path.join(bin, 'agy'),
+      `#!/bin/sh\nif [ "$1" = update ]; then echo 2.0.0 > "${newest}"; else cat "${newest}"; fi\n`,
+      { mode: 0o755 },
+    );
+    await writeFile(newest, '1.0.0\n');
     const setup = new ProviderSetup({
+      env,
       agents: async () => [
         { id: 'antigravity', version: await version('agy'), available: true, detail: '' },
       ],
@@ -913,85 +958,111 @@ test(
   },
 );
 
-test('a CLI slow to start right after its update is asked once more', posix, async (t) => {
-  const { home, env } = await device(t);
-  await mkdir(path.join(home, '.local', 'bin'), { recursive: true });
-  await writeFile(
-    path.join(home, '.local', 'bin', 'claude'),
-    `#!/bin/sh\n[ "$1" = update ] || exit 64\ntouch "$HOME/updated"\n`,
-    { mode: 0o755 },
-  );
-  // After the update it does not answer the two that ask together, and answers the next.
-  let unanswered = 0;
-  const told: Provider[][] = [];
-  const setup = new ProviderSetup({
-    env,
-    agents: async () => {
-      const slow = existsSync(path.join(home, 'updated')) && unanswered++ < 2;
-      return [
-        slow
-          ? { id: 'claude', version: '', available: false, detail: 'CLI version check timed out' }
-          : { id: 'claude', version: unanswered ? '2.0.0' : '1.0.0', available: true, detail: '' },
-      ];
-    },
-    changed: (list) => told.push(list),
-  });
-  assert.equal(one(await setup.list(), 'claude').version, '1.0.0');
-  assert.deepEqual(one(await setup.update('claude'), 'claude'), {
-    id: 'claude',
-    found: true,
-    available: true,
-    version: '2.0.0',
-    command: 'claude update',
-  });
-  // The windows are told what it answered in the end.
-  await until(() => one(told.at(-1)!, 'claude').available);
-  assert.equal(one(told.at(-1)!, 'claude').version, '2.0.0');
-});
+test(
+  'a CLI slow to start right after its update is asked again, and not called broken',
+  posix,
+  async (t) => {
+    const { home, env } = await device(t);
+    await mkdir(path.join(home, '.local', 'bin'), { recursive: true });
+    await writeFile(
+      path.join(home, '.local', 'bin', 'claude'),
+      `#!/bin/sh\n[ "$1" = update ] || exit 64\ntouch "$HOME/updated"\n`,
+      { mode: 0o755 },
+    );
+    // Its first start after the update answers nobody who asked before that start was over,
+    // however many they are, and the next one answers.
+    let started = false;
+    const told: Provider[][] = [];
+    const setup = new ProviderSetup({
+      env,
+      agents: async () => {
+        const updated = existsSync(path.join(home, 'updated'));
+        if (updated && !started) {
+          await new Promise((resolve) => setImmediate(resolve));
+          started = true;
+          return [
+            { id: 'claude', version: '', available: false, detail: 'CLI version check timed out' },
+          ];
+        }
+        return [
+          { id: 'claude', version: updated ? '2.0.0' : '1.0.0', available: true, detail: '' },
+        ];
+      },
+      changed: (list) => told.push(list),
+    });
+    assert.equal(one(await setup.list(), 'claude').version, '1.0.0');
+    assert.deepEqual(one(await setup.update('claude'), 'claude'), {
+      id: 'claude',
+      found: true,
+      available: true,
+      version: '2.0.0',
+      command: 'claude update',
+    });
+    // The windows are told what it answered in the end.
+    await until(() => one(told.at(-1)!, 'claude').available);
+    assert.equal(one(told.at(-1)!, 'claude').version, '2.0.0');
+  },
+);
 
 /**
+ * Each CLI's commands for its account, as its vendor's pages give them, and the variable
+ * that names a further account's folder to a CLI that takes several (ADR 115).
+ */
+const accountCommands: Record<
+  AgentId,
+  { signIn: string; signOut: string; status: string; folder?: string }
+> = {
+  claude: {
+    signIn: 'auth login',
+    signOut: 'auth logout',
+    status: 'auth status',
+    folder: 'CLAUDE_CONFIG_DIR',
+  },
+  codex: { signIn: 'login', signOut: 'logout', status: 'login status', folder: 'CODEX_HOME' },
+  antigravity: { signIn: 'login', signOut: 'logout', status: 'login --status' },
+};
+/**
  * A stand-in CLI with an account, under the commands its vendor names: signed in while
- * a file is there. Its sign-in prints what a vendor's would, keeps what it is given as
- * input and notes whether that was closed on it, waits while `wait` is there, fails
- * when `refuse` is, and ends well having signed nobody in when `forget` is. With `wrap`
- * it runs itself once more under itself, as an npm launcher runs its program; with
- * `browser` it leaves a program of another name running, as a browser opened for the
- * person; with `polite` it ends well when it is asked to stop, and with `stubborn` it
- * does not end for the asking. One that takes several accounts keeps each in the folder
- * its vendor's variable names, which must be there, and notes where it signed out; its
- * sign-out waits while `leaving` is there.
+ * a file is there. Its sign-in prints what a vendor's would, waits while `wait` is there,
+ * fails when `refuse` is, as its sign-out does, and ends well having signed nobody in
+ * when `forget` is. With `wrap` it runs itself once more under itself, as an npm launcher
+ * runs its program; with `browser` it leaves a program of another name running, as a
+ * browser opened for the person; with `polite` it ends well when it is asked to stop, and
+ * with `stubborn` it does not end for the asking. One that takes several accounts keeps
+ * each in the folder its variable names, which must be there. It notes where it signed
+ * out, and waits to while `leaving` is there. With `slow` the next status asked for takes
+ * that file as `held`, and answers once it is gone.
  */
 const withAccount = (id: AgentId) => {
   const name = agentCommand(id);
-  const { signIn, signOut, status } = accountCommands[id];
-  const folder = takesAccounts(id) ? `$${accountFolderVariables[id]}` : '';
+  const { signIn, signOut, status, folder } = accountCommands[id];
   return `#!/bin/sh
+folder="${folder ? `$${folder}` : ''}"
 account="$HOME/${name}.account"
-folder="${folder}"
 if [ -n "$folder" ]; then [ -d "$folder" ] || exit 9; account="$folder/account"; fi
+refuse() { [ -e "$HOME/refuse" ] && { echo "Port 1455 is in use" >&2; exit 7; }; }
 case "$*" in
   --version) echo 1.0.0 ;;
-  "${status.join(' ')}") echo x >> "$HOME/${name}.asked"; echo "someone@example.test"
+  "${status}") echo x >> "$HOME/${name}.asked"; echo "someone@example.test"
     [ -e "$HOME/${name}.hang" ] && sleep 30
+    [ -e "$HOME/${name}.slow" ] && mv "$HOME/${name}.slow" "$HOME/${name}.held" &&
+      while [ -e "$HOME/${name}.held" ]; do sleep 0.05; done
     [ -e "$HOME/${name}.unknown" ] && exit 3
     [ -e "$account" ] ;;
-  "${signIn.join(' ')}")
+  "${signIn}")
     if [ -e "$HOME/wrap" ] && [ -z "$INNER" ]; then
       echo $$ > "$HOME/${name}.outer"; INNER=1 "$0" "$@"; exit $?
     fi
-    echo "Paste this code: secret-code-123"; echo $$ > "$HOME/${name}.pid"
-    exec 3<&0; (cat <&3 > "$HOME/${name}.stdin"; touch "$HOME/${name}.eof") &
     [ -e "$HOME/browser" ] && { sleep 600 & echo $! > "$HOME/${name}.browser"; }
     [ -e "$HOME/polite" ] && trap 'exit 0' TERM
     [ -e "$HOME/stubborn" ] && trap '' TERM
-    [ -e "$HOME/refuse" ] && { echo "Port 1455 is in use" >&2; exit 7; }
+    echo "Paste this code: secret-code-123"; echo $$ > "$HOME/${name}.pid"
+    refuse
     while [ -e "$HOME/wait" ]; do sleep 0.05; done
-    if [ -e "$HOME/${name}.eof" ]; then echo closed; else echo open; fi > "$HOME/${name}.input"
     [ -e "$HOME/forget" ] || touch "$account" ;;
-  "${signOut.join(' ')}") echo "$folder" >> "$HOME/${name}.signedout"
+  "${signOut}") echo "secret-code-123"; echo "$folder" >> "$HOME/${name}.signedout"
     while [ -e "$HOME/leaving" ]; do sleep 0.05; done
-    [ -e "$HOME/${name}.keeps" ] && exit 5
-    rm -f "$account" ;;
+    refuse; rm -f "$account" ;;
   *) exit 64 ;;
 esac
 `;
@@ -1004,68 +1075,124 @@ async function accounts(t: TestContext) {
     await writeFile(path.join(made.home, '.local', 'bin', agentCommand(id)), withAccount(id), {
       mode: 0o755,
     });
-  /** How many times a CLI was asked its status. */
-  const asked = async (name: string) =>
-    (await readFile(path.join(made.home, `${name}.asked`), 'utf8').catch(() => ''))
-      .split('\n')
-      .filter(Boolean).length;
-  return { ...made, asked };
+  const file = (name: string) => path.join(made.home, name);
+  return {
+    ...made,
+    /** Tells the stand-ins how to act, or takes it back. */
+    set: (...names: string[]) => Promise.all(names.map((name) => writeFile(file(name), ''))),
+    unset: (...names: string[]) => Promise.all(names.map((name) => rm(file(name)))),
+    /** How many times a CLI was asked its status. */
+    asked: (name: string) =>
+      existsSync(file(`${name}.asked`))
+        ? readFileSync(file(`${name}.asked`), 'utf8')
+            .split('\n')
+            .filter(Boolean).length
+        : 0,
+    /** The folders a CLI signed out in, in order; its own account's is ''. */
+    signedOut: (name: string) =>
+      existsSync(file(`${name}.signedout`))
+        ? readFileSync(file(`${name}.signedout`), 'utf8')
+            .split('\n')
+            .slice(0, -1)
+        : [],
+    /** The process a stand-in noted, once it has. */
+    noted: async (name: string) => {
+      const pid = () =>
+        existsSync(file(name))
+          ? Number(/^(\d+)\n/.exec(readFileSync(file(name), 'utf8'))?.[1] ?? 0)
+          : 0;
+      await until(() => pid() > 0);
+      return pid();
+    },
+  };
 }
 
-test('each CLI says whether an account is signed in, by how its status ends', posix, async (t) => {
-  const { home, env, agents, asked } = await accounts(t);
-  await writeFile(path.join(home, 'claude.account'), '');
-  await writeFile(path.join(home, 'agy.unknown'), '');
-  const setup = new ProviderSetup({ agents, env });
-  const first = await setup.list();
-  assert.equal(one(first, 'claude').signedIn, true);
-  assert.equal(one(first, 'codex').signedIn, false);
-  // An answer that is neither is none: nothing is said of the account.
-  assert.equal('signedIn' in one(first, 'antigravity'), false);
-  // What a status prints names the account, and is no part of what irori keeps.
-  assert.doesNotMatch(JSON.stringify(first), /example\.test/);
-  // The answer is kept for a while, and asked for again when the settings open.
-  await setup.list();
-  assert.equal(await asked('claude'), 1);
-  assert.equal(await asked('codex'), 1);
-  // One that gave none is asked again each time.
-  assert.equal(await asked('agy'), 2);
-  await rm(path.join(home, 'claude.account'));
-  assert.equal(one(await setup.list(), 'claude').signedIn, true);
-  assert.equal(one(await setup.list(true), 'claude').signedIn, false);
-  assert.equal(await asked('claude'), 2);
-  // One that was waited for to the end is not waited for with every list, only when
-  // the settings open.
-  await writeFile(path.join(home, 'codex.hang'), '');
-  const hurried = new ProviderSetup({ agents, env, statusTimeout: 400 });
-  const before = await asked('codex');
-  assert.equal('signedIn' in one(await hurried.list(), 'codex'), false);
-  const began = Date.now();
-  assert.equal('signedIn' in one(await hurried.list(), 'codex'), false);
-  assert.ok(Date.now() - began < 300);
-  assert.equal(await asked('codex'), before + 1);
-  await hurried.list(true);
-  assert.equal(await asked('codex'), before + 2);
-});
-
 test(
-  'signing in starts the CLI’s own sign-in, reads nothing of it and writes nothing to it',
+  'a CLI says whether an account is signed in by how its status ends, and what it prints is not kept',
   posix,
   async (t) => {
-    const { home, env, agents } = await accounts(t);
-    await writeFile(path.join(home, 'wait'), '');
+    const { env, agents, set } = await accounts(t);
+    // Codex has none, and the Antigravity CLI's answer is neither yes nor no.
+    await set('claude.account', 'agy.unknown');
+    const list = await new ProviderSetup({ agents, env }).list();
+    assert.deepEqual(
+      list.map((cli) => [cli.id, 'signedIn' in cli ? cli.signedIn : 'nothing said']).sort(),
+      [
+        ['antigravity', 'nothing said'],
+        ['claude', true],
+        ['codex', false],
+      ],
+    );
+    // What a status prints names the account.
+    assert.doesNotMatch(JSON.stringify(list), /example\.test/);
+  },
+);
+
+test(
+  'a CLI’s answer about its account is kept for a minute, and asked for again when the settings open',
+  posix,
+  async (t) => {
+    const { env, agents, asked, set, unset } = await accounts(t);
+    await set('claude.account', 'agy.unknown');
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const setup = new ProviderSetup({ agents, env });
+    const claude = async (fresh?: boolean) => one(await setup.list(fresh), 'claude').signedIn;
+    assert.equal(await claude(), true);
+    // Signed out in a terminal, and in again.
+    await unset('claude.account');
+    assert.equal(await claude(), true);
+    assert.equal(asked('claude'), 1);
+    assert.equal(asked('codex'), 1);
+    // One that gave no answer is asked again each time.
+    assert.equal(asked('agy'), 2);
+    assert.equal(await claude(true), false);
+    assert.equal(asked('claude'), 2);
+    await set('claude.account');
+    t.mock.timers.tick(59_999);
+    assert.equal(await claude(), false);
+    t.mock.timers.tick(1);
+    assert.equal(await claude(), true);
+  },
+);
+
+test(
+  'a CLI that never answers about its account is not waited for with every list, but again when the settings open',
+  posix,
+  async (t) => {
+    const { env, agents, asked, set } = await accounts(t);
+    await set('codex.hang');
+    const setup = new ProviderSetup({ agents, env, statusTimeout: 400 });
+    // Its time passes only when the test says so: a list that waited for it would not come.
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const waitedFor = async (list: Promise<Provider[]>, times: number) => {
+      await until(() => asked('codex') === times);
+      t.mock.timers.tick(400);
+      assert.equal('signedIn' in one(await list, 'codex'), false);
+    };
+    await waitedFor(setup.list(), 1);
+    assert.equal('signedIn' in one(await setup.list(), 'codex'), false);
+    assert.equal(asked('codex'), 1);
+    await waitedFor(setup.list(true), 2);
+  },
+);
+
+test(
+  'a sign-in is the CLI’s own, with nothing it prints read and nothing written to its input',
+  waits,
+  async (t) => {
+    const { env, agents, set, unset, noted } = await accounts(t);
+    await set('wait');
     const told: Provider[][] = [];
     const setup = new ProviderSetup({ agents, env, changed: (list) => told.push(list) });
     assert.equal(one(await setup.list(), 'codex').signedIn, false);
     const signing = setup.signIn('codex');
-    // It waits for the person: shown as in progress, and no reason to hold irori open.
-    assert.equal(one(await setup.list(), 'codex').task, 'signIn');
-    assert.equal(setup.busy, false);
-    await assert.rejects(setup.signOut('codex'), /作業中|being worked on/);
-    await until(() => existsSync(path.join(home, 'codex.pid')));
-    // Long enough for a closed input to have been noticed.
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await rm(path.join(home, 'wait'));
+    const pid = await noted('codex.pid');
+    const child = liveChildren().find((one) => one.pid === pid);
+    assert.ok(child);
+    // What it prints has nowhere in irori to arrive.
+    assert.equal(child.stdout, null);
+    assert.equal(child.stderr, null);
+    await unset('wait');
     assert.deepEqual(one(await signing, 'codex'), {
       id: 'codex',
       found: true,
@@ -1074,156 +1201,170 @@ test(
       command: 'codex update',
       signedIn: true,
     });
-    // Its input stayed open and unwritten: closed, a CLI may take that as its answer.
-    assert.equal((await readFile(path.join(home, 'codex.input'), 'utf8')).trim(), 'open');
-    assert.equal(await readFile(path.join(home, 'codex.stdin'), 'utf8'), '');
-    // What such a command prints has nowhere in irori to arrive.
-    const unread = launch(
-      path.join(home, '.local', 'bin', 'codex'),
-      ['--version'],
-      home,
-      env(),
-      'unread',
-    );
-    assert.equal(unread.stdout, null);
-    assert.equal(unread.stderr, null);
-    assert.notEqual(unread.stdin, null);
-    unread.stdin!.end();
-    await new Promise((resolve) => unread.once('exit', resolve));
+    // Its input was left open to the end: closed, a CLI may take that as its answer.
+    const input = child.stdin as Socket;
+    assert.equal(input.writableEnded, false);
+    assert.equal(input.bytesWritten, 0);
     await until(() => one(told.at(-1)!, 'codex').signedIn === true);
-    assert.equal(
-      told.some((list) => one(list, 'codex').task === 'signIn'),
-      true,
-    );
     assert.doesNotMatch(JSON.stringify(told), /secret-code/);
   },
 );
 
-test('a sign-in that fails says so without what the CLI printed', posix, async (t) => {
-  const { home, env, agents } = await accounts(t);
+test(
+  'a sign-in that waits for the person is shown as under way, and does not hold irori open',
+  waits,
+  async (t) => {
+    const { env, agents, set } = await accounts(t);
+    await set('wait');
+    const told: Provider[][] = [];
+    const setup = new ProviderSetup({ agents, env, changed: (list) => told.push(list) });
+    const signing = setup.signIn('codex');
+    assert.equal(one(await setup.list(), 'codex').task, 'signIn');
+    await until(() => told.length > 0);
+    assert.equal(one(told[0]!, 'codex').task, 'signIn');
+    assert.equal(setup.busy, false);
+    await assert.rejects(setup.signOut('codex'), /作業中|being worked on/);
+    await setup.close();
+    await signing;
+  },
+);
+
+test(
+  'a sign-in or a sign-out that fails says how it ended and the command to run, not what the CLI printed',
+  posix,
+  async (t) => {
+    const { env, agents, set } = await accounts(t);
+    await set('refuse');
+    const setup = new ProviderSetup({ agents, env });
+    for (const id of agentIds)
+      for (const what of ['signIn', 'signOut'] as const) {
+        const command = `${agentCommand(id)} ${accountCommands[id][what]}`;
+        await assert.rejects(setup[what](id), (error: Error) => {
+          const [advice, detail] = error.message.split('\n\n');
+          assert.match(advice!, /7/, command);
+          assert.equal(detail, command);
+          assert.doesNotMatch(error.message, /secret-code|1455/, command);
+          return true;
+        });
+      }
+  },
+);
+
+test(
+  'a sign-in that ends well is said as not completed only when the CLI says nobody is signed in',
+  posix,
+  async (t) => {
+    const { env, agents, set } = await accounts(t);
+    await set('forget', 'agy.unknown');
+    const setup = new ProviderSetup({ agents, env });
+    await assert.rejects(setup.signIn('claude'), /完了しませんでした|was not completed/);
+    const after = one(await setup.list(), 'claude');
+    assert.equal(after.signedIn, false);
+    assert.equal(after.task, undefined);
+    // One that gives no answer has not failed, and nothing is said of its account.
+    assert.equal('signedIn' in one(await setup.signIn('antigravity'), 'antigravity'), false);
+  },
+);
+
+test('a CLI that is not found has nothing to sign in to or out of', async (t) => {
+  const { env, agents } = await device(t);
   const setup = new ProviderSetup({ agents, env });
-  await writeFile(path.join(home, 'refuse'), '');
-  for (const id of agentIds)
-    await assert.rejects(setup.signIn(id), (error: Error) => {
-      const [advice, detail] = error.message.split('\n\n');
-      assert.match(advice!, /7/);
-      // The command to see it with, in place of the CLI's words.
-      assert.equal(detail, accountCommandLine(id, 'signIn'));
-      assert.doesNotMatch(error.message, /secret-code|1455/);
-      return true;
-    });
-  assert.equal(accountCommandLine('claude', 'signIn'), 'claude auth login');
-  assert.equal(accountCommandLine('antigravity', 'signOut'), 'agy logout');
-  // One that ends well with nobody signed in is not called done.
-  await rm(path.join(home, 'refuse'));
-  await writeFile(path.join(home, 'forget'), '');
-  await assert.rejects(setup.signIn('claude'), /完了しませんでした|was not completed/);
-  assert.equal(one(await setup.list(), 'claude').signedIn, false);
-  assert.equal(one(await setup.list(), 'claude').task, undefined);
-  // Only the CLI's word that nobody is signed in says so: one that gives no answer
-  // afterwards is not called a failure, and nothing is said of its account.
-  await writeFile(path.join(home, 'agy.unknown'), '');
-  assert.equal('signedIn' in one(await setup.signIn('antigravity'), 'antigravity'), false);
-  // A CLI that is not there has nothing to sign in to.
-  await rm(path.join(home, '.local', 'bin', 'codex'));
   await assert.rejects(setup.signIn('codex'), /見つかりません|is not found/);
   await assert.rejects(setup.signOut('codex'), /見つかりません|is not found/);
 });
 
 test(
-  'the person stops a sign-in that waits, and one left alone is stopped in time',
-  posix,
+  'a sign-in the person stops has not failed, also when the CLI ends well for being stopped',
+  waits,
   async (t) => {
-    const { home, env, agents } = await accounts(t);
-    await writeFile(path.join(home, 'wait'), '');
+    const { env, agents, set, noted } = await accounts(t);
+    await set('wait');
     const setup = new ProviderSetup({ agents, env });
-    const signing = setup.signIn('antigravity');
-    await until(() => existsSync(path.join(home, 'agy.pid')));
-    const pid = Number(await readFile(path.join(home, 'agy.pid'), 'utf8'));
-    assert.equal(gone(pid), false);
-    // Stopped: nothing failed, nobody is signed in, and the CLI's sign-in is gone.
-    const after = await setup.stop('antigravity');
-    assert.equal(gone(pid), true);
-    assert.equal(one(await signing, 'antigravity').signedIn, false);
-    assert.equal(one(after, 'antigravity').signedIn, false);
-    assert.equal(one(await setup.list(), 'antigravity').task, undefined);
+    for (const id of ['antigravity', 'codex'] as const) {
+      if (id === 'codex') await set('polite');
+      const signing = setup.signIn(id);
+      const pid = await noted(`${agentCommand(id)}.pid`);
+      assert.equal(gone(pid), false, id);
+      const after = await setup.stop(id);
+      assert.equal(gone(pid), true, id);
+      assert.equal(one(after, id).signedIn, false, id);
+      assert.equal(one(await signing, id).signedIn, false, id);
+      assert.equal(one(await setup.list(), id).task, undefined, id);
+    }
     // With no sign-in to stop, nothing happens.
     assert.equal((await setup.stop('claude')).length, agentIds.length);
-    // Left alone, it is stopped when its time is over.
-    const brief = new ProviderSetup({ agents, env, signInTimeout: 1500 });
-    await assert.rejects(brief.signIn('codex'), /時間内|in time/);
-    assert.equal(gone(Number(await readFile(path.join(home, 'codex.pid'), 'utf8'))), true);
-    assert.equal(one(await brief.list(), 'codex').task, undefined);
   },
 );
 
-/** What a note of the stand-in holds, once it has been written. */
-const noted = async (home: string, name: string) => {
-  const file = path.join(home, name);
-  await until(() => existsSync(file) && readFileSync(file, 'utf8').trim().length > 0);
-  return Number(readFileSync(file, 'utf8'));
-};
+test('a sign-in left alone is stopped after five minutes, and says so', waits, async (t) => {
+  const { env, agents, set, noted } = await accounts(t);
+  await set('wait');
+  const setup = new ProviderSetup({ agents, env });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const failure = assert.rejects(setup.signIn('codex'), /時間内|in time/);
+  const pid = await noted('codex.pid');
+  t.mock.timers.tick(5 * 60_000 - 1);
+  // Another begun and ended meanwhile: had the time been over, the first would have ended before.
+  const other = setup.signIn('antigravity');
+  await noted('agy.pid');
+  await setup.stop('antigravity');
+  await other;
+  assert.equal(one(await setup.list(), 'codex').task, 'signIn');
+  assert.equal(gone(pid), false);
+  t.mock.timers.tick(1);
+  t.mock.timers.reset();
+  await failure;
+  assert.equal(gone(pid), true);
+  assert.equal(one(await setup.list(), 'codex').task, undefined);
+});
 
 test(
   'a stopped sign-in ends the CLI and the program its launcher runs, and leaves what it opened',
-  posix,
+  waits,
   async (t) => {
-    const { home, env, agents } = await accounts(t);
-    for (const name of ['wait', 'wrap', 'browser']) await writeFile(path.join(home, name), '');
-    const browsers: number[] = [];
-    t.after(() => {
-      for (const pid of browsers)
-        try {
-          process.kill(pid, 'SIGKILL');
-        } catch {
-          // Ended already.
-        }
-    });
-    const patient = new ProviderSetup({ agents, env });
-    // Given up by the person: the launcher and its CLI end, the browser stays.
-    const signing = patient.signIn('codex');
-    browsers.push(await noted(home, 'codex.browser'));
-    const [outer, inner] = [await noted(home, 'codex.outer'), await noted(home, 'codex.pid')];
-    assert.notEqual(outer, inner);
-    await patient.stop('codex');
-    await signing;
-    assert.equal(gone(outer), true);
-    assert.equal(gone(inner), true);
-    assert.equal(gone(browsers[0]!), false);
-    // Left alone until its time is over: the same.
-    const brief = new ProviderSetup({ agents, env, signInTimeout: 1500 });
-    await assert.rejects(brief.signIn('claude'), /時間内|in time/);
-    browsers.push(await noted(home, 'claude.browser'));
-    assert.equal(gone(await noted(home, 'claude.pid')), true);
-    assert.equal(gone(browsers[1]!), false);
-    // irori quits while one waits: the same.
-    const waiting = patient.signIn('antigravity');
-    browsers.push(await noted(home, 'agy.browser'));
-    const pid = await noted(home, 'agy.pid');
-    await patient.close();
-    await waiting;
+    const { env, agents, set, noted } = await accounts(t);
+    await set('wait', 'wrap', 'browser');
+    const setup = new ProviderSetup({ agents, env });
+    const clock = t.mock.timers;
+    const ways: [way: string, id: AgentId, stopped: () => unknown][] = [
+      ['given up by the person', 'codex', () => setup.stop('codex')],
+      ['irori quits', 'antigravity', () => setup.close()],
+      ['its time is over', 'claude', () => clock.tick(5 * 60_000)],
+    ];
+    for (const [way, id, stopped] of ways) {
+      const name = agentCommand(id);
+      // Held for the limit alone: the ending itself takes its own time.
+      if (way === 'its time is over') clock.enable({ apis: ['setTimeout'] });
+      const signing = setup.signIn(id).catch(() => undefined);
+      const browser = await noted(`${name}.browser`);
+      t.after(() => stop(browser));
+      const [outer, inner] = [await noted(`${name}.outer`), await noted(`${name}.pid`)];
+      assert.notEqual(outer, inner, way);
+      const ending = stopped();
+      clock.reset();
+      await ending;
+      await signing;
+      assert.equal(gone(outer), true, way);
+      assert.equal(gone(inner), true, way);
+      assert.equal(gone(browser), false, way);
+    }
+  },
+);
+
+test(
+  'a CLI that outlives its launcher and does not end for the asking is killed, and irori quitting just after waits for it',
+  waits,
+  async (t) => {
+    const { env, agents, set, noted } = await accounts(t);
+    await set('wait', 'wrap', 'stubborn');
+    const setup = new ProviderSetup({ agents, env });
+    const signing = setup.signIn('claude');
+    const pid = await noted('claude.pid');
+    t.after(() => stop(pid));
+    void setup.stop('claude');
+    await setup.close();
     assert.equal(gone(pid), true);
-    assert.equal(gone(browsers[2]!), false);
-    // A launcher ends at once and its CLI does not end for the asking: it is killed.
-    await rm(path.join(home, 'browser'));
-    await rm(path.join(home, 'claude.pid'));
-    await writeFile(path.join(home, 'stubborn'), '');
-    const stubborn = patient.signIn('claude');
-    const kept = await noted(home, 'claude.pid');
-    // Pressed again, and irori quitting just after, wait for the same stopping.
-    void patient.stop('claude');
-    await patient.close();
-    assert.equal(gone(kept), true);
-    await stubborn;
-    await rm(path.join(home, 'stubborn'));
-    // A CLI that ends well when it is stopped has not failed either.
-    await rm(path.join(home, 'wrap'));
-    await rm(path.join(home, 'codex.pid'));
-    await writeFile(path.join(home, 'polite'), '');
-    const polite = patient.signIn('codex');
-    await noted(home, 'codex.pid');
-    await patient.stop('codex');
-    assert.equal(one(await polite, 'codex').signedIn, false);
+    await signing;
   },
 );
 
@@ -1258,36 +1399,63 @@ test('the processes of a sign-in are told from what it opened by their arguments
   assert.deepEqual(sameCommandUnder(200, ['login'], []), []);
 });
 
-test('a list that took longer to make is not told after a later one', posix, async (t) => {
-  const { home, env, agents } = await accounts(t);
-  await writeFile(path.join(home, 'refuse'), '');
-  let release: (() => void) | undefined;
+test('a list that took longer to make is not told after a later one', waits, async (t) => {
+  const { base, home, env, agents, set, unset } = await accounts(t);
+  await set('refuse');
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => (release = resolve));
   let lists = 0;
   const told: Provider[][] = [];
   const setup = new ProviderSetup({
     env,
-    // The first list is slow to make, as while a CLI is slow to answer.
+    // The first list is slow to make, as while a CLI is slow to answer. No program is run
+    // for one, so that a list let go on is made within the same turn.
     agents: async () => {
-      if (lists++ === 0) await new Promise<void>((resolve) => (release = resolve));
-      return agents();
+      if (lists++ === 0) await slow;
+      return [{ id: 'codex', version: '', available: false, detail: '' }];
     },
     changed: (list) => told.push(list),
   });
   // The sign-in fails at once: its end is told before the list that says it began is made.
   await assert.rejects(setup.signIn('codex'));
   await until(() => told.length > 0);
-  release!();
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(told.length, 1);
   assert.equal(one(told[0]!, 'codex').task, undefined);
+
+  // So is the list of an account added, while the CLI is slow to say whether it is signed in.
+  await unset('refuse');
+  const accountsTold: Provider[][] = [];
+  const adder = new ProviderSetup({
+    agents,
+    env,
+    accounts: new CliAccounts(path.join(base, 'data')),
+    changed: (list) => accountsTold.push(list),
+    statusTimeout: 60_000,
+  });
+  const names = (list: Provider[]) =>
+    (one(list, 'codex').accounts ?? []).map((account) => account.name);
+  const first = one(await adder.addAccount('codex', 'First'), 'codex').accounts![0].id;
+  await set('codex.slow');
+  const adding = adder.addAccount('codex', 'Second');
+  await until(() => existsSync(path.join(home, 'codex.held')));
+  // Meanwhile the first account is removed, and every window is told so.
+  await adder.removeAccount('codex', first);
+  await until(() => names(accountsTold.at(-1)!).join() === 'Second');
+  // The slower list answers the one that asked, and is told to no window: the removed
+  // account does not come back in them.
+  await unset('codex.held');
+  assert.deepEqual(names(await adding), ['First', 'Second']);
+  assert.deepEqual(names(accountsTold.at(-1)!), ['Second']);
 });
 
 test(
-  'signing out runs the CLI’s own sign-out, and waits for a run of the CLI',
+  'signing out runs the CLI’s own sign-out, and is refused while that CLI runs',
   posix,
   async (t) => {
-    const { home, env, agents } = await accounts(t);
-    await writeFile(path.join(home, 'claude.account'), '');
+    const { home, env, agents, set } = await accounts(t);
+    await set('claude.account');
     let running = true;
     const setup = new ProviderSetup({ agents, env, running: (id) => id === 'claude' && running });
     assert.equal(one(await setup.list(), 'claude').signedIn, true);
@@ -1301,18 +1469,16 @@ test(
 
 test(
   'a further account is signed in to and out of in its own folder, apart from the CLI’s own',
-  posix,
+  waits,
   async (t) => {
-    const { base, home, env, agents } = await accounts(t);
+    const { base, home, env, agents, set, unset, noted, signedOut } = await accounts(t);
     const store = new CliAccounts(path.join(base, 'data'));
     const told: Provider[][] = [];
-    const using = new Set<string>();
     const setup = new ProviderSetup({
       agents,
       env,
       accounts: store,
       changed: (list) => told.push(list),
-      running: (id, account) => using.has(`${id}:${account ?? ''}`),
     });
     // A CLI with its own account alone says nothing of further ones.
     assert.equal('accounts' in one(await setup.list(), 'codex'), false);
@@ -1334,16 +1500,16 @@ test(
     assert.equal(existsSync(path.join(folder, 'account')), false);
 
     // The further one's is the CLI's own sign-in, started with its folder named.
-    await rm(path.join(home, 'codex.pid'));
-    await writeFile(path.join(home, 'wait'), '');
+    await unset('codex.pid');
+    await set('wait');
     const signing = setup.signIn('codex', work);
     const during = one(await setup.list(), 'codex');
     assert.equal(during.task, 'signIn');
     assert.equal(during.taskAccount, work);
     // One thing at a time for a CLI, whichever of its accounts it is about.
     await assert.rejects(setup.signOut('codex'), /作業中|being worked on/);
-    await until(() => existsSync(path.join(home, 'codex.pid')));
-    await rm(path.join(home, 'wait'));
+    await noted('codex.pid');
+    await unset('wait');
     const signed = one(await signing, 'codex');
     assert.equal(signed.signedIn, true);
     assert.deepEqual(signed.accounts, [{ id: work, name: 'Work', signedIn: true }]);
@@ -1352,95 +1518,89 @@ test(
     // irori wrote nothing of its own beside what the CLI keeps there.
     assert.deepEqual(await readdir(folder), ['account']);
 
-    // Signing out of one leaves the other, and waits for a run with that account alone.
-    using.add(`codex:${work}`);
-    await assert.rejects(setup.signOut('codex', work), /実行中|is running/);
+    // Signing out of one leaves the other.
     const out = one(await setup.signOut('codex'), 'codex');
     assert.equal(out.signedIn, false);
     assert.equal(out.accounts![0].signedIn, true);
-    await assert.rejects(setup.removeAccount('codex', work), /実行中|is running/);
-    assert.equal(existsSync(folder), true);
-    using.clear();
+    await set('codex.account');
+    const left = one(await setup.signOut('codex', work), 'codex');
+    assert.equal(left.accounts![0].signedIn, false);
+    assert.equal(existsSync(path.join(home, 'codex.account')), true);
+    assert.deepEqual(signedOut('codex'), ['', folder]);
 
     // A name is the person's to change; irori reads none from the CLI.
     assert.deepEqual(one(await setup.renameAccount('codex', work, '仕事'), 'codex').accounts, [
-      { id: work, name: '仕事', signedIn: true },
+      { id: work, name: '仕事', signedIn: false },
     ]);
     assert.doesNotMatch(JSON.stringify(told), /example\.test|secret-code/);
-
-    // Removed: the CLI signs it out where it can, and the folder goes with what it kept.
-    const removed = one(await setup.removeAccount('codex', work), 'codex');
-    assert.equal('accounts' in removed, false);
-    assert.equal(existsSync(folder), false);
-    assert.deepEqual(
-      (await readFile(path.join(home, 'codex.signedout'), 'utf8')).split('\n').slice(0, -1),
-      ['', folder],
-    );
-    await assert.rejects(setup.signIn('codex', work), /もうありません|no longer/);
-    await assert.rejects(setup.signOut('codex', work), /もうありません|no longer/);
-    // The Antigravity CLI has one account.
-    await assert.rejects(setup.addAccount('antigravity', 'Work'), /1 つ|one account/);
-    // An account goes with its folder though its CLI would not sign it out, or is gone.
-    const kept = one(await setup.addAccount('claude', 'Kept'), 'claude').accounts![0].id;
-    await writeFile(path.join(home, 'claude.keeps'), '');
-    assert.equal('accounts' in one(await setup.removeAccount('claude', kept), 'claude'), false);
-    assert.equal(existsSync(store.folder(kept)), false);
-    const lone = one(await setup.addAccount('claude', 'Lone'), 'claude').accounts![0].id;
-    await rm(path.join(home, '.local', 'bin', 'claude'));
-    assert.equal('accounts' in one(await setup.removeAccount('claude', lone), 'claude'), false);
-    assert.equal(existsSync(store.folder(lone)), false);
-    // A device that keeps none, as a vault's SSH host, adds none.
-    await assert.rejects(
-      new ProviderSetup({ agents, env }).addAccount('codex', 'Work'),
-      /追加できません|cannot be added/,
-    );
   },
 );
 
 test(
-  'a list that took longer to make than one asked for after it is not told over it',
+  'an account that is removed is signed out of by its CLI, and goes with its folder also when the CLI cannot do that or is gone',
   posix,
   async (t) => {
-    const { base, home, env, agents } = await accounts(t);
+    const { base, home, env, agents, set, signedOut } = await accounts(t);
     const store = new CliAccounts(path.join(base, 'data'));
-    const told: Provider[][] = [];
+    const setup = new ProviderSetup({ agents, env, accounts: store });
+    const removed = async (id: 'claude' | 'codex', before?: () => Promise<unknown>) => {
+      const account = one(await setup.addAccount(id, 'Work'), id).accounts![0].id;
+      await before?.();
+      assert.equal('accounts' in one(await setup.removeAccount(id, account), id), false, id);
+      assert.equal(existsSync(store.folder(account)), false, id);
+      return account;
+    };
+    const work = await removed('codex');
+    assert.deepEqual(signedOut('codex'), [store.folder(work)]);
+    await assert.rejects(setup.signIn('codex', work), /もうありません|no longer/);
+    await assert.rejects(setup.signOut('codex', work), /もうありません|no longer/);
+    const refused = await removed('claude', () => set('refuse'));
+    assert.deepEqual(signedOut('claude'), [store.folder(refused)]);
+    await removed('claude', () => rm(path.join(home, '.local', 'bin', 'claude')));
+  },
+);
+
+test('a device that keeps no accounts, as a vault’s SSH host, adds none', async (t) => {
+  const { env, agents } = await device(t);
+  await assert.rejects(
+    new ProviderSetup({ agents, env }).addAccount('codex', 'Work'),
+    /追加できません|cannot be added/,
+  );
+});
+
+test(
+  'an account a run uses is not signed out of or removed, and the CLI’s others are free',
+  posix,
+  async (t) => {
+    const { base, env, agents, set } = await accounts(t);
+    const store = new CliAccounts(path.join(base, 'data'));
+    const using = new Set<string>();
     const setup = new ProviderSetup({
       agents,
       env,
       accounts: store,
-      statusTimeout: 1500,
-      changed: (list) => told.push(list),
+      running: (id, account) => using.has(`${id}:${account ?? ''}`),
     });
-    const names = (list: Provider[]) =>
-      (one(list, 'codex').accounts ?? []).map((account) => account.name);
-    const first = one(await setup.addAccount('codex', 'First'), 'codex').accounts![0].id;
-    const askedNow = () =>
-      existsSync(path.join(home, 'codex.asked'))
-        ? readFileSync(path.join(home, 'codex.asked'), 'utf8').split('\n').filter(Boolean).length
-        : 0;
-    // The CLI is slow to say whether the next account is signed in: the list made for
-    // adding it waits for that.
-    await writeFile(path.join(home, 'codex.hang'), '');
-    const before = askedNow();
-    const adding = setup.addAccount('codex', 'Second');
-    await until(() => askedNow() > before);
-    await rm(path.join(home, 'codex.hang'));
-    // Meanwhile the first account is removed, and every window is told so.
-    await setup.removeAccount('codex', first);
-    await until(() => told.length > 0 && names(told.at(-1)!).join() === 'Second');
-    // The slower list answers the one that asked, and is not told to the windows after
-    // what is newer: the removed account does not come back in them.
-    assert.deepEqual(names(await adding), ['First', 'Second']);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    assert.deepEqual(names(told.at(-1)!), ['Second']);
+    const work = one(await setup.addAccount('codex', 'Work'), 'codex').accounts![0].id;
+    await setup.signIn('codex', work);
+    await set('codex.account');
+    using.add(`codex:${work}`);
+    await assert.rejects(setup.signOut('codex', work), /実行中|is running/);
+    await assert.rejects(setup.removeAccount('codex', work), /実行中|is running/);
+    // Refused, it is not held either: the run goes on.
+    assert.equal(setup.holds('codex', work), false);
+    assert.equal(existsSync(path.join(store.folder(work), 'account')), true);
+    const out = one(await setup.signOut('codex'), 'codex');
+    assert.equal(out.signedIn, false);
+    assert.equal(out.accounts![0].signedIn, true);
   },
 );
 
 test(
   'an account is held while it is signed out of or removed, and what changed is told',
-  posix,
+  waits,
   async (t) => {
-    const { base, home, env, agents } = await accounts(t);
+    const { base, env, agents, set, unset, signedOut } = await accounts(t);
     // Whether the account was still held once its folder had gone.
     let heldAsRemoved: boolean | undefined;
     const store = new (class extends CliAccounts {
@@ -1450,12 +1610,10 @@ test(
       }
     })(path.join(base, 'data'));
     const changed: string[] = [];
-    let running = false;
     const setup: ProviderSetup = new ProviderSetup({
       agents,
       env,
       accounts: store,
-      running: () => running,
       accountChanged: (id, account) => changed.push(`${id}:${account ?? ''}`),
     });
     const work = one(await setup.addAccount('codex', 'Work'), 'codex').accounts![0].id;
@@ -1463,38 +1621,26 @@ test(
     // Signed in to: what was read of the CLI for the account is read again.
     await setup.signIn('codex', work);
     assert.deepEqual(changed, [`codex:${work}`]);
-    const signedOut = () =>
-      existsSync(path.join(home, 'codex.signedout'))
-        ? readFileSync(path.join(home, 'codex.signedout'), 'utf8').split('\n').slice(0, -1)
-        : [];
 
     // While the CLI signs the account out, no run starts with it; its others are free.
-    await writeFile(path.join(home, 'leaving'), '');
+    await set('leaving');
     const leaving = setup.signOut('codex', work);
-    await until(() => signedOut().length === 1);
+    await until(() => signedOut('codex').length === 1);
     assert.equal(setup.holds('codex', work), true);
     assert.equal(setup.holds('codex'), false);
     assert.equal(setup.holds('claude', work), false);
-    await rm(path.join(home, 'leaving'));
+    await unset('leaving');
     assert.equal(one(await leaving, 'codex').accounts![0].signedIn, false);
     assert.equal(setup.holds('codex', work), false);
     assert.deepEqual(changed, [`codex:${work}`, `codex:${work}`]);
 
-    // Refused for a run in progress, it is not held: the run goes on.
-    running = true;
-    await assert.rejects(setup.signOut('codex', work), /実行中|is running/);
-    await assert.rejects(setup.removeAccount('codex', work), /実行中|is running/);
-    assert.equal(setup.holds('codex', work), false);
-    assert.equal(existsSync(folder), true);
-    running = false;
-
     // Removed: held until its folder is gone, so no run is started in a folder being removed.
-    await writeFile(path.join(home, 'leaving'), '');
+    await set('leaving');
     const removing = setup.removeAccount('codex', work);
-    await until(() => signedOut().length === 2);
+    await until(() => signedOut('codex').length === 2);
     assert.equal(setup.holds('codex', work), true);
     assert.equal(existsSync(folder), true);
-    await rm(path.join(home, 'leaving'));
+    await unset('leaving');
     assert.equal('accounts' in one(await removing, 'codex'), false);
     assert.equal(heldAsRemoved, true);
     assert.equal(setup.holds('codex', work), false);
@@ -1502,11 +1648,11 @@ test(
     assert.equal(changed.length, 3);
     // The CLI's own account is held the same way.
     await setup.signIn('codex');
-    await writeFile(path.join(home, 'leaving'), '');
+    await set('leaving');
     const own = setup.signOut('codex');
-    await until(() => signedOut().length === 3);
+    await until(() => signedOut('codex').length === 3);
     assert.equal(setup.holds('codex'), true);
-    await rm(path.join(home, 'leaving'));
+    await unset('leaving');
     await own;
     assert.equal(setup.holds('codex'), false);
     assert.deepEqual(changed.slice(3), ['codex:', 'codex:']);
@@ -1547,18 +1693,6 @@ test(
   },
 );
 
-test('stand-in installers are read for a source run, and nothing else is', () => {
-  assert.equal(testInstallers(undefined), undefined);
-  assert.equal(testInstallers(''), undefined);
-  assert.deepEqual(
-    testInstallers('{"claude":{"url":"http://127.0.0.1:9/claude.sh","shell":"sh"}}'),
-    { claude: { url: 'http://127.0.0.1:9/claude.sh', shell: 'sh' } },
-  );
-  assert.throws(() => testInstallers('{"gpt":{"url":"http://127.0.0.1:9/x","shell":"sh"}}'));
-  assert.throws(() => testInstallers('{"claude":{"url":"http://127.0.0.1:9/x","shell":"zsh"}}'));
-  assert.throws(() => testInstallers('{"claude":{"url":"not an address","shell":"sh"}}'));
-});
-
 test('a window names only a CLI irori knows', () => {
   assert.equal(hostArguments.providers.safeParse([]).success, true);
   for (const method of [
@@ -1568,8 +1702,8 @@ test('a window names only a CLI irori knows', () => {
     'stopProviderSignIn',
     'signOutProvider',
   ] as const) {
-    assert.equal(hostArguments[method].safeParse(['antigravity']).success, true);
-    assert.equal(hostArguments[method].safeParse(['gpt']).success, false);
-    assert.equal(hostArguments[method].safeParse(['claude', 'extra']).success, false);
+    assert.equal(hostArguments[method].safeParse(['antigravity']).success, true, method);
+    assert.equal(hostArguments[method].safeParse(['gpt']).success, false, method);
+    assert.equal(hostArguments[method].safeParse(['claude', 'extra']).success, false, method);
   }
 });

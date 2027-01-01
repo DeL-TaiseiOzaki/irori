@@ -1,5 +1,4 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { useState, type ReactNode } from 'react';
 import {
@@ -13,7 +12,7 @@ import {
 } from '../domain/types';
 import type { ExternalConnection, ExternalJob, ExternalJobState } from '../domain/external-access';
 import { t } from '../domain/i18n';
-import { Button } from './controls';
+import { Button, NONE } from './controls';
 import { ErrorMessage } from './ErrorMessage';
 import { shortWhen } from './display';
 import { useAction } from './useAction';
@@ -498,16 +497,7 @@ export function ExternalConnectionsSettings({ workspaceId }: { workspaceId?: str
           />
         ))}
         {connections.data?.length === 0 && (
-          <div className="settings-item">
-            <EmptyState
-              headingLevel={4}
-              title={t('接続はまだありません', 'No connections yet')}
-              description={t(
-                '使うツールごとに接続を作成してください。',
-                'Create a connection for each tool you use.',
-              )}
-            />
-          </div>
+          <p className="settings-item settings-description">{NONE}</p>
         )}
         {!creating && (
           <div className="settings-item">
@@ -552,14 +542,7 @@ export function ExternalConnectionsSettings({ workspaceId }: { workspaceId?: str
             <ErrorMessage text={jobs.error} />
           </div>
         )}
-        {jobs.data?.length === 0 && (
-          <p className="settings-item settings-description">
-            {t(
-              '外部ツールからの仕事はまだありません。',
-              'No jobs have been requested by external tools yet.',
-            )}
-          </p>
-        )}
+        {jobs.data?.length === 0 && <p className="settings-item settings-description">{NONE}</p>}
         {recent.map((job) => (
           <JobRow key={job.id} job={job} spaces={spaces} />
         ))}

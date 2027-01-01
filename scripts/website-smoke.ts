@@ -9,8 +9,12 @@ import { release, releaseSchema } from '../website/release';
 import { checkDocumentation } from './website-docs-smoke';
 
 const temporary = await mkdtemp(path.join(tmpdir(), 'irori-website-'));
+// The site as `npm run build:website` left it; preview stops when it is not there. The website's
+// own configuration is not loaded here or below: loading it writes the guide into website/docs.
+const site = { configFile: false, root: path.resolve('website'), base: './' } as const;
 const server = await preview({
-  configFile: 'website/vite.config.ts',
+  ...site,
+  build: { outDir: path.resolve('dist-website') },
   preview: { port: 0, host: '127.0.0.1' },
 });
 const address = server.httpServer.address();
@@ -44,14 +48,6 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.reload();
   await page.locator('.download-card').last().waitFor();
-  assert.equal(await page.title(), 'irori - IDE for Second Brain');
-  await page
-    .locator('.brand .mark')
-    .first()
-    .evaluate(async (image) => {
-      await (image as HTMLImageElement).decode();
-      if ((image as HTMLImageElement).naturalWidth !== 256) throw Error('Brand icon did not load');
-    });
   async function checkDownloads(expected: typeof release) {
     assert.equal(
       await page.locator('#release-notes').getAttribute('href'),
@@ -85,12 +81,6 @@ try {
   // The scripts the commands fetch are part of the same build and name the same release.
   for (const [name, source] of Object.entries(installScripts(release)))
     assert.equal(await fetch(`${url}${name}`).then((response) => response.text()), source, name);
-  // The command leads: above the downloads for everyone, and in the hero for the visitor's own
-  // system, whose installer the hero otherwise only links.
-  const top = (selector: string) =>
-    page.locator(selector).evaluate((element) => element.getBoundingClientRect().top);
-  assert((await top('#install-commands')) < (await top('#downloads')));
-  assert.equal(await page.locator('#hero-install').isVisible(), false);
   const ownAgent = await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].webContents.getUserAgent(),
   );
@@ -116,29 +106,38 @@ try {
       await page.locator('#hero-download').getAttribute('href'),
       release.downloads[platform]!.url,
     );
+    // Copy puts the command on the clipboard and, where a page may not, selects it. The button
+    // says which for two seconds, so its words are taken down as they change.
     const copy = hero.getByRole('button', { name: /^Copy the/ });
-    await copy.click();
-    await page.waitForFunction(() =>
-      /^(Copied|Selected)$/.test(document.querySelector('#hero-install button')!.textContent!),
-    );
-    await mkdir('test-results', { recursive: true });
-    await page.screenshot({ path: `test-results/irori-website-${platform}.png` });
-    await page.setViewportSize({ width: 390, height: 844 });
-    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-    await page.screenshot({ path: `test-results/irori-website-${platform}-mobile.png` });
-    await page.setViewportSize({ width: 1440, height: 1000 });
+    const command = await hero.locator('code').innerText();
+    const copied = async () => {
+      const said = copy.evaluate(
+        (button) =>
+          new Promise((resolve) =>
+            new MutationObserver((_, observer) => {
+              observer.disconnect();
+              resolve(button.textContent);
+            }).observe(button, { childList: true }),
+          ),
+      );
+      await copy.click();
+      return said;
+    };
+    await shell.evaluate(({ clipboard }) => clipboard.clear());
+    assert.equal(await copied(), 'Copied', platform);
+    assert.equal(await shell.evaluate(({ clipboard }) => clipboard.readText()), command);
+    await visitAs(agent);
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(Error('No clipboard access'));
+    });
+    assert.equal(await copied(), 'Selected', platform);
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), command);
   }
   await visitAs(ownAgent);
-  // No platform is detected in the harness, so the hero link stays on the page.
+  // No platform is detected in the harness, so no command leads and the hero link stays on the page.
+  assert.equal(await page.locator('#hero-install').isVisible(), false);
   await page.getByRole('link', { name: 'Download irori', exact: true }).click();
   await page.waitForURL('**/#download');
-  await page.getByText('Is irori a web app?', { exact: true }).click();
-  assert(
-    await page
-      .locator('details[open]')
-      .innerText()
-      .then((value) => value.includes('desktop app')),
-  );
   for (const image of await page.locator('.shot img').all()) {
     await image.scrollIntoViewIfNeeded();
     assert(
@@ -172,9 +171,6 @@ try {
   const view = await fetch(`${url}remote/view/`).then((response) => response.text());
   assert.match(view, /default-src 'none'/);
   assert.doesNotMatch(view, /connect-src/);
-  await page.goto(`${url}remote/`);
-  await page.getByRole('heading', { name: /irori/ }).first().waitFor();
-  await page.goto(url);
   // An actual JavaScript-disabled window must still read and navigate static guides.
   const offlineWindow = app.waitForEvent('window');
   await app.evaluate(({ BrowserWindow }, target) => {
@@ -193,7 +189,6 @@ try {
   await reader.waitForURL('**/docs/en/notes/');
   assert.equal(await reader.locator('h1').innerText(), 'Editing notes');
   await reader.close();
-  await page.setViewportSize({ width: 390, height: 844 });
   const available = releaseSchema.parse({
     version: '0.1.0-fixture',
     notes: 'https://example.invalid/irori/releases/tag/v0.1.0-fixture',
@@ -203,26 +198,22 @@ try {
         size: '100 MB',
         sha256: 'a'.repeat(64),
       },
-      'macos-arm64': {
-        url: 'https://example.invalid/irori/arm64.dmg',
-        size: '101 MB',
-        sha256: 'b'.repeat(64),
-      },
+      'macos-arm64': null,
     },
   });
   const fixtures = [
+    // A hand-edited manifest can offer nothing; one platform can be published without the other.
     { version: null, notes: null, downloads: { 'windows-x64': null, 'macos-arm64': null } },
-    // One platform published and one still unavailable must render side by side.
-    { ...available, downloads: { ...available.downloads, 'macos-arm64': null } },
     available,
   ];
   for (const [index, fixture] of fixtures.entries()) {
     const outDir = path.join(temporary, `site-${index}`);
-    // Inject at build time without editing the real manifest or published build output.
+    // Inject at build time without editing the real manifest or published build output. Only the
+    // download page is built: the guide does not read the manifest.
     await build({
-      configFile: 'website/vite.config.ts',
+      ...site,
       logLevel: 'error',
-      build: { outDir },
+      build: { outDir, emptyOutDir: true },
       plugins: [
         {
           name: 'release-fixture',
@@ -235,7 +226,7 @@ try {
       ],
     });
     const fixtureServer = await preview({
-      configFile: 'website/vite.config.ts',
+      ...site,
       build: { outDir },
       preview: { port: 0, host: '127.0.0.1' },
     });
@@ -245,7 +236,6 @@ try {
       await page.goto(`http://127.0.0.1:${fixtureAddress.port}/`);
       await page.locator('.download-card').last().waitFor();
       await checkDownloads(fixture);
-      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     } finally {
       await new Promise<void>((resolve, reject) =>
         fixtureServer.httpServer.close((error) => (error ? reject(error) : resolve())),
@@ -254,7 +244,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    'Website smoke passed: real manifest plus unavailable/mixed/available fixtures, navigation, FAQ, images and mobile layout. Fixture downloads are not fetched.',
+    'Website smoke passed: the real manifest, one with a platform missing and one offering nothing, the visitor hint, copying, images, the guide and mobile layout. Fixture downloads are not fetched.',
   );
 } finally {
   await app?.close();

@@ -1148,19 +1148,20 @@ test(
     const turned = turns();
     await service.stopSubSession(sub.task);
     await until(() => service.reportsWaiting);
-    await new Promise((resolve) => setTimeout(resolve, 1300));
-    assert.equal(service.reportsWaiting, true);
-    assert.equal(turns(), turned);
-    assert.ok(!events.slice(mark).some((event) => event.conversationId === joined));
     await service.queueMessage({
       ...centred,
       agent: 'codex',
       conversationId: joined,
       prompt: 'Read on\nrun: cat more.md',
     });
+    // Nothing of a turn was taken for the report meanwhile.
+    assert.equal(service.reportsWaiting, true);
+    assert.equal(turns(), turned);
+    assert.ok(!events.slice(mark).some((event) => event.conversationId === joined));
     await assert.rejects(service.startNextQueued(you.id, joined, undefined, workspace), lentWords);
     assert.equal((await read()).queued.length, 1);
     assert.equal(opened.length, outs + 1);
+    assert.equal(service.reportsWaiting, true);
     // With the copy back, the instruction starts from the queue, and the report follows it.
     await service.cancel(you.id, first);
     await until(() => events.some((event) => event.type === 'done' && event.runId === busy));

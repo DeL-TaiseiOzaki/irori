@@ -148,16 +148,20 @@ export function narrowUnsafe(patterns: Unsafe[], brackets = false): Unsafe[] {
  * `definitions`: whether the note defines link labels (see `linking`).
  */
 export function writeText(definitions: boolean) {
-  return (node: { value: string }, _parent: unknown, state: WriterState, info: WriterInfo) => {
-    let value = node.value;
+  return (node: WriterNode, parent: WriterNode, state: WriterState, info: WriterInfo) => {
+    let value = node.value!;
     if (/[\r\n]$/.test(info.before)) value = value.replace(/^[ \t]+/, '');
     const trailing = /[ \t]+$/.exec(value)?.[0] ?? '';
     value = value.slice(0, value.length - trailing.length);
     const kept = /^[\r\n]/.test(info.after) ? '' : trailing;
+    // A `[` or `!` against a wiki link would be read into it; `writePiece` hides the link's own.
+    const next = /[![]$/.test(value) && parent.children?.[parent.children.indexOf(node) + 1];
+    const linked = next && next.type === 'iroriInline' && next.value!.startsWith('[[');
+    const after = kept ? kept[0] : linked ? '[' : info.after;
     const unsafe = state.unsafe;
     state.unsafe = narrowUnsafe(unsafe, !definitions);
     try {
-      return state.safe(value, { ...info, after: kept ? kept[0] : info.after, encode: [] }) + kept;
+      return state.safe(value, { ...info, after, encode: [] }) + kept;
     } finally {
       state.unsafe = unsafe;
     }

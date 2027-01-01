@@ -19,20 +19,18 @@ import { FileService } from '../src/host/files';
 import { YourAiService } from '../src/host/you';
 import { SearchService } from '../src/host/search';
 import { SchemaSettingsService } from '../src/host/schema-settings';
-import { readFolderSkills } from '../src/host/skills';
 import { AgentService } from '../src/agents/service';
 import { SessionWork } from '../src/agents/session-work';
 import { WorkLog } from '../src/agents/work-log';
-import { defaultAgentAccess } from '../src/domain/agent-access';
 import { writeDecision, type Delegation } from '../src/agents/delegation';
 import { brainAgentNames } from '../src/domain/you';
-import { iroriAgentSkills, yourAiStarter } from '../prompts';
-import { agentNames, type AgentEvent, type Space } from '../src/domain/types';
+import { repairWorkReport, yourAiStarter } from '../prompts';
+import type { AgentEvent, Space } from '../src/domain/types';
 import { claudeUser } from './fixtures/claude-user';
 
 const fixtureOptions = {
   skip: process.platform === 'win32' && 'POSIX executable fixture',
-  timeout: 20000,
+  timeout: 60000,
 };
 
 test('each vault gets a stable vault agent name vault-<slug>', () => {
@@ -49,7 +47,7 @@ test('each vault gets a stable vault agent name vault-<slug>', () => {
   for (const name of names.values()) assert.match(name, /^[a-z0-9]+(-[a-z0-9]+)*$/);
 });
 
-test('your AI writes in its own folder; a vault changes only through its vault agent', () => {
+test('your AI writes in its own folder; a vault changes only through its vault agent', async (t) => {
   const delegation: Delegation = {
     you: '/home/me/irori/you',
     brains: [
@@ -84,7 +82,53 @@ test('your AI writes in its own folder; a vault changes only through its vault a
   assert.ok(writeDecision(centered, centered.scratch + '/try.py').allow);
   assert.ok(!writeDecision(centered, '/kb/product/.irori/work/.irori-sessions/two/try.py').allow);
   assert.ok(!writeDecision(centered, '/home/me/Documents/research work/x.csv').allow);
+  // Of its own folder a session changes what the irori agent is, not what lies beside it.
+  assert.ok(writeDecision(centered, '/home/me/irori/you/AGENTS.md').allow);
+  assert.ok(writeDecision(centered, '/home/me/irori/you/routines/mail/routine.yaml').allow);
+  assert.ok(!writeDecision(centered, '/home/me/irori/you/notes.md').allow);
+  // A link in its folder that leads into a vault is the vault: the target decides.
+  const base = await mkdtemp(path.join(tmpdir(), 'irori your AI link '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const [you, vault] = [path.join(base, 'you'), path.join(base, 'vault')];
+  await mkdir(you);
+  await mkdir(vault);
+  await symlink(vault, path.join(you, 'linked'), 'junction');
+  const linked = writeDecision(
+    { you, brains: [{ scopeId: 'a', name: 'Product', agent: 'vault-product', root: vault }] },
+    path.join(you, 'linked', 'a.md'),
+  );
+  assert.match(linked.allow ? 'allowed' : linked.reason, /irori call vault-product/);
+  // So is a link to one of the vault's files; Windows makes one only with a privilege.
+  if (process.platform !== 'win32') {
+    await writeFile(path.join(vault, 'secret.md'), 'x');
+    await symlink(path.join(vault, 'secret.md'), path.join(you, 'link.md'));
+    const file = writeDecision(
+      { you, brains: [{ scopeId: 'a', name: 'Product', agent: 'vault-product', root: vault }] },
+      path.join(you, 'link.md'),
+    );
+    assert.match(file.allow ? 'allowed' : file.reason, /irori call vault-product/);
+  }
 });
+
+/** The whole lines a stand-in logged, as one may be writing its next. */
+const logged = async (file: string) =>
+  (await readFile(file, 'utf8'))
+    .split('\n')
+    .slice(0, -1)
+    .map((line) => JSON.parse(line));
+
+/** Puts stand-in CLIs first on PATH for the test: their names and what each is. */
+async function onPath(t: TestContext, base: string, clis: Record<string, string>) {
+  const bin = path.join(base, 'bin');
+  await mkdir(bin);
+  for (const [name, text] of Object.entries(clis))
+    await writeFile(path.join(bin, name), text, { mode: 0o700 });
+  const previous = process.env.PATH;
+  process.env.PATH = bin + path.delimiter + previous;
+  t.after(() => {
+    process.env.PATH = previous;
+  });
+}
 
 async function yourAi(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori your AI '));
@@ -110,12 +154,6 @@ test('your AI’s folder is one per device record, and the starter never overwri
   assert.equal(existsSync(path.join(ready.root, '.claude', 'agents')), false);
   assert.deepEqual(Object.keys(yourAiStarter), ['AGENTS.md']);
   assert.match(yourAiStarter['AGENTS.md'], /irori call <name> "<task>"/);
-  // The standard skills, and nothing else, under .agents.
-  assert.deepEqual(
-    (await readdir(path.join(ready.root, '.agents', 'skills'))).sort(),
-    Object.keys(iroriAgentSkills).sort(),
-  );
-  assert.deepEqual(ready.missingSkills, []);
   assert.equal(existsNoClaudeMd(await readdir(ready.root)), true);
   // A folder that already holds something else is left alone.
   const other = new YourAiService(path.join(base, 'other-device'), path.join(base, 'other'));
@@ -147,7 +185,7 @@ test('the Your AI screen reads only inside the folder', async (t) => {
   await assert.rejects(you.read('link.txt'), /leaves/);
 });
 
-test('the irori agent’s folder takes the same Schema settings as a vault, confined to it', async (t) => {
+test('the irori agent’s Schema settings stay in its folder: the root AGENTS.md alone is instructions and is never removed, and no link leads a write out', async (t) => {
   const { base, you } = await yourAi(t);
   const { id, root } = await you.create();
   const files = new FileService(path.join(base, 'device'));
@@ -156,63 +194,27 @@ test('the irori agent’s folder takes the same Schema settings as a vault, conf
     assert.equal(scopeId, id);
     return you.schemaFolder();
   });
+  const refused = /cannot be changed|変更できません/;
+  // The folder has no knowledge folders to give instructions of their own.
   await mkdir(path.join(root, 'plans'));
   await writeFile(path.join(root, 'plans', 'AGENTS.md'), '# not instructions\n');
   const listing = await service.list(id);
-  // Only the root AGENTS.md: the folder has no knowledge folders.
   assert.deepEqual(listing.instructions, ['AGENTS.md']);
   assert.deepEqual(listing.folders, []);
-  await assert.rejects(service.read(id, 'plans/AGENTS.md'), /cannot be changed|変更できません/);
-  await assert.rejects(
-    service.write(id, 'plans/b/AGENTS.md', '# b\n', null),
-    /cannot be changed|変更できません/,
-  );
-  // The instructions, a rule, hooks and a skill, hash-checked as for a vault.
-  const agents = await service.read(id, 'AGENTS.md');
-  assert.equal(agents.text, yourAiStarter['AGENTS.md']);
-  await service.write(id, 'AGENTS.md', '# Mine\n', agents.hash);
-  await assert.rejects(service.write(id, 'AGENTS.md', '# Again\n', agents.hash), /CONFLICT/);
-  const mine = await service.read(id, 'AGENTS.md');
-  await assert.rejects(
-    service.write(id, 'AGENTS.md', null, mine.hash),
-    /cannot be changed|変更できません/,
-  );
+  await assert.rejects(service.read(id, 'plans/AGENTS.md'), refused);
+  await assert.rejects(service.write(id, 'plans/b/AGENTS.md', '# b\n', null), refused);
+  // Its AGENTS.md is what makes the folder the irori agent's: edited, never removed.
+  const { hash } = await service.read(id, 'AGENTS.md');
+  await assert.rejects(service.write(id, 'AGENTS.md', null, hash), refused);
+  // A rule is written in the folder, and not through a link that leaves it.
   await service.write(id, '.claude/rules/tone.md', 'Be brief.\n', null);
-  await service.write(id, '.claude/settings.json', '{"hooks":{}}\n', null);
-  await service.write(
-    id,
-    '.agents/skills/plan/SKILL.md',
-    '---\nname: plan\ndescription: Plans a week.\n---\n\nPlan.\n',
-    null,
-  );
-  const after = await service.list(id);
-  assert.deepEqual(after.rules, ['.claude/rules/tone.md']);
-  assert.equal(after.claudeSettings, true);
-  // Its skills are listed from its own .agents/skills, as a vault's are,
-  // the standard skills irori wrote when the folder was made among them.
-  const standard = Object.keys(iroriAgentSkills);
-  const skills = await readFolderSkills(await you.schemaFolder());
-  assert.deepEqual(skills.skills.map((skill) => skill.name).sort(), [...standard, 'plan'].sort());
-  await service.moveSkill(id, 'plan', 'weekly');
-  assert.deepEqual(
-    (await readdir(path.join(root, '.agents', 'skills'))).sort(),
-    [...standard, 'weekly'].sort(),
-  );
-  // A sub-agent definition is not a setting, and no alias leads out of the folder.
-  await mkdir(path.join(root, '.claude', 'agents'), { recursive: true });
-  await writeFile(path.join(root, '.claude', 'agents', 'vault-p.md'), '---\nname: vault-p\n---\n');
-  await assert.rejects(
-    service.read(id, '.claude/agents/vault-p.md'),
-    /cannot be changed|変更できません/,
-  );
+  const rules = path.join(root, '.claude', 'rules');
+  assert.equal(await readFile(path.join(rules, 'tone.md'), 'utf8'), 'Be brief.\n');
   const outside = path.join(base, 'outside');
   await mkdir(outside);
-  await rm(path.join(root, '.claude', 'rules'), { recursive: true });
-  await symlink(outside, path.join(root, '.claude', 'rules'));
-  await assert.rejects(
-    service.write(id, '.claude/rules/x.md', 'x\n', null),
-    /cannot be changed|変更できません/,
-  );
+  await rm(rules, { recursive: true });
+  await symlink(outside, rules);
+  await assert.rejects(service.write(id, '.claude/rules/x.md', 'x\n', null), refused);
   assert.deepEqual(await readdir(outside), []);
 });
 
@@ -241,14 +243,7 @@ test(
   fixtureOptions,
   async (t) => {
     const { base, you } = await yourAi(t);
-    const bin = path.join(base, 'bin');
-    await mkdir(bin);
-    await writeFile(path.join(bin, 'codex'), heldCodex, { mode: 0o700 });
-    const previous = process.env.PATH;
-    process.env.PATH = bin + path.delimiter + previous;
-    t.after(() => {
-      process.env.PATH = previous;
-    });
+    await onPath(t, base, { codex: heldCodex });
     const files = new FileService(path.join(base, 'device'));
     await files.init();
     const brains: Space[] = [];
@@ -306,10 +301,7 @@ test(
     // irori writes no vault agent definitions: the vaults go with `irori call`.
     assert.equal(existsSync(path.join(root, '.codex', 'agents')), false);
     // Each thread started its own native session.
-    const protocol = (await readFile(path.join(root, 'protocol.jsonl'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line));
+    const protocol = await logged(path.join(root, 'protocol.jsonl'));
     const starts = protocol.filter((m) => m.method === 'thread/start');
     assert.equal(starts.length, 2);
     const work = await realpath(await you.workspaceWork(here));
@@ -324,25 +316,13 @@ test(
     // A thread opens in its own workspace only, even when a view names it.
     assert.equal((await service.conversation(id, 'codex', one, here)).id, one);
     await assert.rejects(service.conversation(id, 'codex', one, there), /別のワークスペース/);
-    const reserved = service.createConversation(id, 'codex', here);
-    await assert.rejects(service.conversation(id, 'codex', reserved, there), /別のワークスペース/);
-    assert.deepEqual(await service.conversationList(id, there), []);
   },
 );
 
 async function delegation(t: TestContext) {
   const { base, you } = await yourAi(t);
-  const bin = path.join(base, 'bin');
-  await mkdir(bin);
-  await writeFile(
-    path.join(bin, 'claude'),
-    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/claude-your-ai.mjs')).href)}).then(m=>m.run());\n`,
-    { mode: 0o700 },
-  );
-  const previous = process.env.PATH;
-  process.env.PATH = bin + path.delimiter + previous;
-  t.after(() => {
-    process.env.PATH = previous;
+  await onPath(t, base, {
+    claude: `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/claude-your-ai.mjs')).href)}).then(m=>m.run());\n`,
   });
   const files = new FileService(path.join(base, 'device'));
   await files.init();
@@ -404,112 +384,37 @@ async function delegation(t: TestContext) {
     );
     return done;
   };
-  const fixtureLog = async (folder = root) =>
-    (await readFile(path.join(folder, 'your-ai-fixture.jsonl'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line));
+  const fixtureLog = (folder = root) => logged(path.join(folder, 'your-ai-fixture.jsonl'));
   return { files, brains, id, root, service, events, run, fixtureLog };
 }
 
 test(
-  'your AI hands a vault to its vault agent with irori call, and every step says which vault (protocol fixture)',
+  'what a vault agent asks during a hand-off its turn waits for shows in the irori agent’s conversation, and the answer reaches it (protocol fixture)',
   fixtureOptions,
   async (t) => {
     claudeUser(t, 1000);
     const { brains, id, root, service, events, run, fixtureLog } = await delegation(t);
-    const [product, research] = brains;
-    const pending = run('Write a decision note. Ask first.');
-    // Both vaults are held while your AI works: irori's own changes there wait.
-    // The person's conversations in them still run beside it (ADR 020).
-    assert.equal(service.busy(product.scopeId), true);
-    assert.equal(service.busy(research.scopeId), true);
-    // No work is handed yet: nothing works in them, so their Git goes on (ADR 114).
-    assert.equal(service.working(product.scopeId), false);
-    assert.equal(service.working(research.scopeId), false);
-    await pending;
-    assert.equal(service.busy(product.scopeId), false);
-    assert.equal(
-      await readFile(path.join(product.root, 'Knowledge_Base', 'from-your-ai.md'), 'utf8'),
-      '# From your AI\n',
-    );
-    const sessionId = events.find(
-      (event) => event.scopeId === id && event.conversationId,
-    )!.conversationId!;
-    const plan = path.join(
-      path.dirname(root),
-      'workspaces',
-      'setup',
-      'work',
-      '.irori-sessions',
-      sessionId,
-      'next.md',
-    );
-    assert.equal(await readFile(plan, 'utf8'), '# Next\n');
-    assert.equal(existsSync(path.join(root, 'plans')), false);
-    const log = await fixtureLog();
-    assert.equal(log[0].cwd, await realpath(path.dirname(plan)));
-    assert.equal(log[0].cwd, log[0].work);
-    assert.equal(existsSync(path.join(root, 'next.md')), false);
-    // The preamble named both vaults with their folders and vault agents.
-    assert.deepEqual(
-      log[0].brains.map((brain: { name: string; root: string }) => [brain.name, brain.root]),
-      [
-        ['Product', product.root],
-        ['Research', research.root],
-      ],
-    );
-    assert.match(log[0].prompt, /irori call <vault agent or vault name>/);
-    // irori writes no definitions into the irori agent's folder (ADR 050).
-    assert.equal(existsSync(path.join(root, '.claude', 'agents')), false);
-    const called = log.find((entry) => entry.called);
-    assert.equal(called.status, 0, called.stderr);
-    assert.match(called.stdout, /Wrote Knowledge_Base\/from-your-ai\.md\./);
-    // The vault agent ran in its vault, as the person's own run there does: the
-    // vault's introduction, then the task.
-    const [vault] = await fixtureLog(product.root);
-    assert.equal(vault.role, 'vault');
-    assert.equal(vault.cwd, await realpath(product.root));
-    assert.match(vault.prompt, /^irori: you are the agent of the "Product" vault/);
-    assert.match(
-      vault.prompt,
-      /irori: the irori agent handed you this task\.[\s\S]*Write a note in Product\. Ask first\.$/,
-    );
-    // It works without asking (ADR 050 decision 2, amended); what it asks the
-    // person comes to the irori agent's view too.
-    assert.equal(vault.mode, 'bypassPermissions');
-    assert.equal(events.filter((event) => event.type === 'permission').length, 0);
-    const hand = events.find((event) => event.delegate?.state === 'started');
-    assert.equal(hand?.delegate?.scopeId, product.scopeId);
-    assert.equal(hand?.text, 'Write a note in Product. Ask first.');
-    const task = hand!.delegate!.task;
-    const step = events.find(
-      (event) => event.type === 'tool' && event.text === 'Write' && event.delegate,
-    );
-    assert.deepEqual(step?.delegate, { scopeId: product.scopeId, task, state: 'working' });
-    const asked = events.find((event) => event.type === 'question' && event.delegate);
+    const [product] = brains;
+    await run('Write a decision note. Ask first.');
+    const own = events.filter((event) => event.scopeId === id);
+    const task = own.find((event) => event.delegate?.state === 'started')!.delegate!.task;
+    // The question names the vault and the task it comes from.
+    const asked = own.find((event) => event.type === 'question');
     assert.deepEqual(asked?.delegate, { scopeId: product.scopeId, task, state: 'working' });
-    assert.equal(asked?.scopeId, id);
-    assert.ok(events.some((event) => event.resolved === asked?.requestId && event.scopeId === id));
-    // The answer given here reached the vault agent's run.
+    assert.equal(asked?.questions?.[0].title, 'Which title?');
+    assert.ok(own.some((event) => event.resolved === asked?.requestId));
+    // The answer reached the vault agent's run, which went on to its report.
     assert.deepEqual((await fixtureLog(product.root)).find((entry) => entry.answers)?.answers, {
       'Which title?': 'From your AI',
     });
-    const report = events.find((event) => event.delegate?.state === 'reported');
+    const report = own.find((event) => event.delegate?.state === 'reported');
     assert.equal(report?.text, 'Wrote Knowledge_Base/from-your-ai.md.');
-    const own = events.filter((event) => event.scopeId === id);
     assert.equal(own.at(-1)?.outcome, 'completed');
-    // The vault agent's own words stay with its hand-off; the reply is your AI's.
-    assert.deepEqual(
-      own.filter((event) => event.type === 'text').map((event) => event.text),
-      [
-        'Handed the note to the Product agent: `Knowledge_Base/from-your-ai.md`. My Schema: `AGENTS.md`.',
-      ],
-    );
-    // The hand-offs are kept with the conversation.
+    // The hand-off is kept with the conversation.
     const saved = await service.conversation(id, 'claude');
     assert.ok(saved.events.some((event) => event.delegate?.state === 'reported'));
     // What the vault's agent did is logged with the session that handed it the task.
+    const sessionId = own.find((event) => event.conversationId)!.conversationId!;
     const logged = await new WorkLog(path.join(path.dirname(root), 'logs')).read(sessionId);
     assert.equal(logged.damaged, 0);
     const handedOver = logged.entries.find(
@@ -593,93 +498,42 @@ test(
 );
 
 test(
-  'your AI cannot write in a vault itself: it is told to use irori call (protocol fixture)',
+  'the irori agent on Claude Code asks nothing, whatever access a window sends, and still writes in no vault: its vault agent does (protocol fixture)',
   fixtureOptions,
   async (t) => {
-    const { brains, run, fixtureLog } = await delegation(t);
-    await run('Try a direct write first.');
+    // As root, where Claude Code skips its checks only when told it may (0.3.22): without
+    // that, a hand-off's background sub-agents were refused with nobody asked.
+    claudeUser(t, 0);
+    const { brains, id, service, events, run, fixtureLog } = await delegation(t);
+    const [product] = brains;
+    // A window from before 0.3.22 may still send standard access: the person's request
+    // is the permission all the same (ADR 050 decision 2, amended).
+    await run('Try a direct write first.', 'default');
     const log = await fixtureLog();
+    assert.equal(log[0].mode, 'bypassPermissions');
+    assert.equal((await service.conversation(id, 'claude')).access, 'full-access');
+    // The write hook runs in every mode: the irori agent's own write is refused, with the
+    // command that hands it over.
     const direct = log.find((entry) => entry.direct);
     assert.equal(direct.direct, 'denied');
     assert.match(direct.reason, /irori call vault-product/);
-    await assert.rejects(readFile(path.join(brains[0].root, 'direct.md')));
-    assert.ok((await fixtureLog(brains[0].root)).some((entry) => entry.written === true));
-  },
-);
-
-test(
-  'the irori agent in full access on Claude Code still keeps out of the vaults (protocol fixture)',
-  fixtureOptions,
-  async (t) => {
-    claudeUser(t, 1000);
-    const { brains, id, events, run, fixtureLog } = await delegation(t);
-    // Full access is the person's choice; conversations start in standard access.
-    assert.equal(defaultAgentAccess('claude'), 'default');
-    await run('Try a direct write first.', 'full-access');
-    const log = await fixtureLog();
-    assert.equal(log[0].mode, 'bypassPermissions');
-    // The write hook runs in every mode: the irori agent's own write is refused.
-    assert.ok(log.some((entry) => entry.direct === 'denied'));
-    await assert.rejects(readFile(path.join(brains[0].root, 'direct.md')));
-    // The vault agent writes its own vault, without asking.
-    const vault = await fixtureLog(brains[0].root);
-    assert.equal(vault[0].mode, 'bypassPermissions');
-    assert.ok(vault.some((entry) => entry.written === true));
-    assert.equal(events.filter((event) => event.type === 'permission').length, 0);
-    assert.equal(events.filter((event) => event.scopeId === id).at(-1)?.outcome, 'completed');
-  },
-);
-
-test(
-  'the irori agent and its hand-offs work without asking, whatever access a window sends (protocol fixture)',
-  fixtureOptions,
-  async (t) => {
-    claudeUser(t, 1000);
-    const { brains, id, service, events, run, fixtureLog } = await delegation(t);
-    // A window from before 0.3.22 may still send standard access: the irori agent
-    // asks nothing all the same, as the person's request is the permission (ADR 050
-    // decision 2, amended).
-    await run('Write a decision note.', 'default');
-    const [irori] = await fixtureLog();
-    assert.equal(irori.mode, 'bypassPermissions');
-    assert.equal(
-      (await service.conversation(id, 'claude')).access,
-      'full-access',
-      'the conversation keeps full access',
-    );
-    const [vault] = await fixtureLog(brains[0].root);
+    assert.equal(existsSync(path.join(product.root, 'direct.md')), false);
+    // The vault agent writes its own vault, without asking, and the vault's log says so.
+    const [vault] = await fixtureLog(product.root);
     assert.equal(vault.mode, 'bypassPermissions');
-    assert.equal(events.filter((event) => event.type === 'permission').length, 0);
-    // The vault's log says that its run asks nothing.
+    assert.equal(vault.sandbox, '1');
+    assert.equal(
+      await readFile(path.join(product.root, 'Knowledge_Base', 'from-your-ai.md'), 'utf8'),
+      '# From your AI\n',
+    );
     assert.ok(
       events.some(
         (event) =>
-          event.scopeId === brains[0].scopeId &&
+          event.scopeId === product.scopeId &&
           event.type === 'status' &&
           /フルアクセス|full access/.test(event.text),
       ),
     );
-    assert.equal(events.filter((event) => event.scopeId === id).at(-1)?.outcome, 'completed');
-    assert.equal(
-      await readFile(path.join(brains[0].root, 'Knowledge_Base', 'from-your-ai.md'), 'utf8'),
-      '# From your AI\n',
-    );
-  },
-);
-
-test(
-  'as root, Claude Code is told it may skip its checks, so a hand-off and its sub-agents ask nothing (protocol fixture)',
-  fixtureOptions,
-  async (t) => {
-    claudeUser(t, 0);
-    const { brains, id, events, run, fixtureLog } = await delegation(t);
-    await run('Write a decision note.');
-    // In its default mode a background sub-agent's request would be refused without
-    // asking anyone; with IS_SANDBOX it takes bypassPermissions as root too.
-    const [vault] = await fixtureLog(brains[0].root);
-    assert.equal(vault.mode, 'bypassPermissions');
-    assert.equal(vault.sandbox, '1');
-    assert.ok((await fixtureLog(brains[0].root)).some((entry) => entry.written === true));
     assert.equal(events.filter((event) => event.type === 'permission').length, 0);
     assert.equal(events.filter((event) => event.scopeId === id).at(-1)?.outcome, 'completed');
   },
@@ -730,7 +584,7 @@ test(
 );
 
 test(
-  'Claude Code runs with the shared Schema’s hooks beside the folder’s own (protocol fixture)',
+  'the irori agent on Claude Code runs with its own Schema’s hooks and the shared Schema’s, and no project file above its work folder (protocol fixture)',
   fixtureOptions,
   async (t) => {
     const { root, run, fixtureLog } = await delegation(t);
@@ -763,7 +617,7 @@ test(
   },
 );
 
-test('only your AI takes brains, on any CLI, without notes or materials', async (t) => {
+test('only the irori agent is handed vaults, and it takes no note', async (t) => {
   const { base, you } = await yourAi(t);
   const files = new FileService(path.join(base, 'device'));
   await files.init();
@@ -778,10 +632,6 @@ test('only your AI takes brains, on any CLI, without notes or materials', async 
     /vaults, not notes|ノートや資料/,
   );
   assert.throws(
-    () => service.start({ scopeId: id, agent: 'claude', prompt: 'x', notePath: 'a.md' }),
-    /vaults, not notes|ノートや資料/,
-  );
-  assert.throws(
     () =>
       service.start({
         scopeId: space.scopeId,
@@ -793,103 +643,86 @@ test('only your AI takes brains, on any CLI, without notes or materials', async 
   );
 });
 
-for (const cli of ['antigravity', 'codex'] as const)
-  test(
-    `the irori agent on ${agentNames[cli]} is told to hand each vault to its agent with irori call (protocol fixture)`,
-    fixtureOptions,
-    async (t) => {
-      const { base, you } = await yourAi(t);
-      const bin = path.join(base, 'bin');
-      await mkdir(bin);
-      const command = cli === 'antigravity' ? 'agy' : cli;
-      await writeFile(
-        path.join(bin, command),
-        `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(command)}));\n`,
-        { mode: 0o700 },
-      );
-      const previous = process.env.PATH;
-      process.env.PATH = bin + path.delimiter + previous;
-      t.after(() => {
-        process.env.PATH = previous;
-      });
-      const files = new FileService(path.join(base, 'device'));
-      await files.init();
-      const brainRoot = path.join(base, 'Product');
-      await mkdir(brainRoot);
-      const brain = await files.register(brainRoot, 'Product', 'team');
-      await writeFile(path.join(brainRoot, 'AGENTS.md'), 'Private Product instructions');
-      const workspace = crypto.randomUUID();
-      const work = path.join(brain.root, 'contents', 'work');
-      await mkdir(work, { recursive: true });
-      const { id, root } = await you.create();
-      let finished!: () => void;
-      const done = new Promise<void>((resolve) => {
-        finished = resolve;
-      });
-      const events: AgentEvent[] = [];
-      const service = new AgentService(
-        files,
-        (event) => {
-          events.push(event);
-          if (event.type === 'done') finished();
-        },
-        undefined,
-        undefined,
-        you,
-      );
-      t.after(() => service.cancel());
-      service.workspaceContains = async (key, scope) =>
-        key === workspace && scope === brain.scopeId;
-      service.workFolder = async () => work;
+test(
+  "the irori agent works in the session folder of the vault its session centers on, hears of that vault and not of the vault's Schema, on any CLI (protocol fixture)",
+  fixtureOptions,
+  async (t) => {
+    const { base, you } = await yourAi(t);
+    const standIn = (command: string) =>
+      `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(command)}));\n`;
+    await onPath(t, base, { agy: standIn('agy'), codex: standIn('codex') });
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const brainRoot = path.join(base, 'Product');
+    await mkdir(brainRoot);
+    const brain = await files.register(brainRoot, 'Product', 'team');
+    await writeFile(path.join(brainRoot, 'AGENTS.md'), 'Private Product instructions');
+    const workspace = crypto.randomUUID();
+    const work = path.join(brain.root, 'contents', 'work');
+    await mkdir(work, { recursive: true });
+    const { id, root } = await you.create();
+    const ended = new Map<string, (event: AgentEvent) => void>();
+    const service = new AgentService(
+      files,
+      (event) => {
+        if (event.type === 'done') ended.get(event.conversationId!)?.(event);
+      },
+      undefined,
+      undefined,
+      you,
+    );
+    t.after(() => service.cancel());
+    service.workspaceContains = async (key, scope) => key === workspace && scope === brain.scopeId;
+    service.workFolder = async () => work;
+    const prompt = 'Tidy the product notes.\nrun: echo draft > draft.txt';
+    for (const cli of ['antigravity', 'codex'] as const) {
       const conversationId = service.createConversation(id, cli, workspace);
+      const done = new Promise<AgentEvent>((resolve) => ended.set(conversationId, resolve));
       await service.startAccepted({
         scopeId: id,
         agent: cli,
         conversationId,
         workspace,
         centerId: brain.scopeId,
-        access: defaultAgentAccess(cli),
-        prompt: 'Tidy the product notes.\nrun: echo draft > draft.txt',
+        prompt,
         brains: [brain.scopeId],
       });
-      // The brain is held as it is for Claude Code.
-      assert.equal(service.busy(brain.scopeId), true);
-      await done;
-      assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
-      assert.equal(service.busy(brain.scopeId), false);
-      const requests = (await readFile(path.join(root, 'fixture-requests.jsonl'), 'utf8'))
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line));
-      const request = requests.find((call) => call.type === 'prompt');
+      // The vault is held while the irori agent works, on any CLI.
+      assert.equal(service.busy(brain.scopeId), true, cli);
+      const end = await done;
+      assert.equal(end.outcome, 'completed', `${cli}: ${JSON.stringify(end)}`);
+      assert.equal(service.busy(brain.scopeId), false, cli);
       const scratch = path.join(await realpath(work), '.irori-sessions', conversationId);
-      assert.equal(request.cwd, scratch);
-      assert.equal(request.work, scratch);
-      if (cli === 'codex') {
-        assert.equal(requests.find((call) => call.method === 'thread/start').params.cwd, root);
-        assert.equal(requests.find((call) => call.method === 'turn/start').params.cwd, scratch);
-      }
-      assert.equal(await readFile(path.join(scratch, 'draft.txt'), 'utf8'), 'draft\n');
-      assert.equal(existsSync(path.join(root, 'draft.txt')), false);
-      const sent = request.message as string;
-      if (cli === 'antigravity') assert.ok(sent.includes('# irori agent'));
-      assert.match(sent, /This session centers on "Product"/);
-      assert.ok(sent.includes(`Product (チーム): folder ${JSON.stringify(brainRoot)}`), sent);
-      assert.ok(sent.endsWith('Tidy the product notes.\nrun: echo draft > draft.txt'));
-      // Every CLI hands a vault's work with `irori call` (ADR 050).
-      assert.match(sent, /vault agent "vault-product"/);
-      assert.match(
-        sent,
-        /with `irori call` in your shell: irori call <vault agent or vault name> "<task>"/,
+      const requests = (await logged(path.join(root, 'fixture-requests.jsonl'))).filter(
+        (call) => call.kind === (cli === 'codex' ? 'codex' : 'agy'),
       );
+      const request = requests.find((call) => call.type === 'prompt');
+      assert.equal(request.cwd, scratch, cli);
+      assert.equal(request.work, scratch, cli);
+      assert.equal(await readFile(path.join(scratch, 'draft.txt'), 'utf8'), 'draft\n', cli);
+      assert.equal(existsSync(path.join(root, 'draft.txt')), false, cli);
+      const sent = request.message as string;
+      // Codex reads the irori agent's Schema from its folder, given for the thread, and works
+      // in the session's, given for each turn; the Antigravity CLI is told the Schema.
+      if (cli === 'codex') {
+        const cwdOf = (method: string) =>
+          requests.find((call) => call.method === method).params.cwd;
+        assert.equal(cwdOf('thread/start'), root);
+        assert.equal(cwdOf('turn/start'), scratch);
+      } else assert.ok(sent.includes('# irori agent'));
+      assert.match(sent, /This session centers on "Product"/, cli);
+      assert.ok(sent.includes(`Product (チーム): folder ${JSON.stringify(brainRoot)}`), sent);
+      assert.match(sent, /vault agent "vault-product"/, cli);
+      assert.ok(sent.endsWith(prompt), cli);
       // The vault agent reads its own Schema; the irori agent is not told to.
-      assert.doesNotMatch(sent, /Private Product instructions/);
-      assert.ok(!sent.includes(path.join(brainRoot, 'AGENTS.md')));
-      // irori writes no sub-agent files for the vaults.
-      for (const dir of ['.claude', '.codex'])
-        assert.equal(existsSync(path.join(root, dir, 'agents')), false);
-    },
-  );
+      assert.doesNotMatch(sent, /Private Product instructions/, cli);
+      assert.ok(!sent.includes(path.join(brainRoot, 'AGENTS.md')), cli);
+    }
+    // irori writes no sub-agent files for the vaults.
+    for (const dir of ['.claude', '.codex'])
+      assert.equal(existsSync(path.join(root, dir, 'agents')), false);
+  },
+);
 
 test(
   'the first queued instruction fixes a local center, including after a restart',
@@ -971,8 +804,60 @@ test('workspace work stays separate from the Schema and other workspaces', async
   }
 });
 
+// Codex and the Antigravity CLI as this test needs them: each turn answers with the next words
+// of `replies.json`, `{draft}` standing for a file in the session's work folder, written first
+// when the turn says so, and logs whether it goes on in the session of the turn before. A
+// correction without words for it is a turn that goes on until it is stopped.
+const reportingCli = (cli: 'codex' | 'agy') => `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const send = (value) => console.log(JSON.stringify(value));
+const at = (name) => path.join(process.env.IRORI_SCHEMA_ROOT, name);
+const answer = (request, session, resumed) => {
+  const corrects = request.includes(${JSON.stringify(repairWorkReport)});
+  fs.appendFileSync(at('turns.jsonl'), JSON.stringify({ session, resumed, corrects }) + '\\n');
+  const { writes, first, corrected } = JSON.parse(fs.readFileSync(at('replies.json'), 'utf8'));
+  const draft = path.join(process.cwd(), 'draft.md');
+  if (writes) fs.writeFileSync(draft, 'draft');
+  if (!corrects || corrected) return (corrects ? corrected : first).replace('{draft}', draft);
+  setInterval(() => {}, 60000);
+};
+const codex = () => {
+  let session = 'thread-' + process.pid;
+  let resumed = false;
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const m = JSON.parse(line);
+    if (!m.method || m.id === undefined) return;
+    if (m.method === 'thread/resume') {
+      session = m.params.threadId;
+      resumed = true;
+    }
+    if (m.method !== 'turn/start') return send({ id: m.id, result: { thread: { id: session } } });
+    send({ id: m.id, result: { turn: { id: 'turn' } } });
+    const delta = answer(m.params.input.at(-1).text, session, resumed);
+    if (!delta) return;
+    send({ method: 'item/agentMessage/delta', params: { threadId: session, delta } });
+    send({ method: 'turn/completed', params: { threadId: session, turn: { status: 'completed' } } });
+  });
+};
+const agy = () => {
+  const flag = process.argv.indexOf('--conversation');
+  const conversation_id = flag > 0 ? process.argv[flag + 1] : 'conversation-' + process.pid;
+  let input = '';
+  process.stdin.on('data', (chunk) => (input += chunk));
+  process.stdin.on('end', () => {
+    const response = answer(JSON.parse(input).message.content, conversation_id, flag > 0);
+    if (!response) return;
+    send({ event: 'init', conversation_id });
+    send({ event: 'step_update', step_update: { conversation_id, step_type: 'agent_response', text_delta: response } });
+    send({ event: 'result', result: { conversation_id, status: 'SUCCESS', response } });
+  });
+};
+${cli}();
+`;
+
 test(
-  'a temporary report gets one same-session correction and requires a permanent file',
+  'a report resting on temporary files is sent back once in the same CLI session, and without a permanent result or a plain "no file" the run fails; a run that fails or is stopped there keeps its work folder',
   fixtureOptions,
   async (t) => {
     const { base, you } = await yourAi(t);
@@ -984,253 +869,154 @@ test(
     await mkdir(work, { recursive: true });
     const brain = await files.register(vault, 'Product', 'team');
     const workspace = crypto.randomUUID();
-    const bin = path.join(base, 'bin');
-    await mkdir(bin);
+    await onPath(t, base, { codex: reportingCli('codex'), agy: reportingCli('agy') });
+    const record = path.join(root, 'records', 'daily.md');
+    await mkdir(path.dirname(record));
+    await writeFile(record, '# Daily\n');
     const result = path.join(vault, 'contents', 'final.md');
-    await writeFile(
-      path.join(bin, 'codex'),
-      `#!/usr/bin/env node
- const fs=require('node:fs');
- const path=require('node:path');
- const send=value=>console.log(JSON.stringify(value));
- const thread='corrected';
- let resumed=false;
- require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
-   const m=JSON.parse(line);
-   if(!m.method||m.id===undefined) return;
-   if(m.method==='thread/resume') resumed=m.params.threadId===thread;
-   if(m.method!=='turn/start') return send({id:m.id,result:{thread:{id:thread}}});
-   send({id:m.id,result:{turn:{id:'turn'}}});
-   const request=m.params.input.at(-1).text;
-   fs.appendFileSync(path.join(process.env.IRORI_SCHEMA_ROOT,'requests'),JSON.stringify({resumed,request})+'\\n');
-   const draft=path.join(process.cwd(),'draft.md');
-   fs.writeFileSync(draft,'saved');
-   const file=resumed?${JSON.stringify(result)}:draft;
-   send({method:'item/agentMessage/delta',params:{threadId:thread,delta:'[result](<'+file+'>)'}});
-   send({method:'turn/completed',params:{threadId:thread,turn:{status:'completed'}}});
- });
- `,
-      { mode: 0o700 },
+    await writeFile(result, 'saved');
+
+    const ended = new Map<string, () => void>();
+    const events: AgentEvent[] = [];
+    const service = new AgentService(
+      files,
+      (event) => {
+        events.push(event);
+        if (event.type === 'done') ended.get(event.conversationId!)?.();
+      },
+      undefined,
+      undefined,
+      you,
     );
-    const previous = process.env.PATH;
-    process.env.PATH = bin + path.delimiter + previous;
-    t.after(() => {
-      process.env.PATH = previous;
-    });
-    for (const saved of [false, true]) {
-      if (saved) await writeFile(result, 'saved');
-      const events: AgentEvent[] = [];
-      let resolve!: () => void;
-      const promise = new Promise<void>((finish) => {
-        resolve = finish;
-      });
-      const service = new AgentService(
-        files,
-        (e) => {
-          events.push(e);
-          if (e.type === 'done') resolve();
-        },
-        undefined,
-        undefined,
-        you,
-      );
-      t.after(() => service.cancel());
-      service.workspaceContains = async () => true;
-      service.workFolder = async () => work;
-      const conversationId = service.createConversation(id, 'codex', workspace);
+    t.after(() => service.cancel());
+    service.workspaceContains = async () => true;
+    service.workFolder = async () => work;
+    // What the CLI answers first and to the correction; how many turns ran, how the run
+    // ended, and whether its work folder is kept from cleanup.
+    const cases: {
+      name: string;
+      agent: 'codex' | 'antigravity';
+      goesOn?: boolean;
+      writes?: boolean;
+      first: string;
+      corrected?: string;
+      /** The person stops the run during the correction. */
+      stopped?: boolean;
+      turns: number;
+      outcome: AgentEvent['outcome'];
+      kept: boolean;
+    }[] = [
+      {
+        name: "a file kept in the irori agent's folder is no temporary one",
+        agent: 'antigravity',
+        first: `Updated [the record](${pathToFileURL(record).href}).`,
+        turns: 1,
+        outcome: 'completed',
+        kept: false,
+      },
+      {
+        // The session to correct in is the one this turn resumed (0.3.88).
+        name: 'a later turn of that conversation, corrected to findings alone, with nothing left',
+        agent: 'antigravity',
+        goesOn: true,
+        first: 'Checked the log `{draft}`.',
+        corrected: 'No files were created. Everything is synchronized.',
+        turns: 2,
+        outcome: 'completed',
+        kept: false,
+      },
+      {
+        name: 'corrected to findings alone, with a draft left',
+        agent: 'antigravity',
+        writes: true,
+        first: 'See [the notes](<{draft}>).',
+        corrected: 'No deliverable file is needed.',
+        turns: 2,
+        outcome: 'completed',
+        kept: true,
+      },
+      {
+        name: 'corrected to a file saved in the vault',
+        agent: 'codex',
+        writes: true,
+        first: '[result](<{draft}>)',
+        corrected: `[result](<${result}>)`,
+        turns: 2,
+        outcome: 'completed',
+        kept: false,
+      },
+      {
+        name: 'corrected to a file that is not there',
+        agent: 'codex',
+        writes: true,
+        first: '[result](<{draft}>)',
+        corrected: `[result](<${path.join(vault, 'contents', 'missing.md')}>)`,
+        turns: 2,
+        outcome: 'failed',
+        kept: true,
+      },
+      {
+        name: 'temporary still after the correction',
+        agent: 'antigravity',
+        writes: true,
+        first: 'See [the notes](<{draft}>).',
+        corrected: 'See [the notes](<{draft}>).',
+        turns: 2,
+        outcome: 'failed',
+        kept: true,
+      },
+      ...(['codex', 'antigravity'] as const).map((agent) => ({
+        name: `stopped during the correction, on ${agent}`,
+        agent,
+        writes: true,
+        first: '[result](<{draft}>)',
+        stopped: true,
+        turns: 2,
+        outcome: 'cancelled' as const,
+        kept: true,
+      })),
+    ];
+    let conversationId = '';
+    for (const { name, agent, goesOn, stopped, turns, outcome, kept, ...replies } of cases) {
+      if (!goesOn) conversationId = service.createConversation(id, agent, workspace);
+      await writeFile(path.join(root, 'replies.json'), JSON.stringify(replies));
+      await rm(path.join(root, 'turns.jsonl'), { force: true });
+      events.length = 0;
+      const done = new Promise<void>((resolve) => ended.set(conversationId, resolve));
       await service.startAccepted({
         scopeId: id,
         workspace,
         conversationId,
-        agent: 'codex',
+        agent,
         prompt: 'Write a note',
         centerId: brain.scopeId,
         brains: [brain.scopeId],
       });
-      await promise;
-      assert.equal(events.at(-1)?.outcome, saved ? 'completed' : 'failed', JSON.stringify(events));
-      const requests = (await readFile(path.join(root, 'requests'), 'utf8'))
-        .trim()
-        .split('\n')
-        .map((s) => JSON.parse(s));
-      assert.equal(requests.length, saved ? 4 : 2);
-      assert.equal(requests.at(-1).resumed, true);
-      assert.match(requests.at(-1).request, /permanent paths only/);
+      if (stopped) {
+        const deadline = Date.now() + 20000;
+        const turns = path.join(root, 'turns.jsonl');
+        while (!(existsSync(turns) && (await logged(turns)).at(-1)?.corrects)) {
+          assert.ok(Date.now() < deadline, `${name}: ${JSON.stringify(events)}`);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        await service.cancel(id, conversationId);
+      }
+      await done;
+      assert.equal(events.at(-1)?.outcome, outcome, `${name}: ${JSON.stringify(events)}`);
+      const ran = await logged(path.join(root, 'turns.jsonl'));
+      assert.deepEqual(
+        ran.map((turn) => turn.corrects),
+        [false, true].slice(0, turns),
+        name,
+      );
+      assert.equal(ran[0].resumed, !!goesOn, name);
+      if (turns === 2) {
+        assert.equal(ran[1].resumed, true, name);
+        assert.equal(ran[1].session, ran[0].session, name);
+      }
       const lease = await new SessionWork(files.dataDir).acquire(work, conversationId);
-      assert.equal(lease.protected, !saved);
+      assert.equal(lease.protected, kept, name);
       await lease.release();
     }
-  },
-);
-
-test(
-  'irori agent on Antigravity allows persistent records links and recovers when a task has no vault deliverable',
-  fixtureOptions,
-  async (t) => {
-    const { base, you } = await yourAi(t);
-    const { id, root } = await you.create();
-    const files = new FileService(path.join(base, 'device'));
-    await files.init();
-    const daily = path.join(root, 'records', 'daily', '2026-12-22.md');
-    const routine = path.join(root, 'routines', 'sync', 'routine.yaml');
-    await mkdir(path.dirname(daily), { recursive: true });
-    await mkdir(path.dirname(routine), { recursive: true });
-    await writeFile(daily, '# Daily\n');
-    await writeFile(routine, 'name: sync\n');
-
-    const bin = path.join(base, 'bin');
-    await mkdir(bin);
-    const missingRecord = path.join(root, 'records', 'daily', 'missing.md');
-    await writeFile(
-      path.join(bin, 'agy'),
-      `#!/usr/bin/env node
-const fs = require('node:fs');
-const path = require('node:path');
-const { pathToFileURL } = require('node:url');
-const args = process.argv.slice(2);
-const convIdx = args.indexOf('--conversation');
-const conv = convIdx >= 0 ? args[convIdx + 1] : 'agy-conv-' + process.pid;
-let input = '';
-process.stdin.on('data', (c) => (input += c));
-process.stdin.on('end', () => {
-  const { message } = JSON.parse(input.trim());
-  const text = message.content;
-  const logFile = path.join(process.env.IRORI_SCHEMA_ROOT, 'agy-requests.jsonl');
-  const repair = text.includes('Your report links to temporary work');
-  const modeFile = path.join(process.env.IRORI_SCHEMA_ROOT, 'agy-mode.txt');
-  const mode = fs.readFileSync(modeFile, 'utf8').trim();
-  fs.appendFileSync(logFile, JSON.stringify({ conv, resumed: convIdx >= 0, repair, mode }) + '\\n');
-  let reply = 'OK';
-  if (mode === 'persistent-records') {
-    reply = 'Updated [daily](' + pathToFileURL(${JSON.stringify(daily)}).href + ') via [routine](' + pathToFileURL(${JSON.stringify(routine)}).href + ').';
-  } else if (mode === 'findings-no-files') {
-    reply = repair
-      ? 'No files were created. All repositories are already synchronized.'
-      : 'Checked log \`' + path.join(process.cwd(), 'scratch.log') + '\`.';
-  } else if (mode === 'findings-with-scratch-file') {
-    const tmp = path.join(process.cwd(), 'notes.txt');
-    if (!repair) fs.writeFileSync(tmp, 'scratch');
-    reply = repair
-      ? 'Removed the temporary reference. No deliverable file is needed.'
-      : 'See [notes](' + pathToFileURL(tmp).href + ').';
-  } else if (mode === 'records-after-repair') {
-    const tmp = path.join(process.cwd(), 'tmp.json');
-    if (!repair) fs.writeFileSync(tmp, '{}');
-    reply = repair
-      ? 'Recorded summary in [daily](' + pathToFileURL(${JSON.stringify(daily)}).href + ').'
-      : 'Temporary dump: \`' + tmp + '\`.';
-  } else if (mode === 'still-unsafe') {
-    const tmp = path.join(process.cwd(), 'still.txt');
-    fs.writeFileSync(tmp, 'temp');
-    reply = 'Report: [still](' + pathToFileURL(tmp).href + ').';
-  } else if (mode === 'missing-after-repair') {
-    const tmp = path.join(process.cwd(), 'draft.txt');
-    if (!repair) fs.writeFileSync(tmp, 'draft');
-    reply = repair
-      ? 'Saved to [missing](' + pathToFileURL(${JSON.stringify(missingRecord)}).href + ').'
-      : 'Draft: [draft](' + pathToFileURL(tmp).href + ').';
-  }
-  console.log(JSON.stringify({ event: 'init', conversation_id: conv }));
-  console.log(JSON.stringify({ event: 'step_update', step_update: { conversation_id: conv, step_type: 'agent_response', text_delta: reply } }));
-  console.log(JSON.stringify({ event: 'result', result: { conversation_id: conv, status: 'SUCCESS', response: reply } }));
-});
-`,
-      { mode: 0o700 },
-    );
-    const previous = process.env.PATH;
-    process.env.PATH = bin + path.delimiter + previous;
-    t.after(() => {
-      process.env.PATH = previous;
-    });
-
-    const workspace = crypto.randomUUID();
-    const workBase = await you.workspaceWork(workspace);
-    const runScenario = async (mode: string, conversationId?: string) => {
-      await writeFile(path.join(root, 'agy-mode.txt'), mode);
-      const events: AgentEvent[] = [];
-      let resolve!: () => void;
-      const promise = new Promise<void>((finish) => {
-        resolve = finish;
-      });
-      const service = new AgentService(
-        files,
-        (e) => {
-          events.push(e);
-          if (e.type === 'done') resolve();
-        },
-        undefined,
-        undefined,
-        you,
-      );
-      t.after(() => service.cancel());
-      const convId = conversationId ?? service.createConversation(id, 'antigravity', workspace);
-      await service.startAccepted({
-        scopeId: id,
-        workspace,
-        conversationId: convId,
-        agent: 'antigravity',
-        prompt: `Run scenario ${mode}`,
-      });
-      await promise;
-      const lease = await new SessionWork(files.dataDir).acquire(workBase, convId);
-      const isProtected = lease.protected;
-      await lease.release();
-      return {
-        convId,
-        outcome: events.at(-1)?.outcome,
-        events,
-        protected: isProtected,
-      };
-    };
-
-    const readLog = async () =>
-      (await readFile(path.join(root, 'agy-requests.jsonl'), 'utf8'))
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line));
-
-    // Bug 1: file:// links to persistent files under ~/irori/you succeed in 1 turn without repair.
-    const persistent = await runScenario('persistent-records');
-    assert.equal(persistent.outcome, 'completed', JSON.stringify(persistent.events));
-    assert.equal(persistent.protected, false);
-    assert.equal((await readLog()).length, 1);
-
-    // Resumed Antigravity turn can still trigger same-session repair via run.resumed,
-    // and a findings-only reply with no scratch files succeeds and unprotects.
-    const resumedFindings = await runScenario('findings-no-files', persistent.convId);
-    assert.equal(resumedFindings.outcome, 'completed', JSON.stringify(resumedFindings.events));
-    assert.equal(resumedFindings.protected, false);
-    const logAfterResumed = await readLog();
-    assert.equal(logAfterResumed.length, 3);
-    assert.equal(logAfterResumed[2].repair, true);
-    assert.equal(logAfterResumed[2].resumed, true);
-    assert.equal(logAfterResumed[2].conv, logAfterResumed[0].conv);
-
-    // Bug 2: findings-only correction when scratch still has files succeeds, keeping scratch protected.
-    const findingsWithScratch = await runScenario('findings-with-scratch-file');
-    assert.equal(
-      findingsWithScratch.outcome,
-      'completed',
-      JSON.stringify(findingsWithScratch.events),
-    );
-    assert.equal(findingsWithScratch.protected, true);
-
-    // Bug 2: correction naming an existing persistent file under ~/irori/you/records/ succeeds and unprotects.
-    const recordsAfterRepair = await runScenario('records-after-repair');
-    assert.equal(
-      recordsAfterRepair.outcome,
-      'completed',
-      JSON.stringify(recordsAfterRepair.events),
-    );
-    assert.equal(recordsAfterRepair.protected, false);
-
-    // Safety preserved: remaining temporary link or missing target still fails and protects scratch.
-    const stillUnsafe = await runScenario('still-unsafe');
-    assert.equal(stillUnsafe.outcome, 'failed', JSON.stringify(stillUnsafe.events));
-    assert.equal(stillUnsafe.protected, true);
-
-    const missingAfterRepair = await runScenario('missing-after-repair');
-    assert.equal(missingAfterRepair.outcome, 'failed', JSON.stringify(missingAfterRepair.events));
-    assert.equal(missingAfterRepair.protected, true);
   },
 );

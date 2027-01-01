@@ -5,7 +5,7 @@ import { diffReviewNote, readReviewNotes, type DiffReviewNote } from '../domain/
 import type { Space } from '../domain/types';
 import { t } from '../domain/i18n';
 import { diffReviewFeedback } from '../../prompts';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 import { ErrorMessage } from './ErrorMessage';
 import { Icon } from './Icon';
 import { useDraft } from './useDraft';
@@ -35,9 +35,7 @@ export function Patch({
       aria-label={t('差分', 'Diff')}
     >
       {header && <pre className="git-commit-header">{header}</pre>}
-      {!files.length && !header && (
-        <p className="git-empty">{t('差分はありません。', 'There is no difference.')}</p>
-      )}
+      {!files.length && !header && <p className="git-empty">{NONE}</p>}
       {files.map((file, index) => (
         <section className="diff-card" key={index}>
           <header>
@@ -281,9 +279,7 @@ export function ReviewPatch({
         </form>
       )}
       <section className="git-review-notes" aria-label={t('レビューの指摘', 'Review notes')}>
-        {!diff && draft.ready && !parsed.error && !notes.length && (
-          <p>{t('指摘はありません。', 'There are no review notes.')}</p>
-        )}
+        {!diff && draft.ready && !parsed.error && !notes.length && <p>{NONE}</p>}
         {!!notes.length && (
           <Fragment>
             <header>

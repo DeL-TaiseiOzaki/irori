@@ -3,8 +3,7 @@ import { t } from '../domain/i18n';
 import { chooseTerminalShell, useDeviceSettings } from './device-settings';
 import { ErrorMessage } from './ErrorMessage';
 import { useResource } from './useResource';
-
-export const terminalShellLabel = ['既定のローカルシェル', 'Default local shell'] as const;
+import { terminalShellLabel } from './settings-search';
 
 /** The saved selection is an id from the host's list, never a command line. */
 export function TerminalShellSetting({ onError }: { onError: (error: unknown) => void }) {

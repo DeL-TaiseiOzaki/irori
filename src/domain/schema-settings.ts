@@ -56,6 +56,13 @@ export interface SchemaSettings {
   unchecked?: string[];
 }
 
+/**
+ * Every file of a skill package by its path in the package's folder, hidden ones and links
+ * included, each with a version that changes when it does: the hash of its bytes for one the
+ * forms can write.
+ */
+export type SkillFiles = Record<string, string>;
+
 export type SettingKind = 'instructions' | 'rule' | 'settings' | 'skill';
 
 // A file or folder name the form may create: no control or reserved characters,

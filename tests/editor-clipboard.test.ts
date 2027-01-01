@@ -93,7 +93,7 @@ test('Pasting an address over selected words links them', () => {
     assert.equal(linkPasted(state(node, from, to), text, link), null, `${text} ${from}-${to}`);
 });
 
-test('Lines pasted into a table cell stay one paragraph, parted by a line break', () => {
+test('Lines pasted into a table cell stay in it, parted by breaks; a copied table is a table', () => {
   const { hardbreak, hr, irori_literal } = schema.nodes;
   const said = (lines: Fragment[]) =>
     lines.map((line) => line.textBetween(0, line.size, null, (node) => `[${node.attrs.src}]`));

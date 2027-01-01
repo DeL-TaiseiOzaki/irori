@@ -20,8 +20,14 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
   return { base, files, root, space, meta };
 }
 
-test('a brain’s name, category and look are written to scope.json and read back', async (t) => {
+test('a vault’s name, look and category, a preset or its own, are written to scope.json and read back', async (t) => {
   const { base, files, space, meta } = await fixture(t);
+  // Another launch reads the same vault from its folder.
+  const reopened = async () => {
+    const again = new FileService(path.join(base, 'device'));
+    await again.init();
+    return again.get(space.scopeId);
+  };
   const next = await files.update(space.scopeId, {
     name: '  プロダクト  ',
     category: 'organization',
@@ -32,35 +38,14 @@ test('a brain’s name, category and look are written to scope.json and read bac
   const stored = JSON.parse(await readFile(meta, 'utf8'));
   assert.equal(stored.category, 'organization');
   assert.equal(stored.scopeId, space.scopeId);
-  // Another launch reads the same brain from the KB itself.
-  const again = new FileService(path.join(base, 'device'));
-  await again.init();
-  assert.deepEqual(again.get(space.scopeId).appearance, next.appearance);
-  assert.equal(again.get(space.scopeId).name, 'プロダクト');
-});
-
-test('a category of the KB’s own is kept as written and read back', async (t) => {
-  const { base, files, space, meta } = await fixture(t);
+  assert.deepEqual(await reopened(), next);
   await files.update(space.scopeId, { category: '研究室' });
   assert.equal(JSON.parse(await readFile(meta, 'utf8')).category, '研究室');
-  const again = new FileService(path.join(base, 'device'));
-  await again.init();
-  assert.equal(again.get(space.scopeId).category, '研究室');
-  // The request is refused before the host when the name is not one short line.
-  for (const category of ['', ' lab', 'a\nb', 'x'.repeat(41)])
-    assert.equal(
-      hostArguments.saveVaultSettings.safeParse([space.scopeId, { category }]).success,
-      false,
-      JSON.stringify(category),
-    );
-  assert.equal(
-    hostArguments.saveVaultSettings.safeParse([space.scopeId, { category: 'Lab 2026' }]).success,
-    true,
-  );
+  assert.deepEqual(await reopened(), { ...next, category: '研究室' });
 });
 
 test('fields irori does not know survive, and null removes a category or a look', async (t) => {
-  const { files, space, meta } = await fixture(t);
+  const { base, files, space, meta } = await fixture(t);
   const raw = JSON.parse(await readFile(meta, 'utf8'));
   await writeFile(meta, JSON.stringify({ ...raw, laterField: { kept: true } }, null, 2));
   await files.update(space.scopeId, { appearance: { color: 'koke' } });
@@ -71,35 +56,51 @@ test('fields irori does not know survive, and null removes a category or a look'
   assert.deepEqual(stored.laterField, { kept: true });
   assert.equal('category' in stored, false);
   assert.equal('appearance' in stored, false);
-});
-
-test('a declaration written before brain looks existed still opens', async (t) => {
-  const { base, space, meta } = await fixture(t);
-  const raw = JSON.parse(await readFile(meta, 'utf8'));
-  delete raw.appearance;
-  await writeFile(meta, JSON.stringify(raw));
+  // A declaration without a look opens, as one from before looks existed does.
   const again = new FileService(path.join(base, 'device'));
   await again.init();
-  assert.equal(again.get(space.scopeId).category, 'team');
   assert.equal(again.get(space.scopeId).appearance, undefined);
 });
 
-test('a look outside the offered set is refused and leaves the file as it was', async (t) => {
+test('a setting changed on disk since irori read it stays when another is changed here', async (t) => {
+  const { files, space, meta } = await fixture(t);
+  // A pull brings the name another computer gave the vault; this irori still knows the old one.
+  const pulled = {
+    ...JSON.parse(await readFile(meta, 'utf8')),
+    name: 'Pulled',
+    category: '研究室',
+  };
+  await writeFile(meta, JSON.stringify(pulled, null, 2));
+  assert.equal(files.get(space.scopeId).name, 'Product');
+  const next = await files.update(space.scopeId, { appearance: { color: 'koke' } });
+  assert.deepEqual(JSON.parse(await readFile(meta, 'utf8')), {
+    ...pulled,
+    appearance: { color: 'koke' },
+  });
+  assert.deepEqual([next.name, next.category], ['Pulled', '研究室']);
+});
+
+test('a look, a category or a folder outside what is offered is refused, and the file stays as it was', async (t) => {
   const { files, space, meta } = await fixture(t);
   const before = await readFile(meta, 'utf8');
-  const save = hostArguments.saveVaultSettings;
-  assert.equal(save.safeParse([space.scopeId, { appearance: { color: 'orange' } }]).success, false);
-  assert.equal(
-    save.safeParse([space.scopeId, { appearance: { icon: { kind: 'text', text: 'ABC' } } }])
-      .success,
-    false,
-  );
-  assert.equal(
-    save.safeParse([space.scopeId, { appearance: { icon: { kind: 'text', text: '👩‍🔬研' } } }])
-      .success,
-    true,
-  );
-  assert.equal(save.safeParse([space.scopeId, { root: '/elsewhere' }]).success, false);
+  const accepts = (patch: object) =>
+    hostArguments.saveVaultSettings.safeParse([space.scopeId, patch]).success;
+  for (const patch of [
+    { appearance: { icon: { kind: 'text', text: '👩‍🔬研' } } },
+    { category: 'Lab 2026' },
+  ])
+    assert.equal(accepts(patch), true, JSON.stringify(patch));
+  for (const patch of [
+    { appearance: { color: 'orange' } },
+    { appearance: { icon: { kind: 'text', text: 'ABC' } } },
+    { root: '/elsewhere' },
+    // A category is one short line.
+    { category: '' },
+    { category: ' lab' },
+    { category: 'a\nb' },
+    { category: 'x'.repeat(41) },
+  ])
+    assert.equal(accepts(patch), false, JSON.stringify(patch));
   await assert.rejects(
     files.update(space.scopeId, {
       appearance: { icon: { kind: 'image', path: '../outside.png' } },
@@ -126,12 +127,16 @@ test('an image icon is kept in .irori and only the named one stays', async (t) =
   );
 });
 
-test('a scope.json that is a link out of the KB is not written through', async (t) => {
-  const { base, files, space, meta } = await fixture(t);
-  const outside = path.join(base, 'outside.json');
-  await writeFile(outside, await readFile(meta, 'utf8'));
-  await rm(meta);
-  await symlink(outside, meta);
-  await assert.rejects(files.update(space.scopeId, { name: 'Elsewhere' }));
-  assert.equal(JSON.parse(await readFile(outside, 'utf8')).name, 'Product');
-});
+test(
+  'a scope.json that is a link out of the KB is not written through',
+  { skip: process.platform === 'win32' && 'Windows makes a link to a file only with a privilege' },
+  async (t) => {
+    const { base, files, space, meta } = await fixture(t);
+    const outside = path.join(base, 'outside.json');
+    await writeFile(outside, await readFile(meta, 'utf8'));
+    await rm(meta);
+    await symlink(outside, meta);
+    await assert.rejects(files.update(space.scopeId, { name: 'Elsewhere' }));
+    assert.equal(JSON.parse(await readFile(outside, 'utf8')).name, 'Product');
+  },
+);

@@ -16,7 +16,8 @@ function read(source: string) {
   return tree.children.map((node) => [node.type, node.value]);
 }
 
-test('A $$ block is one formula of its own text, empty lines and Markdown marks included', () => {
+test('Only a $$ block of its own is a formula, with its exact text', () => {
+  // Empty lines and Markdown marks are part of it.
   const block = '$$\n\\begin{aligned}\nx_1 &= *a* \\\\\n\n- y\n\\end{aligned}\n$$';
   const source = `before\n\n${block}\n\n$$a = b$$\n`;
   assert.equal(blankMathBlocks(source).length, source.length);
@@ -25,9 +26,7 @@ test('A $$ block is one formula of its own text, empty lines and Markdown marks 
     ['iroriMath', block],
     ['iroriMath', '$$a = b$$'],
   ]);
-});
-
-test('A $$ that is not a block of its own is left as it was', () => {
+  // In code, a sentence, a list or a quote, or without an end, it is left as it was.
   for (const source of [
     '```\n$$\nx\n$$\n```\n',
     'sum $$x$$ here\n',
@@ -40,12 +39,6 @@ test('A $$ that is not a block of its own is left as it was', () => {
     assert.equal(blankMathBlocks(source), source, source);
 });
 
-test('A formula’s delimiters are kept as written', () => {
-  assert.deepEqual(readFormulaBlock('$$\nx\n$$'), { open: '$$\n', tex: 'x', close: '\n$$' });
-  assert.deepEqual(readFormulaBlock('$$x$$'), { open: '$$', tex: 'x', close: '$$' });
-  assert.deepEqual(readFormulaBlock('$$\n$$'), { open: '$$\n', tex: '', close: '$$' });
-});
-
 test('Inline math follows the rule replies use: prices and shell variables are words', () => {
   const found = (text: string) =>
     [...text.matchAll(new RegExp(inlineMath))]
@@ -56,7 +49,10 @@ test('Inline math follows the rule replies use: prices and shell variables are w
   assert.deepEqual(found('$20 per month and B$'), []);
 });
 
-test('TeX from the box is written so it stays one formula', () => {
+test('TeX from the box is written so it stays one formula, in the delimiters it had', () => {
+  assert.deepEqual(readFormulaBlock('$$\nx\n$$'), { open: '$$\n', tex: 'x', close: '\n$$' });
+  assert.deepEqual(readFormulaBlock('$$x$$'), { open: '$$', tex: 'x', close: '$$' });
+  assert.deepEqual(readFormulaBlock('$$\n$$'), { open: '$$\n', tex: '', close: '$$' });
   assert.equal(inlineFormula(' a + b \n + c '), '$a + b + c$');
   assert.equal(inlineFormula('\\$5 + $x'), '$\\$5 + \\$x$');
   assert.equal(inlineFormula('|x|', true), '$\\|x\\|$');

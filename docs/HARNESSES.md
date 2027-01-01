@@ -352,6 +352,6 @@ All adapters share the existing single-run lock, process-tree cancellation, devi
 Protocol fixtures explicitly stand in for provider/model output and are not native inference evidence.
 
 - Explicit protocol fixtures: streamed Japanese including U+2028, permissions denied without automatic approval, multiple-choice replies, provider errors/crashes, cancellation and lock release, saved-handle restart/reset, failed resume without fallback, and foreign-session text exclusion.
-- Actual Electron with explicit executable fixtures: select a harness, deny a request, answer a question, observe completion, retain/reset session status across host restart. Existing editor/session/cloud UI regression scripts remain part of `npm run test:ui`.
+- Actual Electron with explicit executable fixtures: select a harness, deny a request, answer a question, observe completion; `scripts/conversations-ui-smoke.ts` keeps the conversations across a host restart. Existing editor/session/cloud UI regression scripts remain part of `npm run test:ui`.
 
 Remaining acceptance: the Schema sources of ADR 090 on the three real CLIs, real tool approval/denial where supported, login/version recovery, native Windows/macOS process cleanup, rules/skills/plugins/MCP by each provider's capabilities, GUI executable discovery and actual mounted-file reads. Current `test:agents`/`test:lifecycle` remain Codex/Claude scripts. Cloud writes and pending-upload recovery are separate work and remain disabled.

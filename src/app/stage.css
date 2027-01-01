@@ -37,7 +37,7 @@
   position: fixed;
   left: 16px;
   top: -80px;
-  padding: 12px 18px;
+  padding: var(--spacing-3) var(--spacing-4);
   border-radius: var(--radius-element);
   background: var(--card);
   color: var(--ink);
@@ -49,12 +49,12 @@
 
 /* The crumb bar. */
 .stage-bar {
-  height: 42px;
+  height: var(--bar-height);
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 10px 0 16px;
+  gap: var(--spacing-2);
+  padding: 0 var(--spacing-2-5) 0 var(--spacing-4);
   box-shadow: inset 0 -1px 0 var(--rule);
 }
 .crumbs {
@@ -62,8 +62,8 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-size: 13px;
+  gap: var(--spacing-2);
+  font-size: var(--type-body);
   color: var(--ink-3);
   white-space: nowrap;
   overflow: hidden;
@@ -71,7 +71,7 @@
 .crumb {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   flex: none;
 }
 /* Every crumb stays whole: what does not fit gives way a step at a time (Crumbs),
@@ -86,7 +86,7 @@
   text-overflow: ellipsis;
 }
 .crumb.brain {
-  gap: 8px;
+  gap: var(--spacing-2);
   color: var(--ink-2);
 }
 .crumb.layer {
@@ -112,26 +112,26 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 .stage-note {
   color: var(--ink-3);
-  font-size: 12px;
-  padding: 0 6px;
+  font-size: var(--type-label);
+  padding: 0 var(--spacing-1-5);
 }
 .stage-divider {
   width: 1px;
   height: 16px;
-  margin: 0 4px;
+  margin: 0 var(--spacing-1);
   background: var(--rule);
 }
 .save-state {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
   height: 30px;
-  padding: 0 6px;
-  font-size: 12px;
+  padding: 0 var(--spacing-1-5);
+  font-size: var(--type-label);
   color: var(--ink-3);
   white-space: nowrap;
 }
@@ -139,7 +139,7 @@
   color: var(--ink-3);
 }
 button.save-state {
-  padding: 0 9px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
@@ -157,15 +157,15 @@ button.save-state > i {
   background: var(--ink-3);
 }
 .note-info h3 {
-  margin: 0 0 10px;
-  font-size: 14px;
+  margin: 0 0 var(--spacing-2-5);
+  font-size: var(--type-strong);
   overflow-wrap: anywhere;
 }
 .note-info dl {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 6px 12px;
-  margin: 0 0 10px;
+  gap: var(--spacing-1-5) var(--spacing-3);
+  margin: 0 0 var(--spacing-2-5);
 }
 .note-info dt {
   color: var(--ink-3);
@@ -176,30 +176,30 @@ button.save-state > i {
 }
 .note-info .authorship {
   display: flex;
-  gap: 6px;
-  margin: 0 0 8px;
+  gap: var(--spacing-1-5);
+  margin: 0 0 var(--spacing-2);
   line-height: 1.6;
 }
 
 /* Banners under the crumb bar. */
 .stage .hint {
   margin: 0;
-  padding: 8px 24px;
+  padding: var(--spacing-2) var(--spacing-6);
 }
 .draft-hint {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
 }
 .hint button:not(:where(.astryx-button)),
 .error button:not(:where(.astryx-button)) {
-  margin-left: 8px;
-  padding: 3px 10px;
-  font-size: 12px;
+  margin-left: var(--spacing-2);
+  padding: var(--spacing-1) var(--spacing-2-5);
+  font-size: var(--type-label);
 }
 .error {
-  margin: 10px 18px 0;
-  padding: 10px 14px;
+  margin: var(--spacing-2-5) var(--spacing-4) 0;
+  padding: var(--spacing-2-5) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--del-wash);
   color: var(--del-ink);
@@ -211,9 +211,9 @@ button.save-state > i {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 10px 18px 0;
-  padding: 12px 14px;
+  gap: var(--spacing-2);
+  margin: var(--spacing-2-5) var(--spacing-4) 0;
+  padding: var(--spacing-3) var(--spacing-3);
   border-radius: var(--radius-container);
   background: var(--warn-wash);
   color: var(--warn-ink);
@@ -225,24 +225,24 @@ button.save-state > i {
   max-height: min(180px, 20vh);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 6px 8px;
+  padding: var(--spacing-1-5) var(--spacing-2);
   border-radius: var(--radius-element);
   background: var(--card);
   color: var(--ink);
-  font: 12px/1.6 var(--font-mono);
+  font: var(--type-label)/1.6 var(--font-mono);
 }
 .conflict-changes p {
   margin: 0;
 }
 .conflict-changes section + section {
-  margin-top: 6px;
+  margin-top: var(--spacing-1-5);
 }
 .conflict-changes .conflict-side {
   color: var(--ink-3);
-  font: 600 11px/1.6 var(--font-ui);
+  font: 600 var(--type-caption)/1.6 var(--font-ui);
 }
 .conflict-changes .note-hunk {
-  margin: 2px 0 0;
+  margin: var(--spacing-0-5) 0 0;
 }
 
 /* The note. */
@@ -267,8 +267,8 @@ button.save-state > i {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
-  padding: 6px 12px;
+  gap: var(--spacing-0-5);
+  padding: var(--spacing-1-5) var(--spacing-3);
   border-bottom: 1px solid var(--rule);
   background: var(--stage);
   color: var(--ink-3);
@@ -281,10 +281,10 @@ button.save-state > i {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-1);
   height: 30px;
-  margin-right: 4px;
-  padding: 0 4px 0 10px;
+  margin-right: var(--spacing-1);
+  padding: 0 var(--spacing-1) 0 var(--spacing-2-5);
   border-radius: var(--radius-element);
   background: var(--card);
 }
@@ -295,22 +295,22 @@ button.save-state > i {
   flex: 1;
   min-width: 40px;
   height: 28px;
-  padding: 0 4px;
-  font-size: 13px;
+  padding: 0 var(--spacing-1);
+  font-size: var(--type-body);
 }
 .find-field input.missing {
   color: var(--danger);
 }
 .find-count {
   flex: none;
-  padding: 0 4px;
-  font-size: 12px;
+  padding: 0 var(--spacing-1);
+  font-size: var(--type-label);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 /* Where the words are, and the one the bar is on: the focus role, as a selection. */
 .find-hit {
-  border-radius: 2px;
+  border-radius: var(--radius-mark);
   background: color-mix(in srgb, var(--act-ink) 20%, transparent);
   color: inherit;
 }
@@ -378,7 +378,7 @@ button.save-state > i {
   flex: 1;
   min-width: 0;
   display: flex;
-  padding: 0 6px;
+  padding: 0 var(--spacing-1-5);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -392,7 +392,7 @@ button.save-state > i {
   display: flex;
   align-items: center;
   color: var(--ink-3);
-  transition: color 200ms var(--ease);
+  transition: color var(--medium) var(--ease);
 }
 .stage-tab::after {
   content: '';
@@ -403,7 +403,7 @@ button.save-state > i {
   height: 2px;
   border-radius: var(--radius-full);
   background: transparent;
-  transition: background-color 200ms var(--ease);
+  transition: background-color var(--medium) var(--ease);
 }
 .stage-tab:hover {
   color: var(--ink-2);
@@ -435,11 +435,11 @@ button.save-state > i {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   height: 34px;
-  padding: 0 2px 0 10px;
-  font-size: 12px;
-  font-weight: 450;
+  padding: 0 var(--spacing-0-5) 0 var(--spacing-2-5);
+  font-size: var(--type-label);
+  font-weight: 400;
   text-align: left;
 }
 /* A tab that needs a second thing to be told from another keeps room for it. */
@@ -456,11 +456,11 @@ button.save-state > i {
   white-space: nowrap;
   direction: rtl;
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: var(--type-caption);
   font-weight: 400;
 }
 .stage-tab.current > button:not(:where(.astryx-button))[role='tab'] {
-  font-weight: 550;
+  font-weight: 500;
 }
 .stage-tab > button:not(:where(.astryx-button))[role='tab'] > span {
   display: block;
@@ -513,14 +513,14 @@ button.save-state > i {
   place-items: center;
   width: 18px;
   height: 18px;
-  margin-right: 6px;
+  margin-right: var(--spacing-1-5);
   padding: 0;
   border-radius: var(--radius-inner);
   color: var(--ink-3);
   opacity: 0;
   transition:
-    opacity 140ms var(--ease),
-    background-color 140ms var(--ease);
+    opacity var(--quick) var(--ease),
+    background-color var(--quick) var(--ease);
 }
 /* The × stays small; what takes the click reaches 24 px (#994). */
 .stage-tab > .stage-tab-close::after {
@@ -554,12 +554,12 @@ button.save-state > i {
   font-synthesis-style: auto;
 }
 .stage-tabs > .stage-column-close {
-  margin: 0 4px 3px;
+  margin: 0 var(--spacing-1) var(--spacing-1);
 }
 .document-editor {
   max-width: var(--page-width);
   margin: 0 auto;
-  padding: 40px var(--page-gutter) 90px;
+  padding: var(--spacing-10) var(--page-gutter) calc(var(--spacing-12) * 2);
   min-height: 100%;
 }
 .image-errors {
@@ -615,7 +615,7 @@ button.save-state > i {
   --crepe-color-outline: var(--ink);
 }
 .document-editor .milkdown .ProseMirror {
-  padding: 16px 48px;
+  padding: var(--spacing-4) var(--spacing-12);
   min-height: 450px;
   font-family: var(--markdown-font);
   font-size: var(--markdown-size);
@@ -634,7 +634,7 @@ button.save-state > i {
 }
 .document-editor .milkdown .milkdown-block-handle .operation-item {
   width: 24px;
-  padding: 6px 2px;
+  padding: var(--spacing-1-5) var(--spacing-0-5);
 }
 .document-editor .milkdown .milkdown-block-handle .operation-item svg {
   width: 20px;
@@ -691,7 +691,7 @@ button.save-state > i {
   color: var(--ink-2);
   background: var(--stage-2);
   border-radius: var(--radius-element);
-  padding: 10px 14px;
+  padding: var(--spacing-2-5) var(--spacing-3);
   overflow-wrap: anywhere;
 }
 /* Literal text is the note's own, not inline code: no code colour or background. */
@@ -701,12 +701,12 @@ button.save-state > i {
   font: inherit;
 }
 .document-editor.source {
-  padding: 15px 25px 60px;
+  padding: var(--spacing-4) var(--spacing-6) calc(var(--spacing-12) + var(--spacing-3));
   max-width: 100%;
 }
 .cm-editor {
   min-height: 450px;
-  font-size: 13.5px;
+  font-size: var(--type-strong);
   line-height: 1.8;
   background: var(--stage);
 }
@@ -731,7 +731,7 @@ button.save-state > i {
 /* Before a note is open. */
 .welcome {
   margin: auto;
-  padding: 40px 28px;
+  padding: var(--spacing-10) var(--spacing-7);
   max-width: 640px;
   display: flex;
   flex-direction: column;
@@ -754,6 +754,16 @@ button.save-state > i {
   cursor: row-resize;
   outline: none;
 }
+/* It takes the press over 24px of height (WCAG 2.2, 2.5.8): its own strip and the top of
+   the terminal's bar below, whose controls stay above it and keep theirs. */
+.drawer-handle::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 calc(var(--spacing-4) * -1);
+}
+.terminal-toolbar > * {
+  position: relative;
+}
 .drawer-handle::after {
   content: '';
   position: absolute;
@@ -761,14 +771,14 @@ button.save-state > i {
   top: 2px;
   width: 36px;
   height: 4px;
-  margin-left: -18px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.16);
+  margin-left: calc(var(--spacing-4) * -1);
+  border-radius: var(--radius-full);
+  background: var(--term-control-border);
 }
 .drawer-handle:hover::after,
 .drawer-handle[data-separator='active']::after,
 .drawer-handle:focus-visible::after {
-  background: rgba(255, 255, 255, 0.34);
+  background: var(--term-handle-active);
 }
 .terminal-panel {
   height: 100%;
@@ -783,42 +793,61 @@ button.save-state > i {
 .terminal-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 12px 8px 16px;
+  gap: var(--spacing-2-5);
+  padding: var(--spacing-1) var(--spacing-3) var(--spacing-2) var(--spacing-4);
   flex-shrink: 0;
-  font-size: 12.5px;
+  font-size: var(--type-body);
+}
+/* Forced narrow, nothing in the bar wraps: the vault's name gives way, then the shell's. */
+.terminal-toolbar > * {
+  flex: none;
+  white-space: nowrap;
 }
 .terminal-toolbar strong {
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-2);
   font-weight: 600;
+}
+.terminal-toolbar strong > svg {
+  flex: none;
+}
+.terminal-toolbar strong > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.terminal-toolbar select {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .terminal-toolbar select,
 .terminal-toolbar button:not(:where(.astryx-button)) {
   height: 26px;
-  padding: 0 9px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--term-control);
   color: var(--term-tx);
   border: 0;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-  font-size: 12px;
+  box-shadow: inset 0 0 0 1px var(--term-control-border);
+  font-size: var(--type-label);
 }
 /* A vault on an SSH host: the host's login shell, reached by ssh; nothing to choose. */
 .terminal-remote {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--spacing-1);
   height: 26px;
-  padding: 0 9px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-  font-size: 12px;
+  box-shadow: inset 0 0 0 1px var(--term-control-border);
+  font-size: var(--type-label);
   opacity: 0.85;
 }
 .terminal-toolbar button:not(:where(.astryx-button)):hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--term-control-hover);
 }
 .terminal-toolbar button:not(:where(.astryx-button)):last-child {
   width: 26px;
@@ -833,7 +862,7 @@ button.save-state > i {
   margin-right: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1-5);
   color: var(--term-muted);
 }
 .terminal-state::before {
@@ -844,13 +873,13 @@ button.save-state > i {
   background: currentColor;
 }
 .terminal-panel .error {
-  margin: 0 12px 6px;
+  margin: 0 var(--spacing-3) var(--spacing-1-5);
 }
 .terminal-screen {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  padding: 0 16px 8px;
+  padding: 0 var(--spacing-4) var(--spacing-2);
 }
 .terminal-screen .xterm {
   height: 100%;
@@ -877,15 +906,15 @@ button.save-state > i {
 .comment-composer {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: var(--spacing-1-5);
+  margin-bottom: var(--spacing-2);
 }
 .comment-composer textarea {
   width: 100%;
   resize: vertical;
   min-height: 60px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 .comment-composer button:not(:where(.astryx-button))[type='submit'] {
   align-self: flex-end;
@@ -893,14 +922,14 @@ button.save-state > i {
 .comment-quote {
   display: block;
   width: 100%;
-  padding: 4px 8px;
+  padding: var(--spacing-1) var(--spacing-2);
   border: none;
   border-left: 3px solid var(--rule-2);
   border-radius: 0;
   background: var(--stage-2);
   box-shadow: none;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 400;
   text-align: left;
   white-space: pre-wrap;
@@ -912,7 +941,7 @@ button.comment-quote:hover {
 .comment-quote.selected {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--spacing-1-5);
 }
 .comment-quote.selected span {
   flex: 1;
@@ -924,18 +953,18 @@ button.comment-quote:hover {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--spacing-2-5);
 }
 .comment-list li {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 8px;
+  gap: var(--spacing-1);
+  padding-top: var(--spacing-2);
   border-top: 1px solid var(--rule);
 }
 .comment-body {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--type-body);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -963,24 +992,24 @@ button.comment-quote:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 4px;
+  margin-bottom: var(--spacing-1);
 }
 .backlinks-heading h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--type-strong);
 }
 .backlinks-lead {
-  margin: 0 0 6px;
-  font-size: 12px;
+  margin: 0 0 var(--spacing-1-5);
+  font-size: var(--type-label);
   overflow-wrap: anywhere;
 }
 .backlinks-status {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--ink-3);
-  margin-bottom: 6px;
+  margin-bottom: var(--spacing-1-5);
 }
 .backlinks-empty {
-  margin: 6px 0;
+  margin: var(--spacing-1-5) 0;
 }
 .backlinks-hits {
   list-style: none;
@@ -988,14 +1017,14 @@ button.comment-quote:hover {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-0-5);
 }
 .backlinks-hits button:not(:where(.astryx-button)) {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 8px 10px;
+  gap: var(--spacing-1);
+  padding: var(--spacing-2) var(--spacing-2-5);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
@@ -1008,7 +1037,7 @@ button.comment-quote:hover {
 .backlink-location {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--spacing-2);
   color: var(--ink-3);
 }
 .backlink-location strong {
@@ -1022,12 +1051,12 @@ button.comment-quote:hover {
 }
 .backlink-location small {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 .backlink-preview {
-  padding-left: 21px;
+  padding-left: var(--spacing-5);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--type-label);
   color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1058,7 +1087,7 @@ button.comment-quote:hover {
   margin-bottom: 0;
 }
 .document-editor .footnote-mark {
-  margin-left: 2px;
+  margin-left: var(--spacing-0-5);
   color: var(--ink-2);
   font: 600 0.68em/1 var(--font-ui);
   vertical-align: super;
@@ -1073,7 +1102,7 @@ button.comment-quote:hover {
   font-size: 0.92em;
 }
 .document-editor .footnote-definition > .footnote-mark {
-  margin-right: 6px;
+  margin-right: var(--spacing-1-5);
 }
 .document-editor .wiki-link,
 .document-editor .literal-link {
@@ -1111,7 +1140,7 @@ button.comment-quote:hover {
   place-items: center;
   width: 100%;
   height: 100%;
-  padding: 24px;
+  padding: var(--spacing-6);
   border: 0;
   background: transparent;
   cursor: zoom-out;
@@ -1132,7 +1161,7 @@ button.comment-quote:hover {
 }
 .document-editor .mermaid-error {
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--type-body);
 }
 /*
  * Pieces (src/editor/pieces.ts): a footnote mark, a wiki link or a callout marker is
@@ -1141,14 +1170,14 @@ button.comment-quote:hover {
  */
 .document-editor [data-irori-inline] {
   cursor: default;
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
 }
 .document-editor [data-irori-inline]:hover {
   background: var(--stage-2);
 }
 /* A quote is a thin rule beside its text. */
 .document-editor .milkdown .ProseMirror blockquote:not(.callout) {
-  padding-left: 18px;
+  padding-left: var(--spacing-4);
 }
 .document-editor .milkdown .ProseMirror blockquote:not(.callout)::before {
   width: 3px;
@@ -1157,8 +1186,8 @@ button.comment-quote:hover {
 /* A footnote's text follows its name, as the end of a page lists them. */
 .document-editor .milkdown .ProseMirror dl[data-type='footnote_definition'] {
   display: flex;
-  gap: 8px;
-  margin: 2px 0;
+  gap: var(--spacing-2);
+  margin: var(--spacing-0-5) 0;
   color: var(--ink-2, var(--ink));
   font-size: 0.92em;
 }
@@ -1180,7 +1209,7 @@ button.comment-quote:hover {
    the code itself leaves the tools out of the way. */
 .document-editor .milkdown .milkdown-code-block {
   --crepe-color-surface: var(--stage-2);
-  padding: 12px 16px;
+  padding: var(--spacing-3) var(--spacing-4);
   border-radius: var(--radius-element);
 }
 .document-editor .milkdown .milkdown-code-block .tools {
@@ -1188,7 +1217,7 @@ button.comment-quote:hover {
   top: 6px;
   right: 8px;
   z-index: 1;
-  gap: 4px;
+  gap: var(--spacing-1);
 }
 .document-editor .milkdown .milkdown-code-block .tools .language-button {
   margin-bottom: 0;
@@ -1203,19 +1232,19 @@ button.comment-quote:hover {
 /* A rendered table in a literal block looks as an editable one does. */
 .document-editor .literal-preview table {
   border-collapse: collapse;
-  margin: 4px 0;
+  margin: var(--spacing-1) 0;
 }
 .document-editor .literal-preview th,
 .document-editor .literal-preview td {
   border: 1px solid color-mix(in srgb, var(--rule-2), transparent 20%);
-  padding: 4px 16px;
+  padding: var(--spacing-1) var(--spacing-4);
 }
 .document-editor .milkdown .milkdown-code-block .preview-panel {
   background: transparent;
 }
 /* A diagram is measured as Mermaid drew it; the note's text size and spacing stay out of it. */
 .document-editor .milkdown .milkdown-code-block .preview {
-  font-size: 16px;
+  font-size: var(--type-title);
 }
 .document-editor .milkdown .ProseMirror .milkdown-code-block .preview p {
   line-height: 1.5;
@@ -1230,20 +1259,20 @@ button.comment-quote:hover {
   border-top: 1px solid var(--rule);
   background: var(--stage);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .note-changes > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 10px;
+  padding: var(--spacing-1) var(--spacing-2-5);
 }
 .note-changes > p,
 .note-hunk {
-  margin: 4px 10px 8px;
+  margin: var(--spacing-1) var(--spacing-2-5) var(--spacing-2);
 }
 .note-hunk pre {
-  margin: 2px 0 0;
+  margin: var(--spacing-0-5) 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);

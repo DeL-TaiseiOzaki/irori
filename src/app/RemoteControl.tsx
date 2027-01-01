@@ -1,4 +1,3 @@
-import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
 import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -10,7 +9,7 @@ import {
 } from '../domain/remote-control';
 import { t } from '../domain/i18n';
 import { sameStructure } from '../domain/structural';
-import { Button } from './controls';
+import { Button, NONE } from './controls';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { shortWhen } from './display';
 import { hostEvents } from './host-events';
@@ -356,18 +355,7 @@ export function RemoteControlSettings() {
             <ErrorMessage text={revoke.error} />
           </div>
         )}
-        {!status.devices.length && (
-          <div className="settings-item">
-            <EmptyState
-              headingLevel={4}
-              title={t('ペアリングしたデバイスはありません', 'No paired devices')}
-              description={t(
-                'ペアリングしたデバイスはここに並び、いつでも解除できます。',
-                'Paired devices are listed here, and can be removed at any time.',
-              )}
-            />
-          </div>
-        )}
+        {!status.devices.length && <p className="settings-item settings-description">{NONE}</p>}
       </Group>
       <p className="settings-note">
         {t(

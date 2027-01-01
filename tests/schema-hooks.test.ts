@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -9,6 +10,8 @@ import {
   folderHooks,
   matcherTakes,
   schemaHooks,
+  type HookEvent,
+  type HookOutcome,
   type SchemaHook,
 } from '../src/agents/schema-hooks';
 import { cliToolInput, hookTool } from '../src/agents/tool-names';
@@ -32,40 +35,44 @@ test('a matcher is read as Claude Code reads it', () => {
   assert.equal(matcherTakes('(', 'Bash'), false, 'a broken expression takes nothing');
 });
 
-test("a Schema's hooks are read in Claude Code's shape, and a malformed value is refused", async (t) => {
-  const hooks = schemaHooks(
-    {
-      PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard', timeout: 5 }] }],
-      Stop: [{ hooks: [{ type: 'http', url: 'http://127.0.0.1:1/stop' }] }],
-    },
-    'shared',
-  );
-  assert.deepEqual(hooks, [
-    {
-      event: 'PreToolUse',
-      matcher: 'Bash',
-      type: 'command',
-      command: 'guard',
-      timeout: 5,
-      from: 'shared',
-    },
-    { event: 'Stop', type: 'http', command: '', url: 'http://127.0.0.1:1/stop', from: 'shared' },
-  ]);
-  assert.throws(() => schemaHooks({ PreToolUse: 'guard' }, 'folder'), /Claude Code's shape/);
+test('every field Claude Code reads of a hook reaches the runner, and hooks in another shape are refused', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori folder hooks '));
   t.after(() => rm(base, { recursive: true, force: true }));
-  assert.deepEqual(await folderHooks(base), []);
+  assert.deepEqual(await folderHooks(base), [], 'a folder without settings has no hooks');
   await mkdir(path.join(base, '.claude'));
+  const guard = {
+    type: 'command',
+    command: 'guard',
+    args: ['--strict'],
+    if: 'Bash(rm *)',
+    onFailure: 'block',
+    timeout: 5,
+  };
+  const log = { type: 'command', command: 'log', shell: 'powershell', async: true };
+  const wake = { type: 'command', command: 'wake', asyncRewake: true };
+  const post = {
+    type: 'http',
+    url: 'http://127.0.0.1:1/hook',
+    headers: { Authorization: 'Bearer $TOKEN' },
+    allowedEnvVars: ['TOKEN'],
+  };
   await writeFile(
     path.join(base, '.claude', 'settings.json'),
     JSON.stringify({
       env: { A: '1' },
-      hooks: { Stop: [{ hooks: [{ type: 'command', command: 'x' }] }] },
+      hooks: {
+        PreToolUse: [{ matcher: 'Bash', hooks: [guard] }],
+        PostToolUse: [{ hooks: [log, wake, post] }],
+      },
     }),
   );
   assert.deepEqual(await folderHooks(base), [
-    { event: 'Stop', type: 'command', command: 'x', from: 'folder' },
+    { event: 'PreToolUse', matcher: 'Bash', ...guard, from: 'folder' },
+    { event: 'PostToolUse', ...log, from: 'folder' },
+    { event: 'PostToolUse', ...wake, from: 'folder' },
+    { event: 'PostToolUse', command: '', ...post, from: 'folder' },
   ]);
+  assert.throws(() => schemaHooks({ PreToolUse: 'guard' }, 'shared'), /Claude Code's shape/);
 });
 
 async function runner(
@@ -119,96 +126,175 @@ test(
 );
 
 test('exit codes and JSON output decide as in Claude Code', posix, async (t) => {
-  const { runner: hooks } = await runner(t, [
-    { event: 'PreToolUse', matcher: 'Bash', command: 'echo "no shell here" >&2; exit 2' },
-    {
-      event: 'PreToolUse',
-      matcher: 'Write',
-      command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"check it"}}'`,
-    },
-    {
-      event: 'PreToolUse',
-      matcher: 'Read',
-      command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"file_path":"other.md"},"additionalContext":"read carefully"}}'`,
-    },
-    {
-      event: 'PreToolUse',
-      matcher: 'Grep',
-      command: `printf '%s' '{"decision":"block","reason":"old style"}'`,
-    },
-    {
-      event: 'PostToolUse',
-      matcher: 'Edit',
-      command: `printf '%s' '{"decision":"block","reason":"run the formatter"}'`,
-    },
-    { event: 'PostToolUse', matcher: 'Write', command: 'echo "lint failed" >&2; exit 2' },
-    { event: 'UserPromptSubmit', command: 'echo "today is a holiday"' },
-    { event: 'Stop', command: `printf '%s' '{"decision":"block","reason":"tests are red"}'` },
-    {
-      event: 'SessionStart',
-      matcher: 'startup',
-      command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"branch main"}}'`,
-    },
-    { event: 'SessionStart', matcher: 'resume', command: 'exit 3' },
-    {
-      event: 'Notification',
-      command: `printf '%s' '{"systemMessage":"seen","continue":false,"stopReason":"enough"}'`,
-    },
+  const says = (answer: Record<string, unknown>) => `printf '%s' '${JSON.stringify(answer)}'`;
+  const specific = (hookEventName: HookEvent, answer: Record<string, unknown>) =>
+    says({ hookSpecificOutput: { hookEventName, ...answer } });
+  const cases: [event: HookEvent, match: string, command: string, decided: Partial<HookOutcome>][] =
+    [
+      ['PreToolUse', 'Bash', 'echo "no shell here" >&2; exit 2', { blocked: 'no shell here' }],
+      [
+        'PreToolUse',
+        'Write',
+        specific('PreToolUse', {
+          permissionDecision: 'ask',
+          permissionDecisionReason: 'check it',
+        }),
+        { ask: 'check it' },
+      ],
+      [
+        'PreToolUse',
+        'Read',
+        specific('PreToolUse', {
+          permissionDecision: 'allow',
+          updatedInput: { file_path: 'other.md' },
+          additionalContext: 'read carefully',
+        }),
+        { input: { file_path: 'other.md' }, context: ['read carefully'] },
+      ],
+      [
+        'PreToolUse',
+        'Grep',
+        says({ decision: 'block', reason: 'old style' }),
+        { blocked: 'old style' },
+      ],
+      [
+        'PostToolUse',
+        'Edit',
+        says({ decision: 'block', reason: 'run the formatter' }),
+        { context: ['run the formatter'] },
+      ],
+      ['PostToolUse', 'Write', 'echo "lint failed" >&2; exit 2', { context: ['lint failed'] }],
+      [
+        'PermissionRequest',
+        'Bash',
+        specific('PermissionRequest', { decision: { behavior: 'deny', message: 'not here' } }),
+        { decision: { behavior: 'deny', message: 'not here' } },
+      ],
+      [
+        'PermissionRequest',
+        'Read',
+        specific('PermissionRequest', { decision: { behavior: 'allow' } }),
+        { decision: { behavior: 'allow' } },
+      ],
+      ['UserPromptSubmit', '', 'echo "today is a holiday"', { context: ['today is a holiday'] }],
+      [
+        'Stop',
+        '',
+        says({ decision: 'block', reason: 'tests are red' }),
+        { blocked: 'tests are red' },
+      ],
+      [
+        'Stop',
+        '',
+        specific('Stop', { additionalContext: 'also update the index' }),
+        { context: ['also update the index'] },
+      ],
+      [
+        'SessionStart',
+        'startup',
+        specific('SessionStart', { additionalContext: 'branch main' }),
+        { context: ['branch main'] },
+      ],
+      [
+        'SessionStart',
+        'resume',
+        'exit 3',
+        { notices: ['SessionStart (resume): failed with non-blocking status code 3'] },
+      ],
+      [
+        'Notification',
+        'permission_prompt',
+        says({ systemMessage: 'seen', continue: false, stopReason: 'enough' }),
+        { notices: ['seen'], halt: 'enough' },
+      ],
+    ];
+  for (const [event, match, command, decided] of cases) {
+    const { runner: hooks } = await runner(t, [{ event, matcher: match, command }]);
+    assert.deepEqual(
+      await hooks.run(event, {}, match ? { value: match } : undefined),
+      { context: [], notices: [], ...decided },
+      `${event} ${match}: ${command}`,
+    );
+  }
+  // No hook whose matcher takes the call: nothing happens.
+  const { runner: other } = await runner(t, [
+    { event: 'PreToolUse', matcher: 'Bash', command: 'exit 2' },
   ]);
-  assert.equal((await hooks.run('PreToolUse', {}, { value: 'Bash' })).blocked, 'no shell here');
-  assert.equal((await hooks.run('PreToolUse', {}, { value: 'Write' })).ask, 'check it');
-  const read = await hooks.run('PreToolUse', {}, { value: 'Read' });
-  assert.deepEqual(read.input, { file_path: 'other.md' });
-  assert.deepEqual(read.context, ['read carefully']);
-  assert.equal(read.blocked, undefined);
-  assert.equal((await hooks.run('PreToolUse', {}, { value: 'Grep' })).blocked, 'old style');
-  assert.deepEqual((await hooks.run('PostToolUse', {}, { value: 'Edit' })).context, [
-    'run the formatter',
-  ]);
-  assert.deepEqual((await hooks.run('PostToolUse', {}, { value: 'Write' })).context, [
-    'lint failed',
-  ]);
-  assert.deepEqual((await hooks.run('UserPromptSubmit', { prompt: 'hi' })).context, [
-    'today is a holiday',
-  ]);
-  assert.equal((await hooks.run('Stop', { stop_hook_active: false })).blocked, 'tests are red');
-  assert.deepEqual((await hooks.run('SessionStart', {}, { value: 'startup' })).context, [
-    'branch main',
-  ]);
-  const resumed = await hooks.run('SessionStart', {}, { value: 'resume' });
-  assert.equal(resumed.blocked, undefined);
-  assert.match(resumed.notices[0], /non-blocking status code 3/);
-  const notification = await hooks.run('Notification', {}, { value: 'permission_prompt' });
-  assert.deepEqual(notification.notices, ['seen']);
-  assert.equal(notification.halt, 'enough');
-  // No hook of the event, or none whose matcher takes it: nothing happens.
-  assert.deepEqual(await hooks.run('PreToolUse', {}, { value: 'Glob' }), {
+  assert.deepEqual(await other.run('PreToolUse', {}, { value: 'Glob' }), {
     context: [],
     notices: [],
   });
 });
 
 test(
-  'hooks run at once, a command named twice once, and a slow one times out',
+  'of several hooks on one call, one that denies wins over those that allow or ask, in any order',
   posix,
   async (t) => {
+    const says = (hookEventName: HookEvent, answer: Record<string, unknown>) =>
+      `printf '%s' '${JSON.stringify({ hookSpecificOutput: { hookEventName, ...answer } })}'`;
+    const permission = (behavior: 'allow' | 'deny') =>
+      says('PermissionRequest', { decision: { behavior } });
+    const tool = (permissionDecision: 'allow' | 'ask' | 'deny') =>
+      says('PreToolUse', { permissionDecision, permissionDecisionReason: permissionDecision });
+    const both = <T>(a: T, b: T) => [
+      [a, b],
+      [b, a],
+    ];
+    for (const commands of both(permission('allow'), permission('deny'))) {
+      const { runner: hooks } = await runner(
+        t,
+        commands.map((command) => ({ event: 'PermissionRequest', command })),
+      );
+      const { decision } = await hooks.run('PermissionRequest', {}, { value: 'Bash' });
+      assert.equal(decision?.behavior, 'deny', commands.join(' then '));
+    }
+    // A guard that cannot run and says so blocks beside one that allows.
+    for (const guards of both(
+      { event: 'PermissionRequest', command: permission('allow') },
+      { event: 'PermissionRequest', command: 'exit 1', onFailure: 'block' },
+    )) {
+      const { runner: hooks } = await runner(t, guards);
+      const { decision } = await hooks.run('PermissionRequest', {}, { value: 'Bash' });
+      assert.equal(decision?.behavior, 'deny', guards.map((guard) => guard.command).join(' then '));
+    }
+    for (const other of ['allow', 'ask'] as const)
+      for (const commands of both(tool(other), tool('deny'))) {
+        const { runner: hooks } = await runner(
+          t,
+          commands.map((command) => ({ event: 'PreToolUse', command })),
+        );
+        const outcome = await hooks.run('PreToolUse', {}, { value: 'Bash' });
+        assert.equal(outcome.blocked, 'deny', commands.join(' then '));
+        assert.equal(outcome.ask, undefined, commands.join(' then '));
+      }
+  },
+);
+
+test(
+  'hooks run at once, a command named twice once, and one past its timeout is stopped and named',
+  posix,
+  async (t) => {
+    // Each of two hooks ends only once the other has begun.
+    const meets = (name: string, other: string) => ({
+      event: 'Stop',
+      command: `touch ${name}; until [ -e ${other} ]; do sleep 0.05; done; echo ${name} >> ran.txt`,
+      timeout: 10,
+    });
     const { base, runner: hooks } = await runner(t, [
       { event: 'Stop', command: 'echo one >> ran.txt' },
       { event: 'Stop', command: 'echo one >> ran.txt' },
-      { event: 'Stop', command: 'sleep 0.3; echo two >> ran.txt' },
-      { event: 'Stop', command: 'sleep 0.3; echo three >> ran.txt' },
-      { event: 'Stop', command: 'sleep 30', timeout: 1 },
+      meets('two', 'three'),
+      meets('three', 'two'),
+      { event: 'Stop', command: 'sleep 20; echo late >> ran.txt', timeout: 1 },
     ]);
-    const started = Date.now();
     const outcome = await hooks.run('Stop', { stop_hook_active: false });
-    assert.ok(Date.now() - started < 5000, 'parallel, and the slow one stopped at its timeout');
     assert.deepEqual(outcome.notices, ['Stop: timed out after 1 s']);
     const lines = (await readFile(path.join(base, 'ran.txt'), 'utf8')).trim().split('\n').sort();
     assert.deepEqual(lines, ['one', 'three', 'two']);
   },
 );
 
-test("an Antigravity CLI tool call is named and shaped as Claude Code's tool, and a hook's input maps back", () => {
+test("a CLI's tool call is named and shaped as Claude Code's tool, and a hook's input maps back", () => {
   assert.deepEqual(hookTool('antigravity', 'run_command', { CommandLine: 'ls' }), {
     name: 'Bash',
     input: { command: 'ls' },
@@ -240,6 +326,11 @@ test("an Antigravity CLI tool call is named and shaped as Claude Code's tool, an
     }).name,
     'MultiEdit',
   );
+  // A page it reads is under the rules for WebFetch, by its address.
+  assert.deepEqual(hookTool('antigravity', 'read_url_content', { Url: 'https://example.com/x' }), {
+    name: 'WebFetch',
+    input: { url: 'https://example.com/x' },
+  });
   assert.deepEqual(hookTool('antigravity', 'custom', { x: 1 }), {
     name: 'custom',
     input: { x: 1 },
@@ -254,6 +345,14 @@ test("an Antigravity CLI tool call is named and shaped as Claude Code's tool, an
     { TargetFile: 'b.md', TargetContent: 'x', ReplacementContent: 'y' },
   );
   assert.equal(cliToolInput('antigravity', 'custom', {}, { a: 1 }), undefined);
+  // Codex's patch is an edit of every file it names, the first as the file.
+  const patch =
+    '*** Begin Patch\n*** Add File: a.md\n*** Update File: b.md\n*** Move to: c.md\n*** End Patch';
+  assert.deepEqual(hookTool('codex', 'apply_patch', { command: patch }), {
+    name: 'apply_patch',
+    input: { file_path: 'a.md', files: ['a.md', 'b.md', 'c.md'], patch },
+    also: ['Edit', 'Write', 'MultiEdit'],
+  });
 });
 
 test('a run answers its CLI as the hooks decide: deny, ask, input, feedback', posix, async (t) => {
@@ -443,10 +542,48 @@ test('a hook `if` takes a call as a Claude Code permission rule does', async () 
     ),
     true,
   );
+  // Every file of a patch counts, not only the first.
+  assert.equal(
+    ruleTakes(
+      'Edit(protected/**)',
+      {
+        name: 'apply_patch',
+        also: ['Edit'],
+        input: { file_path: 'safe.md', files: ['safe.md', 'protected/secret.md'] },
+      },
+      root,
+      '/home/me',
+    ),
+    true,
+  );
 });
 
 test(
-  'hook fields Claude Code reads: exec form, onFailure, if, async and asyncRewake, http headers',
+  'a hook `if` on a path takes a call that reaches the path through a link',
+  posix,
+  async (t) => {
+    const { ruleTakes } = await import('../src/agents/schema-hooks');
+    const base = await mkdtemp(path.join(tmpdir(), 'irori hook links '));
+    t.after(() => rm(base, { recursive: true, force: true }));
+    const root = path.join(base, 'KB');
+    await mkdir(path.join(root, 'protected'), { recursive: true });
+    await writeFile(path.join(root, 'protected', 'secret.md'), 'x');
+    await symlink(path.join(root, 'protected', 'secret.md'), path.join(base, 'link.md'));
+    await writeFile(path.join(base, 'other.md'), 'x');
+    const edits = (name: string) =>
+      ruleTakes(
+        'Edit(protected/**)',
+        { name: 'Edit', input: { file_path: path.join(base, name) } },
+        root,
+        '/home/me',
+      );
+    assert.equal(edits('link.md'), true);
+    assert.equal(edits('other.md'), false);
+  },
+);
+
+test(
+  "the exec form, onFailure: block, `if`, background hooks and http hooks act as in Claude Code, and irori's own secrets and metadata addresses stay out of reach",
   posix,
   async (t) => {
     const http = await import('node:http');
@@ -514,14 +651,40 @@ test(
           type: 'http',
           command: '',
           url: `http://127.0.0.1:${port}/hook`,
-          headers: { Authorization: 'Bearer $TOKEN', 'X-Other': '${SECRET}' },
-          allowedEnvVars: ['TOKEN'],
+          headers: {
+            Authorization: 'Bearer $TOKEN',
+            'X-Other': '${SECRET}',
+            'X-Irori': '$IRORI_COMMAND',
+            'X-Askpass': '${IRORI_SSH_ASKPASS}',
+            'X-Askpass-Session': '$IRORI_SSH_ASKPASS_SESSION',
+          },
+          allowedEnvVars: [
+            'TOKEN',
+            'IRORI_COMMAND',
+            'IRORI_SSH_ASKPASS',
+            'IRORI_SSH_ASKPASS_SESSION',
+          ],
           from: 'shared',
+        },
+        {
+          event: 'Stop',
+          type: 'http',
+          command: '',
+          url: 'http://169.254.169.254/latest/meta-data/',
+          timeout: 1,
+          from: 'folder',
         },
       ],
       {
         cwd: base,
-        env: { ...process.env, TOKEN: 'abc', SECRET: 'hidden' },
+        env: {
+          ...process.env,
+          TOKEN: 'abc',
+          SECRET: 'hidden',
+          IRORI_COMMAND: 'irori-secret',
+          IRORI_SSH_ASKPASS: 'askpass-address',
+          IRORI_SSH_ASKPASS_SESSION: 'askpass-session',
+        },
         agent: 'codex',
         fields: () => ({}),
         rewake: (words) => woken.push(words),
@@ -559,6 +722,9 @@ test(
     assert.deepEqual(post.context, ['FROM-HTTP'], 'the background hooks added nothing to it');
     assert.equal(heard?.authorization, 'Bearer abc');
     assert.equal(heard?.['x-other'], '', 'an unlisted variable stays out');
+    for (const own of ['x-irori', 'x-askpass', 'x-askpass-session'])
+      assert.equal(heard?.[own], '', `irori's own secret stays out, listed or not: ${own}`);
+    assert.match((await hooks.run('Stop', {})).notices[0] ?? '', /metadata/);
     const started = Date.now();
     while (!woken.length && Date.now() - started < 5000)
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -567,74 +733,33 @@ test(
 );
 
 test(
-  'SessionEnd hooks keep a budget after the run stopped, raised by their own timeout',
+  'SessionEnd hooks run after the person stopped the run, within a budget their own timeout raises',
   posix,
   async (t) => {
     const base = await realpath(await mkdtemp(path.join(tmpdir(), 'irori session end ')));
     t.after(() => rm(base, { recursive: true, force: true }));
     const stopped = new AbortController();
     stopped.abort();
-    const make = (timeout?: number) =>
-      new SchemaHookRunner(
-        [
-          {
-            event: 'SessionEnd',
-            type: 'command',
-            command: 'sleep 1; echo done > ended.txt; sleep 30',
-            ...(timeout && { timeout }),
-            from: 'folder',
-          },
-        ],
-        { cwd: base, env: process.env, agent: 'codex', fields: () => ({}), signal: stopped.signal },
-      );
-    let begun = Date.now();
-    await make().run('SessionEnd', { reason: 'other' });
-    assert.ok(Date.now() - begun < 4000, 'the 1.5 s budget holds though the run was stopped');
-    begun = Date.now();
-    await make(3).run('SessionEnd', { reason: 'other' });
-    const took = Date.now() - begun;
-    assert.ok(took >= 2500 && took < 8000, `a hook's 3 s timeout raised the budget (${took} ms)`);
-    assert.equal((await readFile(path.join(base, 'ended.txt'), 'utf8')).trim(), 'done');
-  },
-);
-
-test(
-  'PermissionRequest hooks answer for the person, and Stop context keeps the turn going',
-  posix,
-  async (t) => {
-    const { runner: hooks } = await runner(t, [
-      {
-        event: 'PermissionRequest',
-        matcher: 'Bash',
-        command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"not here"}}}'`,
-      },
-      {
-        event: 'PermissionRequest',
-        matcher: 'Read',
-        command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'`,
-      },
-      {
-        event: 'Stop',
-        command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"also update the index"}}'`,
-      },
+    const end = (command: string, budget?: string, timeout?: number) => {
+      const env = { ...process.env, CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS: budget };
+      return new SchemaHookRunner(
+        [{ event: 'SessionEnd', type: 'command', command, timeout, from: 'folder' }],
+        { cwd: base, env, agent: 'codex', fields: () => ({}), signal: stopped.signal },
+      ).run('SessionEnd', { reason: 'other' });
+    };
+    const [raised, set, standard] = await Promise.all([
+      end('sleep 0.5; echo done > raised.txt', '100', 20),
+      end('sleep 5; echo late > set.txt', '100'),
+      // Without a setting the budget is Claude Code's 1.5 s.
+      end('sleep 5; echo late > standard.txt'),
     ]);
-    const run = new RunHooks(hooks, 'antigravity', {
-      status: () => {},
-      ask: async () => true,
-      halt: () => {},
-    });
-    assert.deepEqual(await run.permission('run_command', { CommandLine: 'rm -rf x' }), {
-      behavior: 'deny',
-      message: 'not here',
-    });
-    assert.deepEqual(await run.permission('view_file', { AbsolutePath: 'a.md' }), {
-      behavior: 'allow',
-    });
-    assert.equal(await run.permission('read_url_content', { Url: 'https://x' }), undefined);
-    assert.deepEqual(await run.stop(false, ''), {
-      blocked: undefined,
-      context: ['also update the index'],
-    });
+    assert.deepEqual(raised.notices, [], "the hook's own timeout is longer than the budget");
+    assert.equal((await readFile(path.join(base, 'raised.txt'), 'utf8')).trim(), 'done');
+    for (const [name, outcome] of Object.entries({ set, standard })) {
+      assert.equal(outcome.notices.length, 1, name);
+      assert.match(outcome.notices[0], /stopped before it finished|timed out/, name);
+      assert.equal(existsSync(path.join(base, `${name}.txt`)), false, name);
+    }
   },
 );
 

@@ -169,8 +169,9 @@ not every setting that runs code: `env` and `apiKeyHelper` in
 folder's `.claude` run too. The Hooks group says so, and when a vault's ones change
 irori lists them for the person to confirm before an agent runs.
 
-All reads and writes go through four `HostAPI` methods: `schemaSettings`,
-`readSchemaFile`, `writeSchemaFile` and `moveSkill` (`src/host/schema-settings.ts`).
+All reads and writes go through five `HostAPI` methods: `schemaSettings`,
+`readSchemaFile`, `writeSchemaFile`, `skillFiles` and `moveSkill`
+(`src/host/schema-settings.ts`).
 They accept only the paths `settingKind` names — the ones above, a CLI's own
 hook file excepted, and within a
 skill package plain names at most four levels deep, never hidden and never
@@ -181,7 +182,10 @@ to `.claude/skills` ([ADR 079](decisions/079-skills-linked-within-the-schema.md)
 a package that is itself such a link is renamed or deleted where it is kept.
 A replacement or deletion carries the
 hash of the bytes the form read, so a file changed meanwhile is never
-overwritten. Changes wait, like note operations, while the brain's AI runs, a
+overwritten. Deleting a skill carries every file of its folder as the form read
+them (`skillFiles`), so it is refused when one was added, changed or removed
+elsewhere meanwhile. Renaming one carries the hash of its `SKILL.md`, so a
+refused save leaves the folder as it was. Changes wait, like note operations, while the brain's AI runs, a
 Git operation is in progress or a connection is being prepared; the forms are
 disabled then.
 
@@ -190,7 +194,7 @@ disabled then.
 Since 0.1.50 the irori agent's screen shows the same settings for its own
 folder ([YOUR-AI](YOUR-AI.md)): the same groups, forms, add and delete actions
 and the ファイルとして表示 toggle, which shows the folder read-only, including
-the vault sub-agent definitions irori writes. The four methods take the
+the vault sub-agent definitions irori writes. The five methods take the
 irori agent's id as the scope. The service resolves where a scope's files are
 through a `SchemaFolder` (`src/host/schema-folder.ts`): a vault's checkout
 through the file service, or the irori agent's folder through
@@ -211,7 +215,7 @@ the same forms (`src/app/SchemaDialog.tsx`). The shared Schema is the folder
 `.irori/shared/` inside the irori agent's folder (`YourAiService.sharedFolder`),
 with `AGENTS.md`, `.agents/skills/` and, since 0.2.26
 ([ADR 048](decisions/048-shared-schema-settings-and-irori-agent-files.md)),
-`.claude/rules/` and `.claude/settings.json` hooks. The four methods take the
+`.claude/rules/` and `.claude/settings.json` hooks. The five methods take the
 fixed `sharedSchemaId` as its scope.
 
 irori puts the shared instructions and each shared skill's name, description
@@ -387,8 +391,8 @@ the prompt.
 
 `tests/skills.test.ts` covers front-matter parsing including BOM, CRLF, quoted and
 folded values, comments, structured optional metadata, a repeated key, a name
-that disagrees with its directory and an empty body. It checks that long ASCII
-and Japanese instructions reach the prompt in full. It also covers roles and
+that disagrees with its directory and an empty body. It checks that long
+instructions reach the prompt in full. It also covers roles and
 projects in both string and list form, an invalid name, and the visibility
 rule for each combination of declaration and choice; the retirement marker's
 required fields, a marker that declares `description` or `name`, and the
@@ -416,20 +420,19 @@ own hook file is refused.
 
 `tests/harnesses.test.ts` runs a protocol fixture and asserts the
 instructions, selected-note context and retained source references reach the
-harness ahead of the user's request, that an undeclared skill fails the run,
-and that a retired one fails with the KB's reason.
+harness ahead of the user's request, and that an undeclared skill fails the run.
 `scripts/skills-ui-smoke.ts`, in `npm run test:ui`, drives the actual picker
 under a disposable home directory: option order, the unreadable package notice,
-the retired notice, the role selector narrowing the list and writing only the
-device record, the reach view naming `~/.claude/skills` and the retired name
-without the machine path, delivery of a large skill to the fixture in full,
-the recorded status, and that a second space without skills shows no picker.
+the retired notice, the role selector narrowing the list, the reach view naming
+`~/.claude/skills` and the retired name without the machine path, the recorded
+status, and that a second space without skills shows no picker.
 
 `tests/schema-settings.test.ts` covers which paths are settings, the skill form
 keeping other front matter and agreeing with the host's YAML reader, hook
 reading and writing with other keys kept and malformed shapes refused, and the
 host service against a disposable KB: listing, hash-checked replacement,
-creation with folders, rename and removal of a package, pruning emptied
+creation with folders, rename and removal of a package, a removal refused
+once a file of the package changed, pruning emptied
 folders, and refusal of other paths and of aliases leading out of the brain;
 and skills linked within the Schema read, written, created, renamed and removed
 where the copy is kept, a linked package refused a rename or removal, and a link
@@ -437,8 +440,8 @@ to another name or into Knowledge refused.
 `scripts/schema-settings-ui-smoke.ts` drives the forms and checks the files on
 disk: editing `AGENTS.md`, creating a skill with two attached files (one typed,
 one imported), renaming a skill with its roles kept, creating and deleting a
-rule, adding a hook beside existing settings keys, a folder's `AGENTS.md`, and
-the file toggle.
+rule, adding a hook beside existing settings keys, and a folder's `AGENTS.md`.
+`scripts/explorer-ui-smoke.ts` covers the file toggle.
 
 ## What irori does not write
 
@@ -457,8 +460,8 @@ A KB that another tool also writes to is left alone rather than tidied: `.claude
 and `.claudian/`, which claudian creates in a vault when its plugin loads, are
 classified as schema and simply displayed there.
 
-That check runs through a protocol fixture, without a model. Claude Code needs
-an authorized model turn, so
+That check runs through protocol fixtures, without a model. The real Claude Code
+needs an authorized model turn, so
 `scripts/real-agents.ts` (`npm run test:agents`) holds the same property there:
 it records every file in the KB's schema layer with its hash before the turn,
 and fails if the turn adds, removes or rewrites one. irori answers each

@@ -8,6 +8,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -17,8 +18,6 @@ import { FileService } from '../src/host/files';
 import { movedNotes } from '../src/host/moved-notes';
 
 const text = '# 会議\n\n一。\n';
-/** Files made from here on are later than the last look at the note, as a file system tells time. */
-const later = () => new Promise((done) => setTimeout(done, 20));
 /** A vault with `wiki/a.md`, which a window has read, and `at` for its files' places. */
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori moved notes '));
@@ -32,15 +31,30 @@ async function fixture(t: TestContext) {
   await writeFile(at('wiki/a.md'), text);
   const notes = movedNotes(files);
   const doc = await notes.read(scopeId, 'wiki/a.md');
+  /**
+   * Files made from here on are later than the last look at a note, as this disk tells time:
+   * by their birth or, where it keeps none, by their last change. Its clock can lag behind.
+   */
+  const later = async () => {
+    const looked = Date.now();
+    const probe = path.join(base, 'probe');
+    for (const deadline = looked + 10_000; ;) {
+      await writeFile(probe, '');
+      const { birthtimeMs, ctimeMs } = await stat(probe, { bigint: true });
+      await rm(probe);
+      if (Number(birthtimeMs || ctimeMs) > looked) return;
+      assert.ok(Date.now() < deadline, 'a new file has a later time than an old one');
+    }
+  };
   const find = async (rel = 'wiki/a.md') => {
     const { path, hash } = await notes.find(scopeId, rel, doc.hash);
     return hash ? path : undefined;
   };
-  return { base, root, files, scopeId, at, notes, doc, find };
+  return { base, root, files, scopeId, at, notes, doc, find, later };
 }
 
 test('A note moved by another program is found where its file is', async (t) => {
-  const { at, notes, scopeId, find } = await fixture(t);
+  const { at, notes, scopeId, find, later } = await fixture(t);
   // A file with the same text at both ends of the move is not it.
   await later();
   await writeFile(at('wiki/twin.md'), text);
@@ -53,7 +67,7 @@ test('A note moved by another program is found where its file is', async (t) => 
 });
 
 test('A note copied and deleted, as by a checkout, is found in its one new file', async (t) => {
-  const { at, find } = await fixture(t);
+  const { at, find, later } = await fixture(t);
   await copyFile(at('wiki/a.md'), at('wiki/old/b.md'));
   // The file is found as long as it is there.
   assert.equal(await find(), 'wiki/a.md');
@@ -68,7 +82,7 @@ test('A note copied and deleted, as by a checkout, is found in its one new file'
 });
 
 test('A note is not taken for another file with the same text', async (t) => {
-  const { at, notes, scopeId, find } = await fixture(t);
+  const { at, notes, scopeId, find, later } = await fixture(t);
   await later();
   // Copied to an archive, then moved and changed: its own file is there, as another version.
   await copyFile(at('wiki/a.md'), at('wiki/old/a.md'));
@@ -88,7 +102,7 @@ test('A note is not taken for another file with the same text', async (t) => {
 });
 
 test('A deleted note is not looked for where it cannot have moved', async (t) => {
-  const { base, root, at, files, scopeId, notes, doc, find } = await fixture(t);
+  const { base, root, at, files, scopeId, notes, find, later } = await fixture(t);
   await later();
   const inner = path.join(root, 'inner');
   await mkdir(path.join(root, '.trash'));
@@ -101,25 +115,37 @@ test('A deleted note is not looked for where it cannot have moved', async (t) =>
   // The same words with one more line are another version.
   await writeFile(at('wiki/b.md'), `${text}二。\n`);
   assert.equal(await find(), undefined);
-  // Without a version there is nothing to look for, only what this device keeps.
-  await writeFile(at('wiki/c.md'), text);
-  await files.draft({ ...doc, text: `${text}書いた。\n` });
-  const left = await notes.find(scopeId, 'wiki/a.md', '');
-  assert.deepEqual(
-    { ...left, draft: left.draft?.text },
-    { scopeId, path: 'wiki/a.md', text: '', hash: '', draft: `${text}書いた。\n` },
-  );
-  // Its words are found again with nothing open: they are kept beside no file.
-  await files.draft({ ...(await notes.read(scopeId, 'wiki/c.md')), text: '書いた。\n' });
-  assert.deepEqual(await notes.lost(scopeId), ['wiki/a.md']);
   // One of a file's two names tells nothing of the other.
   await link(at('wiki/b.md'), at('wiki/old/b.md'));
   const { hash } = await notes.read(scopeId, 'wiki/b.md');
   await rm(at('wiki/b.md'));
   assert.equal((await notes.find(scopeId, 'wiki/b.md', hash)).hash, '');
-  // A vault whose folder is away has not lost its notes.
+  // Nor does a vault whose folder is away tell anything of its notes.
   await rename(root, `${root} away`);
   await assert.rejects(notes.find(scopeId, 'wiki/b.md', hash), /vault/);
+});
+
+test('The unsaved words of a deleted note are kept and listed, with nothing open', async (t) => {
+  const { root, at, files, scopeId, notes, doc, later } = await fixture(t);
+  await rm(at('wiki/a.md'));
+  await later();
+  await writeFile(at('wiki/c.md'), text);
+  await files.draft({ ...doc, text: `${text}書いた。\n` });
+  // Without a version there is nothing to look for, only what this device keeps.
+  const left = await notes.find(scopeId, 'wiki/a.md', '');
+  assert.deepEqual(
+    { ...left, draft: left.draft?.text },
+    { scopeId, path: 'wiki/a.md', text: '', hash: '', draft: `${text}書いた。\n` },
+  );
+  // Words beside a file that is there are not lost.
+  await files.draft({ ...(await notes.read(scopeId, 'wiki/c.md')), text: '書いた。\n' });
+  assert.deepEqual(await notes.lost(scopeId), ['wiki/a.md']);
+  // Nor are they when irori itself puts the folder of that file in the system's trash.
+  await files.trashEntry(scopeId, 'wiki', (folder) => rename(folder, `${root} trash`));
+  assert.equal((await notes.find(scopeId, 'wiki/c.md', '')).draft?.text, '書いた。\n');
+  await rename(`${root} trash`, at('wiki'));
+  // A vault whose folder is away has not lost its notes.
+  await rename(root, `${root} away`);
   assert.deepEqual(await notes.lost(scopeId), []);
 });
 

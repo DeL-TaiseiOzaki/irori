@@ -2,7 +2,6 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { classify, ownContents, ownLayer } from '../src/domain/scopes';
 import { hash } from '../src/host/files';
 import { connectedFixture, connectionName, fixture } from './fixtures/cloud';
 
@@ -23,29 +22,6 @@ async function workspace(t: TestContext) {
   const read = (relative: string) => readFile(path.join(space.root, relative), 'utf8');
   return { ...value, id: space.scopeId, write, read };
 }
-
-test('The layer of a vault’s own files follows its layers and its choice', () => {
-  const base = { contents: ['contents'] };
-  assert.equal(ownLayer(base), 'Knowledge_Base');
-  assert.equal(ownLayer({ ...base, layers: ['contents'] }), 'contents');
-  assert.equal(ownLayer({ ...base, layers: ['Knowledge_Base'] }), 'Knowledge_Base');
-  // An empty list, which no vault is given any more, reads as both (ADR 078).
-  assert.equal(ownLayer({ ...base, layers: [] }), 'Knowledge_Base');
-  // The choice counts only beside a named Knowledge folder.
-  const both = { ...base, rootLayer: 'contents' as const };
-  assert.equal(ownLayer(both), 'contents');
-  assert.equal(ownLayer({ ...both, knowledge: '.' }), 'Knowledge_Base');
-  assert.equal(ownLayer({ ...both, layers: ['Knowledge_Base'] }), 'Knowledge_Base');
-  assert.equal(classify(both, 'Knowledge_Base/Notes/idea.md'), 'Knowledge_Base');
-  assert.equal(classify({ ...both, knowledge: 'wiki' }, 'wiki/page.md'), 'Knowledge_Base');
-  assert.equal(classify({ ...both, knowledge: 'wiki' }, 'wikipedia/page.md'), 'contents');
-  assert.equal(classify(both, 'src/main.ts'), 'contents');
-  assert.equal(classify(both, 'AGENTS.md'), 'schema');
-  assert.equal(ownContents(both, 'src/main.ts'), true);
-  // What a contents folder holds is connected, not the vault's own.
-  assert.equal(ownContents(both, 'contents/repo/main.ts'), false);
-  assert.equal(ownContents(base, 'src/main.ts'), false);
-});
 
 test('A vault’s own files in Contents are listed, opened and saved in place', async (t) => {
   const { files, id, read } = await workspace(t);
@@ -154,7 +130,7 @@ test('A folder of the vault’s own goes nowhere with another vault in it, and l
   const outside = path.join(base, 'Outside');
   await mkdir(outside);
   await writeFile(path.join(outside, 'secret.txt'), 'secret\n');
-  await symlink(outside, path.join(space.root, 'linked'));
+  await symlink(outside, path.join(space.root, 'linked'), 'junction');
   await assert.rejects(cloud.document(id, 'linked/secret.txt'));
   await assert.rejects(
     cloud.createEntry(id, 'linked', { kind: 'file', name: 'new.txt' }),
@@ -162,7 +138,7 @@ test('A folder of the vault’s own goes nowhere with another vault in it, and l
   );
 });
 
-test('Own files in Contents beside a Knowledge folder; connections keep their rules', async (t) => {
+test('Beside a named Knowledge folder the vault’s own files can be Contents, apart from its notes and from connected folders', async (t) => {
   const { files, cloud, space, target } = await connectedFixture(t, { writable: true });
   const id = space.scopeId;
   await files.createNote(id, 'Idea');

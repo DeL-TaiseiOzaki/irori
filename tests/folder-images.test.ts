@@ -56,25 +56,22 @@ test(
   },
 );
 
-test('A read-only connection refuses a pasted image', async (t) => {
-  const { files, cloud, space, connection, target } = await connectedFixture(t);
-  const notePath = `contents/${connection.name}/note.md`;
-  await writeFile(path.join(target, 'note.md'), '# Note\n');
-  const images = new ImageService(files, cloud);
-  await assert.rejects(images.save(space.scopeId, notePath, png), /読み取り専用/);
-  // Refused before any write: no _assets folder was created.
-  assert.deepEqual(await readdir(target), ['note.md']);
-});
-
-test('A disconnected folder takes no pasted image and gets no folder in its place', async (t) => {
-  const { files, cloud, space, connection, target, entry } = await connectedFixture(t, {
-    writable: true,
-  });
-  const notePath = `contents/${connection.name}/note.md`;
-  await writeFile(path.join(target, 'note.md'), '# Note\n');
-  await cloud.disconnect(space.scopeId, connection.mountId);
-  const images = new ImageService(files, cloud);
-  await assert.rejects(images.save(space.scopeId, notePath, png), /未接続/);
-  assert.deepEqual(await readdir(target), ['note.md']);
-  await assert.rejects(readdir(entry), { code: 'ENOENT' });
+test('A connected folder that is read-only or disconnected takes no pasted image, and no folder is made for one', async (t) => {
+  for (const [state, writable, refusal] of [
+    ['read-only', false, /読み取り専用/],
+    ['disconnected', true, /未接続/],
+  ] as const) {
+    const { files, cloud, space, connection, target, entry } = await connectedFixture(t, {
+      writable,
+    });
+    const notePath = `contents/${connection.name}/note.md`;
+    await writeFile(path.join(target, 'note.md'), '# Note\n');
+    if (state === 'disconnected') await cloud.disconnect(space.scopeId, connection.mountId);
+    const images = new ImageService(files, cloud);
+    await assert.rejects(images.save(space.scopeId, notePath, png), refusal, state);
+    // Refused before any write: no _assets folder was made.
+    assert.deepEqual(await readdir(target), ['note.md'], state);
+    // Nor is a folder of the vault's own made where the connection was.
+    if (state === 'disconnected') await assert.rejects(readdir(entry), { code: 'ENOENT' });
+  }
 });

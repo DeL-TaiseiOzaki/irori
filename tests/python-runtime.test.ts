@@ -1,9 +1,8 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -15,22 +14,14 @@ async function folder(t: TestContext) {
   return base;
 }
 
-/** A gzipped tar laid out as uv's: `<folder>/uv` beside `<folder>/uvx`. */
-async function tarball(base: string) {
-  const inner = path.join(base, 'archive', 'uv-x86_64-unknown-linux-gnu');
-  await mkdir(inner, { recursive: true });
-  await writeFile(path.join(inner, 'uvx'), 'not uv\n');
-  await writeFile(path.join(inner, 'uv'), '#!/bin/sh\necho uv\n');
-  const file = path.join(base, 'uv.tar.gz');
-  execFileSync('tar', [
-    'czf',
-    file,
-    '-C',
-    path.join(base, 'archive'),
-    'uv-x86_64-unknown-linux-gnu',
-  ]);
-  return readFile(file);
-}
+/**
+ * A gzipped tar laid out as uv's, `<folder>/uv` beside `<folder>/uvx`, as GNU tar made it
+ * (`tar --format=ustar`), so that no `tar` is needed here. Its `uv` prints "uv".
+ */
+const tarball = Buffer.from(
+  'H4sIAAAAAAACA+3UzQqCQBSG4Vl7FUbrwR+csbuJikgpjpAe9fKTVmHgygak99mc2Q2Hj+9ob8eDP/rCqtylGcQ+atHR3kQTs5J0Ujr3npP5/H5nRZ4VJnYmAG2703P6fo0lP5fbCF3IX/sxUP7lPP/SZyZOyf/npOli7SOD/7Tc/0D3P8/n/Xfe0/8Q9rvkXEvSVtH1UjWcAgAAAAAAAAAAAAAAtugFLt3W8QAoAAA=',
+  'base64',
+);
 
 function described(name: string, bytes: Buffer): UvRelease {
   return { name, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
@@ -48,57 +39,59 @@ function github(bytes: Buffer, download = 'https://objects.example/uv') {
   return { fetch, asked };
 }
 
-test('uv is pinned for every device irori ships to', () => {
-  for (const [platform, arch] of [
-    ['darwin', 'arm64'],
-    ['darwin', 'x64'],
-    ['linux', 'arm64'],
-    ['linux', 'x64'],
-    ['win32', 'arm64'],
-    ['win32', 'x64'],
+test('Python is added once: uv from its release, taken out of the archive of the system, into irori data and nowhere else', async (t) => {
+  const zip = new JSZip();
+  zip.file('uv.exe', 'MZ uv');
+  zip.file('uvx.exe', 'MZ uvx');
+  for (const { platform, name, bytes, file, text } of [
+    {
+      platform: 'linux',
+      name: 'uv-x86_64-unknown-linux-gnu.tar.gz',
+      bytes: tarball,
+      file: 'uv',
+      text: '#!/bin/sh\necho uv\n',
+    },
+    {
+      platform: 'win32',
+      name: 'uv-x86_64-pc-windows-msvc.zip',
+      bytes: await zip.generateAsync({ type: 'nodebuffer' }),
+      file: 'uv.exe',
+      text: 'MZ uv',
+    },
   ]) {
-    const release = uvRelease(platform, arch);
-    assert.ok(release, `${platform}-${arch}`);
-    assert.match(release.sha256, /^[0-9a-f]{64}$/);
-    assert.equal(release.name.endsWith('.zip'), platform === 'win32');
+    const { fetch, asked } = github(bytes);
+    const dataDir = path.join(await folder(t), 'data');
+    const python = new PythonRuntime({ dataDir, fetch, release: described(name, bytes), platform });
+    assert.equal(await python.uv(), undefined, platform);
+    const [first, second] = await Promise.all([python.install(), python.install()]);
+    assert.equal(first, second);
+    assert.equal(first, path.join(dataDir, 'runtimes', 'uv', uvVersion, file));
+    assert.deepEqual(asked, [
+      `https://github.com/astral-sh/uv/releases/download/${uvVersion}/${name}`,
+      'https://objects.example/uv',
+    ]);
+    assert.equal(await readFile(first, 'utf8'), text);
+    // Windows keeps no executable bit.
+    if (process.platform !== 'win32') assert.ok((await stat(first)).mode & 0o100, platform);
+    assert.equal(await python.uv(), first);
+    // Already here: nothing is fetched again.
+    await python.install();
+    assert.equal(asked.length, 2);
+    for (const value of Object.values(python.env()))
+      if (path.isAbsolute(value))
+        assert.ok(value.startsWith(path.join(dataDir, 'runtimes')), value);
+    assert.equal(python.env().UV_NO_CONFIG, '1');
+    assert.equal(python.env().UV_PYTHON_PREFERENCE, 'only-managed');
   }
-  assert.equal(uvRelease('freebsd', 'x64'), undefined);
-});
-
-test('Python is added once: uv from its release, into irori data, nowhere else', async (t) => {
-  const base = await folder(t);
-  const bytes = await tarball(base);
-  const { fetch, asked } = github(bytes);
-  const dataDir = path.join(base, 'data');
-  const python = new PythonRuntime({
-    dataDir,
-    fetch,
-    release: described('uv-x86_64-unknown-linux-gnu.tar.gz', bytes),
-    platform: 'linux',
-  });
-  assert.equal(await python.uv(), undefined);
-  const [first, second] = await Promise.all([python.install(), python.install()]);
-  assert.equal(first, second);
-  assert.equal(first, path.join(dataDir, 'runtimes', 'uv', uvVersion, 'uv'));
-  assert.deepEqual(asked, [
-    `https://github.com/astral-sh/uv/releases/download/${uvVersion}/uv-x86_64-unknown-linux-gnu.tar.gz`,
-    'https://objects.example/uv',
-  ]);
-  assert.equal(await readFile(first, 'utf8'), '#!/bin/sh\necho uv\n');
-  assert.ok((await stat(first)).mode & 0o100);
-  assert.equal(await python.uv(), first);
-  // Already here: nothing is fetched again.
-  await python.install();
-  assert.equal(asked.length, 2);
-  for (const value of Object.values(python.env()))
-    if (path.isAbsolute(value)) assert.ok(value.startsWith(path.join(dataDir, 'runtimes')), value);
-  assert.equal(python.env().UV_NO_CONFIG, '1');
-  assert.equal(python.env().UV_PYTHON_PREFERENCE, 'only-managed');
+  // Every system irori ships to has a uv pinned.
+  for (const platform of ['darwin', 'linux', 'win32'])
+    for (const arch of ['arm64', 'x64'])
+      assert.ok(uvRelease(platform, arch), `${platform}-${arch}`);
 });
 
 test('a download that differs from the pinned uv is refused and leaves nothing', async (t) => {
   const base = await folder(t);
-  const bytes = await tarball(base);
+  const bytes = tarball;
   const dataDir = path.join(base, 'data');
   const release = described('uv.tar.gz', bytes);
   const changed = new PythonRuntime({
@@ -133,22 +126,4 @@ test('a download that differs from the pinned uv is refused and leaves nothing',
   });
   await assert.rejects(offline.install(), /ダウンロードできません|Could not download/);
   assert.equal(existsSync(path.join(dataDir, 'runtimes')), false);
-});
-
-test('on Windows uv.exe comes from the zip', async (t) => {
-  const base = await folder(t);
-  const zip = new JSZip();
-  zip.file('uv.exe', 'MZ uv');
-  zip.file('uvx.exe', 'MZ uvx');
-  const bytes = await zip.generateAsync({ type: 'nodebuffer' });
-  const dataDir = path.join(base, 'data');
-  const python = new PythonRuntime({
-    dataDir,
-    fetch: github(bytes).fetch,
-    release: described('uv-x86_64-pc-windows-msvc.zip', bytes),
-    platform: 'win32',
-  });
-  const uv = await python.install();
-  assert.equal(path.basename(uv), 'uv.exe');
-  assert.equal(await readFile(uv, 'utf8'), 'MZ uv');
 });

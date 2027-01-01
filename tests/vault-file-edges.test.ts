@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { promises as fs, type Dirent } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -20,7 +21,7 @@ async function fixture(t: TestContext) {
 
 test(
   'A named pipe or a socket is listed as unavailable and never opened as a note (#882)',
-  { skip: process.platform === 'win32' },
+  { skip: process.platform === 'win32' && 'Windows has no named pipe or socket in a folder' },
   async (t) => {
     const { files, id, root } = await fixture(t);
     execFileSync('mkfifo', [path.join(root, 'pipe.md')]);
@@ -50,7 +51,7 @@ test(
 
 test(
   'A name holding a backslash is listed as unavailable, and opening it says so in words (#914)',
-  { skip: process.platform === 'win32' },
+  { skip: process.platform === 'win32' && 'a backslash is a separator on Windows' },
   async (t) => {
     const { files, id, root } = await fixture(t);
     await writeFile(path.join(root, 'a\\b.md'), 'needle\n');
@@ -74,23 +75,31 @@ test('A folder past the listing limit lists its first entries and says how many 
   const { files, id, root } = await fixture(t);
   const big = path.join(root, 'big');
   await mkdir(path.join(big, 'a folder'), { recursive: true });
-  const names = Array.from(
-    { length: entryLimit + 2 },
-    (_, i) => `note ${String(i).padStart(5, '0')}.md`,
-  );
-  for (let start = 0; start < names.length; start += 500)
-    await Promise.all(
-      names.slice(start, start + 500).map((name) => writeFile(path.join(big, name), 'needle')),
+  await writeFile(path.join(big, 'item.bin'), '');
+  const search = async () => (await new SearchService(files).search(id, 'needle')).incomplete;
+  assert.equal(await search(), false);
+  // The folder's one file stands for as many as pass the limit, so that they need not be made.
+  // They come last name first, as a file system may hand them over.
+  const readdir = fs.readdir as unknown as (folder: string, options: object) => Promise<Dirent[]>;
+  t.mock.method(fs, 'readdir', async (folder: string, options: object) => {
+    const entries = await readdir(folder, options);
+    if (folder !== big) return entries;
+    const file = entries.find((entry) => entry.isFile())!;
+    const many = Array.from({ length: entryLimit + 2 }, (_, i) =>
+      Object.create(file, { name: { value: `item ${String(i).padStart(5, '0')}.bin` } }),
     );
+    return [...many.reverse(), ...entries.filter((entry) => entry !== file)];
+  });
   const listed = await files.entries(id, 'big');
   assert.equal(listed.length, entryLimit);
   // The explorer's order: folders first, then names.
   assert.equal(listed[0].name, 'a folder');
-  assert.equal(listed[1].name, 'note 00000.md');
+  assert.equal(listed[1].name, 'item 00000.bin');
+  assert.equal(listed.at(-1)!.name, `item ${String(entryLimit - 2).padStart(5, '0')}.bin`);
   assert.equal(listed.at(-1)!.more, 3);
   assert.equal(listed.filter((entry) => entry.more).length, 1);
   // A search walking it knows it did not see every file.
-  assert.equal((await new SearchService(files).search(id, 'needle')).incomplete, true);
+  assert.equal(await search(), true);
 });
 
 test('A vault folder gone while irori runs is named in words, and found again when back (#966)', async (t) => {

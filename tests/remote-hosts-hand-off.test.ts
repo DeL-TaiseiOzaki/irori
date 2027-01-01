@@ -2,19 +2,22 @@
 // (tests/fixtures/remote-hosts.ts stands this machine in for the host).
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { YourAiService } from '../src/host/you';
-import { RemoteHosts } from '../src/host/remote-hosts';
 import { AgentService } from '../src/agents/service';
-import type { AgentEvent } from '../src/domain/types';
-import { handedTask } from '../src/remote/protocol';
-import { posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
+import type { AgentEvent, StartRun } from '../src/domain/types';
+import { alive, posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
 
-async function handing(t: TestContext) {
-  const far = await farHost(t);
+async function handing(t: TestContext, options?: Parameters<typeof farHost>[1]) {
+  const far = await farHost(t, options);
   const made = await hub(t, far);
   const { remote, host, files, dataDir } = made;
   const vault = await remote.register(host.id, far.code, 'Code', 'team');
@@ -47,13 +50,14 @@ async function handing(t: TestContext) {
     prompt: string,
     center?: { conversationId: string; workspace?: string; centerId?: string },
     attended = false,
+    on: Pick<StartRun, 'agent' | 'model'> = { agent: 'antigravity' },
   ) => {
     // As an external tool's job starts it: the turn waits for its hand-offs' reports,
     // where a person's turn hands each as a sub-session and ends (ADR 114).
     const runId = await service.startAccepted(
       {
         scopeId: id,
-        agent: 'antigravity',
+        ...on,
         prompt,
         brains: [notes.scopeId, vault.scopeId],
         ...center,
@@ -65,12 +69,26 @@ async function handing(t: TestContext) {
     const done = new Promise<void>((resolve) => waiting.set(runId, resolve));
     return { runId, done, mine: () => events.filter((event) => event.runId === runId) };
   };
+  /** What the stand-in of a folder logged: the whole lines, as one may be writing its next. */
   const log = async (folder: string) =>
     (await readFile(path.join(folder, 'fixture-requests.jsonl'), 'utf8'))
-      .trim()
       .split('\n')
+      .slice(0, -1)
       .map((line) => JSON.parse(line));
   return { ...made, far, vault, notes, id, root, service, events, run, log };
+}
+
+/** A command that works for half a minute unless it is stopped, and what tells its end there. */
+const longWork = 'run: sleep 30 & echo $$ $! > run.pid; wait; echo late > late.txt';
+async function longWorkIn(folder: string) {
+  const [, shell, sleep] = await until(async () =>
+    /^(\d+) (\d+)\n/.exec(await readFile(path.join(folder, 'run.pid'), 'utf8').catch(() => '')),
+  );
+  return {
+    /** Resolves once both of its processes are gone, so that nothing of it can follow. */
+    ended: () => until(async () => !(await alive(Number(shell))) && !(await alive(Number(sleep)))),
+    late: path.join(folder, 'late.txt'),
+  };
 }
 
 test(
@@ -119,66 +137,29 @@ test(
   },
 );
 test(
-  'the irori agent hands a task to the agent of a vault on a host, which works there (protocol fixture)',
+  'one call of the irori agent hands tasks at once to a vault here and one on a host, each worked on in its place with the model chosen for it (protocol fixture)',
   posixOnly,
   async (t) => {
-    const { far, vault, root, run, log } = await handing(t);
-    const { done, mine } = await run(
-      'Hand over.\nrun: irori call vault-code "run: pwd && echo made-there > made.txt"',
+    const { far, vault, notes, root, run, log } = await handing(t);
+    await writeFile(
+      path.join(far.base, 'bin', 'codex'),
+      `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
+      { mode: 0o700 },
     );
-    await done;
-    assert.equal(mine().at(-1)?.outcome, 'completed', JSON.stringify(mine()));
-    // The irori agent was told the vault is on the host, not at a path here.
-    const prompt = (await log(root)).find((call) => call.type === 'prompt').message as string;
-    assert.match(prompt, /- Code \(.*\): on the SSH host "box", folder ".*Code" there/);
-    // The vault's agent ran in the vault, on the far side, on the handed task.
-    const handed = (await log(far.code)).find((call) => call.type === 'prompt').message as string;
-    assert.match(handed, /irori: the irori agent handed you this task\./);
-    assert.equal((await readFile(path.join(far.code, 'made.txt'), 'utf8')).trim(), 'made-there');
-    const command = (await log(root)).find((call) => call.type === 'command');
-    assert.equal(command.code, 0, command.stderr);
-    assert.match(
-      command.stdout,
-      new RegExp(`${far.code.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+    // The far vault's own definition of its agent names another model than the one chosen.
+    await mkdir(path.join(far.code, '.codex', 'agents'), { recursive: true });
+    await writeFile(
+      path.join(far.code, '.codex', 'agents', 'vault-agent.toml'),
+      'name = "vault-agent"\ndescription = "Code."\nmodel = "gpt-fixture"\ndeveloper_instructions = "Look closely."\n',
     );
-    // The irori agent's log follows it as a task of that vault.
-    const started = mine().find((event) => event.delegate?.state === 'started');
-    assert.equal(started?.delegate?.scopeId, vault.scopeId);
-    assert.ok(mine().some((event) => event.delegate?.state === 'reported'));
-    // The hand-off is one conversation of the vault, kept on the host.
-    const kept = await readdir(path.join(far.home, '.irori-host/data/sessions'));
-    assert.equal(kept.length, 1);
-  },
-);
-
-test(
-  'a model the irori agent chose for a hand-off reaches the agent of a vault on a host (protocol fixture)',
-  posixOnly,
-  async (t) => {
-    const { far, run, log } = await handing(t);
-    const { done, mine } = await run(
-      'run: irori call --model claude-sonnet-5-5 vault-code "Tidy the notes."',
-    );
-    await done;
-    assert.equal(mine().at(-1)?.outcome, 'completed', JSON.stringify(mine()));
-    const { args } = (await log(far.code)).find((call) => call.type === 'prompt');
-    assert.equal(args[args.indexOf('--model') + 1], 'claude-sonnet-5-5');
-    // That it was chosen goes too, so it stands over the vault's own definition's there.
-    const task = { scopeId: randomUUID(), agent: 'codex', access: 'full-access', task: 'x' };
-    assert.equal(handedTask.parse({ ...task, model: 'gpt-x', chosen: true }).chosen, true);
-  },
-);
-
-test(
-  'one call hands tasks at once to a vault here and a vault on a host (protocol fixture)',
-  posixOnly,
-  async (t) => {
-    const { far, root, run, log } = await handing(t);
     // Each marks that it began, then waits for the other's mark (ADR 094).
     const task = (mine: string, other: string) =>
-      `'run: cd "${far.base}"; touch ${mine}-began; i=0; while [ ! -f ${other}-began ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; [ -f ${other}-began ] && echo ${mine}-saw-${other}'`;
+      `'run: touch "${far.base}/${mine}-began"; i=0; while [ ! -f "${far.base}/${other}-began" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; [ -f "${far.base}/${other}-began" ] && echo ${mine}-saw-${other} | tee made.txt'`;
     const { done, mine } = await run(
-      `run: irori call Notes ${task('notes', 'code')} vault-code ${task('code', 'notes')}`,
+      `run: irori call --model gpt-other Notes ${task('notes', 'code')} vault-code ${task('code', 'notes')}`,
+      undefined,
+      false,
+      { agent: 'codex', model: 'gpt-fixture' },
     );
     await done;
     assert.equal(mine().at(-1)?.outcome, 'completed', JSON.stringify(mine()));
@@ -188,6 +169,31 @@ test(
       command.stdout,
       'irori: the report of Notes\nnotes-saw-code\n\nirori: the report of Code\ncode-saw-notes\n',
     );
+    // Each vault's agent worked in its own folder, on the handed task and the chosen model.
+    for (const [folder, made] of [
+      [notes.root, 'notes-saw-code\n'],
+      [far.code, 'code-saw-notes\n'],
+    ]) {
+      assert.equal(await readFile(path.join(folder, 'made.txt'), 'utf8'), made);
+      const handed = (await log(folder)).filter((call) => call.type === 'prompt');
+      assert.deepEqual(
+        handed.map(({ model }) => model),
+        ['gpt-other'],
+        folder,
+      );
+      assert.match(handed[0].message, /irori: the irori agent handed you this task\./);
+    }
+    // The irori agent's log follows both as tasks of their vaults.
+    for (const { scopeId } of [notes, vault])
+      assert.deepEqual(
+        mine()
+          .filter((event) => event.delegate?.scopeId === scopeId && event.type === 'status')
+          .map((event) => event.delegate?.state),
+        ['started', 'reported'],
+      );
+    // The hand-off is one conversation of the vault, kept on the host.
+    const kept = await readdir(path.join(far.home, '.irori-host/data/sessions'));
+    assert.equal(kept.length, 1);
   },
 );
 
@@ -236,96 +242,84 @@ test(
 );
 
 test(
-  'a hand-off goes on while the connection is cut, and its report is collected after it returns (protocol fixture)',
+  'a hand-off goes on while the connection is cut, and its report waits on the host until the device collects it (protocol fixture)',
   posixOnly,
   async (t) => {
-    const { far, run, remote, host } = await handing(t);
-    const { done, mine } = await run(
-      'Hand over.\nrun: irori call vault-code "run: touch began && sleep 2 && echo survived > survived.txt && echo finished-there"',
-    );
-    // The agent there has begun, and has two seconds of work left.
-    const { existsSync } = await import('node:fs');
-    await until(() => existsSync(path.join(far.code, 'began')));
-    // The connection drops: the login is killed, as a lost network would end it.
-    for (const login of far.logins) login.kill('SIGKILL');
-    await until(() => remote.hosts()[0].state !== 'connected');
-    await done;
-    assert.equal(mine().at(-1)?.outcome, 'completed', JSON.stringify(mine()));
-    const reported = mine().find((event) => event.delegate?.state === 'reported');
-    assert.match(reported?.text ?? '', /finished-there/);
-    assert.equal((await readFile(path.join(far.code, 'survived.txt'), 'utf8')).trim(), 'survived');
-    assert.equal(remote.hosts().find((item) => item.id === host.id)?.state, 'connected');
-  },
-);
-
-test(
-  'a report waits on the host for the device that handed the task, however long it is away (protocol fixture)',
-  posixOnly,
-  async (t) => {
-    const { far, run, remote } = await handing(t);
-    const alive = async () => {
-      const pid = await readFile(path.join(far.home, '.irori-host/data/host.pid'), 'utf8').catch(
-        () => '',
-      );
-      try {
-        return !!pid && process.kill(Number(pid), 0);
-      } catch {
-        return false;
-      }
+    const idleMs = 400;
+    const { far, run, remote, host } = await handing(t, { idleMs });
+    const data = path.join(far.home, '.irori-host/data');
+    const pid = Number(await readFile(path.join(data, 'host.pid'), 'utf8'));
+    /** What the vault host answers a login that only asks whose version it is. */
+    const said = async () => {
+      const socket = net.connect(path.join(data, 'host.sock'));
+      socket.write('{"id":1,"method":"$version","args":[]}\n');
+      const [answer] = await once(socket, 'data');
+      socket.destroy();
+      return JSON.parse(String(answer)).value as { version: string; running: boolean };
     };
     const { done, mine } = await run(
-      'Hand over.\nrun: irori call vault-code "run: touch began && sleep 1 && echo late-report"',
+      'Hand over.\nrun: irori call vault-code "run: touch began; until [ -f go ]; do sleep 0.05; done; echo survived > survived.txt; echo late-report"',
     );
-    const { existsSync } = await import('node:fs');
     await until(() => existsSync(path.join(far.code, 'began')));
-    // The host cannot be reached for well over the time a vault host stays idle
-    // (1.5 s here); the run ends meanwhile, with nobody attached to hear it.
+    assert.deepEqual(await said(), {
+      version: (await far.payload.bundle()).version,
+      running: true,
+    });
+    assert.equal(
+      remote.hosts()[0].state,
+      'connected',
+      'the device was not let go for the question',
+    );
+    // The connection drops and the host cannot be reached; the work goes on and ends there.
     far.network.down = true;
     for (const login of far.logins) login.kill('SIGKILL');
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-    assert.equal(await alive(), true, 'the vault host stays while a report waits');
+    await until(() => remote.hosts()[0].state !== 'connected');
+    await writeFile(path.join(far.code, 'go'), '');
+    await until(() => existsSync(path.join(far.code, 'survived.txt')));
+    const [session] = await readdir(path.join(data, 'sessions'));
+    await until(async () =>
+      (await readFile(path.join(data, 'sessions', session), 'utf8')).includes(
+        '"outcome":"completed"',
+      ),
+    );
+    // A vault host with nothing to do, started now and idle for three times as long, ends
+    // before this one, whose report nobody has collected.
+    const there = path.join(far.home, '.irori-host');
+    const file = path.join(there, 'bin', (await far.payload.bundle()).version, 'vault-host.cjs');
+    const beside = spawn(
+      path.join(there, 'node', far.payload.nodeVersion, 'node'),
+      [file, 'serve', '--data', path.join(far.base, 'beside')],
+      { env: { ...process.env, IRORI_VAULT_HOST_IDLE_MS: String(idleMs * 3) }, stdio: 'ignore' },
+    );
+    assert.deepEqual(await once(beside, 'exit'), [0, null]);
+    assert.equal(await alive(pid), true, 'the vault host stays while a report waits');
+    assert.equal((await said()).running, true, 'and is not replaced');
+    // The device comes back by itself for the report.
     far.network.down = false;
     await done;
     assert.equal(mine().at(-1)?.outcome, 'completed', JSON.stringify(mine()));
-    assert.match(
-      mine().find((event) => event.delegate?.state === 'reported')?.text ?? '',
-      /late-report/,
-    );
-    // Collected, with nothing running and no device attached, it ends by itself.
+    const reported = mine().find((event) => event.delegate?.state === 'reported');
+    assert.match(reported?.text ?? '', /late-report/);
+    assert.equal(remote.hosts().find((item) => item.id === host.id)?.state, 'connected');
+    // Collected, with nothing running and no device attached, the vault host ends by itself.
     remote.close();
-    const gone = await until(async () => !(await alive()), 15000).then(
-      () => true,
-      () => false,
-    );
-    assert.equal(gone || !(await alive()), true);
+    await until(async () => !(await alive(pid)));
   },
 );
 
 test(
-  'stopping the irori agent stops its hand-off on the host (protocol fixture)',
+  'stopping the irori agent stops the hand-off it waits for on the host (protocol fixture)',
   posixOnly,
   async (t) => {
     const { far, service, run, id } = await handing(t);
-    const { done, mine } = await run(
-      'Hand over.\nrun: irori call vault-code "run: sleep 30 && echo late > late.txt"',
-    );
-    await until(() => mine().some((event) => event.delegate?.state === 'working'));
+    const { done, mine } = await run(`Hand over.\nrun: irori call vault-code '${longWork}'`);
+    const work = await longWorkIn(far.code);
     await service.cancel(id);
     await done;
     assert.equal(mine().at(-1)?.outcome, 'cancelled');
     // The run there ended with it: nothing is left working, and the file never comes.
-    const vaultHost = (
-      await readFile(path.join(far.home, '.irori-host/data/host.pid'), 'utf8')
-    ).trim();
-    const { execFileSync } = await import('node:child_process');
-    await until(() => {
-      const left = execFileSync('sh', ['-c', 'pgrep -f "[s]leep 30" || true'], {
-        encoding: 'utf8',
-      });
-      return !left.trim();
-    });
-    assert.ok(vaultHost);
-    await assert.rejects(readFile(path.join(far.code, 'late.txt')));
+    await work.ended();
+    assert.equal(existsSync(work.late), false);
   },
 );
 
@@ -367,12 +361,9 @@ test(
     assert.equal(service.working(vault.scopeId), false);
 
     // At work there, it holds what rewrites the vault's files, and stops with its conversation.
-    const again = await run(
-      'run: irori call vault-code "run: sleep 30 && echo late > late.txt"',
-      { conversationId },
-      true,
-    );
+    const again = await run(`run: irori call vault-code '${longWork}'`, { conversationId }, true);
     await again.done;
+    const work = await longWorkIn(far.code);
     const subs = async () =>
       (await service.conversation(id, 'antigravity', conversationId)).subSessions ?? [];
     assert.deepEqual(
@@ -383,16 +374,16 @@ test(
     await service.cancel(id, conversationId);
     assert.deepEqual(await subs(), []);
     assert.equal(service.working(vault.scopeId), false);
-    const { execFileSync } = await import('node:child_process');
-    await until(() => {
-      const left = execFileSync('sh', ['-c', 'pgrep -f "[s]leep 30" || true'], {
-        encoding: 'utf8',
-      });
-      return !left.trim();
-    });
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await work.ended();
+    assert.equal(existsSync(work.late), false);
+    // It reports nothing: the turn after it is the person's own.
+    const next = await run('run: echo next', { conversationId }, true);
+    await next.done;
+    assert.deepEqual(
+      ended().map((event) => event.runId),
+      [first.runId, reports()[0].runId, again.runId, next.runId],
+    );
     assert.equal(reports().length, 1, 'no turn started by itself');
-    await assert.rejects(readFile(path.join(far.code, 'late.txt')));
   },
 );
 
@@ -484,58 +475,153 @@ test(
 );
 
 test(
-  'a vault host of another version gives way once nothing runs on it, and not before (protocol fixture)',
+  'a vault host keeps its place from another started there, and gives it up when asked, once no device is attached and no agent works there (protocol fixture)',
   posixOnly,
   async (t) => {
-    const { far, remote, host, vault, run, dataDir } = await handing(t);
-    const pidFile = path.join(far.home, '.irori-host/data/host.pid');
-    const first = (await readFile(pidFile, 'utf8')).trim();
-    // The same device after an update: its vault host is another file, so another version.
-    const newer = Buffer.from(
-      `// a later build\nrequire(${JSON.stringify(path.resolve('src/remote/vault-host.ts'))});\n`,
+    // Left alone it would stay for a minute: what ends it here is the question.
+    const far = await farHost(t, { idleMs: 60_000 });
+    const { remote, host } = await hub(t, far);
+    const vault = await remote.register(host.id, far.code, 'Code', 'team');
+    const data = path.join(far.home, '.irori-host/data');
+    const pid = Number(await readFile(path.join(data, 'host.pid'), 'utf8'));
+    const ask = async (method: string) => {
+      const socket = net.connect(path.join(data, 'host.sock'));
+      socket.write(`${JSON.stringify({ id: 1, method, args: [] })}\n`);
+      const [answer] = await once(socket, 'data');
+      socket.destroy();
+      return JSON.parse(String(answer));
+    };
+    const stays = async (why: string) => {
+      const { ok, error } = await ask('$shutdown');
+      assert.deepEqual([ok, error], [false, 'Not attached'], why);
+      assert.equal(await alive(pid), true, why);
+    };
+    const there = path.join(far.home, '.irori-host');
+    const second = spawn(
+      path.join(there, 'node', far.payload.nodeVersion, 'node'),
+      [
+        path.join(there, 'bin', (await far.payload.bundle()).version, 'vault-host.cjs'),
+        'serve',
+        '--data',
+        data,
+      ],
+      // Should it stay, it finds nothing to do and ends soon, and the first one is not there.
+      { env: { ...process.env, IRORI_VAULT_HOST_IDLE_MS: '400' }, stdio: 'ignore' },
     );
-    const updated = () =>
-      new RemoteHosts({
-        dataDir,
-        launcher: () => far.launcher,
-        payload: {
-          ...far.payload,
-          bundle: async () => ({
-            version: createHash('sha256').update(newer).digest('hex').slice(0, 16),
-            bytes: newer,
-          }),
-        },
-        language: () => 'en',
-        localScopes: () => [],
-        emit: () => {},
-        ask: async () => true,
-      });
-    // While an agent works there, the running vault host stays and the newer one waits.
-    const { done, mine } = await run(
-      'Hand over.\nrun: irori call vault-code "run: until [ -f go ]; do sleep 0.2; done; echo kept"',
-    );
-    await until(() => mine().some((event) => event.delegate?.state === 'working'));
-    const early = updated();
-    await early.init();
-    t.after(() => early.close());
-    await assert.rejects(early.connect(host.id), /別のバージョン/);
-    assert.equal((await readFile(pidFile, 'utf8')).trim(), first);
-    // The agent there is let finish only now, however long the attempt took.
-    await writeFile(path.join(far.code, 'go'), '');
-    // The refused attempt took the device's place; the hand-off's report is still collected.
-    await done;
-    assert.match(mine().find((event) => event.delegate?.state === 'reported')?.text ?? '', /kept/);
-    // With nothing running, the older one ends and the newer one serves the same vaults.
+    assert.deepEqual(await once(second, 'exit'), [0, null]);
+    await stays('a device is attached');
+    assert.match((await remote.read(vault.scopeId, 'notes/train.md')).text, /zebrafinch-42/);
+
+    await remote.agent('start', [
+      {
+        scopeId: vault.scopeId,
+        agent: 'antigravity',
+        prompt: 'run: touch began; until [ -f go ]; do sleep 0.05; done; echo kept > kept.txt',
+      },
+    ]);
+    await until(() => existsSync(path.join(far.code, 'began')));
     remote.close();
-    const later = updated();
-    await later.init();
-    t.after(() => later.close());
-    const before = far.logins.length;
-    assert.equal((await later.connect(host.id)).state, 'connected');
-    // The newer bundle was sent and the older vault host gave way within one login.
-    assert.equal(far.logins.length - before, 1);
-    assert.notEqual((await readFile(pidFile, 'utf8')).trim(), first);
-    assert.match((await later.read(vault.scopeId, 'notes/train.md')).text, /zebrafinch-42/);
-    assert.equal((await readdir(path.join(far.home, '.irori-host/bin'))).length, 2);
+    await until(() => far.logins.every((login) => login.exitCode !== null || login.signalCode));
+    assert.equal((await ask('$version')).value.running, true);
+    await stays('an agent works there');
+    await writeFile(path.join(far.code, 'go'), '');
+    await until(async () => !(await ask('$version')).value.running);
+    assert.equal(await readFile(path.join(far.code, 'kept.txt'), 'utf8'), 'kept\n');
+
+    const { ok, value } = await ask('$shutdown');
+    assert.deepEqual([ok, value], [true, true]);
+    await until(async () => !(await alive(pid)));
+    assert.equal(existsSync(path.join(data, 'host.pid')), false);
+  },
+);
+
+/**
+ * A vault host of an older irori: it answers what a newer one's login asks of it with the
+ * lines a published release answers, and keeps what it was asked.
+ */
+async function olderHost(t: TestContext, dataDir: string, says: Record<string, string>) {
+  await mkdir(dataDir, { recursive: true });
+  const asked: string[] = [];
+  const server = net.createServer((socket) => {
+    socket.on('error', () => {});
+    createInterface({ input: socket }).on('line', (line) => {
+      const { method } = JSON.parse(line) as { method: string };
+      asked.push(method);
+      socket.write(`${says[method] ?? '{"id":1,"ok":false,"error":"Not attached"}'}\n`);
+      // Asked to end, it stops listening, and lets the one that asked go last.
+      if (method === '$shutdown' && says[method]) server.close(() => {}) && socket.end();
+    });
+  });
+  const socketPath = path.join(dataDir, 'host.sock');
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+  t.after(() => server.close());
+  return { asked, listening: () => server.listening };
+}
+
+test(
+  'a vault host of another version gives way within one login once nothing runs on it, and not before (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const version = (running: boolean) =>
+      `{"id":1,"ok":true,"value":{"version":"0123456789abcdef","running":${running}}}`;
+    // What one from before `$version` says of itself as a device attaches.
+    const attached = (running: boolean) =>
+      `{"id":1,"ok":true,"value":{"version":"0123456789abcdef","about":{"user":"me","hostname":"box","platform":"linux","arch":"x64","home":"/home/me"},"seq":3,"resumed":true,"running":${running}}}`;
+    const ends = '{"id":1,"ok":true,"value":true}';
+    const cases: {
+      says: string;
+      answers: Record<string, string>;
+      asked: string[];
+      busy: boolean;
+    }[] = [
+      {
+        says: 'an agent works there, or a report waits',
+        answers: { $version: version(true), $shutdown: ends },
+        asked: ['$version'],
+        busy: true,
+      },
+      {
+        says: 'work began there after it was asked',
+        answers: { $version: version(false) },
+        asked: ['$version', '$shutdown'],
+        busy: true,
+      },
+      {
+        says: 'nothing runs there',
+        answers: { $version: version(false), $shutdown: ends },
+        asked: ['$version', '$shutdown'],
+        busy: false,
+      },
+      {
+        says: 'an agent works on one from before $version',
+        answers: { $attach: attached(true), $shutdown: ends },
+        asked: ['$version', '$attach'],
+        busy: true,
+      },
+      {
+        says: 'nothing runs on one from before $version',
+        answers: { $attach: attached(false), $shutdown: ends },
+        asked: ['$version', '$attach', '$shutdown'],
+        busy: false,
+      },
+    ];
+    for (const { says, answers, asked, busy } of cases)
+      await t.test(says, async (t) => {
+        const far = await farHost(t);
+        const { remote, host, events } = await hub(t, far);
+        // What the window shows of the host at each event of it.
+        const shown = new Set<string | undefined>();
+        events.push = () => shown.add(remote.hosts()[0]?.detail).size;
+        const older = await olderHost(t, path.join(far.home, '.irori-host/data'), answers);
+        if (busy) {
+          await assert.rejects(remote.connect(host.id), /別のバージョン/);
+          assert.equal(older.listening(), true);
+        } else {
+          assert.equal((await remote.connect(host.id)).state, 'connected');
+          assert.ok(shown.has('vault host を入れ替えています'));
+        }
+        assert.deepEqual(older.asked, asked);
+        assert.equal(far.logins.length, 1);
+      });
   },
 );

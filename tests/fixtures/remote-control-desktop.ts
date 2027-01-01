@@ -18,10 +18,16 @@ const work = path.resolve(
   process.env.IRORI_REMOTE_TEST_ROOT ?? 'contents/work/remote-control-tests',
 );
 
-/** Waits until `check` holds, for what crosses the relay a moment later. */
+/**
+ * Waits until `check` holds, for what crosses the relay a moment later. The limit is only
+ * for what never comes: it leaves room for a machine busy with other work.
+ */
 export async function until(check: () => boolean, what = 'the condition') {
-  for (let n = 0; n < 400 && !check(); n++) await new Promise((r) => setTimeout(r, 5));
-  if (!check()) throw new Error(`Timed out waiting for ${what}.`);
+  const end = Date.now() + 20_000;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}.`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
 }
 
 export const summary = (

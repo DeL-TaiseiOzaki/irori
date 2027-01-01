@@ -1,10 +1,11 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { FileService } from '../src/host/files';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // A note's images as Obsidian keeps them: embeds `![[name.png]]` show the image
 // beside the note or in its `_assets/`, alt text survives an edit, and an image
@@ -55,20 +56,15 @@ const projects = path.join(root, 'Knowledge_Base/projects');
 const ideas = path.join(root, 'Knowledge_Base/ideas');
 await mkdir(path.join(projects, '_assets'), { recursive: true });
 await mkdir(ideas, { recursive: true });
-await writeFile(path.join(projects, 'shot.png'), png(40, 20, [200, 60, 60]));
 await writeFile(path.join(projects, '_assets/kept.png'), png(10, 10, [60, 160, 60]));
 await writeFile(
   path.join(projects, 'plan.md'),
-  '# Plan\n\n![[shot.png]]\n\n![[kept.png|80]]\n\n![[missing.png]]\n\n![a red block](shot.png)\n\nAfter\n',
+  '# Plan\n\n![[figure.svg]]\n\n![[kept.png|80]]\n\n![[missing.png]]\n\n![a blue block](figure.svg)\n\nAfter\n',
 );
 await writeFile(path.join(ideas, 'idea.md'), '# Idea\n\nFirst line\n\nLast line\n');
 await writeFile(
   path.join(projects, 'figure.svg'),
   '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="15"><rect width="30" height="15" fill="#36c"/></svg>\n',
-);
-await writeFile(
-  path.join(projects, 'figures.md'),
-  '# Figures\n\n![[figure.svg]]\n\n![diagram](figure.svg)\n\nEnd\n',
 );
 
 await writeFile(path.join(projects, 'chart.html'), '<!doctype html><h3>Monthly</h3>\n');
@@ -92,7 +88,7 @@ const app = await electron.launch({
 });
 const errors: string[] = [];
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox').first().check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
@@ -103,12 +99,12 @@ try {
     );
 
   // Embeds show the image beside the note or in its `_assets/`, at a width when given;
-  // one that names nothing stays its text.
+  // one that names nothing stays its text. An SVG figure shows in an embed and a block (#928).
   await page.getByRole('button', { name: 'projects', exact: true }).click();
   await page.getByRole('button', { name: 'plan', exact: true }).click();
   await expect(editor).toContainText('After');
   const embeds = editor.locator('.wiki-embed-image img');
-  await expect.poll(() => shown(embeds)).toEqual([40, 10]);
+  await expect.poll(() => shown(embeds)).toEqual([30, 10]);
   await expect(embeds.nth(1)).toHaveCSS('width', '80px');
   await expect(editor.locator('.wiki-embed.missing')).toHaveText('missing.png');
 
@@ -116,14 +112,13 @@ try {
   // and the note is unchanged.
   const zoom = page.locator('dialog.image-zoom');
   await embeds.first().click();
-  await expect(zoom).toBeVisible();
-  await expect.poll(() => shown(zoom.locator('img'))).toEqual([40]);
+  await expect.poll(() => shown(zoom.locator('img'))).toEqual([30]);
   await page.keyboard.press('Escape');
   await expect(zoom).toHaveCount(0);
   const block = editor.locator('.milkdown-image-block img');
-  await expect.poll(() => shown(block)).toEqual([40]);
+  await expect.poll(() => shown(block)).toEqual([30]);
   await block.click();
-  await expect(zoom.locator('img')).toHaveAttribute('alt', 'a red block');
+  await expect(zoom.locator('img')).toHaveAttribute('alt', 'a blue block');
   await zoom.getByRole('button', { name: '閉じる' }).click();
   await expect(zoom).toHaveCount(0);
 
@@ -134,15 +129,26 @@ try {
   await expect
     .poll(() => readFile(path.join(projects, 'plan.md'), 'utf8'))
     .toBe(
-      '# Plan\n\n![[shot.png]]\n\n![[kept.png|80]]\n\n![[missing.png]]\n\n![a red block](shot.png)\n\nAfter edited\n',
+      '# Plan\n\n![[figure.svg]]\n\n![[kept.png|80]]\n\n![[missing.png]]\n\n![a blue block](figure.svg)\n\nAfter edited\n',
     );
 
-  // An SVG figure shows where a note embeds it, as it does in the image viewer.
-  await page.getByRole('button', { name: 'figures', exact: true }).click();
-  await expect(editor).toContainText('End');
-  await expect.poll(() => shown(editor.locator('.wiki-embed-image img'))).toEqual([30]);
-  await expect.poll(() => shown(editor.locator('.milkdown-image-block img'))).toEqual([30]);
-  await expect(page.locator('.image-errors')).toHaveCount(0);
+  // A `!` typed right before a wiki link makes it an embed at once, between two links too.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('[[figure.svg]][[Notes]]');
+  await expect(editor.locator('.wiki-link:not(.wiki-embed)')).toHaveText(['figure.svg', 'Notes']);
+  // The arrow chooses the link first, then stands before it.
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('!');
+  const typed = editor.locator('p', { has: page.locator('.wiki-embed', { hasText: 'Notes' }) });
+  await expect(typed).toHaveText('figure.svgNotes');
+  await page.keyboard.press('Home');
+  await page.keyboard.type('!');
+  await expect.poll(() => shown(typed.locator('.wiki-embed-image img'))).toEqual([30]);
+  await expect(typed).toHaveText('Notes');
+  await expect
+    .poll(() => readFile(path.join(projects, 'plan.md'), 'utf8'))
+    .toMatch(/\n\nAfter edited\n\n!\[\[figure\.svg\]\]!\[\[Notes\]\]\n$/);
 
   // An image pasted into a note whose folder has no `_assets/` makes one there and
   // shows where it was pasted.
@@ -206,9 +212,9 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Images UI smoke passed: embeds shown beside the note and from _assets at a width, a missing one as text, an image shown whole on a click and closed again, alt text kept through an edit, a pasted image saved in a new _assets/ beside its note and shown where it was pasted, and page files drawn in a note, a pasted one kept in _assets/.',
+    'Images UI smoke passed: embeds shown beside the note and from _assets at a width, a missing one as text, an image shown whole on a click and closed again, alt text kept through an edit, a link made an embed by the ! typed before it, a pasted image saved in a new _assets/ beside its note and shown where it was pasted, and page files drawn in a note, a pasted one kept in _assets/.',
   );
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

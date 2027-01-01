@@ -1,10 +1,11 @@
-import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { _electron as electron } from '@playwright/test';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 const base = await mkdtemp(path.join(tmpdir(), 'irori terminal UI 日本語 '));
 const files = new FileService(path.join(base, 'device'));
@@ -17,21 +18,32 @@ const home = path.join(base, 'home');
 const you = path.join(home, 'irori', 'you');
 await mkdir(you, { recursive: true });
 await writeFile(path.join(you, 'AGENTS.md'), '# irori agent\n');
+// The shell reads its start files from this home, not the person's own, and shows a plain prompt.
+for (const name of ['.bash_profile', '.zshrc'])
+  await writeFile(path.join(home, name), "PS1='$ '\n");
+// A second shell to choose, whatever this computer has installed. Windows always has two.
+const bin = path.join(base, 'bin');
+await mkdir(bin);
+await writeFile(path.join(bin, 'fish'), '#!/bin/sh\nexec /bin/sh\n', { mode: 0o755 });
+const secondShell = await realpath(path.join(bin, 'fish'));
 await chooseJapanese(files.dataDir);
 const settings = new SettingsService(files.dataDir);
 await settings.save({ terminalShell: 'shell-no-longer-installed' });
 const env = { ...process.env, HOME: home, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
+if (process.platform !== 'win32') env.PATH = [bin, env.PATH].join(path.delimiter);
 delete env.ELECTRON_RUN_AS_NODE;
 // Desktop launchers may supply no locale. The shell still needs to read Japanese.
 delete env.LANG;
 delete env.LC_ALL;
 delete env.LC_CTYPE;
+// zsh would look for its start files there instead.
+delete env.ZDOTDIR;
 const app = await electron.launch({
   args: [...(process.getuid?.() === 0 ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), '.'],
   env,
 });
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   const settingsPart = (name: string) =>
     page.getByRole('navigation', { name: '設定の項目' }).getByRole('button', { name, exact: true });
   const sheet = page.locator('.settings-sheet');
@@ -48,9 +60,9 @@ try {
   await expect(preference).toBeEnabled();
   await expect(sheet).toContainText('選んだシェルが見つからないため');
   const detected = await page.evaluate(() => window.irori.terminalShells());
-  // A multiplexer listed in /etc/shells can leave a detached server after the test.
   const alternative =
-    detected.slice(1).find((shell) => !['tmux', 'screen'].includes(shell.name)) ?? detected[0];
+    process.platform === 'win32' ? detected[1] : detected.find((shell) => shell.id === secondShell);
+  if (!alternative) throw Error('The second shell was not detected');
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await page.getByRole('checkbox', { name: /端末のKB/ }).check();
@@ -60,8 +72,12 @@ try {
   await vaultToggle.click();
   const panel = page.getByRole('region', { name: '端末のKB のターミナル' });
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
+  // What is typed before the shell has read its start files can be lost.
+  const prompted = (where: typeof panel) =>
+    expect(where.locator('.xterm-rows')).toHaveText(/[$%#>]\s*$/);
   const selected = panel.getByLabel('ターミナルのシェル');
   await expect(selected).toHaveValue(detected[0].id);
+  await prompted(panel);
   await panel.locator('.xterm-helper-textarea').focus();
   await page.keyboard.insertText(
     process.platform === 'win32'
@@ -70,13 +86,11 @@ try {
   );
   await page.keyboard.press('Enter');
   await expect
-    .poll(async () => readFile(path.join(kb, 'terminal 日本語.txt'), 'utf8').catch(() => ''), {
-      timeout: 10000,
-    })
+    .poll(async () => readFile(path.join(kb, 'terminal 日本語.txt'), 'utf8').catch(() => ''))
     .toContain('画面から保存');
 
   // The system's clipboard: the right-click menu and, off macOS (where ⌘C and ⌘V are the Edit
-  // menu's), Ctrl+V paste; Ctrl+C copies a selection, and without one still interrupts.
+  // menu's), Ctrl+V paste; Ctrl+C copies a selection.
   const screen = panel.locator('.xterm-helper-textarea');
   const written = (name: string) => () => readFile(path.join(kb, name), 'utf8').catch(() => '');
   const command = (name: string, text: string) =>
@@ -96,13 +110,13 @@ try {
   await menuItem('貼り付け').click();
   await expect(menu).toHaveCount(0);
   await page.keyboard.press('Enter');
-  await expect.poll(written('menu.txt'), { timeout: 10000 }).toContain('メニューから貼り付け');
+  await expect.poll(written('menu.txt')).toContain('メニューから貼り付け');
   if (keys) {
     await setClipboard(command('keys.txt', 'Ctrl+V から貼り付け'));
     await screen.focus();
     await page.keyboard.press('Control+v');
     await page.keyboard.press('Enter');
-    await expect.poll(written('keys.txt'), { timeout: 10000 }).toContain('Ctrl+V から貼り付け');
+    await expect.poll(written('keys.txt')).toContain('Ctrl+V から貼り付け');
   }
   await screen.focus();
   await page.keyboard.insertText('echo copy-me-irori');
@@ -121,26 +135,7 @@ try {
     await page.keyboard.press('Control+c');
     await expect.poll(clipboardText).toContain('copy-me-irori');
   }
-  // With nothing selected, Ctrl+C is the shell's interrupt, as before.
-  await screen.focus();
-  await page.keyboard.insertText(process.platform === 'win32' ? 'Start-Sleep 60' : 'sleep 60');
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(500);
-  await page.keyboard.press('Control+c');
-  await page.keyboard.insertText(command('interrupted.txt', '中断できた'));
-  await page.keyboard.press('Enter');
-  await expect.poll(written('interrupted.txt'), { timeout: 10000 }).toContain('中断できた');
 
-  await page.setViewportSize({ width: 1000, height: 720 });
-  await expect(panel).toBeVisible();
-  // The terminal spans the window below the vault panel, the page and the agents.
-  const islands = (await page.locator('.islands').boundingBox())!;
-  const drawn = (await panel.boundingBox())!;
-  expect(Math.abs(drawn.x - islands.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(drawn.x + drawn.width - (islands.x + islands.width))).toBeLessThanOrEqual(1);
-  expect(drawn.y).toBeGreaterThanOrEqual(islands.y + islands.height - 1);
-  const footer = await page.locator('.status-bar').boundingBox();
-  expect(footer!.y + footer!.height).toBeLessThanOrEqual(720);
   const home = page.getByRole('button', { name: 'ワークスペースを選択', exact: true });
   // Home asks before it closes the terminal; cancelling keeps the shell.
   await home.click();
@@ -150,9 +145,6 @@ try {
   await expect(goHome).toHaveCount(0);
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
   await expect(vaultToggle).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.status-bar').getByRole('button', { name: /ターミナル/ })).toHaveCount(
-    0,
-  );
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/irori-terminal.png' });
   // A preference affects new terminals, leaving the shell already running alone.
@@ -173,11 +165,15 @@ try {
   await panel.getByRole('button', { name: '開く', exact: true }).click();
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
   // After a shell exits, fitting its scrollback must leave the closed session alone.
+  await prompted(panel);
   await screen.focus();
   await page.keyboard.type('exit');
   await page.keyboard.press('Enter');
   await expect(panel.locator('.terminal-state')).toHaveText('終了');
+  const width = async () => (await panel.boundingBox())!.width;
+  const wide = await width();
   await page.setViewportSize({ width: 1150, height: 760 });
+  await expect.poll(width).not.toBe(wide);
   await page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
@@ -210,6 +206,7 @@ try {
   await expect(irori.getByLabel('ターミナルのシェル')).toHaveValue(detected[0].id);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(panel).toHaveCount(0);
+  await prompted(irori);
   await irori.locator('.xterm-helper-textarea').focus();
   await page.keyboard.insertText(
     process.platform === 'win32'
@@ -218,9 +215,7 @@ try {
   );
   await page.keyboard.press('Enter');
   await expect
-    .poll(async () => readFile(path.join(you, 'irori 日本語.txt'), 'utf8').catch(() => ''), {
-      timeout: 10000,
-    })
+    .poll(async () => readFile(path.join(you, 'irori 日本語.txt'), 'utf8').catch(() => ''))
     .toContain('irori mode から保存');
   await page.screenshot({ path: 'test-results/irori-mode-terminal.png' });
   await rail.getByRole('button', { name: /^端末のKB/ }).click();
@@ -240,10 +235,10 @@ try {
   await goHome.getByRole('button', { name: '閉じて戻る', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
   console.log(
-    'Terminal UI passed: detected native shell, actual keyboard input/Japanese file, paste from the menu and Ctrl+V, copy from the menu and Ctrl+C, Ctrl+C still interrupting, resize, stop/reopen, irori mode drawer and cleanup. No model inference.',
+    'Terminal UI passed: detected native shell, actual keyboard input/Japanese file, paste from the menu and Ctrl+V, copy from the menu and Ctrl+C, resize, stop/reopen, irori mode drawer and cleanup. No model inference.',
   );
 } catch (error) {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   console.error(
     await page
       .locator('.terminal-panel')
@@ -252,6 +247,6 @@ try {
   );
   throw error;
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

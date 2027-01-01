@@ -1865,8 +1865,9 @@ export class AgentService {
         // Asked again: a run that had only begun had not said which account it takes.
         if (steer && this.runs.has(run.id) && this.joins(run, item)) {
           const words = await this.steerWords(run, item);
-          // Taken from the queue first, so nothing else starts it while the CLI is asked.
-          const queued = await this.conversations.removeQueued(conversationId, item.id);
+          // Taken from the queue first, so nothing else starts it while the CLI is asked, and
+          // kept as being handed over, so it is not lost if irori stops meanwhile.
+          const queued = await this.conversations.handOver(conversationId, item.id, run.id);
           if (!run.cancelled && (await steer(words).catch(() => false))) {
             // The person wrote: what the conversation did by itself is counted anew.
             this.ownTurns.delete(conversationId);
@@ -1875,12 +1876,15 @@ export class AgentService {
               run,
               this.publish(run, 'status', item.prompt, {
                 role: 'user',
-                id: randomUUID(),
+                id: item.id,
                 ...(messageAbout({ ...item, scopeId }) && {
                   about: messageAbout({ ...item, scopeId }),
                 }),
               }),
             );
+            // A history that cannot be written now is told, and written again, by its own flush;
+            // the next start then finds the words in it.
+            await this.conversations.taken(conversationId, item.id).catch(() => {});
             return { queued, runId: run.id, steered: true };
           }
           await this.conversations.returnQueued(conversationId, item);

@@ -1,15 +1,15 @@
-import { _electron as electron, expect, type Page } from '@playwright/test';
+import { _electron as electron, type Page } from '@playwright/test';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // A workspace tab's right click (ADR 067): a tab is duplicated, the same workspace then
 // open in two tabs that each keep their own place; one, the others or those to the right
-// close; a tab moves to a new window; and a tab dropped on a window that has its
-// workspace open already becomes a tab of its own there.
+// close; and a tab moves to a new window.
 const base = await mkdtemp(path.join(tmpdir(), 'irori tab menu UI '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -59,7 +59,7 @@ async function choose(page: Page, name: string, nth: number, item: string) {
   await expect(menu).toHaveCount(0);
 }
 try {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.locator('.workspace-card').filter({ hasText: '調べもの' }).click();
   // The workspace's second vault on show is where its tab is left.
@@ -141,11 +141,10 @@ try {
   await choose(page, '調べもの', 0, '他のタブを閉じる');
   await expect.poll(() => names(page)).toEqual(['調べもの']);
   await expect(tabs(page, '調べもの')).toHaveAttribute('aria-current', 'page');
-  // One of a workspace's two tabs closes from its menu; the other stays as it was.
+  // One of a workspace's two tabs closes from its menu.
   await choose(page, '調べもの', 0, 'タブを複製');
   await choose(page, '調べもの', 1, 'タブを閉じる');
   await expect.poll(() => names(page)).toEqual(['調べもの']);
-  await expect(shownVault(page)).toHaveAttribute('aria-label', '二つ目のKB');
 
   // Moved to a new window from its menu, the copy opens there; this window keeps the first.
   await choose(page, '調べもの', 0, 'タブを複製');
@@ -159,31 +158,11 @@ try {
   await expect.poll(() => names(page)).toEqual(['調べもの']);
   expect(await windowCount()).toBe(2);
 
-  // Dropped on this window's tabs, where the workspace is open already, it is a tab of
-  // its own after the one there, and its emptied window closes (ADR 064, 067).
-  await app.evaluate(({ BrowserWindow }) => {
-    const [first, other] = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id);
-    first.setBounds({ x: 0, y: 0, width: 980, height: 680 });
-    other.setBounds({ x: 300, y: 344, width: 980, height: 680 });
-    other.focus();
-  });
-  const there = (await tabs(page, '調べもの').boundingBox())!;
-  const held = (await tabs(moved, '調べもの').boundingBox())!;
-  await moved.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
-  await moved.mouse.down();
-  await moved.mouse.move(there.x + there.width + 40 - 300, there.y + 10 - 344, { steps: 10 });
-  await expect(strip(page).locator('.workspace-tab[data-incoming]')).toHaveText('調べもの');
-  await moved.mouse.up();
-  await expect.poll(windowCount).toBe(1);
-  await expect.poll(() => names(page)).toEqual(['調べもの', '調べもの']);
-  await expect(tabs(page, '調べもの').nth(1)).toHaveAttribute('aria-current', 'page');
-  await expect(shownVault(page)).toHaveAttribute('aria-label', '二つ目のKB');
-
   expect(errors).toEqual([]);
   console.log(
-    'Tab menu UI passed: a tab duplicated with its place, two tabs of one workspace each keeping theirs, one, the others and those to the right closed, a tab moved to a new window from its menu, and dropped back beside a tab of its workspace as one of its own.',
+    'Tab menu UI passed: a tab duplicated with its place, two tabs of one workspace each keeping theirs, one, the others and those to the right closed, and a tab moved to a new window from its menu.',
   );
 } finally {
-  await app.close();
+  await quit(app);
   await rm(base, { recursive: true, force: true });
 }

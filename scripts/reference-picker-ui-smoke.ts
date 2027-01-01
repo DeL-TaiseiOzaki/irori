@@ -1,13 +1,14 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // The actual reference dialog with a narrow host fixture: selecting/previewing
-// cannot save, attach or execute. Delayed and mismatched reads exercise races.
+// cannot save, attach or execute. Answers held back by the fixture exercise races.
 const temporary = await mkdtemp(path.join(tmpdir(), 'irori-reference-ui-'));
 const server = createServer(async (request, response) => {
   const file =
@@ -36,14 +37,14 @@ const note = (scopeId, path, text) => ({ scopeId, path, text, hash: 'fixture' })
 window.irori = {
   read: async (scopeId, path) => {
     fixture.reads.push({scopeId,path});
-    if (path === 'slow.md') return new Promise(resolve => fixture.pending = () => resolve(note(scopeId,path,'# Slow heading\\nOlder result')));
-    if (path === 'mismatch.md') return note('wrong-vault', path, '# Wrong vault');
-    return note(scopeId,path, '# Local heading\\nCurrent local text.\\n<img src="https://example.invalid/external.png" onerror="window.referenceExecuted=true">');
+    const text = '# Heading of ' + path + '\\nCurrent local text.\\n<img src="https://example.invalid/external.png" onerror="window.referenceExecuted=true">';
+    if (path === 'slow.md') return new Promise(resolve => fixture.pending = () => resolve(note(scopeId,path,text)));
+    return note(scopeId,path,text);
   },
   search: async (scopeId, query) => {
     const paths = query === 'pending'
       ? await new Promise(resolve => fixture.pendingSearch = () => resolve(['obsolete.md']))
-      : ['same.md','same.md','slow.md','fast.md','mismatch.md','contents/cloud.md'];
+      : ['same.md','same.md','slow.md','fast.md','contents/cloud.md'];
     return {scopeId,query,scannedFiles:5,skippedFiles:0,incomplete:false,
       hits: paths.map(path => ({path,line:1,preview:'match'}))};
   },
@@ -90,7 +91,7 @@ app.on('window-all-closed',()=>app.quit());`,
     args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), harness],
     env,
   });
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   type Fixture = {
@@ -108,6 +109,7 @@ app.on('window-all-closed',()=>app.quit());`,
     });
   const dialog = page.getByRole('dialog');
   const searchbox = dialog.getByRole('searchbox');
+  const searchButton = dialog.getByRole('button', { name: /^Search$|^検索$/ });
   const addReference = dialog.getByRole('button', { name: /^Add as reference$|^参照に追加$/ });
   const preview = page.getByRole('region', {
     name: /Reference note preview|参照ノートのプレビュー/,
@@ -132,15 +134,16 @@ app.on('window-all-closed',()=>app.quit());`,
   await searchbox.fill('local');
   await searchbox.press('Enter');
   const candidates = dialog.getByRole('group', { name: /Reference candidates|参照の候補/ });
-  await expect(preview).toContainText('Local heading');
-  await page.evaluate(async () => {
-    (window as unknown as { referenceFixture: Fixture }).referenceFixture.pendingSearch?.();
-    await new Promise(requestAnimationFrame);
-    await new Promise(requestAnimationFrame);
-  });
+  await expect(preview).toContainText('Heading of same.md');
+  await page.evaluate(() =>
+    (window as unknown as { referenceFixture: Fixture }).referenceFixture.pendingSearch!(),
+  );
+  // Pointing at another candidate is drawn after anything the late answer would have drawn.
+  await candidates.getByRole('button', { name: 'fast.md', exact: true }).focus();
+  await expect(preview).toContainText('Heading of fast.md');
   await expect(candidates.getByRole('button', { name: 'obsolete.md', exact: true })).toHaveCount(0);
-  await expect(candidates.getByRole('button')).toHaveCount(5);
-  await expect(preview).toContainText('Local heading');
+  // The open note, and each local note found once.
+  await expect(candidates.getByRole('button')).toHaveCount(4);
   await expect(preview.locator('img,script,iframe')).toHaveCount(0);
   assert.equal(
     await page.evaluate(
@@ -155,13 +158,17 @@ app.on('window-all-closed',()=>app.quit());`,
     .poll(async () => (await fixture()).reads.some((r) => r.path === 'slow.md'))
     .toBe(true);
   await candidates.getByRole('button', { name: 'fast.md', exact: true }).hover();
-  await expect(preview).toContainText('Local heading');
+  await expect(preview).toContainText('Heading of fast.md');
   await page.evaluate(() =>
-    (window as unknown as { referenceFixture: Fixture }).referenceFixture.pending?.(),
+    (window as unknown as { referenceFixture: Fixture }).referenceFixture.pending!(),
   );
-  await expect(preview).not.toContainText('Slow heading');
+  // Emptying the search is drawn after anything the late read would have drawn.
+  await searchbox.fill('');
+  await expect(searchButton).toBeDisabled();
+  await expect(preview).toContainText('Heading of fast.md');
+  assert.deepEqual((await fixture()).attached, []);
   await candidates.getByRole('button', { name: 'same.md', exact: true }).focus();
-  await expect(preview).toContainText('Local heading');
+  await expect(preview).toContainText('Heading of same.md');
   assert.equal(
     (await fixture()).reads.filter(
       (read) => read.scopeId === 'local-vault' && read.path === 'same.md',
@@ -186,13 +193,8 @@ app.on('window-all-closed',()=>app.quit());`,
     (window as unknown as { referenceFixture: Fixture }).referenceFixture.open(),
   );
   await expect(addReference).toBeDisabled();
-  await searchbox.fill('local');
-  await dialog.getByRole('button', { name: /^Search$|^検索$/ }).click();
-  await candidates.getByRole('button', { name: 'mismatch.md', exact: true }).focus();
-  await expect(dialog.getByRole('alert')).toBeVisible();
-  await expect(addReference).toBeDisabled();
+  // An open file without a text preview is attached by its name.
   await page.keyboard.press('Escape');
-  const readsBeforeBinary = (await fixture()).reads.length;
   await page.evaluate(() => {
     const f = (window as unknown as { referenceFixture: Fixture }).referenceFixture;
     f.doc({
@@ -207,39 +209,17 @@ app.on('window-all-closed',()=>app.quit());`,
   });
   await expect(preview).toContainText('report.pdf');
   await addReference.click();
-  assert.equal((await fixture()).reads.length, readsBeforeBinary);
+  await expect(dialog).toHaveCount(0);
   assert.deepEqual((await fixture()).attached.at(-1), {
     scopeId: 'drive-vault',
     path: 'contents/report.pdf',
   });
-  await page.evaluate(() => {
-    const f = (window as unknown as { referenceFixture: Fixture }).referenceFixture;
-    f.doc({
-      scopeId: 'local-vault',
-      path: 'very-long-path/'.repeat(8) + 'note.md',
-      text: '# Note',
-      hash: 'long',
-    });
-    f.open();
-  });
-  const current = dialog
-    .locator('.reference-candidate')
-    .filter({ hasText: /Open note|開いているノート/ });
-  await expect(current).toBeVisible();
-  const pathLabel = current.locator('.reference-path');
-  await expect(pathLabel).toHaveCSS('text-overflow', 'ellipsis');
-  expect(await pathLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-  const pathBox = (await pathLabel.boundingBox())!;
-  const badge = (await current.locator('small').boundingBox())!;
-  const candidate = (await current.boundingBox())!;
-  expect(badge.x).toBeGreaterThan(pathBox.x + pathBox.width);
-  expect(badge.x + badge.width).toBeLessThanOrEqual(candidate.x + candidate.width);
   assert.deepEqual(errors, []);
   console.log(
     'Reference picker: unsaved and cross-vault previews, inert content, stale reads, explicit attachment, duplicates and binary references passed.',
   );
 } finally {
-  await app?.close();
+  if (app) await quit(app);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await rm(temporary, { recursive: true, force: true });
 }

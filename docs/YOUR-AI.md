@@ -221,7 +221,9 @@ agent sets up the person's vaults.
   first contents folder. A repository or folder already registered just joins
   the workspace. New vaults go beside the irori agent's folder unless
   `--parent` names another. No form deletes a file: `remove --trash` moves the
-  folder to the system trash, as the settings' removal does.
+  folder to the system trash, as the settings' removal does, and like it
+  refuses a folder that holds another vault, irori's data or an irori agent
+  folder, a workspace's chosen one included.
 - Clones, new vaults and their first commit go ahead while runs are in
   progress, since their folders are new. `connect`, `disconnect`, `set`,
   `layer` and `remove` wait only for the vault's own agent, not for the
@@ -292,25 +294,23 @@ agent sets up the person's vaults.
   record and starter (no `brain-agents` skill, no agents folder, `irori call` in
   its `AGENTS.md`), reading only inside the folder, and the Schema settings
   service on the irori agent's folder: only the root `AGENTS.md` as instructions
-  (never deleted), a rule, hooks and a skill written and listed from its
-  `.agents/skills`, hash conflicts, a definition file refused as a setting, and
-  a linked `.claude/rules` not followed out.
+  (never deleted), a rule written, and a linked `.claude/rules` not followed
+  out. `tests/schema-settings.test.ts` covers the same service on a vault: hooks,
+  skills, hash conflicts and a definition file refused as a setting.
 - The same file runs hand-offs through a Claude Code protocol fixture
   (`tests/fixtures/claude-your-ai.mjs`) that plays both sides: as the irori agent
   it runs `irori call` as its Bash tool would, and as the vault agent it writes
-  in its vault. It checks that the vaults are held, that the vault agent runs in
-  its vault with the vault's introduction and the task, in full access whatever
-  the irori agent's mode, the attribution of its steps, its question (forwarded
-  to the irori agent and answered there) and its report, and that the irori
-  agent's own write in a vault is refused with `irori call` as the way. In full
-  access the irori agent runs in `bypassPermissions` too; as root, where Claude
-  Code refuses that mode, both sides start in `default` and nothing is asked. With a vault defining its agent
-  in Codex's format and sub-agents in Codex's, the irori agent
+  in its vault. It checks that the vault agent runs in its vault, in full access
+  whatever access the window sends, its question (forwarded to the irori agent
+  and answered there) and its report, and that the irori agent's own write in a
+  vault is refused with `irori call` as the way. The irori agent runs in
+  `bypassPermissions` too, as root as well, and nothing is asked. With a vault
+  defining its agent in Codex's format and sub-agents in Codex's, the irori agent
   hears the description, the vault agent the instructions (not Codex's model),
   and Claude Code gets the sub-agents; an earlier irori's `vault-*`
   definition in the irori agent's folder is refused to it.
-- It also runs the irori agent through another CLI's protocol fixture: the
-  same `irori call` preamble, and no definition written.
+- It also runs the irori agent through the other CLIs' protocol fixtures: the
+  vault held meanwhile and named with its agent, and no definition written.
 - `tests/agent-definitions.test.ts`: the two formats parsed, names, problems,
   `foreignDefinitions`, the vault's own definition and its model, and the Codex
   role files.
@@ -318,19 +318,19 @@ agent sets up the person's vaults.
   ambiguous, not handed), the command preamble, launcher quoting, and the
   bridge through the real launcher (the test's Node as the runtime): the report
   on stdout, the task on stdin, a refused hand-off's exit status and reason, no
-  URL or a forged token refused. Then the irori agent on a protocol fixture runs
-  `irori call vault-product "..."` in its shell: the vault's own fixture run
-  happens in that vault, is kept in its conversation, and its words come back
-  as the command's output and the `reported` event; a vault not handed is
-  refused; stopping the irori agent stops a hand-off in progress.
+  URL or a forged token refused, the arguments and folder passed on. Then the
+  irori agent on a protocol fixture runs `irori call vault-product "..."` in its
+  shell: the vault's own fixture run happens in that vault with the vault's
+  introduction and the task, its steps name the vault, it is kept in the vault's
+  conversation, and its words come back as the command's output and the
+  `reported` event; a vault not handed is refused; stopping the irori agent
+  stops a hand-off in progress.
 - `scripts/your-ai-ui-smoke.ts`, the Claude fixture in the app: setup, the
-  access pill (standard access by default), the screen with each vault's agent, the Schema settings there (the
-  instructions form first, a rule and a skill added in the irori agent's folder,
-  the folder as files), a hand-off through `irori call` answered in irori mode
-  with the settings locked meanwhile, the report, the map's line, the held
-  vault's panel, and the irori agent's own write refused. Then on another CLI's
-  fixture a hand-off through `irori call`, run by the app's own Electron as Node: its task in the
-  irori agent's list as done, and the run in Product's conversation.
+  screen with each vault's agent, the Schema settings there (the instructions
+  form first, a rule added in the irori agent's folder, the folder as files), a
+  hand-off through `irori call` answered in irori mode with the settings still
+  open to edits, its task in the irori agent's list as done, the report and the
+  map's line.
 - `npm run test:your-ai` (`scripts/your-ai-acceptance.ts`) runs real CLIs
   (`IRORI_ACCEPT_CLIS`, Claude Code and Codex by default) through irori's
   AgentService. It uses the person's allowance. The irori agent hands two vaults
@@ -344,13 +344,12 @@ agent sets up the person's vaults.
   `clone` (through a local remote standing in for GitHub), `create` and `add`
   registering vaults into the request's workspace while Git refuses other
   work, a repeated clone or add only joining, a taken folder refused; `connect`
-  linking a folder and waiting for the vault's own run; the launcher passing
-  its arguments and folder; and the irori agent on a protocol fixture running
-  `irori add` into its workspace.
-- `scripts/your-ai-ui-smoke.ts` also checks the standard skills in a new folder,
-  the + offering a deleted one again while an edited one is kept, and an irori
-  agent request on another CLI's fixture running `irori add`, after which the rail and the map show
-  the new vault in the workspace.
+  linking a folder, also during the vault's own run; and the irori agent on a
+  protocol fixture running `irori add` into its workspace.
+- `scripts/your-ai-ui-smoke.ts` also checks the + offering a deleted standard
+  skill again, and an irori agent request on another CLI's fixture running
+  `irori add` by the app's own Electron as Node, after which the rail and the
+  map show the new vault in the workspace.
 
 ## Limits
 

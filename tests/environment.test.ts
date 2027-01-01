@@ -1,38 +1,122 @@
 import './fixtures/own-git-config';
-import { test } from 'node:test';
+import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { SettingsService } from '../src/host/settings';
-import { EnvironmentService } from '../src/host/environment';
+import { EnvironmentService, type EnvironmentHost } from '../src/host/environment';
+import { RoutineService, type RoutineHost } from '../src/host/routines';
+import { YourAiService } from '../src/host/you';
+import { openKeys } from '../src/host/environment-keys';
 import { reversibleStorage, SecretStore } from '../src/host/keystore';
 import { GitService } from '../src/git/service';
 import { GitHubCli } from '../src/git/github';
 import { GitProcess } from '../src/git/process';
 import { setLanguage } from '../src/domain/i18n';
+import type { DeviceSettings } from '../src/domain/types';
 import { fakeGh, git, remote } from './fixtures/github';
+import { hostArguments } from '../src/domain/host-requests';
 import { iroriAgentSkills, yourAiStarter } from '../prompts';
 
 // Messages are matched in English.
 setLanguage('en');
 
+type GitHub = EnvironmentHost['github'];
+
+/**
+ * The account `octo`, answered in this process as the program is by fixtures/github.ts: its
+ * settings repository is a map of files, and a write must name the sha of the file it
+ * replaces. Starting a program for every call made each test here seconds long: the first
+ * saves through it, and the last two read and write a file with it.
+ */
+function octo() {
+  const files = new Map<string, string>();
+  const repository: { private?: boolean } = {};
+  const sha = (text: string) => createHash('sha1').update(text).digest('hex');
+  const github: GitHub = {
+    login: async () => 'octo',
+    protocol: async () => 'https',
+    repository: async (name) => {
+      assert.equal(name, 'octo/irori-settings');
+      return repository.private === undefined ? undefined : { private: repository.private };
+    },
+    createPrivate: async () => {
+      assert.equal(repository.private, undefined, 'the repository is made once');
+      repository.private = true;
+    },
+    readFile: async (_repository, file) => {
+      const text = files.get(file);
+      return text === undefined ? undefined : { sha: sha(text), text };
+    },
+    writeFile: async (_repository, file, text, _message, replaces) => {
+      const now = files.get(file);
+      if (now !== undefined && sha(now) !== replaces) throw Error('Another device saved first.');
+      files.set(file, text);
+    },
+  };
+  const stored = (file = 'environment.json') => JSON.parse(files.get(file) ?? 'null');
+  return { github, repository, files, stored };
+}
+
+const kbScope = {
+  schemaVersion: 1,
+  scopeId: '0f7d5a3c-2b1e-4c9a-8d6f-1a2b3c4d5e6f',
+  name: 'Research',
+  category: 'personal',
+  contents: ['contents'],
+};
+// The repositories on GitHub, which every test only clones: made once, reached by their
+// GitHub addresses through the Git configuration of this file.
+let github: { base: string; kb: string; you: string };
+before(async () => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori environment remotes '));
+  const kb = await remote(base, 'kb', {
+    '.irori/scope.json': JSON.stringify(kbScope, null, 2) + '\n',
+    '.gitignore': '/contents/\n',
+    'knowledge/note.md': '# Note\n',
+  });
+  const you = await remote(base, 'you', { 'AGENTS.md': '# irori agent\n' });
+  process.env.GIT_CONFIG_GLOBAL = path.join(base, 'gitconfig');
+  // irori looks into a repository without any GIT_ variable, so Git then reads the home
+  // folder's configuration: held up on a network share, the look runs out of its eight
+  // seconds and the repository counts as none.
+  process.env.HOME = base;
+  await writeFile(
+    process.env.GIT_CONFIG_GLOBAL,
+    `[user]\n\tname = Git fixture\n\temail = fixture@example.invalid\n[commit]\n\tgpgsign = false\n` +
+      `[url "${kb.bare}"]\n\tinsteadOf = ${kb.url}\n[url "${you.bare}"]\n\tinsteadOf = ${you.url}\n`,
+  );
+  github = { base, kb: kb.url, you: you.url };
+});
+after(() => rm(github.base, { recursive: true, force: true }));
+
 /** One device: its own data folder, services and parent for clones. */
-async function device(base: string, name: string, gh: string) {
+async function device(base: string, name: string, github: GitHub) {
   const dir = path.join(base, name);
   const files = new FileService(path.join(dir, 'data'));
   await files.init();
   const workspaces = new WorkspaceService(files);
   const settings = new SettingsService(files.dataDir);
-  const github = new GitHubCli(async () => gh);
   const service = new GitService(
     files,
     () => true,
     undefined,
     new GitProcess('git', async () => undefined),
-    github,
+    new GitHubCli(async () => undefined),
   );
   const agentRoot = path.join(dir, 'irori', 'you');
   // A store that protects nothing stands in for the OS key, as in the UI smokes.
@@ -53,47 +137,39 @@ async function device(base: string, name: string, gh: string) {
   return { dir, files, workspaces, settings, service, environment, agentRoot, secrets };
 }
 
-async function fixture(t: any) {
+/** Two devices of the account, which `reach` answers for when given instead of `octo`. */
+async function fixture(t: TestContext, reach?: (base: string) => Promise<GitHub>) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori environment 日本語 '));
-  const kbScope = {
-    schemaVersion: 1,
-    scopeId: '0f7d5a3c-2b1e-4c9a-8d6f-1a2b3c4d5e6f',
-    name: 'Research',
-    category: 'personal',
-    contents: ['contents'],
+  t.after(() => rm(base, { recursive: true, force: true }));
+  await writeFile(path.join(base, 'elsewhere'), 'not the agent’s\n');
+  const account = octo();
+  const github = (await reach?.(base)) ?? account.github;
+  const added = async (name: string) => {
+    const value = await device(base, name, github);
+    t.after(() => value.service.close());
+    return value;
   };
-  const kb = await remote(base, 'kb', {
-    '.irori/scope.json': JSON.stringify(kbScope, null, 2) + '\n',
-    '.gitignore': '/contents/\n',
-    'knowledge/note.md': '# Note\n',
-  });
-  const you = await remote(base, 'you', { 'AGENTS.md': '# irori agent\n' });
-  const globalConfig = path.join(base, 'gitconfig');
-  await writeFile(
-    globalConfig,
-    `[user]\n\tname = Git fixture\n\temail = fixture@example.invalid\n[commit]\n\tgpgsign = false\n` +
-      `[url "${kb.bare}"]\n\tinsteadOf = ${kb.url}\n[url "${you.bare}"]\n\tinsteadOf = ${you.url}\n`,
-  );
-  const previous = process.env.GIT_CONFIG_GLOBAL;
-  process.env.GIT_CONFIG_GLOBAL = globalConfig;
-  const fake = await fakeGh(base);
-  const a = await device(base, 'a', fake.gh);
-  const b = await device(base, 'b', fake.gh);
-  t.after(async () => {
-    await a.service.close();
-    await b.service.close();
-    if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
-    else process.env.GIT_CONFIG_GLOBAL = previous;
-    await rm(base, { recursive: true, force: true });
-  });
-  return { base, kb, you, kbScope, fake, a, b };
+  return { base, account, device: added, a: await added('a'), b: await added('b') };
 }
+
+/** Device A's irori agent folder, a clone of its repository. */
+const agentA = (f: Awaited<ReturnType<typeof fixture>>) =>
+  git(f.a.dir, 'clone', '--quiet', github.you, f.a.agentRoot);
+
+/** Settings that say how one device starts programs and looks: they never leave it. */
+const ownSettings = (scopeId: string): Partial<DeviceSettings> => ({
+  layouts: { device: 'only' },
+  terminalShell: '/opt/only-here/shell',
+  automaticUpdateChecks: false,
+  agentAccess: 'full-access',
+  vaultModels: { [`${scopeId}:codex`]: { fixed: { model: 'only-here-model' } } },
+});
 
 /** Device A: a GitHub vault, a plain folder, a workspace and group, a dark theme, an agent repository. */
 async function deviceA(f: Awaited<ReturnType<typeof fixture>>) {
   const checkout = path.join(f.a.dir, 'irori', 'kb');
   await mkdir(path.dirname(checkout), { recursive: true });
-  git(f.a.dir, 'clone', '--quiet', f.kb.url, checkout);
+  git(f.a.dir, 'clone', '--quiet', github.kb, checkout);
   const research = await f.a.files.register(checkout, 'ignored', 'personal');
   const plainRoot = path.join(f.a.dir, 'Local notes');
   await mkdir(plainRoot, { recursive: true });
@@ -110,18 +186,22 @@ async function deviceA(f: Awaited<ReturnType<typeof fixture>>) {
   await f.a.settings.save({
     theme: 'dark',
     language: 'en',
-    layouts: { device: 'only' },
+    ...ownSettings(research.scopeId),
     windowItems: { branch: true },
     hiddenFiles: false,
   });
-  git(f.a.dir, 'clone', '--quiet', f.you.url, f.a.agentRoot);
+  agentA(f);
   return { research, plain, lab };
 }
 
 test('a device saves its GitHub vaults, workspaces and preferences to a private repository', async (t) => {
-  const f = await fixture(t);
+  let gh!: Awaited<ReturnType<typeof fakeGh>>;
+  const f = await fixture(t, async (base) => {
+    gh = await fakeGh(base);
+    return new GitHubCli(async () => gh.gh);
+  });
   const { research, plain, lab } = await deviceA(f);
-  assert.equal(research.scopeId, f.kbScope.scopeId);
+  assert.equal(research.scopeId, kbScope.scopeId);
 
   const before = await f.a.environment.state();
   assert.equal(before.account, 'octo');
@@ -138,14 +218,14 @@ test('a device saves its GitHub vaults, workspaces and preferences to a private 
     secretsAvailable: true,
   });
   // Looking creates nothing on the account.
-  assert.ok(!(await f.fake.calls()).some((call) => call.includes('POST')));
+  assert.ok(!(await gh.calls()).some((call) => call.includes('POST')));
 
   const after = await f.a.environment.save();
   assert.equal(
-    await readFile(path.join(f.fake.github, 'octo', 'irori-settings', '.private'), 'utf8'),
+    await readFile(path.join(gh.github, 'octo', 'irori-settings', '.private'), 'utf8'),
     'true',
   );
-  const saved = JSON.parse(await f.fake.stored());
+  const saved = JSON.parse(await gh.stored());
   assert.deepEqual(saved.vaults, [
     { scopeId: research.scopeId, name: 'Research', repository: 'octo/kb' },
   ]);
@@ -171,7 +251,9 @@ test('a device saves its GitHub vaults, workspaces and preferences to a private 
   assert.deepEqual(saved.preferences.windowItems, { branch: true });
   assert.equal(saved.preferences.hiddenFiles, false);
   assert.equal(saved.preferences.language, 'en');
-  assert.equal('layouts' in saved.preferences, false);
+  for (const own of Object.keys(ownSettings(research.scopeId)))
+    assert.equal(own in saved.preferences, false, own);
+  assert.doesNotMatch(JSON.stringify(saved), /only-here/);
   assert.deepEqual(saved.agent, { repository: 'octo/you' });
   // No folder of this device goes to GitHub.
   assert.ok(!JSON.stringify(saved).includes(f.base));
@@ -182,21 +264,26 @@ test('a device saves its GitHub vaults, workspaces and preferences to a private 
   );
   assert.deepEqual(after.saved?.workspaces, ['Lab']);
   // With no routine in the irori agent's folder, no routines file is made.
-  await assert.rejects(f.fake.stored('routines.json'));
+  await assert.rejects(gh.stored('routines.json'));
 
-  // A second save replaces the file, naming the sha it read.
-  await f.a.environment.save();
-  const puts = (await f.fake.calls()).filter((call) => call.includes('PUT'));
-  // Each save writes the environment and the irori agent's files.
-  assert.equal(puts.filter((call) => call.includes('environment.json')).length, 2);
-  assert.equal(puts.filter((call) => call.includes('irori-agent.json')).length, 2);
-  assert.equal(puts.length, 4);
-  assert.equal((await f.fake.calls()).filter((call) => call.includes('POST')).length, 1);
+  // A save writes the environment and the irori agent's files, and makes the repository once.
+  const calls = await gh.calls();
+  const puts = calls.filter((call) => call.includes('PUT'));
+  assert.equal(puts.filter((call) => call.includes('environment.json')).length, 1);
+  assert.equal(puts.filter((call) => call.includes('irori-agent.json')).length, 1);
+  assert.equal(puts.length, 2);
+  assert.equal(calls.filter((call) => call.includes('POST')).length, 1);
 });
 
 test('another device restores the vaults, workspaces, preferences and irori agent', async (t) => {
   const f = await fixture(t);
-  await f.b.settings.save({ windowItems: { version: true }, propertiesFolded: true });
+  // Device B's own shell and access are not A's to change.
+  const kept: Partial<DeviceSettings> = { terminalShell: '/bin/b-shell', agentAccess: 'default' };
+  await f.b.settings.save({
+    windowItems: { version: true },
+    propertiesFolded: true,
+    ...kept,
+  });
   const { research, lab } = await deviceA(f);
   await f.a.environment.save();
 
@@ -241,6 +328,10 @@ test('another device restores the vaults, workspaces, preferences and irori agen
   assert.equal(settings.propertiesFolded, false);
   assert.equal(settings.language, 'en');
   assert.deepEqual(settings.layouts, {});
+  assert.deepEqual(settings.vaultModels, {});
+  assert.equal(settings.automaticUpdateChecks, true);
+  assert.equal(settings.terminalShell, kept.terminalShell);
+  assert.equal(settings.agentAccess, kept.agentAccess);
 
   // Everything is here now: a second restore changes nothing.
   const again = await f.b.environment.restore({ scopeIds: [research.scopeId], agent: true });
@@ -281,8 +372,7 @@ test('restoring keeps what is in the way and reports it', async (t) => {
   assert.equal(await readFile(path.join(f.b.agentRoot, 'notes.md'), 'utf8'), 'mine\n');
 
   // An unselected vault is not cloned; the workspace still comes, its vault unavailable.
-  const other = await device(f.base, 'c', f.fake.gh);
-  t.after(() => other.service.close());
+  const other = await f.device('c');
   const skipped = await other.environment.restore({ scopeIds: [], agent: false });
   assert.deepEqual(skipped, {
     restored: [],
@@ -298,6 +388,61 @@ test('restoring keeps what is in the way and reports it', async (t) => {
   assert.deepEqual((await other.workspaces.list())[0].scopeIds, [research.scopeId]);
 });
 
+test('a checkout of the saved repository already in the folder is registered as it is, with its uncommitted work', async (t) => {
+  const f = await fixture(t);
+  const { research } = await deviceA(f);
+  await f.a.environment.save();
+  // Device B cloned the repository without irori, and wrote in it since.
+  const parent = path.join(f.b.dir, 'irori');
+  const checkout = path.join(parent, 'kb');
+  await mkdir(parent, { recursive: true });
+  git(parent, 'clone', '--quiet', github.kb, checkout);
+  await writeFile(path.join(checkout, 'knowledge', 'note.md'), '# Note\n\nNot committed\n');
+  await writeFile(path.join(checkout, 'knowledge', 'new.md'), '# Not added\n');
+  const before = git(checkout, 'status', '--porcelain');
+  const clone = t.mock.method(f.b.service, 'clone');
+
+  const result = await f.b.environment.restore({ scopeIds: [research.scopeId], agent: false });
+  assert.deepEqual([result.restored, result.failed], [['Research'], []]);
+  assert.equal(clone.mock.callCount(), 0);
+  assert.equal(f.b.files.get(research.scopeId).root, await realpath(checkout));
+  assert.equal(git(checkout, 'status', '--porcelain'), before);
+  assert.equal(
+    await readFile(path.join(checkout, 'knowledge', 'note.md'), 'utf8'),
+    '# Note\n\nNot committed\n',
+  );
+  assert.equal(await readFile(path.join(checkout, 'knowledge', 'new.md'), 'utf8'), '# Not added\n');
+});
+
+test('a restored workspace and its groups name a vault here by its own id, when its repository is here under another', async (t) => {
+  const f = await fixture(t);
+  const { research, lab } = await deviceA(f);
+  await f.a.environment.save();
+  // Device B has the same repository, declared as another vault.
+  const checkout = path.join(f.b.dir, 'Checkout');
+  git(f.b.dir, 'clone', '--quiet', github.kb, checkout);
+  const mine = '3b9d6f0e-5a41-4c7d-9e2b-8f1a0c6d7e55';
+  await writeFile(
+    path.join(checkout, '.irori', 'scope.json'),
+    JSON.stringify({ ...kbScope, scopeId: mine }),
+  );
+  const own = await f.b.files.register(checkout, 'ignored');
+  assert.equal(own.scopeId, mine);
+
+  const result = await f.b.environment.restore({ scopeIds: [research.scopeId], agent: false });
+  assert.deepEqual([result.restored, result.failed, result.workspaces], [[], [], 1]);
+  assert.deepEqual(
+    f.b.files.list().map((space) => space.scopeId),
+    [mine],
+  );
+  const [profile] = await f.b.workspaces.list();
+  assert.deepEqual([profile.id, profile.scopeIds], [lab.id, [mine]]);
+  assert.deepEqual(
+    profile.groups?.map((group) => [group.name, group.scopeIds]),
+    [['Both', [mine]]],
+  );
+});
+
 /** Routines in device A's irori agent folder: a script, a binary file, and one holding a link. */
 async function routinesA(f: Awaited<ReturnType<typeof fixture>>) {
   const dir = path.join(f.a.agentRoot, 'routines');
@@ -311,15 +456,15 @@ async function routinesA(f: Awaited<ReturnType<typeof fixture>>) {
   await writeFile(path.join(dir, 'Inbox', 'lib', 'icon.bin'), Buffer.from([0, 255, 1, 2]));
   await mkdir(path.join(dir, 'Linked'), { recursive: true });
   await writeFile(path.join(dir, 'Linked', 'routine.yaml'), 'name: Linked\nsteps: []\n');
-  await symlink(path.join(f.base, 'gitconfig'), path.join(dir, 'Linked', 'config'));
+  await symlink(path.join(f.base, 'elsewhere'), path.join(dir, 'Linked', 'config'));
   // A folder without routine.yaml is not a routine.
   await mkdir(path.join(dir, 'drafts'), { recursive: true });
   await writeFile(path.join(dir, 'drafts', 'note.md'), 'draft\n');
 }
 
-test("the irori agent's routines and the routine runtimes travel with the environment", async (t) => {
+test("the irori agent's routines and runtimes travel, one already here stays, and saving with none left empties the list", async (t) => {
   const f = await fixture(t);
-  await deviceA(f);
+  agentA(f);
   await routinesA(f);
   await f.a.settings.save({ routineRuntimes: ['javascript'] });
 
@@ -328,7 +473,7 @@ test("the irori agent's routines and the routine runtimes travel with the enviro
   // A routine holding a link is left out, as a run would refuse it.
   assert.deepEqual(before.local.routinesLeft, ['Linked']);
   await f.a.environment.save();
-  const saved = JSON.parse(await f.fake.stored('routines.json'));
+  const saved = f.account.stored('routines.json');
   assert.deepEqual(saved.routines, [
     {
       folder: 'Inbox',
@@ -341,7 +486,7 @@ test("the irori agent's routines and the routine runtimes travel with the enviro
     },
   ]);
   assert.ok(!JSON.stringify(saved).includes(f.base));
-  assert.deepEqual(JSON.parse(await f.fake.stored()).preferences.routineRuntimes, ['javascript']);
+  assert.deepEqual(f.account.stored().preferences.routineRuntimes, ['javascript']);
 
   // Device B restores the irori agent's folder by cloning it, then adds the routine to it.
   const state = await f.b.environment.state();
@@ -364,17 +509,72 @@ test("the irori agent's routines and the routine runtimes travel with the enviro
   await writeFile(path.join(added, 'routine.yaml'), 'name: Mine\nsteps: []\n');
   const again = await f.b.environment.restore({ scopeIds: [], agent: true, routines: ['Inbox'] });
   assert.deepEqual(again.routines, []);
+  assert.deepEqual(again.failed, []);
   assert.equal(await readFile(path.join(added, 'routine.yaml'), 'utf8'), 'name: Mine\nsteps: []\n');
 
   // Saving with no routines left empties the saved list instead of keeping the old one.
   await rm(path.join(f.a.agentRoot, 'routines'), { recursive: true });
   await f.a.environment.save();
-  assert.deepEqual(JSON.parse(await f.fake.stored('routines.json')).routines, []);
+  assert.deepEqual(f.account.stored('routines.json').routines, []);
+});
+
+test('a restored routine is unreviewed, and runs only once it was looked at on this device, though it was where it came from', async (t) => {
+  const f = await fixture(t);
+  agentA(f);
+  const routines = async (on: Awaited<ReturnType<typeof device>>) => {
+    const you = new YourAiService(on.files.dataDir, on.dir);
+    const { id, root } = await you.load();
+    assert.equal(root, on.agentRoot);
+    const workspace = await on.workspaces.save(`Runs on ${path.basename(on.dir)}`, []);
+    const service = new RoutineService({
+      dataDir: on.files.dataDir,
+      files: on.files,
+      you,
+      workspaces: () => on.workspaces.list(),
+      settings: () => on.settings.read(),
+      secrets: on.secrets,
+      canStart: () => {},
+      emit: () => {},
+    } as unknown as RoutineHost);
+    t.after(() => service.stopAll());
+    return {
+      service,
+      id,
+      review: async () => (await service.list(workspace.id)).map((routine) => routine.review),
+      run: async (digest?: string) => {
+        const ref = { owner: id, folder: 'Tidy' };
+        await service.run(ref, { workspaceId: workspace.id, agents: {}, digest });
+        for (const end = Date.now() + 20_000; service.busy;) {
+          assert.ok(Date.now() < end, 'the routine to end');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return (await service.runs(ref)).map((run) => run.state);
+      },
+    };
+  };
+  const a = await routines(f.a);
+  // What the person wrote in irori's form is reviewed, and runs without a question.
+  await a.service.create(a.id, 'Tidy', 'name: Tidy\nsteps:\n  - run: [git, --version]\n');
+  assert.deepEqual(await a.review(), ['reviewed']);
+  assert.deepEqual(await a.run(), ['succeeded']);
+  await f.a.environment.save();
+
+  const result = await f.b.environment.restore({ scopeIds: [], agent: true, routines: ['Tidy'] });
+  assert.deepEqual([result.routines, result.failed], [['Tidy'], []]);
+  const b = await routines(f.b);
+  assert.deepEqual(await b.review(), ['unreviewed']);
+  await assert.rejects(b.run(), /Review the routine before running it\./);
+  const { digest, files } = await b.service.review({ owner: b.id, folder: 'Tidy' });
+  assert.deepEqual(
+    files.map((file) => file.status),
+    ['added'],
+  );
+  assert.deepEqual(await b.run(digest), ['succeeded']);
 });
 
 test('routines are not added where the irori agent is not set up', async (t) => {
   const f = await fixture(t);
-  await deviceA(f);
+  await put(f.a.agentRoot, { 'AGENTS.md': '# irori agent\n' });
   await routinesA(f);
   await f.a.environment.save();
 
@@ -386,12 +586,6 @@ test('routines are not added where the irori agent is not set up', async (t) => 
   );
   // The folder stays absent, so the irori agent can still be set up there.
   await assert.rejects(stat(f.b.agentRoot));
-
-  // A damaged routines file is read as an error, and never replaced by a save.
-  const file = path.join(f.fake.github, 'octo', 'irori-settings', 'routines.json');
-  await writeFile(file, '{"schemaVersion":1,"routines":[{"folder":"../x"}]}');
-  await assert.rejects(f.b.environment.state(), /Could not read routines\.json/);
-  await assert.rejects(f.a.environment.save(), /Could not read routines\.json/);
 });
 
 /** Writes files into a folder, making the folders on the way. */
@@ -425,14 +619,14 @@ test("the irori agent's files and the shared Schema travel without a repository"
     'routines/Inbox/routine.yaml': 'name: Inbox\nsteps: []\n',
   });
   await chmod(path.join(f.a.agentRoot, 'bin', 'run.sh'), 0o755);
-  await symlink(path.join(f.base, 'gitconfig'), path.join(f.a.agentRoot, 'link.md'));
+  await symlink(path.join(f.base, 'elsewhere'), path.join(f.a.agentRoot, 'link.md'));
 
   const before = await f.a.environment.state();
   assert.equal(before.local.agent, undefined);
   assert.equal(before.local.agentFiles, 9);
   assert.deepEqual(before.local.agentFilesLeft, ['link.md', 'notes/big.txt']);
   await f.a.environment.save();
-  const stored = JSON.parse(await f.fake.stored('irori-agent.json'));
+  const stored = f.account.stored('irori-agent.json');
   assert.deepEqual(
     stored.files.map((file: { path: string }) => file.path),
     [
@@ -493,15 +687,13 @@ test("the irori agent's files and the shared Schema travel without a repository"
   assert.deepEqual((await f.b.environment.state()).saved?.agentFiles, { files: 9, missing: 0 });
 
   // A device without the irori agent gets the whole folder, AGENTS.md included.
-  const c = await device(f.base, 'c', f.fake.gh);
-  t.after(() => c.service.close());
+  const c = await f.device('c');
   const fresh = await c.environment.restore({ scopeIds: [], agent: false, agentFiles: true });
   assert.equal(fresh.agentFiles.length, 9);
   assert.equal(await readFile(path.join(c.agentRoot, 'AGENTS.md'), 'utf8'), '# My irori agent\n');
 
   // A folder holding other files but no irori agent is not written into.
-  const d = await device(f.base, 'd', f.fake.gh);
-  t.after(() => d.service.close());
+  const d = await f.device('d');
   await put(d.agentRoot, { 'mine.md': 'mine\n' });
   const blocked = await d.environment.restore({ scopeIds: [], agent: false, agentFiles: true });
   assert.deepEqual(
@@ -512,7 +704,7 @@ test("the irori agent's files and the shared Schema travel without a repository"
 
   // Saving from a device without the irori agent keeps the saved files.
   await d.environment.save();
-  assert.equal(JSON.parse(await f.fake.stored('irori-agent.json')).files.length, 9);
+  assert.equal(f.account.stored('irori-agent.json').files.length, 9);
 });
 
 test('routine secrets travel sealed with a passphrase, never as their values', async (t) => {
@@ -524,11 +716,11 @@ test('routine secrets travel sealed with a passphrase, never as their values', a
 
   // Without a passphrase the secrets stay on the device.
   await f.a.environment.save();
-  assert.equal(await f.fake.stored('routine-keys.json').catch(() => undefined), undefined);
+  assert.equal(f.account.files.has('routine-keys.json'), false);
   assert.deepEqual((await f.a.environment.state()).local.secrets, ['GMAIL_TOKEN', 'SLACK_TOKEN']);
 
   await f.a.environment.save(passphrase);
-  const text = await f.fake.stored('routine-keys.json');
+  const text = f.account.files.get('routine-keys.json')!;
   const sealed = JSON.parse(text);
   assert.deepEqual(sealed.names, ['GMAIL_TOKEN', 'SLACK_TOKEN']);
   assert.equal(sealed.cipher, 'aes-256-gcm');
@@ -547,15 +739,19 @@ test('routine secrets travel sealed with a passphrase, never as their values', a
     { name: 'SLACK_TOKEN', here: false },
   ]);
   // A wrong passphrase stops the restore before anything is cloned.
-  await assert.rejects(
-    f.b.environment.restore({
-      scopeIds: [f.kbScope.scopeId],
-      agent: false,
-      secrets: ['SLACK_TOKEN'],
-      passphrase: 'wrong horse battery',
-    }),
-    /passphrase does not open/,
-  );
+  const wrong = f.b.environment.restore({
+    scopeIds: [kbScope.scopeId],
+    agent: false,
+    secrets: ['SLACK_TOKEN'],
+    passphrase: 'wrong horse battery',
+  });
+  // The names are sealed with the values: another list no longer opens. Each opening derives
+  // a key for a good part of a second, so the two go side by side.
+  const renamed = openKeys({ ...sealed, names: ['GMAIL_TOKEN', 'OTHER_TOKEN'] }, passphrase);
+  await Promise.all([
+    assert.rejects(wrong, /passphrase does not open/),
+    assert.rejects(renamed, /passphrase does not open/),
+  ]);
   assert.deepEqual(f.b.files.list(), []);
   await assert.rejects(
     f.b.environment.restore({ scopeIds: [], agent: false, secrets: ['SLACK_TOKEN'] }),
@@ -574,58 +770,151 @@ test('routine secrets travel sealed with a passphrase, never as their values', a
     GMAIL_TOKEN: 'device-b-own-value',
   });
 
-  // A changed name list or sealed data no longer opens.
-  const file = path.join(f.fake.github, 'octo', 'irori-settings', 'routine-keys.json');
-  await writeFile(file, JSON.stringify({ ...sealed, names: ['GMAIL_TOKEN', 'OTHER_TOKEN'] }));
-  await assert.rejects(
-    f.b.environment.restore({ scopeIds: [], agent: false, secrets: ['OTHER_TOKEN'], passphrase }),
-    /passphrase does not open/,
-  );
+  // A save without a passphrase leaves the saved set as it is, though this device keeps others.
+  await f.b.environment.save();
+  assert.equal(f.account.files.get('routine-keys.json'), text);
+
   // A file asking for an unbounded key derivation is refused as damaged.
-  await writeFile(file, JSON.stringify({ ...sealed, kdf: { ...sealed.kdf, N: 2 ** 24 } }));
+  const costly = { ...sealed, kdf: { ...sealed.kdf, N: 2 ** 24 } };
+  f.account.files.set('routine-keys.json', JSON.stringify(costly));
   await assert.rejects(f.b.environment.state(), /Could not read routine-keys\.json/);
 
   // Saving again with a passphrase replaces the saved set with this device's.
-  await writeFile(file, text);
+  f.account.files.set('routine-keys.json', text);
   await f.b.environment.save('another long passphrase');
-  const replaced = JSON.parse(await f.fake.stored('routine-keys.json'));
+  const replaced = f.account.stored('routine-keys.json');
   assert.deepEqual(replaced.names, ['GMAIL_TOKEN', 'SLACK_TOKEN']);
   assert.notEqual(replaced.data, sealed.data);
 });
 
-test('a public settings repository, a newer file and a concurrent save are refused', async (t) => {
+test('a passphrase for the saved secrets has at least 12 characters, as it seals them and as it opens them', () => {
+  const restore = { scopeIds: [], agent: false, secrets: ['SLACK_TOKEN'] };
+  for (const [passphrase, taken] of [
+    ['x'.repeat(11), false],
+    ['', false],
+    ['x'.repeat(12), true],
+    [undefined, true],
+  ] as const) {
+    const given = passphrase === undefined ? 'none' : `${passphrase.length} characters`;
+    assert.equal(hostArguments.saveEnvironment.safeParse([passphrase]).success, taken, given);
+    assert.equal(
+      hostArguments.restoreEnvironment.safeParse([{ ...restore, passphrase }]).success,
+      taken,
+      given,
+    );
+  }
+});
+
+test('nothing is replaced in a settings repository that is public, by a save another device crossed, or where a file is damaged or of a newer irori', async (t) => {
   const f = await fixture(t);
-  await deviceA(f);
+  const { files, github, repository } = f.account;
   await assert.rejects(
     f.b.environment.restore({ scopeIds: [], agent: false }),
     /no saved environment/i,
   );
-
+  await f.a.workspaces.save('Lab', []);
   await f.a.environment.save();
-  const stale = await f.b.environment.state();
-  assert.ok(stale.saved);
-  // Another device writes in between this device's read and write.
-  const file = path.join(f.fake.github, 'octo', 'irori-settings', 'environment.json');
-  const github = new GitHubCli(async () => f.fake.gh);
-  const { sha } = (await github.readFile('octo/irori-settings', 'environment.json'))!;
-  await writeFile(file, (await readFile(file, 'utf8')).replace('Lab', 'Lab B'));
-  await assert.rejects(
-    github.writeFile('octo/irori-settings', 'environment.json', '{}', 'x', sha),
-    /Another device saved first/,
+  const saved = files.get('environment.json')!;
+
+  // Another device writes between this device's read and its write.
+  const theirs = saved.replace('Lab', 'Lab B');
+  assert.notEqual(theirs, saved);
+  const write = github.writeFile;
+  t.mock.method(
+    github,
+    'writeFile',
+    (...args: Parameters<typeof write>) => {
+      files.set('environment.json', theirs);
+      return write(...args);
+    },
+    { times: 1 },
   );
-  await github.close();
+  await assert.rejects(f.a.environment.save(), /Another device saved first/);
+  assert.equal(files.get('environment.json'), theirs);
 
-  await writeFile(file, JSON.stringify({ schemaVersion: 2 }));
-  await assert.rejects(f.b.environment.state(), /newer irori/);
-  await writeFile(file, 'not json');
-  await assert.rejects(f.b.environment.state(), /Could not read environment\.json/);
-  // A damaged file is never replaced by a save.
-  await assert.rejects(f.a.environment.save(), /Could not read environment\.json/);
-  assert.equal(await readFile(file, 'utf8'), 'not json');
+  // From here a save would write something new, were it not refused.
+  await f.a.workspaces.save('Later', []);
 
-  await writeFile(path.join(f.fake.github, 'octo', 'irori-settings', '.private'), 'false');
+  for (const [file, text, refusal] of [
+    ['environment.json', '{"schemaVersion":2}', /newer irori/],
+    ['environment.json', 'not json', /Could not read environment\.json/],
+    [
+      'routines.json',
+      '{"schemaVersion":1,"routines":[{"folder":"../x"}]}',
+      /Could not read routines\.json/,
+    ],
+  ] as const) {
+    files.set('environment.json', saved);
+    files.set(file, text);
+    const before = [...files];
+    await assert.rejects(f.b.environment.state(), refusal, text);
+    await assert.rejects(f.a.environment.save(), refusal, text);
+    assert.deepEqual([...files], before, text);
+  }
+
+  files.delete('routines.json');
+  repository.private = false;
+  const before = [...files];
   await assert.rejects(f.a.environment.save(), /is public/);
   await assert.rejects(f.b.environment.state(), /is public/);
+  assert.deepEqual([...files], before);
+});
+
+test('a save that fails half way says so, and the next one leaves every file of the same save', async (t) => {
+  const f = await fixture(t);
+  await put(f.a.agentRoot, {
+    'AGENTS.md': '# Before\n',
+    'routines/Inbox/routine.yaml': 'name: Before\nsteps: []\n',
+  });
+  await f.a.environment.save();
+  const { github, files, stored } = f.account;
+  await f.a.workspaces.save('Lab', []);
+  await put(f.a.agentRoot, {
+    'AGENTS.md': '# After\n',
+    'routines/Inbox/routine.yaml': 'name: After\nsteps: []\n',
+  });
+  const before = new Map(files);
+  const write = github.writeFile;
+  const names = ['environment.json', 'routines.json', 'irori-agent.json'];
+  for (const [index, name] of names.entries()) {
+    const cut = t.mock.method(github, 'writeFile', async (...args: Parameters<typeof write>) => {
+      if (args[1] === name) throw Error(`The network went at ${name}`);
+      return write(...args);
+    });
+    await assert.rejects(f.a.environment.save(), new RegExp(`The network went at ${name}`));
+    cut.mock.restore();
+    // What it did not reach is whole, as it was.
+    for (const later of names.slice(index))
+      assert.equal(files.get(later), before.get(later), later);
+  }
+
+  await f.a.environment.save();
+  assert.deepEqual(
+    stored().workspaces.map((item: { name: string }) => item.name),
+    ['Lab'],
+  );
+  assert.equal(stored('routines.json').routines[0].name, 'After');
+  assert.equal(stored('irori-agent.json').files[0].text, '# After\n');
+});
+
+test('a file on GitHub is replaced only in the version that was read; else another device saved first', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori gh write '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const fake = await fakeGh(base);
+  const github = new GitHubCli(async () => fake.gh);
+  t.after(() => github.close());
+  const repository = 'octo/irori-settings';
+  await github.createPrivate('irori-settings', 'settings');
+  await github.writeFile(repository, 'environment.json', 'read', 'Save');
+  const first = (await github.readFile(repository, 'environment.json'))!;
+  await github.writeFile(repository, 'environment.json', 'mine', 'Save', first.sha);
+  assert.equal(await fake.stored(), 'mine');
+  await writeFile(path.join(fake.github, repository, 'environment.json'), 'theirs');
+  await assert.rejects(
+    github.writeFile(repository, 'environment.json', 'mine again', 'Save', first.sha),
+    /Another device saved first/,
+  );
+  assert.equal(await fake.stored(), 'theirs');
 });
 
 test('a GitHub answer larger than 64 KB arrives whole, with its multibyte text intact', async (t) => {

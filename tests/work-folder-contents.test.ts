@@ -24,67 +24,58 @@ async function vault(t: any) {
   return { ...value, work, paths, listed };
 }
 
-test('the default work folder stays out of the explorer while legacy links still open', async (t) => {
-  const { files, space, cloud, work, paths, listed } = await vault(t);
-  // Neither creating the folder nor writing in it adds a connection or stray.
+test('the agents’ work folder is not listed in Contents, and what is in it opens and saves as contents/work', async (t) => {
+  const { base, files, space, cloud, work, paths, listed } = await vault(t);
   assert.equal((await listed()).work, undefined);
-  const folder = await work.prepare(space.scopeId);
-  assert.equal(folder, path.join(space.root, 'contents', 'work'));
-  assert.equal((await listed()).work, undefined);
-  assert.deepEqual(await cloud.strays(space.scopeId), []);
-  assert.equal((await listed())[connectionName].blocked, undefined);
-  // What an agent leaves there is read and changed in place.
-  await mkdir(path.join(folder, '20261016_intro'));
-  await writeFile(path.join(folder, '20261016_intro', 'outline.md'), '# Outline\n');
-  await writeFile(path.join(folder, '20261016_intro', 'MTD紹介.pptx'), 'pptx');
-  const inside = await listed('contents/work/20261016_intro');
-  assert.equal(inside['outline.md'].blocked, undefined);
-  assert.equal(inside['outline.md'].writable, true);
-  const doc = await files.read(space.scopeId, 'contents/work/20261016_intro/outline.md');
-  assert.equal(doc.readOnly, false);
-  await files.save({ ...doc, text: '# Outline\n\nEdited\n' });
-  assert.match(await readFile(path.join(folder, '20261016_intro', 'outline.md'), 'utf8'), /Edited/);
-  await cloud.createEntry(space.scopeId, 'contents/work', { kind: 'folder', name: 'next' });
-  assert.ok((await readdir(folder)).includes('next'));
-  // The folder itself stays where irori keeps it.
-  await assert.rejects(cloud.moveEntry(space.scopeId, 'contents/work', 'contents/work2'));
-  // A link inside it leads nowhere.
-  await symlink(path.join(space.root, '.irori'), path.join(folder, 'escape'));
-  await assert.rejects(files.read(space.scopeId, 'contents/work/escape/scope.json'));
-  // The path a reply gives opens, by its place in the vault or by name.
-  const pptx = path.join(folder, '20261016_intro', 'MTD紹介.pptx');
-  assert.deepEqual(await paths.locate({ path: pptx }), [
-    { scopeId: space.scopeId, path: 'contents/work/20261016_intro/MTD紹介.pptx' },
-  ]);
-  assert.deepEqual(await paths.locate({ path: 'MTD紹介.pptx', from: space.scopeId }), [
-    { scopeId: space.scopeId, path: 'contents/work/20261016_intro/MTD紹介.pptx' },
-  ]);
-});
-
-test('a work folder chosen elsewhere stays hidden and its paths open', async (t) => {
-  const { base, files, space, work, paths, listed } = await vault(t);
-  // Existing default files remain on disk after the change.
-  await work.prepare(space.scopeId);
-  await writeFile(path.join(space.root, 'contents', 'work', 'old.md'), '# Old\n');
-  const chosen = path.join(base, 'Documents', 'Lab work');
-  await mkdir(path.join(chosen, 'slides'), { recursive: true });
-  await writeFile(path.join(chosen, 'slides', '会社紹介.pptx'), 'pptx');
-  await writeFile(path.join(chosen, 'notes.md'), '# Notes\n');
-  await work.choose(space.scopeId, chosen);
-  assert.equal((await listed()).work, undefined);
-  assert.deepEqual(Object.keys(await listed('contents/work')).sort(), ['notes.md', 'slides']);
-  const doc = await files.read(space.scopeId, 'contents/work/notes.md');
-  assert.equal(doc.text, '# Notes\n');
-  assert.equal(doc.readOnly, false);
-  const target = { scopeId: space.scopeId, path: 'contents/work/slides/会社紹介.pptx' };
-  assert.deepEqual(await paths.locate({ path: path.join(chosen, 'slides', '会社紹介.pptx') }), [
-    target,
-  ]);
-  assert.deepEqual(await paths.locate({ path: 'slides/会社紹介.pptx', from: space.scopeId }), [
-    target,
-  ]);
+  const elsewhere = path.join(base, 'Documents', 'Lab work');
+  await mkdir(elsewhere, { recursive: true });
+  for (const [name, chosen] of [
+    ['the default', null],
+    // The default's files stay on disk after the change, and are not what shows.
+    ['chosen elsewhere', elsewhere],
+  ] as const) {
+    if (chosen) await work.choose(space.scopeId, chosen);
+    const folder = await work.prepare(space.scopeId);
+    assert.equal(folder, chosen ?? path.join(space.root, 'contents', 'work'), name);
+    // Neither the folder nor what is written in it adds an entry beside the connections.
+    assert.equal((await listed()).work, undefined, name);
+    assert.equal((await listed())[connectionName].blocked, undefined, name);
+    // What an agent leaves there is read and changed in place.
+    const task = chosen ? 'slides' : '20261016_intro';
+    await mkdir(path.join(folder, task));
+    await writeFile(path.join(folder, task, 'outline.md'), '# Outline\n');
+    await writeFile(path.join(folder, task, `${task}紹介.pptx`), 'pptx');
+    assert.ok((await listed('contents/work'))[task], name);
+    const inside = await listed(`contents/work/${task}`);
+    assert.equal(inside['outline.md'].blocked, undefined, name);
+    assert.equal(inside['outline.md'].writable, true, name);
+    const doc = await files.read(space.scopeId, `contents/work/${task}/outline.md`);
+    assert.equal(doc.readOnly, false, name);
+    await files.save({ ...doc, text: '# Outline\n\nEdited\n' });
+    assert.match(await readFile(path.join(folder, task, 'outline.md'), 'utf8'), /Edited/, name);
+    await cloud.createEntry(space.scopeId, 'contents/work', { kind: 'folder', name: 'next' });
+    assert.ok((await readdir(folder)).includes('next'), name);
+    // A link inside it leads nowhere.
+    await symlink(path.join(space.root, '.irori'), path.join(folder, 'escape'));
+    await assert.rejects(files.read(space.scopeId, 'contents/work/escape/scope.json'), name);
+    // The path a reply gives opens, by its place on this device or by name.
+    const target = { scopeId: space.scopeId, path: `contents/work/${task}/${task}紹介.pptx` };
+    for (const asked of [
+      { path: path.join(folder, task, `${task}紹介.pptx`) },
+      { path: `${task}紹介.pptx`, from: space.scopeId },
+      { path: `${task}/${task}紹介.pptx`, from: space.scopeId },
+    ])
+      assert.deepEqual(await paths.locate(asked), [target], `${name}: ${asked.path}`);
+    if (chosen) continue;
+    assert.deepEqual(await cloud.strays(space.scopeId), []);
+    // The folder itself stays where irori keeps it.
+    await assert.rejects(cloud.moveEntry(space.scopeId, 'contents/work', 'contents/work2'));
+  }
+  assert.equal((await listed('contents/work'))['20261016_intro'], undefined);
   assert.ok(
-    (await paths.roots()).some((root) => root.root === chosen && root.prefix === 'contents/work'),
+    (await paths.roots()).some(
+      ({ root, prefix }) => root === elsewhere && prefix === 'contents/work',
+    ),
   );
   // A folder chosen inside the vault already shows where it is.
   const inside = path.join(space.root, 'scratch');

@@ -176,6 +176,11 @@ export class YourAiService {
     }
     return folder;
   }
+  /** Every folder of the irori agent here: the default one and each a workspace chose. */
+  async allFolders() {
+    const fallback = await this.defaultFolder();
+    return [fallback, ...Object.values(this.chosen)];
+  }
   /** The folder the record names: the shared Schema, routines and the environment live there. */
   private async defaultFolder() {
     return (await this.load()).root;

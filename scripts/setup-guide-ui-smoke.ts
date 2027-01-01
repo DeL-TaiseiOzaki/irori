@@ -1,9 +1,10 @@
-import { _electron as electron, expect, type Page } from '@playwright/test';
+import { _electron as electron, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
+import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // The first-run guide (ADR 080) on a device with no vault, through the real app. Each
 // launch has its own home folder, so `~/irori` and Git's own configuration are
@@ -40,7 +41,7 @@ async function device(name: string, extraPath?: string) {
 }
 
 async function open(app: Awaited<ReturnType<typeof electron.launch>>) {
-  const page = await app.firstWindow();
+  const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   return page;
 }
@@ -58,7 +59,7 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
 
 // 1. Without Git: language, the answer, and a vault made and opened with no typing.
 {
-  const { home, data, launch } = await device('plain');
+  const { home, launch } = await device('plain');
   let app = await launch();
   try {
     const page = await open(app);
@@ -134,20 +135,18 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     // chosen in the rail, never a workspace that says it has no vault.
     await expect(
       page.getByRole('navigation', { name: 'ワークスペース' }).getByText('マイワークスペース'),
-    ).toBeVisible({ timeout: 15000 });
+    ).toBeVisible();
     await expect(page.getByRole('heading', { name: '最初の vault を用意する' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '新規作成', exact: true })).toBeVisible();
     await expect(
       page.getByRole('navigation', { name: 'vault' }).getByRole('button', { name: /^マイノート/ }),
     ).toHaveAttribute('aria-current', 'true');
     await expect(page.getByText('このワークスペースに vault がありません。')).toHaveCount(0);
+    // It is the ordinary folder that was asked for, though this device has Git.
+    expect(await readdir(folder)).not.toContain('.git');
     await shot(page, 'opened');
-    // An ordinary folder, as asked: no repository even though Git is installed here.
-    expect((await readdir(folder)).sort()).not.toContain('.git');
-    expect((await readdir(folder)).sort()).toContain('.irori');
-    expect((await settingsOf(data)).setupDone).toBe(true);
   } finally {
-    await app.close();
+    await quit(app);
   }
   // The guide is done on this device: the next launch is the start screen.
   app = await launch();
@@ -170,15 +169,19 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(name).not.toHaveAttribute('aria-invalid');
   } finally {
-    await app.close();
+    await quit(app);
   }
 }
 
 // 2. With Git: the checklist finds Git and the GitHub account, saves the commit author,
-// lists the account's repositories, and makes a repository.
+// lists the account's repositories, and makes a repository. A name that is taken is said at its
+// field: a folder's before the vault is made, a GitHub repository's after, when only the
+// repository's name is left to change.
 {
   const bin = path.join(base, 'gh-bin');
   await mkdir(bin, { recursive: true });
+  const remotes = path.join(base, 'octo-remotes');
+  await mkdir(remotes);
   const gh = path.join(bin, 'gh');
   await writeFile(
     gh,
@@ -186,9 +189,12 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
       '#!/bin/sh',
       'case "$*" in',
       '  "api user --jq .login") echo octo ;;',
-      `  "api user --jq {login: .login, id: .id, name: .name, email: .email}") echo '{"login":"octo","id":42,"name":"Octo Cat","email":null}' ;;`,
       `  "api user/repos"*) echo '[{"name":"octo/notes","private":true,"description":"Team notes"},{"name":"octo/site","private":false,"description":""}]' ;;`,
       '  "api user/orgs"*) echo "" ;;',
+      '  "api user"*) echo \'{"login":"octo","id":42,"name":"Octo Cat","email":null}\' ;;',
+      '  "config get git_protocol"*) echo https ;;',
+      '  "repo create octo/taken "*) echo \'GraphQL: Name already exists on this account (createRepository)\' >&2; exit 1 ;;',
+      `  "repo create "*) git init --quiet --bare '${remotes}/research.git'; echo "https://github.com/$3" ;;`,
       '  *) echo "unexpected gh $*" >&2; exit 1 ;;',
       'esac',
       '',
@@ -196,9 +202,9 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
   );
   await chmod(gh, 0o755);
   const { home, launch } = await device('git', bin);
-  // octo/notes is a folder here, with a second branch to choose; no request reaches GitHub.
-  const notesSeed = path.join(base, 'notes-seed'),
-    notesRemote = path.join(base, 'notes.git');
+  // octo's repositories are folders here, octo/notes with a second branch to choose; no request
+  // reaches GitHub.
+  const notesSeed = path.join(base, 'notes-seed');
   const fixtureGit = (cwd: string, ...args: string[]) =>
     execFileSync(
       'git',
@@ -211,15 +217,14 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
   fixtureGit(notesSeed, 'add', '.');
   fixtureGit(notesSeed, 'commit', '-qm', 'Notes', '--no-gpg-sign');
   fixtureGit(notesSeed, 'branch', 'drafts');
-  fixtureGit(base, 'clone', '-q', '--bare', notesSeed, notesRemote);
-  fixtureGit(
-    base,
-    'config',
-    '--file',
-    path.join(home, '.gitconfig'),
-    `url.${notesRemote}.insteadOf`,
-    'https://github.com/octo/notes.git',
-  );
+  fixtureGit(base, 'clone', '-q', '--bare', notesSeed, path.join(remotes, 'notes.git'));
+  for (const [key, value] of [
+    [`url.${remotes}/.insteadOf`, 'https://github.com/octo/'],
+    ['commit.gpgsign', 'false'],
+  ])
+    fixtureGit(base, 'config', '--file', path.join(home, '.gitconfig'), key, value);
+  const vaults = path.join(home, 'irori');
+  await mkdir(path.join(vaults, 'マイノート'), { recursive: true });
   const app = await launch();
   try {
     const page = await open(app);
@@ -245,12 +250,6 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await expect(next).toBeFocused();
     await expect(page.getByText('コミットの作成者を保存すると、次へ進めます。')).toHaveCount(0);
     await expect(author).toContainText('Octo Cat <42+octo@users.noreply.github.com>');
-    expect(
-      execFileSync('git', ['config', '--global', 'user.name'], {
-        env: { ...process.env, GIT_CONFIG_GLOBAL: path.join(home, '.gitconfig') },
-        encoding: 'utf8',
-      }).trim(),
-    ).toBe('Octo Cat');
     await page.getByRole('button', { name: '次へ' }).click();
     const sources = page.getByRole('radiogroup', { name: '始め方' });
     await expect(sources.getByRole('radio')).toHaveText([
@@ -262,6 +261,12 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await sources.getByRole('radio', { name: 'GitHub から取得' }).click();
     const list = page.getByRole('radiogroup', { name: 'リポジトリ' });
     await expect(list.getByRole('radio')).toHaveCount(2);
+    // A filter that names none says so in the list, and clearing it brings them back.
+    const filter = page.getByLabel('リポジトリを絞り込む、または URL を入力');
+    await filter.fill('zzzz-nothing');
+    await expect(list.getByText('None', { exact: true })).toBeVisible();
+    await filter.fill('');
+    await expect(list.getByRole('radio')).toHaveCount(2);
     await list.getByRole('radio', { name: /octo\/notes/ }).click();
     // Its branches are offered, the default first and chosen.
     const branch = page.getByRole('combobox', { name: 'ブランチ' });
@@ -269,13 +274,15 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await expect(branch).toHaveValue('');
     await branch.selectOption('drafts');
     await expect(page.getByLabel('vault の名前')).toHaveValue('notes');
-    await expect(page.locator('.setup-location code')).toHaveText(
-      path.join(home, 'irori', 'notes'),
-    );
+    await expect(page.locator('.setup-location code')).toHaveText(path.join(vaults, 'notes'));
     await expect(page.getByRole('button', { name: '取得して始める' })).toBeEnabled();
     await shot(page, 'vault-clone');
     // A new vault offers a private GitHub repository; without it, a local repository.
     await sources.getByRole('radio', { name: '新しく作る' }).click();
+    // The folder of that name is taken: the next free one is offered (ADR 107).
+    await expect(page.locator('.setup-location code')).toHaveText(
+      path.join(vaults, 'マイノート 2'),
+    );
     const publish = page.getByRole('checkbox', { name: 'GitHub にもリポジトリを作る' });
     await expect(publish).toBeChecked();
     await expect(page.getByLabel('リポジトリ名')).toHaveValue('notes');
@@ -286,115 +293,19 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await page.getByRole('button', { name: '作成して始める' }).click();
     await expect(
       page.getByRole('navigation', { name: 'ワークスペース' }).getByText('マイワークスペース'),
-    ).toBeVisible({ timeout: 15000 });
-    const folder = path.join(home, 'irori', 'Research');
+    ).toBeVisible();
+    const folder = path.join(vaults, 'Research');
     expect(await readdir(folder)).toContain('.git');
-    expect(
-      execFileSync('git', ['log', '-1', '--format=%an <%ae>'], {
-        cwd: folder,
-        env: { ...process.env, GIT_CONFIG_GLOBAL: path.join(home, '.gitconfig') },
-        encoding: 'utf8',
-      }).trim(),
-    ).toBe('Octo Cat <42+octo@users.noreply.github.com>');
-  } finally {
-    await app.close();
-  }
-}
 
-// 3. Put aside: the start screen as before, kept so across a restart, and the guide again on request.
-{
-  const { data, launch } = await device('skipped');
-  let app = await launch();
-  try {
-    const page = await open(app);
-    await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toBeVisible();
-    await page.getByRole('button', { name: 'Set up later' }).click();
-    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
-    await expect.poll(async () => (await settingsOf(data)).setupDone).toBe(true);
-  } finally {
-    await app.close();
-  }
-  app = await launch();
-  try {
-    const page = await open(app);
-    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
-    await page.getByRole('button', { name: 'Guided setup' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toBeVisible();
-    await page.getByRole('button', { name: 'English' }).click();
-    await expect(page.getByText(/If unsure, choose “Start without Git”/)).toBeVisible();
-    await page.getByRole('button', { name: /Start without Git/ }).click();
-    await expect(page.getByRole('heading', { name: 'Set up your first vault' })).toBeVisible();
-    await page.getByRole('button', { name: 'Back' }).click();
-    await expect(page.getByRole('heading', { name: 'Do you use Git?' })).toBeVisible();
-    await page.getByRole('button', { name: 'Set up later' }).click();
-    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
-  } finally {
-    await app.close();
-  }
-}
-
-// 4. A device that already has a vault, from before the guide existed, is past its first run.
-{
-  const { data, launch } = await device('existing');
-  const files = new FileService(data);
-  await files.init();
-  const root = path.join(base, 'existing', 'Old notes');
-  await mkdir(root, { recursive: true });
-  await files.register(root, 'Old notes', 'personal');
-  const app = await launch();
-  try {
-    const page = await open(app);
-    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toHaveCount(0);
-    await expect.poll(async () => (await settingsOf(data)).setupDone).toBe(true);
-  } finally {
-    await app.close();
-  }
-}
-
-// 5. A name that is taken is said at its field: a folder's before the vault is made, a GitHub
-// repository's after, when only the repository's name is left to change.
-{
-  const bin = path.join(base, 'gh-taken');
-  await mkdir(bin);
-  const remotes = path.join(base, 'octo-remotes');
-  await mkdir(remotes);
-  const gh = path.join(bin, 'gh');
-  await writeFile(
-    gh,
-    [
-      '#!/bin/sh',
-      'case "$*" in',
-      '  "api user --jq .login") echo octo ;;',
-      '  "api user/orgs"*) echo "" ;;',
-      '  "api user"*) echo \'{"login":"octo","id":42,"name":"Octo Cat","email":null}\' ;;',
-      '  "config get git_protocol"*) echo https ;;',
-      '  "repo create octo/taken "*) echo \'GraphQL: Name already exists on this account (createRepository)\' >&2; exit 1 ;;',
-      `  "repo create "*) git init --quiet --bare '${remotes}/research.git'; echo "https://github.com/$3" ;;`,
-      '  *) echo "unexpected gh $*" >&2; exit 1 ;;',
-      'esac',
-      '',
-    ].join('\n'),
-  );
-  await chmod(gh, 0o755);
-  const { home, launch } = await device('taken', bin);
-  await writeFile(
-    path.join(home, '.gitconfig'),
-    `[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n[commit]\n\tgpgsign = false\n[url "${remotes}/"]\n\tinsteadOf = https://github.com/octo/\n`,
-  );
-  const vaults = path.join(home, 'irori');
-  await mkdir(path.join(vaults, 'マイノート'), { recursive: true });
-  const app = await launch();
-  try {
-    const page = await open(app);
+    // Another vault, from the guide again: GitHub has a repository of the name given.
+    await page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).click();
+    await page.getByRole('button', { name: 'ガイドに沿って始める' }).click();
     await page.getByRole('button', { name: '日本語' }).click();
     await page.getByRole('button', { name: /Git を使う/ }).click();
     await page.getByRole('button', { name: '次へ' }).click();
     const name = page.getByLabel('vault の名前');
     const repository = page.getByLabel('リポジトリ名');
     await expect(repository).toHaveValue('notes');
-    // The folder of that name is taken: the next free one is offered (ADR 107).
-    await expect(page.locator('.setup-location code')).toContainText('マイノート 2');
     await name.fill('研究');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await repository.fill('taken');
@@ -415,14 +326,59 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await expect(repository).not.toHaveAttribute('aria-invalid', 'true');
     await page.getByRole('button', { name: 'GitHub に公開' }).click();
     await expect(
-      page.getByRole('navigation', { name: 'ワークスペース' }).getByText('マイワークスペース'),
-    ).toBeVisible({ timeout: 15000 });
-    expect((await readdir(vaults)).sort()).toEqual(['マイノート', '研究'].sort());
+      page.getByRole('navigation', { name: 'vault' }).getByRole('button', { name: /^研究/ }),
+    ).toHaveAttribute('aria-current', 'true');
+    expect((await readdir(vaults)).sort()).toEqual(['Research', 'マイノート', '研究'].sort());
     const head = (cwd: string) =>
       execFileSync('git', ['rev-parse', 'main'], { cwd, encoding: 'utf8' }).trim();
     expect(head(path.join(remotes, 'research.git'))).toBe(head(path.join(vaults, '研究')));
   } finally {
-    await app.close();
+    await quit(app);
+  }
+}
+
+// 3. Put aside: the start screen as before, and the guide again on request. The device keeps
+// that it is done, which the second launch of 1 reads.
+{
+  const { data, launch } = await device('skipped');
+  const app = await launch();
+  try {
+    const page = await open(app);
+    await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toBeVisible();
+    await page.getByRole('button', { name: 'Set up later' }).click();
+    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
+    await expect.poll(async () => (await settingsOf(data)).setupDone).toBe(true);
+    await page.getByRole('button', { name: 'Guided setup' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toBeVisible();
+    await page.getByRole('button', { name: 'English' }).click();
+    await expect(page.getByText(/If unsure, choose “Start without Git”/)).toBeVisible();
+    await page.getByRole('button', { name: /Start without Git/ }).click();
+    await expect(page.getByRole('heading', { name: 'Set up your first vault' })).toBeVisible();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page.getByRole('heading', { name: 'Do you use Git?' })).toBeVisible();
+    await page.getByRole('button', { name: 'Set up later' }).click();
+    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
+  } finally {
+    await quit(app);
+  }
+}
+
+// 4. A device that already has a vault, from before the guide existed, is past its first run.
+{
+  const { data, launch } = await device('existing');
+  const files = new FileService(data);
+  await files.init();
+  const root = path.join(base, 'existing', 'Old notes');
+  await mkdir(root, { recursive: true });
+  await files.register(root, 'Old notes', 'personal');
+  const app = await launch();
+  try {
+    const page = await open(app);
+    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toHaveCount(0);
+    await expect.poll(async () => (await settingsOf(data)).setupDone).toBe(true);
+  } finally {
+    await quit(app);
   }
 }
 

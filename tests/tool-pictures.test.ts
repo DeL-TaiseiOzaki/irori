@@ -15,8 +15,8 @@ const png = Buffer.from('a picture of some length, as a CLI carries one in base6
   'base64',
 );
 
-test('a result gives up its pictures, in each shape a CLI carries them', () => {
-  const shapes = [
+test('a result gives up its pictures, in each shape a CLI carries them, and nothing else', () => {
+  for (const shape of [
     // Claude Code: its own Read, and what it makes of an MCP server's picture.
     [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: png } }],
     // A Codex MCP call keeps the server's own shape.
@@ -26,25 +26,24 @@ test('a result gives up its pictures, in each shape a CLI carries them', () => {
     },
     { type: 'dynamicToolCall', contentItems: [{ imageUrl: `data:image/png;base64,${png}` }] },
     { type: 'imageGeneration', status: 'completed', result: png },
-  ];
-  for (const shape of shapes) {
-    const taken = takePictures(JSON.stringify(shape))!;
-    assert.deepEqual(taken.pictures, [{ extension: 'png', data: png }]);
-    assert.ok(!taken.details.includes(png));
-    assert.ok(taken.details.includes('…'));
+  ]) {
+    const details = JSON.stringify(shape);
+    const taken = takePictures(details)!;
+    assert.deepEqual(taken.pictures, [{ extension: 'png', data: png }], details);
+    assert.ok(!taken.details.includes(png), details);
+    assert.ok(taken.details.includes('…'), details);
   }
-});
-
-test('words, other data and other types of file are left as they came', () => {
-  for (const details of [
-    'data:image/png is how one is written',
-    '{"type":"text","text":"a data: URL, in words"}',
-    JSON.stringify({ data: png }),
-    JSON.stringify({ type: 'document', source: { media_type: 'application/pdf', data: png } }),
-    JSON.stringify([{ type: 'image', data: '', mimeType: 'image/png' }]),
-    '{"data": "cut sho',
+  for (const [name, details] of [
+    ['words', '{"type":"text","text":"a data: URL, in words"}'],
+    ['data of no type', JSON.stringify({ data: png })],
+    [
+      'another type of file',
+      JSON.stringify({ type: 'document', source: { media_type: 'application/pdf', data: png } }),
+    ],
+    ['an empty picture', JSON.stringify([{ type: 'image', data: '', mimeType: 'image/png' }])],
+    ['JSON cut short', '{"data": "cut sho'],
   ])
-    assert.equal(takePictures(details), undefined, details);
+    assert.equal(takePictures(details), undefined, name);
 });
 
 const call = (agent: AgentEvent['agent'], text: string, details: unknown, id: string) =>

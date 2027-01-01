@@ -7,7 +7,7 @@ import { baseName, parentPath } from '../domain/paths';
 import { Dialog } from './Dialog';
 import { displayLocale, t } from '../domain/i18n';
 import { useAction } from './useAction';
-import { Button } from './controls';
+import { Button, NONE } from './controls';
 import { useResource } from './useResource';
 import { destinationProblem, linkNotice } from './EntryActions';
 
@@ -228,7 +228,7 @@ export function TrashNotes({
         {loading ? (
           <p role="status">{t('読み込み中…', 'Loading…')}</p>
         ) : list.error ? null : notes.length === 0 ? (
-          <p>{t('削除済みのノートはありません。', 'There are no deleted notes.')}</p>
+          <p>{NONE}</p>
         ) : (
           <ul>
             {notes.map((note) => (

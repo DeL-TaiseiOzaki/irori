@@ -1,32 +1,43 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import fs, {
   lstat,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { draftFile, FileService } from '../src/host/files';
-import { carryMove } from '../src/host/layer-folders';
+import { carryMove, renameLayerFolder } from '../src/host/layer-folders';
 import { addNoteComment, readNoteComments } from '../src/host/comments';
 import { appendUpload, discardUpload, freeName } from '../src/host/entries';
+import { KnowledgeStore } from '../src/knowledge/store';
 import { hostArguments } from '../src/domain/host-requests';
 import { broughtChunkBytes } from '../src/domain/connections';
-import { connectedFixture, connectionRoot } from './fixtures/cloud';
+import type { NewEntry } from '../src/domain/types';
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, contents?: string[]) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori explorer '));
   t.after(() => rm(base, { recursive: true, force: true }));
   const files = new FileService(path.join(base, 'device'));
   await files.init();
   const root = path.join(base, 'KB');
   await mkdir(root);
+  // A vault that declares its own contents folders, as one from another computer does.
+  if (contents) {
+    await mkdir(path.join(root, '.irori'));
+    await writeFile(
+      path.join(root, '.irori/scope.json'),
+      JSON.stringify({ schemaVersion: 1, scopeId: randomUUID(), name: 'Explorer', contents }),
+    );
+  }
   const space = await files.register(root, 'Explorer', 'personal');
   const write = async (relative: string, text: string) => {
     const file = path.join(root, relative);
@@ -42,152 +53,108 @@ async function fixture(t: TestContext) {
   return { base, root, files, id: space.scopeId, write, read, exists };
 }
 
+/** One name as two spellings Unicode holds equal: a Mac's files often carry the second. */
+const composed = 'Caf\u00e9';
+const decomposed = 'Cafe\u0301';
+
 const git = { userEmail: async () => 'person@example.com' };
 
-test('Copies number whole folder names and retain compound file extensions', async (t) => {
+test('What is copied or brought in under a taken name takes the first free one, and nothing is replaced', async (t) => {
   const { files, id, root, write, read } = await fixture(t);
   const folder = 'Knowledge_Base';
   await write('Knowledge_Base/v1.2/item.txt', 'kept');
   await write('Knowledge_Base/archive.tar.gz', 'archive');
+  await write('Knowledge_Base/plan.md', '# Plan\n');
   await write('Knowledge_Base/.env', 'hidden');
+  await write('Knowledge_Base/report.pdf', 'first');
+  const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]);
   const copy = (name: string) => files.copyEntry(id, folder, path.join(root, folder, name), name);
-  assert.equal((await copy('v1.2')).name, 'v1.2 2');
-  assert.equal(await read('Knowledge_Base/v1.2 2/item.txt'), 'kept');
-  const imported = await files.createEntry(id, folder, {
-    kind: 'folder',
-    name: 'v1.2',
-    brought: true,
-  });
-  assert.equal(imported.name, 'v1.2 3');
-  assert.equal((await copy('archive.tar.gz')).name, 'archive 2.tar.gz');
-  assert.equal(await read('Knowledge_Base/archive 2.tar.gz'), 'archive');
-  assert.equal(await freeName(path.join(root, folder), '.env'), '.env 2');
-});
-
-test('A missing move destination is reported without the local path', async (t) => {
-  const { files, id, write, read } = await fixture(t);
-  const from = 'Knowledge_Base/file.txt';
-  await write(from, 'original');
-  await assert.rejects(files.moveEntry(id, from, 'Knowledge_Base/missing/file.txt'), {
-    code: 'ENOENT',
-    message: /^移動先のフォルダがありません。$/,
-  });
-  assert.equal(await read(from), 'original');
-});
-
-test('Knowledge takes new folders and files of any kind, never over an existing name', async (t) => {
-  const { files, id, read, exists } = await fixture(t);
-  const folder = await files.createEntry(id, 'Knowledge_Base', { kind: 'folder', name: '資料' });
-  assert.deepEqual(folder, {
-    path: 'Knowledge_Base/資料',
-    name: '資料',
-    directory: true,
-    layer: 'Knowledge_Base',
-    note: false,
-  });
-  const file = await files.createEntry(id, 'Knowledge_Base/資料', {
-    kind: 'file',
-    name: 'data.csv',
-  });
-  assert.equal(file.path, 'Knowledge_Base/資料/data.csv');
-  assert.equal(await read('Knowledge_Base/資料/data.csv'), '');
+  const file = (name: string) => files.createEntry(id, folder, { kind: 'file', name, bytes });
+  const named = async (made: Promise<{ name: string }>, name: string) =>
+    assert.equal((await made).name, name);
+  // The dots of a folder's name are its own; a file keeps its whole suffix.
+  await named(copy('v1.2'), 'v1.2 2');
+  await named(
+    files.createEntry(id, folder, { kind: 'folder', name: 'v1.2', brought: true }),
+    'v1.2 3',
+  );
+  await named(copy('archive.tar.gz'), 'archive 2.tar.gz');
+  await named(copy('plan.md'), 'plan 2.md');
+  await named(copy('plan.md'), 'plan 3.md');
   // A name that differs only in case is the same name on a Mac or Windows.
-  await assert.rejects(
-    files.createEntry(id, 'Knowledge_Base/資料', { kind: 'folder', name: 'DATA.csv' }),
-    /同じ名前/,
-  );
-  await assert.rejects(
-    files.createEntry(id, 'Knowledge_Base', { kind: 'folder', name: '.hidden' }),
-    /「\.」/,
-  );
-  await assert.rejects(
-    files.createEntry(id, 'Knowledge_Base', { kind: 'file', name: 'a/b.txt' }),
-    /パス区切り/,
-  );
-  // A folder that is not there is not made on the way.
-  await assert.rejects(
-    files.createEntry(id, 'Knowledge_Base/none', { kind: 'file', name: 'x.txt' }),
-  );
-  assert.equal(await exists('Knowledge_Base/none'), false);
-  // Contents and Schema are not knowledge.
-  await assert.rejects(
-    files.createEntry(id, 'contents', { kind: 'file', name: 'x.txt' }),
-    /ナレッジ/,
-  );
-  await assert.rejects(files.createEntry(id, '.agents', { kind: 'file', name: 'x.txt' }));
+  await named(file('Report.pdf'), 'Report 2.pdf');
+  await named(file('README'), 'README');
+  // So is one that differs only in Unicode normalization.
+  await named(file(`${composed}.pdf`), `${composed}.pdf`);
+  await named(file(`${decomposed}.pdf`), `${decomposed} 2.pdf`);
+  // Hidden entries are neither copied nor brought in here; a connected folder takes them.
+  assert.equal(await freeName(path.join(root, folder), '.env'), '.env 2');
+
+  assert.equal(await read('Knowledge_Base/v1.2 2/item.txt'), 'kept');
+  assert.equal(await read('Knowledge_Base/archive 2.tar.gz'), 'archive');
+  assert.deepEqual(new Uint8Array(await readFile(path.join(root, folder, 'Report 2.pdf'))), bytes);
+  assert.equal(await read('Knowledge_Base/report.pdf'), 'first');
+  assert.equal(await read('Knowledge_Base/plan.md'), '# Plan\n');
 });
 
-test('New files keep their names and start empty, including dotfiles and files without extensions', async (t) => {
-  const { files, id, read, exists } = await fixture(t);
-  for (const name of [
-    'main.py',
-    'data.v2.json',
-    'Makefile',
-    '日本語.custom',
-    '.env',
-    'empty.md',
-    'raw.bin',
-  ]) {
-    const entry = await files.createEntry(id, 'Knowledge_Base', { kind: 'file', name });
-    assert.equal(entry.path, `Knowledge_Base/${name}`);
-    assert.equal(entry.layer, 'Knowledge_Base');
-    assert.equal(entry.note, name === 'empty.md');
-    assert.equal(await read(entry.path), '');
-    assert.equal(await exists(`${entry.path}.md`), false);
+test('A new file or folder of any kind gets the name typed, never over one taken and never outside its layer', async (t) => {
+  const { base, files, id, read } = await fixture(t);
+  const folder = 'Knowledge_Base/資料';
+  assert.deepEqual(
+    await files.createEntry(id, 'Knowledge_Base', { kind: 'folder', name: '資料' }),
+    { path: folder, name: '資料', directory: true, layer: 'Knowledge_Base', note: false },
+  );
+  for (const name of ['data.v2.json', 'Makefile', '.env', 'empty.md', composed]) {
+    const entry = await files.createEntry(id, folder, { kind: 'file', name });
+    assert.deepEqual(entry, {
+      path: `${folder}/${name}`,
+      name,
+      directory: false,
+      layer: 'Knowledge_Base',
+      note: name === 'empty.md',
+    });
+    assert.equal(await read(entry.path), '', name);
   }
+  // At the root, a dotfile is Schema's.
   const env = await files.createEntry(id, '', { kind: 'file', name: '.env' });
   assert.equal(env.layer, 'schema');
   assert.equal(env.path, '.env');
   await files.save({ ...(await files.read(id, env.path)), text: 'COLOR=green' });
-  await assert.rejects(files.createEntry(id, '', { kind: 'file', name: '.ENV' }));
-  assert.equal(await read('.env'), 'COLOR=green');
-  // Creating an empty file never grants an import, a write under a
-  // protected folder, or a name outside the vault.
-  for (const name of ['.GIT', '.irori', '..', '../outside', 'nul.txt']) {
-    await assert.rejects(files.createEntry(id, '', { kind: 'file', name }));
-  }
-  for (const directory of ['.git', '.irori', '../outside', 'Knowledge_Base/..']) {
-    await assert.rejects(files.createEntry(id, directory, { kind: 'file', name: 'unsafe.js' }));
-  }
-  await assert.rejects(
-    files.createEntry(id, '', { kind: 'file', name: '.config', bytes: new Uint8Array([42]) }),
-  );
-  assert.equal(await exists('.config'), false);
-});
 
-test('A file brought in keeps its bytes and takes a free name beside one it would replace', async (t) => {
-  const { files, id, root } = await fixture(t);
-  const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]);
-  await mkdir(path.join(root, 'Knowledge_Base'));
-  const first = await files.createEntry(id, 'Knowledge_Base', {
-    kind: 'file',
-    name: 'report.pdf',
-    bytes,
-  });
-  const second = await files.createEntry(id, 'Knowledge_Base', {
-    kind: 'file',
-    name: 'Report.pdf',
-    bytes,
-  });
-  assert.equal(first.name, 'report.pdf');
-  assert.equal(second.name, 'Report 2.pdf');
-  assert.deepEqual(
-    new Uint8Array(await readFile(path.join(root, 'Knowledge_Base', 'Report 2.pdf'))),
-    bytes,
-  );
-  assert.equal(await freeName(path.join(root, 'Knowledge_Base'), 'README'), 'README');
-  // A folder brought in keeps both too; a new one refuses the taken name.
-  await files.createEntry(id, 'Knowledge_Base', { kind: 'folder', name: '資料' });
-  const folder = await files.createEntry(id, 'Knowledge_Base', {
-    kind: 'folder',
-    name: '資料',
-    brought: true,
-  });
-  assert.equal(folder.path, 'Knowledge_Base/資料 2');
-  await assert.rejects(
-    files.createEntry(id, 'Knowledge_Base', { kind: 'folder', name: '資料' }),
-    /同じ名前/,
-  );
+  const everything = async () => (await readdir(base, { recursive: true })).sort();
+  const before = await everything();
+  const refused: [directory: string, entry: NewEntry, reason?: RegExp][] = [
+    // A name that differs only in case is the same name on a Mac or Windows.
+    [folder, { kind: 'folder', name: 'DATA.v2.json' }, /同じ名前/],
+    ['', { kind: 'file', name: '.ENV' }, /同じ名前/],
+    // Nor does one that differs only in Unicode normalization name another file.
+    [folder, { kind: 'file', name: decomposed }, /同じ名前/],
+    ['Knowledge_Base', { kind: 'folder', name: '.hidden' }, /「\.」/],
+    ['Knowledge_Base', { kind: 'file', name: 'a/b.txt' }, /パス区切り/],
+    // A folder that is not there is not made on the way.
+    ['Knowledge_Base/none', { kind: 'file', name: 'x.txt' }],
+    // Contents and Schema's folders are not knowledge.
+    ['contents', { kind: 'file', name: 'x.txt' }, /ナレッジ/],
+    ['.agents', { kind: 'file', name: 'x.txt' }],
+    // Nothing goes into a protected folder, out of the vault or under a name Windows keeps.
+    ...['.GIT', '.irori', '..', '../outside', 'nul.txt'].map((name): [string, NewEntry] => [
+      '',
+      { kind: 'file', name },
+    ]),
+    ...['.git', '.irori', '../outside', 'Knowledge_Base/..'].map(
+      (directory): [string, NewEntry] => [directory, { kind: 'file', name: 'unsafe.js' }],
+    ),
+    // Only an empty file is made in Schema; what is brought in is not.
+    ['', { kind: 'file', name: '.config', bytes: new Uint8Array([42]) }],
+  ];
+  for (const [directory, entry, reason = /./] of refused)
+    await assert.rejects(
+      files.createEntry(id, directory, entry),
+      reason,
+      `${entry.kind} ${entry.name} in ${directory || 'the root'}`,
+    );
+  assert.deepEqual(await everything(), before);
+  assert.equal(await read('.env'), 'COLOR=green');
 });
 
 test('A file of any size comes in piece by piece, and one not written whole is removed', async (t) => {
@@ -238,7 +205,7 @@ test('A file of any size comes in piece by piece, and one not written whole is r
   assert.equal(small.upload, undefined);
 });
 
-test('Moving a knowledge folder carries the links, comments, drafts and note places that name it', async (t) => {
+test('Moving or renaming in knowledge carries the links, comments, drafts and note places that name what moved', async (t) => {
   const { files, id, write, read, exists } = await fixture(t);
   await write('Knowledge_Base/wiki/a.md', '# A\n\n[B](b.md) [top](../../index.md)\n');
   await write('Knowledge_Base/wiki/b.md', '# B\n');
@@ -286,48 +253,46 @@ test('Moving a knowledge folder carries the links, comments, drafts and note pla
   );
   assert.equal((await files.read(id, `${to}/b.md`)).draft?.text, '# B\n\nunsaved\n');
   assert.equal(JSON.parse(await read('.irori/notes.json')).newNoteDirectory, to);
-});
 
-test('Renaming a file of knowledge rewrites the links to it, and a change of case alone works', async (t) => {
-  const { files, id, write, read, exists } = await fixture(t);
-  await write('Knowledge_Base/data.csv', 'a,b\n');
-  await write('Knowledge_Base/page.md', '[data](data.csv)\n');
-  const moved = await files.moveEntry(id, 'Knowledge_Base/data.csv', 'Knowledge_Base/2026.csv');
-  const carried = await carryMove(
-    { files },
-    id,
-    { from: 'Knowledge_Base/data.csv', to: moved.entry.path },
-    moved.files,
+  // One file that is not a note: the links to it follow as well.
+  const chart = { from: `${to}/chart.png`, to: `${to}/figure.png` };
+  const renamed = await files.moveEntry(id, chart.from, chart.to);
+  assert.equal((await carryMove({ files }, id, chart, renamed.files)).links.links, 1);
+  assert.equal(
+    await read('index.md'),
+    '# Index\n\n- [A](Knowledge_Base/archive/wiki/a.md)\n- ![chart](Knowledge_Base/archive/wiki/figure.png)\n',
   );
-  assert.equal(carried.links.links, 1);
-  assert.equal(await read('Knowledge_Base/page.md'), '[data](2026.csv)\n');
-  const recased = await files.moveEntry(id, 'Knowledge_Base/2026.csv', 'Knowledge_Base/2026.CSV');
-  assert.equal(recased.entry.name, '2026.CSV');
-  assert.deepEqual((await readdir(path.join(files.get(id).root, 'Knowledge_Base'))).sort(), [
-    '2026.CSV',
-    'page.md',
-  ]);
-  assert.equal(await exists('Knowledge_Base/2026.CSV'), true);
 });
 
-test('A move refuses a taken name, a folder into itself, the knowledge folder and a folder holding a vault', async (t) => {
-  const { base, files, id, write } = await fixture(t);
+test('A move in knowledge refuses a taken name, a missing folder, itself, another layer and a folder holding a vault or contents', async (t) => {
+  const { base, files, id, write } = await fixture(t, ['contents', 'Knowledge_Base/data/shared']);
   await write('Knowledge_Base/a/x.txt', 'x');
   await write('Knowledge_Base/b.txt', 'b');
-  await assert.rejects(files.moveEntry(id, 'Knowledge_Base/b.txt', 'Knowledge_Base/A'), /同じ名前/);
-  await assert.rejects(
-    files.moveEntry(id, 'Knowledge_Base/a', 'Knowledge_Base/a/inner/a'),
-    /自分自身/,
-  );
-  await assert.rejects(files.moveEntry(id, 'Knowledge_Base', 'Knowledge'), /vault の設定/);
-  await assert.rejects(files.moveEntry(id, 'Knowledge_Base/b.txt', 'contents/b.txt'), /ナレッジ/);
+  await write(`Knowledge_Base/${composed}`, 'c');
+  await write('Knowledge_Base/data/shared/paper.pdf', 'pdf');
   // A vault kept inside this one's knowledge goes nowhere with the folder around it.
   await write('Knowledge_Base/shelf/inner/readme.md', '# Inner\n');
   await files.register(path.join(base, 'KB/Knowledge_Base/shelf/inner'), 'Inner', 'personal');
-  await assert.rejects(
-    files.moveEntry(id, 'Knowledge_Base/shelf', 'Knowledge_Base/moved'),
-    /別の vault/,
-  );
+  const everything = async () => (await readdir(base, { recursive: true })).sort();
+  const before = await everything();
+  const refused: [from: string, to: string, reason: RegExp | object][] = [
+    ['Knowledge_Base/b.txt', 'Knowledge_Base/A', /同じ名前/],
+    ['Knowledge_Base/b.txt', `Knowledge_Base/${decomposed}`, /同じ名前/],
+    // Said without the path on this computer.
+    [
+      'Knowledge_Base/b.txt',
+      'Knowledge_Base/missing/b.txt',
+      { code: 'ENOENT', message: /^移動先のフォルダがありません。$/ },
+    ],
+    ['Knowledge_Base/a', 'Knowledge_Base/a/inner/a', /自分自身/],
+    ['Knowledge_Base', 'Knowledge', /vault の設定/],
+    ['Knowledge_Base/b.txt', 'contents/b.txt', /ナレッジ/],
+    ['Knowledge_Base/shelf', 'Knowledge_Base/moved', /別の vault/],
+    ['Knowledge_Base/data', 'Knowledge_Base/moved', /コンテンツが入って/],
+  ];
+  for (const [from, to, reason] of refused)
+    await assert.rejects(files.moveEntry(id, from, to), reason, `${from} to ${to}`);
+  assert.deepEqual(await everything(), before);
 });
 
 test("Schema's files and folders rename in their folder; .irori, .git and other layers refuse", async (t) => {
@@ -399,12 +364,13 @@ test("Schema's files and folders go to the trash; .irori, .git and other layers 
   assert.equal(trashed.length, 2);
 });
 
-test('Deleting from knowledge hands files and folders to the trash, never the knowledge folder', async (t) => {
-  const { files, id, write, root, exists } = await fixture(t);
+test('Deleting in knowledge hands the file or folder to the system trash, never the knowledge folder or one holding a vault or contents', async (t) => {
+  const { base, files, id, write, root, exists } = await fixture(t, [
+    'contents',
+    'Knowledge_Base/data/shared',
+  ]);
   await write('Knowledge_Base/old/x.txt', 'x');
   await write('Knowledge_Base/y.pdf', 'y');
-  const y = await files.read(id, 'Knowledge_Base/y.pdf').catch(() => undefined);
-  assert.equal(y?.viewer, 'pdf');
   const trashed: string[] = [];
   const trash = async (filename: string) => {
     trashed.push(filename);
@@ -419,101 +385,129 @@ test('Deleting from knowledge hands files and folders to the trash, never the kn
   assert.equal(await exists('Knowledge_Base/old'), false);
   await assert.rejects(files.trashEntry(id, 'Knowledge_Base', trash), /vault の設定/);
   await assert.rejects(files.trashEntry(id, '.irori', trash));
+  await write('Knowledge_Base/shelf/inner/readme.md', '# Inner\n');
+  await files.register(path.join(base, 'KB/Knowledge_Base/shelf/inner'), 'Inner', 'personal');
+  await assert.rejects(files.trashEntry(id, 'Knowledge_Base/shelf', trash), /別の vault/);
+  await write('Knowledge_Base/data/shared/paper.pdf', 'pdf');
+  await assert.rejects(files.trashEntry(id, 'Knowledge_Base/data', trash), /コンテンツが入って/);
+  assert.equal(trashed.length, 2);
 });
 
-test('An editable connected folder takes new folders and files; a read-only one refuses', async (t) => {
-  const { cloud, space, target } = await connectedFixture(t, { writable: true });
-  const folder = await cloud.createEntry(space.scopeId, connectionRoot, {
-    kind: 'folder',
-    name: '2026',
-  });
-  assert.equal(folder.path, `${connectionRoot}/2026`);
-  assert.equal(folder.writable, true);
-  await cloud.createEntry(space.scopeId, `${connectionRoot}/2026`, {
-    kind: 'file',
-    name: 'notes.txt',
-  });
-  const brought = await cloud.createEntry(space.scopeId, `${connectionRoot}/2026`, {
-    kind: 'file',
-    name: 'notes.txt',
-    bytes: new TextEncoder().encode('kept'),
-  });
-  assert.equal(brought.name, 'notes 2.txt');
-  assert.equal(await readFile(path.join(target, '2026', 'notes 2.txt'), 'utf8'), 'kept');
-  await assert.rejects(
-    cloud.createEntry(space.scopeId, `${connectionRoot}/2026`, { kind: 'file', name: 'notes.txt' }),
-    /同じ名前/,
-  );
-  const readOnly = await connectedFixture(t);
-  await assert.rejects(
-    readOnly.cloud.createEntry(readOnly.space.scopeId, connectionRoot, {
-      kind: 'folder',
-      name: 'x',
-    }),
-    /読み取り専用/,
-  );
+test('A folder of the Schema that holds another vault or a contents folder is neither renamed nor deleted', async (t) => {
+  const { base, files, id, write } = await fixture(t, ['contents', '.data/shared']);
+  await write('.data/shared/paper.pdf', 'pdf');
+  await write('.agents/vaults/inner/readme.md', '# Inner\n');
+  await files.register(path.join(base, 'KB/.agents/vaults/inner'), 'Inner', 'personal');
+  const everything = async () => (await readdir(base, { recursive: true })).sort();
+  const before = await everything();
+  const trash = async (filename: string) => assert.fail(`${filename} went to the trash`);
+  for (const [folder, renamed] of [
+    ['.data', '.materials'],
+    ['.agents/vaults', '.agents/others'],
+  ]) {
+    const reason = /別の vault かコンテンツが入って/;
+    await assert.rejects(files.renameSchemaEntry(id, folder, renamed), reason, folder);
+    await assert.rejects(files.trashSchemaEntry(id, folder, trash), reason, folder);
+  }
+  assert.deepEqual(await everything(), before);
 });
 
-test('The renderer reaches the explorer only through validated requests', () => {
+test('A file the system trash refuses stays where it is with its unsaved draft', async (t) => {
+  const { files, id, write, read } = await fixture(t);
+  const refuses = async () => {
+    throw Error('no trash on this volume');
+  };
+  for (const [rel, remove] of [
+    ['Knowledge_Base/table.csv', () => files.trashEntry(id, 'Knowledge_Base/table.csv', refuses)],
+    ['AGENTS.md', () => files.trashSchemaEntry(id, 'AGENTS.md', refuses)],
+  ] as const) {
+    await write(rel, 'saved\n');
+    const doc = await files.read(id, rel);
+    await files.draft({ ...doc, text: 'saved\nunsaved\n' });
+    await assert.rejects(remove(), /no trash on this volume/, rel);
+    assert.equal(await read(rel), 'saved\n', rel);
+    const draft = (await files.read(id, rel)).draft;
+    assert.deepEqual(draft, { text: 'saved\nunsaved\n', baseHash: doc.hash }, rel);
+  }
+});
+
+test('A rename that changes only the case gives the file its old name back when it cannot be finished', async (t) => {
+  const { files, id, root, write, read } = await fixture(t);
+  await write('Knowledge_Base/Plan.csv', 'saved\n');
+  const doc = await files.read(id, 'Knowledge_Base/Plan.csv');
+  await files.draft({ ...doc, text: 'unsaved\n' });
+  // The file goes through a name of its own, which a volume that ignores case tells apart.
+  const names: string[] = [];
+  const stopped = t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    names.push(path.basename(to));
+    if (path.basename(to) === 'plan.csv') throw Object.assign(Error('EIO'), { code: 'EIO' });
+    await rename(from, to);
+  });
+  await assert.rejects(files.moveEntry(id, 'Knowledge_Base/Plan.csv', 'Knowledge_Base/plan.csv'), {
+    code: 'EIO',
+  });
+  stopped.mock.restore();
+  assert.match(names[0], /^plan\.csv\.irori-/);
+  assert.deepEqual(await readdir(path.join(root, 'Knowledge_Base')), ['Plan.csv']);
+  assert.equal(await read('Knowledge_Base/Plan.csv'), 'saved\n');
+  assert.equal((await files.read(id, 'Knowledge_Base/Plan.csv')).draft?.text, 'unsaved\n');
+});
+
+test('A material is found by its ID after a folder around it, or the knowledge folder, takes another name', async (t) => {
+  const { files, id, write } = await fixture(t);
+  const knowledge = new KnowledgeStore(files.dataDir, (ref) =>
+    files.resolve(ref.scopeId, ref.path),
+  );
+  await write('Knowledge_Base/papers/2026/study.pdf', 'study');
+  // Its name begins like the folder's: it stays.
+  await write('Knowledge_Base/papers.pdf', 'list');
+  const capture = (rel: string) => knowledge.capture({ scopeId: id, path: rel });
+  const study = await capture('Knowledge_Base/papers/2026/study.pdf');
+  const list = await capture('Knowledge_Base/papers.pdf');
+  const at = async (version: typeof study) => {
+    const found = await knowledge.locate(version);
+    return [found.state, 'current' in found ? found.current?.path : undefined];
+  };
+
+  const move = { from: 'Knowledge_Base/papers', to: 'Knowledge_Base/sources' };
+  const moved = await files.moveEntry(id, move.from, move.to);
+  assert.deepEqual((await carryMove({ files, knowledge }, id, move, moved.files)).notices, []);
+  assert.deepEqual(await at(study), ['matching', 'Knowledge_Base/sources/2026/study.pdf']);
+  assert.deepEqual(await at(list), ['matching', 'Knowledge_Base/papers.pdf']);
+
+  await renameLayerFolder({ files, knowledge }, id, 'Knowledge_Base', 'wiki');
+  assert.deepEqual(await at(study), ['matching', 'wiki/sources/2026/study.pdf']);
+  assert.deepEqual(await at(list), ['matching', 'wiki/papers.pdf']);
+});
+
+test('The host takes a request to add, move, copy or delete only in its exact shape and size', () => {
   const id = '00000000-0000-4000-8000-000000000000';
-  assert.equal(
-    hostArguments.createEntry.safeParse([id, 'Knowledge_Base', { kind: 'folder', name: 'a' }])
-      .success,
-    true,
-  );
-  assert.equal(
-    hostArguments.createEntry.safeParse([
-      id,
-      'Knowledge_Base',
-      { kind: 'folder', name: 'a', bytes: new Uint8Array(1) },
-    ]).success,
-    false,
-  );
-  assert.equal(
-    hostArguments.createEntry.safeParse([id, 'Knowledge_Base', { kind: 'link', name: 'a' }])
-      .success,
-    false,
-  );
-  // A file of any size crosses in pieces; no single piece is larger than the limit.
-  assert.equal(
-    hostArguments.createEntry.safeParse([
-      id,
-      '',
-      { kind: 'file', name: 'big.bin', bytes: new Uint8Array(broughtChunkBytes + 1) },
-    ]).success,
-    false,
-  );
-  assert.equal(
-    hostArguments.createEntry.safeParse([
-      id,
-      '',
-      { kind: 'file', name: 'big.bin', bytes: new Uint8Array(1), size: 2 ** 40 },
-    ]).success,
-    true,
-  );
-  for (const size of [0, 1.5, -1])
+  const bytes = (length: number) => new Uint8Array(length);
+  const file = { kind: 'file', name: 'big.bin' };
+  const cases: [request: keyof typeof hostArguments, args: unknown[], taken: boolean][] = [
+    ['createEntry', [id, 'Knowledge_Base', { kind: 'folder', name: 'a' }], true],
+    ['createEntry', [id, 'Knowledge_Base', { kind: 'folder', name: 'a', bytes: bytes(1) }], false],
+    ['createEntry', [id, 'Knowledge_Base', { kind: 'link', name: 'a' }], false],
+    // A file of any size crosses in pieces; no single piece is larger than the limit.
+    ['createEntry', [id, '', { ...file, bytes: bytes(broughtChunkBytes + 1) }], false],
+    ['createEntry', [id, '', { ...file, bytes: bytes(1), size: 2 ** 40 }], true],
+    ['createEntry', [id, '', { ...file, bytes: bytes(1), size: 0 }], false],
+    ['createEntry', [id, '', { ...file, bytes: bytes(1), size: 1.5 }], false],
+    ['createEntry', [id, '', { ...file, bytes: bytes(1), size: -1 }], false],
+    ['createEntry', [id, '', { ...file, size: 2 }], false],
+    ['appendEntry', [id, bytes(broughtChunkBytes)], true],
+    ['appendEntry', [id, bytes(broughtChunkBytes + 1)], false],
+    ['discardEntry', ['not an id'], false],
+    ['moveEntry', [id, '', 'a'], false],
+    ['trashEntry', [id, ''], false],
+    ['copyEntry', [id, 'Knowledge_Base/a.md', id, 'Knowledge_Base'], true],
+    ['copyEntry', [id, '', id, 'Knowledge_Base'], false],
+    ['copyEntry', [id, 'a.md', 'not an id', ''], false],
+  ];
+  for (const [index, [request, args, taken]] of cases.entries())
     assert.equal(
-      hostArguments.createEntry.safeParse([
-        id,
-        '',
-        { kind: 'file', name: 'big.bin', bytes: new Uint8Array(1), size },
-      ]).success,
-      false,
+      hostArguments[request].safeParse(args).success,
+      taken,
+      `case ${index + 1}: ${request}`,
     );
-  assert.equal(
-    hostArguments.createEntry.safeParse([id, '', { kind: 'file', name: 'big.bin', size: 2 }])
-      .success,
-    false,
-  );
-  assert.equal(
-    hostArguments.appendEntry.safeParse([id, new Uint8Array(broughtChunkBytes)]).success,
-    true,
-  );
-  assert.equal(
-    hostArguments.appendEntry.safeParse([id, new Uint8Array(broughtChunkBytes + 1)]).success,
-    false,
-  );
-  assert.equal(hostArguments.discardEntry.safeParse(['not an id']).success, false);
-  assert.equal(hostArguments.moveEntry.safeParse([id, '', 'a']).success, false);
-  assert.equal(hostArguments.trashEntry.safeParse([id, '']).success, false);
 });

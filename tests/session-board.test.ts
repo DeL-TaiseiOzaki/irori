@@ -205,7 +205,7 @@ test('Antigravity’s launched sub-agents work until their run ends', () => {
   );
 });
 
-test('A run’s events give its request, its asks, its sub-agents and its end', () => {
+test('A card follows its run: the request, what it asks, its sub-agents, the end of its reply; the next run starts afresh', () => {
   let live = fold([
     event({ role: 'user', text: '  Tidy the notes\nplease  ' }),
     event({ type: 'tool', text: 'Read', details: JSON.stringify({ file_path: 'a.md' }) }),
@@ -395,15 +395,7 @@ test('The board puts each conversation in its lane and a hand-off under its make
   assert.ok(!boardCards(lanes).some((item) => item.id === 'history' || item.id === 'looked'));
 });
 
-test('A stopped run needs attention until its paused queue is dealt with', () => {
-  const run = fold([event({ role: 'user' }), event({ type: 'done', outcome: 'cancelled' })]);
-  const input = { live: { a: run }, open: new Set(['a']), seen: { a: 2 } };
-  const lanes = sessionBoard({ ...input, rows: [row('a', { queued: 1 })] });
-  assert.equal(lanes.attention[0]?.state, 'paused');
-  assert.equal(sessionBoard({ ...input, rows: [row('a')] }).open[0]?.state, 'idle');
-});
-
-test('A queue is held unless its conversation’s last run completed', () => {
+test('A queue is held, and needs the person, unless its conversation’s last run completed', () => {
   const state = (live?: SessionLive, overrides: Partial<SessionRow> = {}) =>
     boardCards(
       sessionBoard({
@@ -420,6 +412,12 @@ test('A queue is held unless its conversation’s last run completed', () => {
   assert.equal(state({ ...ended('completed'), held: true }), 'paused');
   assert.equal(state(ended('failed')), 'failed');
   assert.ok([undefined, ended('cancelled'), ended('failed')].every(queueHeld));
+  // A held queue needs the person though the conversation was looked at after it stopped;
+  // with the queue dealt with, a stopped run asks nothing.
+  const looked = { live: { a: ended('cancelled') }, open: new Set(['a']), seen: { a: 2 } };
+  const held = sessionBoard({ ...looked, rows: [row('a', { queued: 1 })] });
+  assert.equal(held.attention[0]?.state, 'paused');
+  assert.equal(sessionBoard({ ...looked, rows: [row('a')] }).open[0]?.state, 'idle');
   // A completed run is followed by the next instruction; a run in progress goes first.
   assert.equal(state(ended('completed')), 'queued');
   assert.ok(!queueHeld(ended('completed')));
@@ -434,71 +432,75 @@ test('A queue is held unless its conversation’s last run completed', () => {
   assert.equal(state(foldSession(next, event({ runId: 'next', type: 'done' }), 3)), 'queued');
 });
 
-test('A failure the host still tells stays after a restart, until a run goes better (ADR 106)', () => {
-  const rows = [
-    row('a', { failed: { error: 'exit 1' } }),
-    row('b', { failed: {}, archived: true }),
-  ];
-  const restarted = sessionBoard({ rows, live: {}, open: new Set(), seen: {} });
-  assert.deepEqual(
-    restarted.attention.map((card) => [card.id, card.state, card.error]),
-    [['a', 'failed', 'exit 1']],
-  );
-  const again = fold([event({ role: 'user', text: 'Retry' }), event({ type: 'done', text: '' })]);
-  const after = sessionBoard({ rows, live: { a: again }, open: new Set(), seen: {} });
-  assert.equal(after.attention.length, 0);
-  assert.equal(after.done[0]?.id, 'a');
-});
-
-test('A failure a later run of the routine step settled asks nothing (ADR 106)', () => {
-  const failed = fold([
-    event({ role: 'user', text: 'Sort the mail' }),
-    event({ type: 'done', text: '', outcome: 'failed' }),
-  ]);
-  const rows = [row('a', { origin: 'routine', settled: true, failed: {} })];
-  for (const live of [{ a: failed }, {}] as Record<string, SessionLive>[]) {
-    const lanes = sessionBoard({ rows, live, open: new Set(), seen: {} });
-    assert.equal(boardCards(lanes).length, 0);
-  }
-});
-
-test('A failure needs attention, seen or on show, until it runs again or is closed', () => {
+test('A failure needs the person, seen or not and after a restart, until it runs again, is settled or is closed', () => {
   const failed = fold([
     event({ role: 'user', text: 'Update the template' }),
     event({ type: 'error', text: '  exit 1: the template is locked  ' }),
     event({ type: 'done', text: '', outcome: 'failed' }),
   ]);
-  // On show in a column and looked at after it failed (ADR 069 D3).
-  const input = { live: { a: failed }, open: new Set(['a']), seen: { a: 2 } };
-  for (const queued of [0, 1]) {
-    const lanes = sessionBoard({ ...input, rows: [row('a', { queued })] });
-    assert.equal(lanes.attention[0]?.state, 'failed');
-    // Its panel says why.
-    assert.equal(lanes.attention[0]?.error, 'exit 1: the template is locked');
+  const board = (item: SessionRow, live?: SessionLive, closed: string[] = []) =>
+    sessionBoard({
+      rows: [item],
+      live: live ? { a: live } : {},
+      // On show in a column and looked at after it failed (ADR 069 D3).
+      open: new Set(['a']),
+      seen: { a: 2 },
+      closed: new Set(closed),
+    });
+  // Its panel says why. After a restart only the host's row tells it (ADR 106).
+  const locked = 'exit 1: the template is locked';
+  for (const [name, item, live] of [
+    ['ended here', row('a'), failed],
+    ['ended here, with a queue', row('a', { queued: 1 }), failed],
+    ['after a restart', row('a', { failed: { error: locked } }), undefined],
+  ] as const) {
+    const [card] = board(item, live).attention;
+    assert.deepEqual([card?.state, card?.error], ['failed', locked], name);
   }
-  // Run again, it works and its old error goes.
+  // Run again, it works and its old error goes; ended well, the host's row asks no more.
   const again = foldSession(failed, event({ runId: 'next', role: 'user', text: 'Retry' }), 3);
-  const retried = sessionBoard({ ...input, live: { a: again }, rows: [row('a')] });
-  assert.equal(retried.working[0]?.state, 'running');
-  assert.equal(retried.working[0]?.error, undefined);
-  // Closed on the board, it shows no more.
-  const closed = sessionBoard({ ...input, rows: [row('a')], closed: new Set(['a']) });
-  assert.equal(boardCards(closed).length, 0);
+  const [retried] = board(row('a'), again).working;
+  assert.deepEqual([retried?.state, retried?.error], ['running', undefined]);
+  const better = foldSession(again, event({ runId: 'next', type: 'done', text: '' }), 4);
+  assert.equal(board(row('a', { failed: {} }), better).done[0]?.id, 'a');
+  // Closed on the board, archived, or settled by a later run of the routine's step
+  // (ADR 106), it asks nothing.
+  const settled = row('a', { origin: 'routine', settled: true, failed: {} });
+  for (const [name, lanes] of [
+    ['closed', board(row('a'), failed, ['a'])],
+    ['archived', board(row('a', { failed: {}, archived: true }))],
+    ['settled', board(settled, failed)],
+    ['settled, after a restart', board(settled)],
+  ] as const)
+    assert.ok(
+      boardCards(lanes).every((card) => card.state === 'idle'),
+      name,
+    );
 });
 
-test('A routine’s card names its routine, not the prompt the routine wrote', () => {
-  const live = { r: fold([event({ role: 'user', text: 'Read this week’s journal and…' })]) };
+test('A card names the person’s latest request; one the person did not write names its routine or task', () => {
+  const heard = fold([event({ role: 'user', text: 'Read this week’s journal and…' })]);
   const title = 'ルーティン: 週次レビュー（ステップ 1）';
-  const lanes = sessionBoard({
-    rows: [row('r', { running: true, origin: 'routine', title })],
-    live,
-    open: new Set(),
-    seen: {},
-  });
-  assert.equal(lanes.working[0]?.request, title);
+  for (const [name, item, live, request] of [
+    ['asked here', row('a', { request: 'Before' }), heard, 'Read this week’s journal and…'],
+    // Read after a restart, the host's row keeps the latest one.
+    ['after a restart', row('a', { title: 'First', request: 'Then this' }), undefined, 'Then this'],
+    ['none kept', row('a', { title: 'First' }), undefined, 'First'],
+    // The words these heard are irori's, not the person's.
+    ['routine', row('a', { origin: 'routine', title }), heard, title],
+    ['hand-off', row('a', { origin: 'hand-off', title: 'Tidy.' }), heard, 'Tidy.'],
+  ] as const) {
+    const lanes = sessionBoard({
+      rows: [item],
+      live: live ? { a: live } : {},
+      open: new Set(['a']),
+      seen: {},
+    });
+    assert.equal(boardCards(lanes)[0].request, request, name);
+  }
 });
 
-test('A vault shows the work in hand, and beside it what else waits for the person', () => {
+test('A vault shows its work in hand first, and beside it a failure or a held queue of another conversation', () => {
   const asking = fold([
     event({ runId: 'a', role: 'user', text: 'Tidy' }),
     event({ runId: 'a', type: 'permission', text: 'May I?', requestId: 'p' }),
@@ -557,12 +559,18 @@ test('A vault shows the work in hand, and beside it what else waits for the pers
   assert.deepEqual(marks(['working', 'broke'], ['broke']), ['working', 'running', undefined]);
   // A vault with only an open, idle conversation is idle: it is not listed.
   assert.equal(owner(['tab']), undefined);
+});
 
-  const owners = { v: owner(['working', 'broke']), w: owner(['late']) };
+test('A vault’s mark is drawn again when its state, its second mark or the vaults with one change', () => {
+  const running = { state: 'running', conversationId: 'a', queued: 0 } as const;
+  const owners = { v: { ...running, also: { state: 'failed', queued: 0 } as const }, w: running };
   assert.ok(sameOwnerStates(owners, structuredClone(owners)));
-  assert.ok(!sameOwnerStates(owners, { ...owners, w: { ...owners.w, state: 'stopped' } }));
-  assert.ok(!sameOwnerStates(owners, { ...owners, v: { ...owners.v, also: undefined } }));
-  assert.ok(!sameOwnerStates(owners, { v: owners.v }));
+  for (const [what, read] of Object.entries({
+    state: { ...owners, w: { ...running, state: 'stopped' as const } },
+    'second mark': { ...owners, v: running },
+    vaults: { v: owners.v },
+  }))
+    assert.ok(!sameOwnerStates(owners, read), what);
 });
 
 test('One mark for several vaults says first what needs the person', () => {
@@ -572,77 +580,7 @@ test('One mark for several vaults says first what needs the person', () => {
   assert.equal(mostPressing([]), 'idle');
 });
 
-test('A waiting hand-off brings its running parent to attention until the answer', () => {
-  const asking = event({ type: 'question', requestId: 'q' });
-  const rows = [row('parent', { running: true }), row('child', { handedBy: 'parent' })];
-  const input = { rows, open: new Set<string>(), seen: {}, live: { child: fold([asking]) } };
-  const lanes = sessionBoard(input);
-  assert.equal(lanes.attention[0]?.state, 'running');
-  assert.equal(lanes.attention[0]?.children[0].state, 'waiting');
-  assert.equal(lanes.working.length, 0);
-  input.live.child = foldSession(input.live.child, event({ resolved: 'q' }), 2);
-  assert.equal(sessionBoard(input).working[0]?.id, 'parent');
-});
-
-test('Lanes count each card by its own state, wherever its maker stands', () => {
-  // The irori agent works on; one of its hand-offs finished, the other works, and a
-  // vault's own conversation works beside them.
-  const rows = [
-    row('maker', { scopeId: 'you', running: true }),
-    row('finished', { origin: 'hand-off', handedBy: 'maker' }),
-    row('working', { running: true, origin: 'hand-off', handedBy: 'maker' }),
-    row('own', { running: true }),
-  ];
-  const finished = fold([
-    event({ runId: 'f', role: 'user', text: 'x' }),
-    event({ runId: 'f', type: 'done', text: '', outcome: 'completed' }),
-  ]);
-  const input = { rows, live: { finished }, open: new Set<string>(), seen: {} };
-  const lanes = sessionBoard(input);
-  // Shown under its maker, as ADR 069 D5 places it.
-  assert.deepEqual(
-    lanes.working.map((item) => [item.id, item.children.map((child) => child.id).sort()]).sort(),
-    [
-      ['maker', ['finished', 'working']],
-      ['own', []],
-    ],
-  );
-  assert.equal(lanes.done.length, 0);
-  assert.equal(laneCount(lanes, 'working'), 3);
-  assert.equal(laneCount(lanes, 'done'), 1);
-  // A hand-off that asks brings its maker among those that need the person; the
-  // maker still counts as working.
-  const asking = {
-    ...input,
-    live: { finished, working: fold([event({ type: 'question', requestId: 'q' })]) },
-  };
-  const raised = sessionBoard(asking);
-  assert.deepEqual(
-    raised.attention.map((item) => item.id),
-    ['maker'],
-  );
-  assert.equal(laneCount(raised, 'attention'), 1);
-  assert.equal(laneCount(raised, 'working'), 2);
-});
-
-test('A hand-off that waits brings the conversation that made it, even when idle', () => {
-  const lanes = sessionBoard({
-    rows: [
-      row('maker', { scopeId: 'you' }),
-      row('handed', { queued: 1, origin: 'hand-off', handedBy: 'maker' }),
-    ],
-    live: { handed: ended('completed') },
-    open: new Set(),
-    seen: {},
-  });
-  assert.deepEqual(
-    lanes.working.map((item) => item.id),
-    ['maker'],
-  );
-  assert.equal(lanes.working[0].children[0].state, 'queued');
-});
-
-test('A family stands where its work is, and a heading counts what stands under it', () => {
+test('A conversation and its hand-offs stand together where the work is, and are counted there', () => {
   // The irori agent's conversation ended; one of its hand-offs ended too, one works.
   const rows = [
     row('maker', { scopeId: 'you' }),
@@ -674,6 +612,7 @@ test('A family stands where its work is, and a heading counts what stands under 
   assert.deepEqual(standing(board(['maker'], { maker: 2 })).working, [['maker'], 1]);
   // Every card is still counted once by its own state, for the status bar.
   assert.equal(laneCount(board([]), 'done'), 3);
+  assert.equal(laneCount(board([]), 'working'), 1);
   // What needs the person goes before what works.
   live.working = fold([event({ type: 'question', requestId: 'q' })]);
   rows.push(row('more', { running: true, origin: 'hand-off', handedBy: 'maker' }));
@@ -683,12 +622,40 @@ test('A family stands where its work is, and a heading counts what stands under 
     done: [['own'], 1],
     open: [[], 0],
   });
+  // Until the answer: then it stands with the work again.
+  const asking = live.working;
+  live.working = foldSession(asking, event({ resolved: 'q' }), 2);
+  assert.deepEqual(standing(board([])).working, [['maker'], 2]);
+  live.working = asking;
+  // The one that made it may work on itself, and still counts as working.
+  rows[0] = row('maker', { scopeId: 'you', running: true });
+  delete live.maker;
+  assert.deepEqual(standing(board([])).attention, [['maker'], 1]);
+  assert.equal(laneCount(board([]), 'working'), 2);
+  rows[0] = row('maker', { scopeId: 'you' });
+  live.maker = ended('completed');
   // Nothing at work or waiting: the family stands where the one that made it does.
   live.working = ended('cancelled');
   live.more = ended('completed');
   rows.splice(2, 1, row('working', { origin: 'hand-off', handedBy: 'maker' }));
   rows.splice(4, 1, row('more', { origin: 'hand-off', handedBy: 'maker' }));
   assert.deepEqual(standing(board([])).done, [['maker', 'own'], 5]);
+
+  // A hand-off with an instruction on its way shows the one that made it, though that one
+  // is neither open nor doing anything.
+  const idle = sessionBoard({
+    rows: [
+      row('maker', { scopeId: 'you' }),
+      row('handed', { queued: 1, origin: 'hand-off', handedBy: 'maker' }),
+    ],
+    live: { handed: ended('completed') },
+    open: new Set(),
+    seen: {},
+  });
+  assert.deepEqual(
+    idle.working.map((item) => [item.id, item.children.map((child) => child.state)]),
+    [['maker', ['queued']]],
+  );
 });
 
 test('A conversation closed on the board shows in no lane, whatever its state', () => {
@@ -733,16 +700,4 @@ test('A run a rewind replaced is no news of its conversation', () => {
   assert.equal(old.prompt, undefined);
   assert.equal(old.outcome, undefined);
   assert.equal(old.error, undefined);
-});
-
-test('A card read after a restart names the latest request the host kept', () => {
-  const [card] = boardCards(
-    sessionBoard({
-      rows: [row('a', { title: 'First', request: 'Then this' })],
-      live: {},
-      open: new Set(['a']),
-      seen: {},
-    }),
-  );
-  assert.equal(card.request, 'Then this');
 });

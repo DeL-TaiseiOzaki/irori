@@ -1,67 +1,74 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, truncate, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  truncate,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService, readDocument, readSettled, readViewerBytes } from '../src/host/files';
-import { opensInIrori, viewerByteLimit, viewerKind } from '../src/domain/viewers';
+import { vaultReads, type VaultReadServices } from '../src/host/vault-reads';
+import {
+  htmlPreviewPattern,
+  opensInIrori,
+  textFileByteLimit,
+  viewerByteLimit,
+  viewerKind,
+} from '../src/domain/viewers';
 
-test('Viewer formats are named by extension and never overlap the editor', () => {
-  assert.equal(viewerKind('a/Report.PDF'), 'pdf');
-  assert.equal(viewerKind('memo.docx'), 'word');
-  assert.equal(viewerKind('deck.pptx'), 'slides');
-  for (const name of ['book.xlsx', 'macro.xlsm', 'old.xls', 'calc.ods'])
-    assert.equal(viewerKind(name), 'sheet');
-  for (const name of ['a.png', 'b.JPG', 'c.jpeg', 'd.gif', 'e.webp', 'f.svg'])
-    assert.equal(viewerKind(name), 'image');
-  for (const name of ['a.mp4', 'b.M4V', 'c.webm', 'd.mov']) assert.equal(viewerKind(name), 'video');
-  // Formats without a viewer still go to the external application.
-  for (const name of ['old.doc', 'old.ppt', 'movie.avi', 'archive.zip', 'note.md'])
-    assert.equal(viewerKind(name), undefined);
-  assert.ok(opensInIrori('note.md') && opensInIrori('deck.pptx'));
-  assert.ok(!opensInIrori('archive.zip'));
+test('A file opens in the view its name gives it: a viewer, a page, the editor or its own application', () => {
+  const views: [string, string[]][] = [
+    ['pdf', ['a/Report.PDF']],
+    ['word', ['memo.docx']],
+    ['slides', ['deck.pptx']],
+    ['sheet', ['book.xlsx', 'macro.xlsm', 'old.xls', 'calc.ods']],
+    ['image', ['a.png', 'b.JPG', 'c.jpeg', 'd.gif', 'e.webp', 'f.svg']],
+    ['video', ['a.mp4', 'b.M4V', 'c.webm', 'd.mov']],
+    // Text in the editor, with a preview beside its source (ADR 098).
+    ['page', ['index.html', 'docs/Report.HTM', 'page.xhtml']],
+    // Code and any other file that could be text, as in VS Code (ADR 041).
+    ['text', ['note.md', 'style.css', 'html.txt', 'main.py', 'lib.rs', 'App.tsx', 'run.sh']],
+    ['text', ['Makefile', '.gitignore', 'a.ipynb', 'q.sql']],
+    ['external', ['old.doc', 'old.ppt', 'movie.avi', 'archive.zip', 'font.woff2', 'app.exe']],
+    ['external', ['data.sqlite', '.DS_Store', 'talk.mp3', 'memo.m4a']],
+    // A Google document's file holds only its address: edited as text it would lead nowhere.
+    ['external', ['Plan.gdoc', 'Budget.gsheet', 'Deck.gslides']],
+  ];
+  for (const [view, names] of views)
+    for (const name of names) {
+      const viewer = viewerKind(name);
+      const page = htmlPreviewPattern.test(name);
+      assert.ok(!(viewer && page), name);
+      const editor = opensInIrori(name) ? 'text' : 'external';
+      assert.equal(viewer ?? (page ? 'page' : editor), view, name);
+      assert.equal(opensInIrori(name), view !== 'external', name);
+    }
 });
 
-test('Code and other text files open in the editor as in VS Code; known binary formats do not (ADR 041)', async (t) => {
-  for (const name of [
-    'main.py',
-    'lib.rs',
-    'App.tsx',
-    'run.sh',
-    'Makefile',
-    '.gitignore',
-    'a.ipynb',
-    'q.sql',
-  ])
-    assert.ok(opensInIrori(name), name);
-  for (const name of [
-    'old.doc',
-    'old.ppt',
-    'movie.avi',
-    'font.woff2',
-    'app.exe',
-    'data.sqlite',
-    '.DS_Store',
-  ])
-    assert.ok(!opensInIrori(name), name);
+test('A file that could be text opens in the editor when it is UTF-8 text up to 2 MiB, and a known binary format is not read (ADR 041)', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-code-'));
   t.after(() => rm(base, { recursive: true, force: true }));
-  // A code file is text for the editor.
-  await writeFile(path.join(base, 'main.py'), 'print("こんにちは")\n');
-  const code = await readDocument(path.join(base, 'main.py'), 'scope', 'main.py');
-  assert.equal(code.text, 'print("こんにちは")\n');
+  const read = async (name: string, content: string | Buffer) => {
+    await writeFile(path.join(base, name), content);
+    return readDocument(path.join(base, name), 'scope', name);
+  };
+  assert.equal((await read('main.py', 'print("こんにちは")\n')).text, 'print("こんにちは")\n');
+  const longest = 'a'.repeat(textFileByteLimit);
+  assert.equal((await read('long.log', longest)).text.length, longest.length);
+  await assert.rejects(read('longer.log', `${longest}a`), /2 MiB/);
   // Bytes that are not UTF-8 text, under a name that could be text, are refused;
   // the window then hands the file to its application.
-  await writeFile(path.join(base, 'blob.dat'), Buffer.from([0xff, 0xfe, 0x00, 0x81]));
-  await assert.rejects(readDocument(path.join(base, 'blob.dat'), 'scope', 'blob.dat'));
-  await writeFile(path.join(base, 'nul.txt2'), 'a\0b');
-  await assert.rejects(readDocument(path.join(base, 'nul.txt2'), 'scope', 'nul.txt2'), /Binary/);
-  // A known binary format is not read at all.
-  await writeFile(path.join(base, 'archive.zip'), 'PK');
-  await assert.rejects(
-    readDocument(path.join(base, 'archive.zip'), 'scope', 'archive.zip'),
-    /external application/,
-  );
+  await assert.rejects(read('blob.dat', Buffer.from([0xff, 0xfe, 0x00, 0x81])), {
+    code: 'ERR_ENCODING_INVALID_ENCODED_DATA',
+  });
+  await assert.rejects(read('nul.txt2', 'a\0b'), /Binary/);
+  await assert.rejects(read('archive.zip', 'PK'), /external application/);
 });
 
 test('A viewer file opens as a view-only document whose version follows the file', async (t) => {
@@ -110,17 +117,33 @@ test('A viewer file opens as a view-only document whose version follows the file
   await assert.rejects(readViewerBytes(path.join(root, 'note.md'), 'note.md'), /external/);
 });
 
-test('Viewer bytes stay inside the KB', async (t) => {
+test('A viewer and a drawn page are given the bytes of their own vault’s files only', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-viewers-'));
   t.after(() => rm(base, { recursive: true, force: true }));
   const files = new FileService(path.join(base, 'device'));
   await files.init();
   const root = path.join(base, 'KB');
-  await mkdir(root);
-  const space = await files.register(root, 'Viewers', 'personal');
-  await writeFile(path.join(base, 'outside.pdf'), '%PDF-1.4');
-  await assert.rejects(files.resolve(space.scopeId, '../outside.pdf'));
-  await assert.rejects(files.read(space.scopeId, '../outside.pdf'));
+  const pdf = '%PDF-1.4 ';
+  // A vault inside the vault, and a folder beside it, are not the vault's own.
+  for (const folder of ['KB', 'KB/inner', 'outside']) {
+    await mkdir(path.join(base, folder), { recursive: true });
+    await writeFile(path.join(base, folder, 'plan.pdf'), pdf + folder);
+  }
+  const { scopeId } = await files.register(root, 'Viewers', 'personal');
+  await files.register(path.join(root, 'inner'), 'Inner', 'team');
+  await symlink(path.join(base, 'outside'), path.join(root, 'link'), 'junction');
+  // Only the files are asked; the other services are not reached.
+  const reads = vaultReads({ files } as VaultReadServices);
+  for (const read of [reads.viewerBytes, reads.previewBytes]) {
+    assert.equal(Buffer.from(await read(scopeId, 'plan.pdf')).toString(), `${pdf}KB`);
+    for (const outside of ['../outside/plan.pdf', 'link/plan.pdf', 'inner/plan.pdf'])
+      await assert.rejects(
+        read(scopeId, outside),
+        /扱えるパスではありません|another space|boundary/,
+        outside,
+      );
+    await assert.rejects(read(scopeId, path.join(base, 'outside', 'plan.pdf')));
+  }
 });
 
 test('A file that opened but failed to read is read again; a missing file is not', async () => {
