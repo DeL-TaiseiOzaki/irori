@@ -49,6 +49,8 @@ export const nameConflict = () =>
 export function namedError(error: unknown) {
   switch (code(error)) {
     case 'EEXIST':
+    // A copy whose name someone else took while it ran.
+    case 'ERR_FS_CP_EEXIST':
       return nameConflict();
     case 'ENAMETOOLONG':
       return nameTooLong();

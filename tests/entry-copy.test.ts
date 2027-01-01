@@ -162,7 +162,8 @@ test('A copy that fails partway leaves nothing of itself, and what took its name
     await cp(...args);
   });
   await assert.rejects(copy(a.id, 'Knowledge_Base/memo.txt', a.id, 'Knowledge_Base/archive'), {
-    code: 'ERR_FS_CP_EEXIST',
+    code: 'EEXIST',
+    message: /^同じ名前のファイルまたはフォルダが既にあります。$/,
   });
   assert.equal(await a.read('Knowledge_Base/archive/memo.txt'), 'theirs');
 });
