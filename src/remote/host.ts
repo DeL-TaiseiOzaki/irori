@@ -162,6 +162,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
   const hostedWork = new HostedWork(dataDir, work);
   agents.startWorkCleanup();
   cloud.workFolder = (scopeId) => work.folder(scopeId);
+  agents.workPlace = async (scopeId) => (await work.folder(scopeId)).path;
+  agents.tasksChanged = (scopeId) => emit({ type: 'files', scopeId });
   agents.workFolder = async (scopeId) => {
     const before = (await work.folder(scopeId)).path;
     const there = await fs.lstat(before).then(
@@ -239,6 +241,10 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     agentConversation: (scopeId, agent, conversationId) =>
       agents.conversation(scopeId, agent, conversationId),
     createConversation: (scopeId, agent) => agents.createConversation(scopeId, agent),
+    agentTasks: (scopeId) => agents.taskList(scopeId),
+    createTaskConversation: (scopeId, agent, task) =>
+      agents.createTaskConversation(scopeId, agent, task),
+    renameTask: (scopeId, task, title) => agents.renameTask(scopeId, task, title),
     renameConversation: (conversationId, title) => agents.renameConversation(conversationId, title),
     pinConversation: (conversationId, pinned) => agents.pinConversation(conversationId, pinned),
     archiveConversation: (conversationId, archived) =>

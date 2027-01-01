@@ -49,6 +49,7 @@ import {
 import type { CopiedTree, CopySource } from './copy-across';
 import type { AttachmentRef } from '../domain/attachments';
 import type { Conversation, ConversationRow } from '../domain/conversation';
+import { taskSummaries } from '../domain/task';
 import { entryName, readableEntries, readRecord, writeLocalJson } from './local-json';
 import { SerialQueue } from './serial-queue';
 import type { NamedLayer } from '../domain/layers';
@@ -824,7 +825,11 @@ export class RemoteHosts implements RemoteVaults {
     if (method === 'agentConversations')
       for (const row of value as ConversationRow[])
         this.keep(this.conversations, row.id, id, scopeId);
-    else if (method === 'queueAgentMessage' || method === 'start') {
+    else if (method === 'agentTasks') {
+      // A session seen only in a task's row is renamed and archived on its host as well.
+      for (const task of taskSummaries.safeParse(value).data ?? [])
+        for (const session of task.sessions) this.keep(this.conversations, session.id, id, scopeId);
+    } else if (method === 'queueAgentMessage' || method === 'start') {
       const { conversationId } = args[0] as StartRun;
       if (conversationId) this.keep(this.conversations, conversationId, id, scopeId);
     } else if (method === 'agentConversation') {
@@ -835,7 +840,11 @@ export class RemoteHosts implements RemoteVaults {
       if (conversation.id) this.keep(this.conversations, conversation.id, id, scopeId);
       for (const request of conversation.requests ?? [])
         if (request.requestId) this.keep(this.asked, request.requestId, id, scopeId);
-    } else if (method === 'createConversation' || method === 'forkConversation')
+    } else if (
+      method === 'createConversation' ||
+      method === 'createTaskConversation' ||
+      method === 'forkConversation'
+    )
       this.keep(this.conversations, value as string, id, scopeId);
     else if (method === 'deleteConversation') this.conversations.delete(args[0] as string);
   }

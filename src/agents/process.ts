@@ -9,6 +9,24 @@ import type { ChildProcess } from 'node:child_process';
 import { Tail } from './tail';
 import type { AgentId } from '../domain/types';
 import { t } from '../domain/i18n';
+/**
+ * What irori tells one run, one routine step or one hook, and nothing else: a run's work
+ * folder, its Schema root and the address of its `irori` command, a step's folders and the
+ * file its secrets come back in, and the CLI a hook runs for.
+ * irori may itself be started by a run of another irori, as a test or an agent starts
+ * it. What that run was told is not passed on to what this irori starts: a run with
+ * no work folder of its own would otherwise be told the other session's.
+ */
+const toldToOneRun = [
+  'IRORI_SESSION_WORK',
+  'IRORI_SCHEMA_ROOT',
+  'IRORI_COMMAND',
+  'IRORI_WORK',
+  'IRORI_STATE',
+  'IRORI_ROUTINE',
+  'IRORI_SECRETS_OUT',
+  'IRORI_HOOK_CLI',
+];
 export function agentEnv(source = process.env, platform = process.platform): NodeJS.ProcessEnv {
   // Preserve native provider authentication/configuration. Never inspect tokens.
   const env = { ...source };
@@ -16,6 +34,7 @@ export function agentEnv(source = process.env, platform = process.platform): Nod
   delete env.IRORI_GOOGLE_CLIENT_SECRET;
   delete env.IRORI_BUILD_GOOGLE_CLIENT_ID;
   delete env.IRORI_BUILD_GOOGLE_CLIENT_SECRET;
+  for (const name of toldToOneRun) delete env[name];
   // Windows inherits its native Path. Adding a separate PATH would shadow it in child_process.
   // An empty or relative entry means the working folder, a vault, so none is kept.
   if (platform === 'win32') {

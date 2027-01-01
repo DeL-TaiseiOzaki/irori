@@ -42,7 +42,10 @@ requests are on GitHub and are not listed here.
   released, so each step ships as its own preview. Built so far: routines that
   do not wait for other sessions (ADR 114 decision 2, 0.3.103), and vault
   agents that work as sub-sessions of the conversation that called them, whose
-  reports bring a turn of their own (ADR 114 decisions 1, 3 and 4, 0.3.104).
+  reports bring a turn of their own (ADR 114 decisions 1, 3 and 4, 0.3.104),
+  and on the host a task with its Sandbox and a log entry for every run (ADR
+  112 decisions 2 and 3 and the run entries of 9, 0.3.114), which no screen
+  shows yet.
   Each record lists under "Assumed, to confirm" what the owner has not
   confirmed; the [prototype](prototypes/session-centric/index.html) marks the
   same points 仮 with the same numbers once its 仮 button is pressed. A step is
@@ -75,7 +78,12 @@ requests are on GitHub and are not listed here.
   and updating are out in 0.3.105 and signing in and out in 0.3.106, where no
   real sign-in was completed: the owner tries one in the preview. Several
   accounts of Claude Code and Codex, chosen per conversation, are out in
-  0.3.107, also with no real sign-in completed; step 1 is then built. Step 6
+  0.3.107, also with no real sign-in completed; step 1 is then built. Of step
+  3, the host part is out in 0.3.114: a work folder is its task's and shared by
+  the task's sessions, and every run leaves an entry in the work log under
+  `~/irori/logs`. What shows a task, its Sandbox and the log, the closing
+  summary, the destination an agent states, the number of days and the reminder
+  are not built. Step 6
   has no decision record yet and needs one before it is built.
 
 ## Follow-ups to take up when asked

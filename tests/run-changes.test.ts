@@ -112,6 +112,51 @@ test('while another run works in the folder, only what a run names is listed', a
   assert.deepEqual(summary(await watch.changes()), [['named.md', 'modified', 1, 0]]);
 });
 
+test('in a work folder another session works in too, a run takes back only what its steps made', async (t) => {
+  const { root, write } = await folder(t, false);
+  const scratch = path.join(root, '.irori-sessions', 'one');
+  await write('.irori-sessions/one/.gitignore', '*\n');
+  const open = () => RunWatch.open([{ dir: root, scopeId: 'v', prefix: '' }], scratch);
+  const watch = await open();
+  const alone = await open();
+  watch.shared = true;
+  // A file's times are a few milliseconds coarser than the clock the run began by.
+  await new Promise((done) => setTimeout(done, 20));
+  // A command of the other session made these while both worked.
+  await write('.irori-sessions/one/data.csv', 'a,b\n1,2\n');
+  await write('.irori-sessions/one/theirs.md', 'theirs\n');
+  // This run's steps changed one of them, and made a file of their own.
+  await write('.irori-sessions/one/data.csv', 'a,b\n1,2\n3,4\n');
+  await write('.irori-sessions/one/mine.md', 'mine\n');
+  for (const one of [watch, alone]) {
+    one.name({ path: path.join(scratch, 'data.csv'), added: 1, removed: 0 });
+    one.name({ path: path.join(scratch, 'mine.md'), kind: 'added', added: 1, removed: 0 });
+  }
+  // What its steps name is listed, and no more: the other session's file is not its own.
+  assert.deepEqual(
+    (await watch.changes()).map((change) => change.path),
+    ['.irori-sessions/one/data.csv', '.irori-sessions/one/mine.md'],
+  );
+  // Only the file a step made is one the run takes away again.
+  const taken = (one: RunWatch) =>
+    one.copies.filter((copy) => copy.before === undefined).map((copy) => copy.path);
+  assert.deepEqual(taken(watch), ['.irori-sessions/one/mine.md']);
+  // A run that has the folder to itself made all that is new in it.
+  assert.deepEqual(
+    (await alone.changes()).map((change) => change.path),
+    [
+      '.irori-sessions/one/data.csv',
+      '.irori-sessions/one/mine.md',
+      '.irori-sessions/one/theirs.md',
+    ],
+  );
+  assert.deepEqual(taken(alone).sort(), [
+    '.irori-sessions/one/data.csv',
+    '.irori-sessions/one/mine.md',
+    '.irori-sessions/one/theirs.md',
+  ]);
+});
+
 test('without Git, and for the temporary folder, the steps and the files tell', async (t) => {
   const { root, write } = await folder(t, false);
   const scratch = path.join(root, '.irori-sessions', 'one');

@@ -21,6 +21,7 @@ import { SearchService } from '../src/host/search';
 import { SchemaSettingsService } from '../src/host/schema-settings';
 import { AgentService } from '../src/agents/service';
 import { SessionWork } from '../src/agents/session-work';
+import { WorkLog } from '../src/agents/work-log';
 import { writeDecision, type Delegation } from '../src/agents/delegation';
 import { brainAgentNames } from '../src/domain/you';
 import { repairWorkReport, yourAiStarter } from '../prompts';
@@ -392,7 +393,7 @@ test(
   fixtureOptions,
   async (t) => {
     claudeUser(t, 1000);
-    const { brains, id, service, events, run, fixtureLog } = await delegation(t);
+    const { brains, id, root, service, events, run, fixtureLog } = await delegation(t);
     const [product] = brains;
     await run('Write a decision note. Ask first.');
     const own = events.filter((event) => event.scopeId === id);
@@ -412,6 +413,31 @@ test(
     // The hand-off is kept with the conversation.
     const saved = await service.conversation(id, 'claude');
     assert.ok(saved.events.some((event) => event.delegate?.state === 'reported'));
+    // What the vault's agent did is logged with the session that handed it the task.
+    const sessionId = own.find((event) => event.conversationId)!.conversationId!;
+    const logged = await new WorkLog(path.join(path.dirname(root), 'logs')).read(sessionId);
+    assert.equal(logged.damaged, 0);
+    const handedOver = logged.entries.find(
+      (line) => line.type === 'run' && line.origin === 'hand-off',
+    );
+    assert.ok(handedOver?.type === 'run');
+    assert.equal(handedOver.request, 'Write a note in Product. Ask first.');
+    assert.deepEqual(
+      [handedOver.session.owner.kind, handedOver.session.owner.name],
+      ['vault', 'Product'],
+    );
+    const asking = logged.entries.find(
+      (line) => line.type === 'run' && line.session.id === sessionId,
+    );
+    assert.ok(asking?.type === 'run');
+    assert.equal(asking.request, 'Write a decision note. Ask first.');
+    assert.deepEqual(asking.sandbox, ['next.md']);
+    // The vault agent's run ended first and began the log, which is headed with what the
+    // session it is named by is called.
+    assert.equal(logged.entries[0], handedOver);
+    assert.notEqual(handedOver.session.title, asking.session.title);
+    const text = await readFile(path.join(path.dirname(root), 'logs', sessionId + '.md'), 'utf8');
+    assert.ok(text.startsWith(`# ${asking.session.title}\n`));
   },
 );
 

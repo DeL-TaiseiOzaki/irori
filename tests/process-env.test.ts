@@ -35,6 +35,32 @@ test('a CLI gets the person’s own configuration and Windows Path as they are, 
   assert(agentEnv({ PATH: '/custom/bin' }, 'linux').PATH?.startsWith('/custom/bin:'));
 });
 
+test('what another irori told the run that started this one is not passed on to what this one starts', () => {
+  // As when a test, or an agent in a session, starts irori: the session's own work folder,
+  // Schema root and command are that session's alone.
+  const told = {
+    IRORI_SESSION_WORK: '/elsewhere/work/.irori-sessions/x',
+    IRORI_SCHEMA_ROOT: '/elsewhere',
+    IRORI_COMMAND: 'http://127.0.0.1:1/x',
+    IRORI_WORK: '/elsewhere/routine/work',
+    IRORI_STATE: '/elsewhere/routine/state',
+    IRORI_ROUTINE: '/elsewhere/routine',
+    IRORI_SECRETS_OUT: '/elsewhere/out',
+    IRORI_HOOK_CLI: 'codex',
+  };
+  for (const platform of ['win32', 'linux', 'darwin'] as const) {
+    const result = agentEnv({ ...told, IRORI_DATA_DIR: '/data', HOME: '/home/me' }, platform);
+    assert.deepEqual(
+      Object.keys(result).filter((name) => name in told),
+      [],
+      platform,
+    );
+    // What says where irori itself keeps its data is irori's, and stays.
+    assert.equal(result.IRORI_DATA_DIR, '/data', platform);
+    assert.equal(result.HOME, '/home/me', platform);
+  }
+});
+
 test('Windows looks last in the person’s .local\\bin, where Claude Code’s installer puts it', () => {
   const home = 'C:\\Users\\User';
   assert.equal(
