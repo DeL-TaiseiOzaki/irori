@@ -261,6 +261,12 @@ export const newMeta = (
   ...meta,
 });
 
+const nativeKeys = conversationMeta.shape.native.valueType.shape;
+/** What a later version added to a native entry, which one saved by this version keeps. */
+const addedLater = (entry: NativeSession | undefined) =>
+  Object.fromEntries(
+    Object.entries(entry ?? {}).filter(([key]) => !Object.hasOwn(nativeKeys, key)),
+  );
 /** A session's point as the native entry that goes on from it as a new branch. */
 const branchFrom = (point: NativePoint): NativeSession => ({
   handle: point.handle,
@@ -1894,7 +1900,7 @@ export class ConversationStore {
       const deviceId = await this.device.id();
       const meta = await this.meta(id);
       const native = { ...meta.native };
-      if (entry) native[deviceId] = entry;
+      if (entry) native[deviceId] = { ...addedLater(native[deviceId]), ...entry };
       else delete native[deviceId];
       await this.writeMeta({ ...meta, native });
     });

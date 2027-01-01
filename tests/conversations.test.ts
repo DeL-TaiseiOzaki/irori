@@ -367,7 +367,7 @@ test('Rewriting a conversation’s file keeps every line irori cannot read, and 
 });
 
 test('What a later version adds to the first line, or inside an entry of it, is kept when this one rewrites it', async (t) => {
-  const { open, store, owner, placement, input, file } = await fixture(t);
+  const { dataDir, open, store, owner, placement, input, file } = await fixture(t);
   const id = randomUUID();
   const about = { notePath: 'note.md' };
   await store.enqueue(id, placement, input('from a later version', about));
@@ -407,6 +407,23 @@ test('What a later version adds to the first line, or inside an entry of it, is 
   await restarted.begin(id, placement, run, input(item.prompt, about), item.id);
   await restarted.finish(id, { runId: run.runId, type: 'done', text: '', outcome: 'completed' });
   assert.deepEqual(await kept(), added);
+  // This device's own session, saved by a run: what this version knows of it is said anew.
+  const own = await new DeviceIdentity(dataDir).id();
+  const session = { handle: 'mine', access: 'default' as const, root: 'b'.repeat(64) };
+  const before = { ...session, compacted: true, branch: { at: 'turn' }, later };
+  const meta = await header(file(id));
+  await writeFile(
+    file(id),
+    JSON.stringify({ ...meta, native: { ...added.native, [own]: before } }) + '\n',
+  );
+  const saving = open();
+  for (const handle of ['mine', 'another']) {
+    await saving.saveNative(id, { ...session, handle });
+    assert.deepEqual(await kept(), {
+      ...added,
+      native: { ...added.native, [own]: { ...session, handle, later } },
+    });
+  }
 });
 
 test('What a later version adds to an event is kept when it is set aside, and in a copy', async (t) => {
