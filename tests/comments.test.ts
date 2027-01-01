@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -17,6 +17,7 @@ import { commentBodyLimit, commentsFile, commentsFileLimit } from '../src/domain
 import { brainsCommandPreamble, commentsPointer, commentsSummary } from '../prompts';
 import { hostArguments } from '../src/domain/host-requests';
 import { nearest, positionsOf, quoteHead, sourceLineOf } from '../src/editor/search-navigation';
+import { connectedFixture, connectionRoot } from './fixtures/cloud';
 
 const git = { userEmail: async () => 'alice@example.com' };
 
@@ -252,6 +253,33 @@ test('Comments stay inside the vault and only Markdown files take them', async (
       .success,
     false,
   );
+});
+
+test('A document of a connected folder takes no comment, whoever leaves it; the vault’s own files do', async (t) => {
+  const { files, space, target } = await connectedFixture(t, { writable: true });
+  const { scopeId, root } = space;
+  await writeFile(path.join(target, 'minutes.md'), '# Minutes\n\nA salary.\n');
+  await mkdir(path.join(root, 'Knowledge_Base'), { recursive: true });
+  await writeFile(path.join(root, 'Knowledge_Base', 'note.md'), '# Note\n');
+  await writeFile(path.join(root, 'AGENTS.md'), '# Rules\n');
+  // The person's, and as `irori comment` signs what an agent leaves.
+  for (const [index, signer] of [undefined, 'agent:claude'].entries()) {
+    const comment = (rel: string) =>
+      addNoteComment(files, git, scopeId, rel, { body: 'Check this.', quote: 'A salary.' }, signer);
+    for (const own of ['Knowledge_Base/note.md', 'AGENTS.md'])
+      assert.equal((await comment(own)).length, index + 1, own);
+    await assert.rejects(
+      comment(`${connectionRoot}/minutes.md`),
+      /^Error: (接続したフォルダのファイルには|Files in a connected folder)/,
+      signer,
+    );
+  }
+  // What Git would commit of the vault: nothing of the connected folder's document.
+  const kept = await readdir(path.join(root, '.irori', 'comments'), { recursive: true });
+  assert.deepEqual(kept.filter((name) => name.endsWith('.json')).sort(), [
+    'AGENTS.md.json',
+    path.join('Knowledge_Base', 'note.md.json'),
+  ]);
 });
 
 test('A folder moved to where comments are already kept loses neither set, and says how many stayed', async (t) => {

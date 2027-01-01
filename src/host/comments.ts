@@ -14,6 +14,7 @@ import type { GitService } from '../git/service';
 import { SerialQueue } from './serial-queue';
 import { movedPath, type LayerMove } from '../domain/layers';
 import { actorFromEmail } from '../domain/properties';
+import { inContentsFolder } from '../domain/scopes';
 import {
   commentsFileLimit,
   commentsText,
@@ -143,6 +144,14 @@ export async function addNoteComment(
   signer?: string,
 ): Promise<NoteComment[]> {
   const value = newComment.parse(input);
+  // Their words and quotes would go into this vault's Git, and the window shows none there.
+  if (inContentsFolder(files.get(scopeId), notePath))
+    throw Error(
+      t(
+        '接続したフォルダのファイルにはコメントできません。',
+        'Files in a connected folder take no comments.',
+      ),
+    );
   const by =
     signer?.trim().slice(0, 200) || actorFromEmail(await git.userEmail(scopeId).catch(() => ''));
   return queue.run(async () => {
