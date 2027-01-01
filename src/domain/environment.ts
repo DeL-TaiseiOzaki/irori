@@ -97,6 +97,19 @@ export interface EnvironmentState {
   parent: string;
 }
 
+/**
+ * How much of the saved environment a save from this device drops, because this device does
+ * not have it. The saved secrets are replaced only by a save with a passphrase.
+ */
+export function droppedBySave(saved: EnvironmentState['saved'], withPassphrase: boolean) {
+  const notHere = (items: { here: boolean }[] = []) => items.filter((item) => !item.here).length;
+  return {
+    vaults: notHere(saved?.vaults),
+    routines: notHere(saved?.routines),
+    secrets: withPassphrase ? notHere(saved?.secrets) : 0,
+  };
+}
+
 export interface RestoreEnvironment {
   /** The saved vaults to clone here; ones this device has are skipped. */
   scopeIds: string[];
