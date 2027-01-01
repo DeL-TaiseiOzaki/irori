@@ -173,6 +173,38 @@ try {
     .poll(async () => (await settings.read()).windowItems)
     .toEqual({ branch: true, version: true });
   for (const where of [next, page]) await where.keyboard.press('Escape');
+  // The title bar's menu button opens irori's menu under it, in its own window: outside a
+  // Mac there is no other way to it (ADR 054 D4). The native menu is recorded, not shown.
+  if (process.platform !== 'darwin') {
+    await app.evaluate(({ Menu }) => {
+      const { popup } = Menu.prototype;
+      Object.assign(globalThis, { menusShown: [] });
+      Menu.prototype.popup = function (this: Electron.Menu, options) {
+        (globalThis as unknown as { menusShown: unknown[] }).menusShown.push({
+          irori: this === Menu.getApplicationMenu(),
+          window: (options?.window as Electron.BrowserWindow | undefined)?.id,
+          x: options?.x,
+          y: options?.y,
+        });
+        Menu.prototype.popup = popup;
+      };
+    });
+    const button = next.getByRole('button', { name: 'メニュー', exact: true });
+    const under = (await button.boundingBox())!;
+    await button.click();
+    await expect
+      .poll(() =>
+        app.evaluate(() => (globalThis as unknown as { menusShown: unknown[] }).menusShown),
+      )
+      .toEqual([
+        {
+          irori: true,
+          window: await (await app.browserWindow(next)).evaluate((window) => window.id),
+          x: Math.round(under.x),
+          y: Math.round(under.y + under.height + 4),
+        },
+      ]);
+  }
 
   await next.locator('.workspace-card').filter({ hasText: '最初の作業' }).click();
   const nextTabs = next.getByRole('navigation', { name: 'ワークスペース' });
@@ -192,6 +224,27 @@ try {
   await expect(instruction(page)).toHaveValue('From the first, and the second');
   await instruction(page).fill('');
   await expect(instruction(next)).toHaveValue('');
+  // A column moved in one window moves in the other, and goes back there too (ADR 102 D4).
+  const agentFirst = (where: Page) =>
+    where.evaluate(() => {
+      const [agent, note] = ['main', 'page'].map(
+        (column) =>
+          document.querySelector(`.islands > [data-column="${column}"]`)!.getBoundingClientRect()
+            .left,
+      );
+      return agent < note;
+    });
+  const moveColumn = async (where: Page, move: string) => {
+    await where.getByRole('button', { name: 'ページの列を動かす', exact: true }).focus();
+    await where.keyboard.press('Enter');
+    await where.getByRole('menuitem', { name: move, exact: true }).click();
+  };
+  const both = () => Promise.all([page, next].map(agentFirst));
+  await expect.poll(both).toEqual([false, false]);
+  await moveColumn(page, '右へ移動');
+  await expect.poll(both).toEqual([true, true]);
+  await moveColumn(next, '列の並びを元に戻す');
+  await expect.poll(both).toEqual([false, false]);
   for (const where of [page, next]) {
     await where.getByRole('button', { name: 'エージェント', exact: true }).click();
     await expect(instruction(where)).toHaveCount(0);

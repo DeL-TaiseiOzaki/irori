@@ -239,6 +239,45 @@ test('Skill listing is scoped to the schema layer, ordered, and reports what it 
   }
 });
 
+test('Skills past the limit are left out of the list, whichever folder they are in, and the list says so', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori many skills '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const root = path.join(base, 'KB');
+  await mkdir(root);
+  const { scopeId } = await files.register(root, 'Knowledge', 'personal');
+  const pkg = async (folder: string, name: string, text = body(name)) => {
+    await mkdir(path.join(root, folder, name), { recursive: true });
+    await writeFile(path.join(root, folder, name, 'SKILL.md'), text);
+  };
+  // As many as are shown, over two folders: one in both counts once, one not readable counts.
+  await pkg(skillsRoot, 'broken', 'No front matter.\n');
+  const names = Array.from(
+    { length: maxSkills - 1 },
+    (_, index) => `s-${String(index).padStart(2, '0')}`,
+  );
+  for (const [index, name] of names.entries())
+    await pkg(index < 20 ? skillsRoot : '.claude/skills', name);
+  await pkg('.claude/skills', names[0]);
+  const read = async () => {
+    const { skills, problems } = await readSkills(files, scopeId);
+    return { names: skills.map((skill) => skill.name), problems };
+  };
+  const full = await read();
+  assert.deepEqual(full.names, names);
+  assert.deepEqual(
+    full.problems.map((problem) => problem.directory),
+    [`${skillsRoot}/broken`],
+  );
+  await pkg('.codex/skills', 'a-late-one');
+  const over = await read();
+  assert.deepEqual(over.names, names);
+  assert.deepEqual(over.problems.slice(1), [
+    { directory: skillsRoot, message: `Only the first ${maxSkills} skill packages are listed` },
+  ]);
+});
+
 test('Skills kept once in the Schema and linked into .agents/skills are listed as the same skills', async (t) => {
   if (process.platform === 'win32') return t.skip('directory links need privileges on Windows');
   const base = await mkdtemp(path.join(tmpdir(), 'irori linked skills '));

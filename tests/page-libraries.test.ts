@@ -177,6 +177,43 @@ test('A font from another host comes whole, in the newest format it has', async 
   assert.equal(asked.length, 4);
 });
 
+test('A page gets 400 libraries at most, and no more once those it has come to 64 MiB', async () => {
+  const { store, asked } = cdn({
+    'https://esm.sh/0': ['text/javascript', "import '/named-by-the-first'"],
+  });
+  const many = new PageLibraries(store);
+  const address = (n: number) => `https://esm.sh/${n}`;
+  const named = Array.from({ length: 401 }, (_, n) => address(n));
+  many.add(named);
+  // What a library names in turn counts with the rest.
+  const served = await Promise.all(named.map((each) => many.serve(each)));
+  assert.equal(served.filter(Boolean).length, 400);
+  many.add([address(401)]);
+  assert.equal((await many.serve(address(401))) ?? 'none', 'none');
+  assert.deepEqual(asked.sort(), named.slice(0, 400).sort());
+
+  const sizes: string[] = [];
+  const bytes = new Uint8Array(16 * 1024 * 1024).buffer;
+  const large = new PageLibraries(
+    new LibraryStore(async (each) => {
+      sizes.push(each);
+      // The one buffer stands for every file, so that none has to be made.
+      return {
+        status: 200,
+        headers: new Headers({ 'content-type': 'font/woff2' }),
+        arrayBuffer: async () => bytes,
+      } as Response;
+    }),
+  );
+  const got: boolean[] = [];
+  for (let n = 0; n < 6; n++) {
+    large.add([address(n)]);
+    got.push(!!(await large.serve(address(n))));
+  }
+  assert.deepEqual(got, [true, true, true, true, false, false]);
+  assert.deepEqual(sizes, named.slice(0, 4));
+});
+
 test("A page's own files and import map name its libraries", () => {
   assert.deepEqual(
     localReferences(

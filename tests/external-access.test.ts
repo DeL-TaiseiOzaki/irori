@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { ExternalAccessService, type ExternalAccessHost } from '../src/host/external-access';
+import {
+  ExternalAccessService,
+  externalConnectionsDirectory,
+  type ExternalAccessHost,
+} from '../src/host/external-access';
 import type {
   ExternalConnectionInput,
   ExternalDesktopConnectionFile,
@@ -191,6 +196,60 @@ test('an explicitly created connection exposes only granted local metadata and p
     f.service.createConnection({ ...f.input, name: 'elsewhere', scopeIds: [f.outside] }),
     /local vaults/,
   );
+});
+
+test('a connection file is where irori-cli looks for it', async (t) => {
+  // As irori-cli's README gives it, *Connections*.
+  const home = path.join(os.homedir(), '.local', 'state', 'irori-cli');
+  const local = path.join(os.homedir(), 'AppData', 'Local', 'irori-cli');
+  const named = {
+    IRORI_CLI_CONFIG_DIR: '/named',
+    XDG_STATE_HOME: '/state',
+    LOCALAPPDATA: '/local',
+  };
+  const cases: [platform: NodeJS.Platform, env: NodeJS.ProcessEnv, directory: string][] = [
+    ['linux', {}, home],
+    ['linux', { XDG_STATE_HOME: '', LOCALAPPDATA: '/local' }, home],
+    ['linux', { XDG_STATE_HOME: '/state', LOCALAPPDATA: '/local' }, '/state/irori-cli'],
+    ['linux', named, '/named'],
+    ['darwin', {}, home],
+    ['win32', {}, local],
+    ['win32', { XDG_STATE_HOME: '/state', LOCALAPPDATA: '/local' }, '/local/irori-cli'],
+    ['win32', named, '/named'],
+  ];
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  const restore = () => Object.defineProperty(process, 'platform', platform);
+  t.after(restore);
+  for (const [value, env, directory] of cases) {
+    Object.defineProperty(process, 'platform', { ...platform, value });
+    const found = externalConnectionsDirectory(env);
+    restore();
+    assert.equal(found, path.resolve(directory), `${value} ${JSON.stringify(env)}`);
+  }
+
+  // The service told no other place writes there.
+  const f = await fixture(t);
+  const previous = process.env.IRORI_CLI_CONFIG_DIR;
+  process.env.IRORI_CLI_CONFIG_DIR = path.join(f.root, 'cli');
+  t.after(() => {
+    if (previous === undefined) delete process.env.IRORI_CLI_CONFIG_DIR;
+    else process.env.IRORI_CLI_CONFIG_DIR = previous;
+  });
+  const catalog = async () => ({
+    workspaces: [{ id: f.workspaceId, name: 'Selected workspace', scopeIds: [f.first] }],
+    vaults: [{ scopeId: f.first, name: 'First' }],
+  });
+  const never = async () => assert.fail('no job');
+  const service = new ExternalAccessService(path.join(f.root, 'other device'), {
+    catalog,
+    start: never,
+    cancel: never,
+  });
+  await service.init();
+  t.after(() => service.close());
+  const { connectionPath } = await service.createConnection({ ...f.input, name: 'notes' });
+  assert.equal(connectionPath, path.join(f.root, 'cli', 'notes.json'));
+  assert.equal(JSON.parse(await readFile(connectionPath, 'utf8')).kind, 'desktop');
 });
 
 test('creation preserves legacy/foreign descriptor files and validates strict job inputs', async (t) => {

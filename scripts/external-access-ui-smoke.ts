@@ -1,14 +1,19 @@
 import { _electron as electron } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { ExternalDesktopConnectionFile, ExternalInfo } from '../src/domain/external-access';
+import { pathToFileURL } from 'node:url';
+import type {
+  ExternalDesktopConnectionFile,
+  ExternalInfo,
+  ExternalJob,
+} from '../src/domain/external-access';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { WorkspaceService } from '../src/host/workspaces';
 import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // Create scoped grants through the real settings, then use the desktop's file
-// API against disposable vaults. No job is allowed to reach a provider.
+// API against disposable vaults. The jobs run on stand-ins for the CLIs: none reaches a provider.
 const workRoot = path.resolve(process.env.IRORI_TEST_WORK_ROOT ?? '.local/test-work');
 await mkdir(workRoot, { recursive: true });
 const base = await mkdtemp(path.join(workRoot, 'external-access-ui-'));
@@ -29,8 +34,23 @@ const workspace = await new WorkspaceService(files).save(
 );
 await new SettingsService(files.dataDir).save({ language: 'ja', automaticUpdateChecks: false });
 const connectionsDir = path.join(base, 'connections');
+const bin = path.join(base, 'bin');
+await mkdir(bin);
+const harnesses = pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href;
+await writeFile(
+  path.join(bin, 'agy'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(harnesses)}).then(m=>m.run('agy'));\n`,
+  { mode: 0o700 },
+);
+// One that is there and starts nothing.
+await writeFile(
+  path.join(bin, 'claude'),
+  '#!/bin/sh\ncase "$*" in *--version*) echo "2.1.0 (Claude Code)" ;; *) exit 3 ;; esac\n',
+  { mode: 0o700 },
+);
 const env = {
   ...process.env,
+  PATH: `${bin}${path.delimiter}${process.env.PATH}`,
   IRORI_DATA_DIR: files.dataDir,
   IRORI_CLI_CONFIG_DIR: connectionsDir,
 } as Record<string, string>;
@@ -221,6 +241,48 @@ try {
       fileAccess: 'none',
     });
   }
+
+  // The jobs of each are listed under it with how they ended, the conversation they are in and
+  // what came of them.
+  const recent = settings.getByRole('region', { name: '最近の仕事', exact: true });
+  await expect(recent.getByRole('article')).toHaveCount(0);
+  for (const { name, state, shown } of [
+    { name: 'free', state: 'succeeded', shown: '完了' },
+    { name: 'worker', state: 'failed', shown: '失敗' },
+  ]) {
+    const granted = JSON.parse(
+      await readFile(path.join(connectionsDir, `${name}.json`), 'utf8'),
+    ) as ExternalDesktopConnectionFile;
+    const answer = await post(granted, 'jobs', {
+      scopeId: vaults[0].scopeId,
+      task: `Look for ${name}.`,
+      requestKey: name,
+    });
+    const { id } = ((await answer.json()) as { job: ExternalJob }).job;
+    const read = async () => {
+      const response = await fetch(`${granted.address}/v1/jobs/${id}`, {
+        headers: { Authorization: `Bearer ${granted.token}` },
+      });
+      return ((await response.json()) as { job: ExternalJob }).job;
+    };
+    await expect.poll(async () => (await read()).state).toBe(state);
+    const job = await read();
+    const row = recent.getByRole('article', { name: `Jobs ${name}: ${id}`, exact: true });
+    await expect(row.getByText(`Selected vault · ${shown}`, { exact: true })).toBeVisible();
+    await expect(row.getByText(`Jobs ${name} ·`)).toBeVisible();
+    await expect(row.getByText(`会話: ${job.conversationId!}`, { exact: true })).toBeVisible();
+    await row.getByText('依頼を表示', { exact: true }).click();
+    await expect(row.getByText(`Look for ${name}.`, { exact: true })).toBeVisible();
+    if (job.result) {
+      await row.getByText('結果を表示', { exact: true }).click();
+      await expect(row.locator('pre')).toHaveText(job.result);
+      await expect(row.locator('pre')).toBeVisible();
+    } else await expect(row.getByText('結果を表示', { exact: true })).toHaveCount(0);
+    // Only the one that came to something has a result, and only the other says why not.
+    expect([!!job.result, !!job.error]).toEqual([state === 'succeeded', state === 'failed']);
+    if (job.error) await expect(row.getByText(job.error)).toBeVisible();
+  }
+  await expect(recent.getByRole('article')).toHaveCount(2);
   expect(errors).toEqual([]);
   await writeFile(
     path.join(artifacts, 'result.json'),
@@ -232,6 +294,7 @@ try {
           'UI creates a real metadata-only connection with one selected vault',
           'UI creates a separate file connection without native job permission',
           'the CLI and the access chosen for jobs are the ones granted',
+          'recent jobs show their connection, state, conversation and result',
           'Knowledge note create, read and hash-checked update use the running desktop',
           'the credential stays out of the renderer',
           'UI revocation removes the descriptor and rejects the old credential',
@@ -254,7 +317,7 @@ try {
   await quit(app);
   // Keep screenshots and the short result available; remove private test state.
   await Promise.all(
-    ['device', 'connections', 'Selected vault', 'Private vault'].map((name) =>
+    ['device', 'bin', 'connections', 'Selected vault', 'Private vault'].map((name) =>
       rm(path.join(base, name), { recursive: true, force: true }),
     ),
   );

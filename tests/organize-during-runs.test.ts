@@ -13,7 +13,7 @@ import { createVaultHost } from '../src/remote/host';
 import { farHost, hub, posixOnly, until } from './fixtures/remote-hosts';
 
 test(
-  "moving, renaming and deleting wait while the vault's agent runs, and adding and saving go on (protocol fixture)",
+  "moving, renaming and deleting wait while the vault's agent runs; adding, saving and restoring go on (protocol fixture)",
   posixOnly,
   async (t) => {
     const far = await farHost(t);
@@ -38,6 +38,7 @@ test(
       for (const name of ['move.txt', 'delete.txt']) await write(`${layer}/${name}`, `${layer}\n`);
     await write('Knowledge_Base/move.md', '# Move\n');
     await write('Knowledge_Base/delete.md', '# Delete\n');
+    await write('Knowledge_Base/back.md', '# Back\n');
     const { scopeId } = await remote.register(host.id, far.code, 'Code', 'team');
     const other = path.join(far.home, 'projects', 'Other');
     await mkdir(path.join(other, 'Knowledge_Base'), { recursive: true });
@@ -54,6 +55,8 @@ test(
       await ref('Knowledge_Base/move.md'),
       await ref('Knowledge_Base/delete.md'),
     ];
+    await call('trashNote', await ref('Knowledge_Base/back.md'));
+    const [trashed] = await call<TrashedNote[]>('trashedNotes', scopeId);
     const changes: [what: string, change: () => Promise<unknown>][] = [
       ...['Knowledge_Base', 'src', '.agents'].flatMap((layer): typeof changes => [
         [
@@ -86,12 +89,14 @@ test(
     await until(running);
     for (const [what, change] of changes)
       await assert.rejects(change(), /Wait for runs|実行と接続の準備が終わってから/, what);
-    // What only adds goes on, and so does a save.
+    // What only adds goes on, a deleted note's return too, and so does a save.
     const added = await call<Entry>('createEntry', scopeId, 'Knowledge_Base', {
       kind: 'file',
       name: 'added.txt',
     });
     assert.equal(added.path, 'Knowledge_Base/added.txt');
+    await call('restoreNote', scopeId, trashed.id);
+    assert.equal(await readFile(path.join(far.code, 'Knowledge_Base/back.md'), 'utf8'), '# Back\n');
     await call('save', { ...(await remote.read(scopeId, moved.path)), text: '# Move\n\nSaved.\n' });
     // The run went on through all of it.
     const ended = () =>

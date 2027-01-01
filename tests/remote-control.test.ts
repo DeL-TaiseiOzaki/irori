@@ -28,6 +28,8 @@ import type { AgentEvent } from '../src/domain/types';
 import { setLanguage } from '../src/domain/i18n';
 import { fixture, summary, until } from './fixtures/remote-control-desktop';
 import type { LocalRelay } from './fixtures/local-relay';
+import { RelayLink } from '../src/host/remote-relay';
+import type { SocketLike } from '../src/remote-control/protocol';
 
 setLanguage('en');
 
@@ -127,6 +129,35 @@ test('seals bind their key and their label, and base64url round-trips every leng
   assert.equal(fromBase64Url('AB'), undefined);
   assert.notDeepEqual(deriveKey(key, 'call'), deriveKey(key, 'answer'));
   assert.match(randomId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
+// Made from docs/REMOTE-CONTROL.md, *Sealing*, with Node's own HKDF and ChaCha20-Poly1305 instead
+// of irori's code. An app on a phone keeps the version it was installed with: a value that changes
+// here cuts it off.
+test('the keys and seals of protocol 1 are the ones an installed app has', (t) => {
+  const secret = Uint8Array.from({ length: 32 }, (_, at) => at);
+  const keys = {
+    pairing: 'kGjBZGF-HNSp9FNmVAiWysocrM_IVFXGgBkc3ZEiGoM',
+    call: 'opTIh4x7D35e7vuRagGo4pfhFq9yfHRRyaQKFtXhpAc',
+    answer: 'DRoa-wqof3Yax_QJXKL8FqHVRlv3OeZxp2q_gEOeCwo',
+    relay: '7NKVuYuTQurCzhG0IZYk5KzqXO5MN73RjJTznCg_r7Y',
+  };
+  for (const [purpose, key] of Object.entries(keys))
+    assert.equal(toBase64Url(deriveKey(secret, purpose as 'call')), key, purpose);
+  assert.equal(relayToken(secret), keys.relay);
+
+  const text = '{"op":"hello"} こんにちは';
+  const label = 'irori-remote/1 call device';
+  const sealed =
+    'ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp72_l3n0o0wNejwxrTDOahDcztOJ-PD1I6pOenradlVmHu3cGYyVGt4Cn1WUkbkg';
+  const key = fromBase64Url(keys.call)!;
+  assert.equal(open(key, sealed, label), text);
+  // Sealed here with the same nonce, it is the same.
+  t.mock.method(globalThis.crypto, 'getRandomValues', (bytes: Uint8Array) => {
+    bytes.forEach((_, at) => (bytes[at] = 100 + at));
+    return bytes;
+  });
+  assert.equal(seal(key, text, label), sealed);
 });
 
 test('a pairing link names an encrypted relay, and the relay learns only a hash', () => {
@@ -286,6 +317,129 @@ test('a pairing code pairs one device once, and the relay never sees a key', asy
   lab.clock.set(lab.clock.get() + 5 * 60_000 + 1);
   await assert.rejects(pairDevice(next, 'Late', lab.client), code('PAIRING_EXPIRED'));
   assert.equal(lab.service.status().pairing, undefined);
+});
+
+test('an app that speaks protocol 1 as it was written down pairs, asks, sends and follows', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  // Its frames and labels are written out as docs/REMOTE-CONTROL.md has them, not taken from
+  // the module both ends share, which could change for both at once.
+  const connect = async (room: string, token: string) => {
+    const socket = raw(lab.relay, `wss://relay.test/v1/device/${room}`, token);
+    await until(() => socket.frames.some((frame) => frame.t === 'ready'), 'the connection');
+    return socket;
+  };
+  const answer = async (socket: ReturnType<typeof raw>, at: number) => {
+    await until(() => socket.answers().length > at, `answer ${at}`);
+    return socket.answers()[at] as Record<string, string>;
+  };
+  const link =
+    /^https:\/\/irori-ai\.com\/remote\/#r=wss%3A%2F%2Frelay\.test&h=([\w-]{22})&p=([\w-]+)\.([\w-]{43})$/;
+  const [, room, pairingId, secret] = link.exec(lab.service.pair().url)!;
+  const shared = fromBase64Url(secret)!;
+  const keyOf = (from: Uint8Array, purpose: 'pairing' | 'call' | 'answer' | 'relay') =>
+    deriveKey(from, purpose);
+
+  const pairing = await connect(room, toBase64Url(keyOf(shared, 'relay')));
+  const named = seal(
+    keyOf(shared, 'pairing'),
+    '{"name":"Old phone"}',
+    `irori-remote/1 pair ${pairingId}`,
+  );
+  pairing.send({ v: 1, type: 'pair', rid: 'pair-1', pairing: pairingId, sealed: named });
+  const { sealed: given, ...paired } = await answer(pairing, 0);
+  assert.deepEqual(paired, { v: 1, type: 'reply', rid: 'pair-1' });
+  const device = JSON.parse(
+    open(keyOf(shared, 'pairing'), given, `irori-remote/1 paired ${pairingId}`)!,
+  ) as { deviceId: string; key: string; desktop: string };
+  assert.equal(device.desktop, 'Desk fixture');
+
+  const own = fromBase64Url(device.key)!;
+  const phone = await connect(room, toBase64Url(keyOf(own, 'relay')));
+  const sealCall = (id: string, op: string, input: unknown) =>
+    seal(
+      keyOf(own, 'call'),
+      JSON.stringify({ id, at: lab.clock.get(), op, input }),
+      `irori-remote/1 call ${device.deviceId}`,
+    );
+  let answered = 0;
+  const call = async (op: string, input: unknown) => {
+    const id = randomUUID();
+    phone.send({ v: 1, type: 'call', rid: id, sealed: sealCall(id, op, input) });
+    const { sealed, ...reply } = await answer(phone, answered++);
+    assert.deepEqual(reply, { v: 1, type: 'reply', rid: id }, op);
+    const label = `irori-remote/1 reply ${device.deviceId} ${id}`;
+    return JSON.parse(open(keyOf(own, 'answer'), sealed, label)!) as {
+      ok: boolean;
+      result: Record<string, any>;
+      error: { code: string; message: string };
+    };
+  };
+  const hello = await call('hello', {});
+  assert.equal(hello.ok, true);
+  assert.deepEqual(hello.result.desktop, {
+    name: 'Desk fixture',
+    version: '0.0.0',
+    language: 'en',
+  });
+  assert.deepEqual(
+    hello.result.vaults.map((vault: { scopeId: string; name: string }) => [
+      vault.scopeId,
+      vault.name,
+    ]),
+    [
+      [lab.vault, 'Fixture vault'],
+      [lab.sshVault, 'Far vault'],
+    ],
+  );
+  const at = { scopeId: lab.vault, conversationId: lab.conversationId };
+  const listed = await call('conversations', { scopeId: lab.vault });
+  assert.equal(listed.result.rows[0].id, lab.conversationId);
+  const shown = await call('conversation', at);
+  assert.equal(shown.result.events.at(-1).id, 'e319');
+  const sent = await call('send', { ...at, prompt: 'Go on.' });
+  assert.deepEqual(sent, {
+    ok: true,
+    result: { conversationId: lab.conversationId, queued: false },
+  });
+  assert.equal(lab.calls.start[0].prompt, 'Go on.');
+  assert.deepEqual(await call('cancel', at), { ok: true, result: {} });
+  assert.deepEqual(lab.calls.cancel, [lab.conversationId]);
+  const refused = await call('conversations', { scopeId: randomUUID() });
+  assert.deepEqual([refused.ok, refused.error.code], [false, 'NOT_FOUND']);
+
+  const stream = randomUUID();
+  phone.send({ v: 1, type: 'events', rid: stream, sealed: sealCall(stream, 'events', {}) });
+  const line = async (seq: number) => {
+    const { sealed, ...frame } = await answer(phone, answered++);
+    assert.deepEqual(frame, { v: 1, type: 'event', stream, seq });
+    const label = `irori-remote/1 event ${device.deviceId} ${stream} ${seq}`;
+    return JSON.parse(open(keyOf(own, 'answer'), sealed, label)!) as RemoteEvent;
+  };
+  assert.equal((await line(0)).type, 'ready');
+  const event = { ...at, runId: 'run', type: 'text' as const, text: 'Done.' };
+  lab.service.onAgentEvent(event);
+  assert.deepEqual(await line(1), { type: 'agent', event });
+  phone.send({ v: 1, type: 'close', stream });
+  assert.deepEqual(await answer(phone, answered), { v: 1, type: 'end', stream });
+  phone.close();
+});
+
+test('ten devices can be paired, and another only once one of them is removed', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const names = Array.from({ length: 10 }, (_, at) => `Device ${at + 1}`);
+  for (const name of names) (await lab.paired(name)).close();
+  const listed = () => lab.service.status().devices.map((device) => device.name);
+  assert.deepEqual(listed(), names);
+  assert.throws(() => lab.service.pair(), /Up to 10 devices can be paired/);
+  assert.equal(lab.service.status().pairing, undefined);
+  await lab.service.revoke(lab.service.status().devices[3].id);
+  const next = await lab.paired('Device 11');
+  assert.equal((await next.call('hello', {})).device.name, 'Device 11');
+  next.close();
+  assert.deepEqual(listed(), [...names.filter((name) => name !== 'Device 4'), 'Device 11']);
+  assert.throws(() => lab.service.pair(), /Up to 10 devices can be paired/);
 });
 
 test('a pairing code pairs nobody once it is cancelled, replaced by another or remote control is off', async (t) => {
@@ -987,6 +1141,159 @@ test('turned off or closed, the desktop is offline to its devices until it retur
   lab.relay.dropAll();
   await assert.rejects(lost, code('NETWORK'));
   client.close();
+});
+
+/** Connections to a relay that answers only what `says` gives; each can go silent. */
+function silentRelay(says: (frame: { t: string }) => unknown) {
+  const sockets: { sent: string[]; silent: boolean; closed: boolean }[] = [];
+  const socket = (): SocketLike => {
+    const state = { sent: [] as string[], silent: false, closed: false };
+    sockets.push(state);
+    const made: SocketLike = {
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+      send: (data) => {
+        const frame = JSON.parse(data) as { t: string };
+        state.sent.push(frame.t);
+        const answer = !state.silent && says(frame);
+        if (answer) queueMicrotask(() => made.onmessage?.({ data: JSON.stringify(answer) }));
+      },
+      // Such a connection is not told that it is gone either.
+      close: () => (state.closed = true),
+    };
+    queueMicrotask(() => made.onopen?.({}));
+    return made;
+  };
+  return { sockets, socket };
+}
+/** Lets what was answered be heard, with the clock standing still. */
+const settled = async () => {
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+};
+
+test('irori notices a relay that is open but silent, and connects again', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const relay = silentRelay(({ t }) =>
+    t === 'hello' ? { t: 'ready', devices: [] } : t === 'ping' && { t: 'pong' },
+  );
+  const states: string[] = [];
+  const link: RelayLink = new RelayLink({
+    url: 'wss://relay.test/v1/host/room',
+    token: 'token',
+    allow: () => [],
+    onFrame: () => {},
+    onState: () => states.push(link.state),
+    socket: relay.socket,
+  });
+  t.after(() => link.stop());
+  const pass = async (seconds: number) => {
+    for (let second = 0; second < seconds; second++) {
+      t.mock.timers.tick(1000);
+      await settled();
+    }
+  };
+  link.start();
+  await settled();
+  // One that answers stays, however long nothing else passes.
+  await pass(10 * 60);
+  assert.deepEqual([states, relay.sockets.length], [['connecting', 'online'], 1]);
+  relay.sockets[0].silent = true;
+  await pass(60);
+  assert.equal(relay.sockets[0].closed, true);
+  await pass(2);
+  assert.deepEqual(states, ['connecting', 'online', 'connecting', 'online']);
+  assert.equal(relay.sockets.length, 2);
+  assert.equal(link.send({ t: 'send' }), true);
+  assert.equal(relay.sockets[1].sent.at(-1), 'send');
+});
+
+test('a phone notices a relay that is open but silent, and can follow again', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const relay = silentRelay(({ t }) =>
+    t === 'hello' ? { t: 'ready', online: true } : t === 'ping' && { t: 'pong' },
+  );
+  const client = new RemoteClient(
+    'wss://relay.test/v1/device/room',
+    { deviceId: randomUUID(), key: toBase64Url(randomBytes(32)), desktop: 'Desk' },
+    { socket: relay.socket },
+  );
+  const pass = async (seconds: number) => {
+    for (let second = 0; second < seconds; second++) {
+      t.mock.timers.tick(1000);
+      await settled();
+    }
+  };
+  const follow = () => {
+    const state = { ended: '' };
+    client
+      .events(() => {})
+      .then(
+        () => (state.ended = 'ended'),
+        (error: RemoteCallError) => (state.ended = error.code),
+      );
+    return state;
+  };
+  const first = follow();
+  await settled();
+  await pass(10 * 60);
+  assert.deepEqual([first.ended, relay.sockets.length], ['', 1]);
+  relay.sockets[0].silent = true;
+  await pass(60);
+  assert.deepEqual([first.ended, relay.sockets[0].closed], ['NETWORK', true]);
+  const again = follow();
+  await settled();
+  await pass(60);
+  assert.deepEqual([again.ended, relay.sockets.length], ['', 2]);
+  assert.ok(relay.sockets[1].sent.includes('msg'));
+  client.close();
+  await settled();
+  assert.equal(again.ended, 'ABORTED');
+});
+
+test('a device’s fourth stream of events ends its oldest, and no other device’s', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const streams: { name: string; heard: string[]; ended?: string }[] = [];
+  const follow = async (name: string, client: RemoteClient) => {
+    const stream: (typeof streams)[number] = { name, heard: [] };
+    streams.push(stream);
+    let ready = false;
+    client
+      .events((event) => {
+        if (event.type === 'ready') ready = true;
+        else if (event.type === 'agent') stream.heard.push(event.event.text);
+      })
+      .then(
+        () => (stream.ended = 'ended'),
+        (error: RemoteCallError) => (stream.ended = error.code),
+      );
+    await until(() => ready, `the stream ${name}`);
+  };
+  const say = async (text: string, ended: string[]) => {
+    lab.service.onAgentEvent({ runId: 'run', scopeId: lab.vault, type: 'text', text });
+    const open = streams.filter(({ name }) => !ended.includes(name));
+    await until(() => open.every(({ heard }) => heard.includes(text)), text);
+    assert.deepEqual(
+      streams.filter((stream) => stream.ended).map(({ name, ended }) => [name, ended]),
+      ended.map((name) => [name, 'ended']),
+      text,
+    );
+  };
+  const other = await lab.paired('Other phone');
+  const phone = await lab.paired();
+  // The other device's is the oldest of all.
+  await follow('other', other);
+  for (const name of ['first', 'second', 'third']) await follow(name, phone);
+  await say('three', []);
+  await follow('fourth', phone);
+  await say('four', ['first']);
+  await follow('fifth', phone);
+  await say('five', ['first', 'second']);
+  assert.deepEqual(streams.find(({ name }) => name === 'first')!.heard, ['three']);
+  other.close();
+  phone.close();
 });
 
 test('a phone shows no event after one that was dropped, repeated or moved on the way', async (t) => {

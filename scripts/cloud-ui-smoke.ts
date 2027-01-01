@@ -366,9 +366,29 @@ try {
   await expect(shared().locator('.connection-state')).toHaveText('接続済み');
   expect(await readlink(link)).toBe(drive);
 
+  // Closing the last tab that has the vault leaves its folders connected (ADR 073): agents
+  // outside irori go on finding them.
+  await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
+  const tabs = page.getByRole('navigation', { name: 'ワークスペース' });
+  await tabs.getByRole('button', { name: '連携確認 を閉じる', exact: true }).click();
+  await expect(page.locator('.workspace-card').filter({ hasText: '連携確認' })).toBeVisible();
+  await expect(tabs.getByRole('button', { name: '連携確認 を閉じる', exact: true })).toHaveCount(0);
+  for (const [space, name, folder] of [
+    [spaces[0], '共有 資料', drive],
+    [spaces[1], 'チーム資料', team],
+  ] as const) {
+    const state = await page.evaluate(
+      async ([id, name]) =>
+        (await window.irori.cloudConnections(id)).find((item) => item.name === name)?.state,
+      [space.scopeId, name] as const,
+    );
+    expect(state, name).toBe('mounted');
+    expect(await readlink(path.join(space.root, 'contents', name))).toBe(folder);
+  }
+
   expect(errors).toEqual([]);
   console.log(
-    "Cloud UI passed: a GitHub address asked for, a folder registered and connected through a link, readable in every theme, disconnected and unregistered with its files kept, leftover links registered again or removed alone, a clone that switches branch from its card and stays as it is during a run, what a card allows changed for its folder alone, and after a restart a folder connected past another vault's unreadable record. Folders on this computer only.",
+    "Cloud UI passed: a GitHub address asked for, a folder registered and connected through a link, readable in every theme, disconnected and unregistered with its files kept, leftover links registered again or removed alone, a clone that switches branch from its card and stays as it is during a run, what a card allows changed for its folder alone, and after a restart a folder connected past another vault's unreadable record, and folders still connected once the last tab is closed. Folders on this computer only.",
   );
 } finally {
   await quit(app).catch(() => {});

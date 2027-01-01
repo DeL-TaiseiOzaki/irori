@@ -8,6 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AgentService } from '../src/agents/service';
 import { FileService } from '../src/host/files';
+import { GitProcess } from '../src/git/process';
 import { KnowledgeStore } from '../src/knowledge/store';
 import { RunWatch } from '../src/agents/run-changes';
 import { changedFiles, stepEdits, type RunChange } from '../src/domain/run-changes';
@@ -111,6 +112,58 @@ test('while another run works in the folder, only what a run names is listed', a
   watch.name({ path: path.join(root, 'reverted.md') });
   assert.deepEqual(summary(await watch.changes()), [['named.md', 'modified', 1, 0]]);
 });
+
+test(
+  'a run whose folder Git is slow to compare, or finds too much changed in, starts all the same and lists what its steps name',
+  { timeout: 120_000 },
+  async (t) => {
+    // Time passes only as the test lets it.
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const { says, changed, slow, compared } of [
+      { says: 'as much changed as is compared', changed: 2000, compared: true },
+      { says: 'one file more', changed: 2001 },
+      { says: 'a Git that does not answer', changed: 0, slow: true },
+    ]) {
+      const { root, write, commit, open } = await folder(t, true);
+      await write('named.md', 'a\n');
+      await write('unnamed.md', 'a\n');
+      commit();
+      await fs.mkdir(path.join(root, 'before'));
+      for (let index = 0; index < changed; index++)
+        await fs.writeFile(path.join(root, 'before', `${index}.md`), '');
+      let answer = () => {};
+      if (slow) {
+        const run = GitProcess.prototype.run;
+        const asked = new Promise<void>((resolve) => {
+          t.mock.method(
+            GitProcess.prototype,
+            'run',
+            async function (this: GitProcess, ...input: Parameters<GitProcess['run']>) {
+              if (input[1][0] !== 'status') return run.call(this, ...input);
+              await new Promise<void>((release) => {
+                answer = release;
+                resolve();
+              });
+              throw Error('Too late');
+            },
+          );
+        });
+        void asked.then(() => t.mock.timers.tick(3000));
+      }
+      const watch = await open();
+      answer();
+      t.mock.restoreAll();
+      await write('named.md', 'a\nb\n');
+      await write('unnamed.md', 'a\nb\n');
+      watch.name({ path: path.join(root, 'named.md'), added: 1, removed: 0 });
+      assert.deepEqual(
+        (await watch.changes()).map((change) => change.path),
+        compared ? ['named.md', 'unnamed.md'] : ['named.md'],
+        says,
+      );
+    }
+  },
+);
 
 test('in a work folder another session works in too, a run takes back only what its steps made', async (t) => {
   const { root, write } = await folder(t, false);

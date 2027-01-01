@@ -316,12 +316,18 @@ test('With the remote out of reach the branches offered are those last fetched, 
   assert.match(notice!, /前回取得した|as last fetched/);
 });
 
-test('Another device clones the recorded repository, or uses its own clone of it', async (t) => {
+test('Another device clones the recorded repository on the recorded branch, or uses its own clone of it', async (t) => {
   const { files, space, cloud, clones, git, base } = await repositoryFixture(t);
+  const work = path.join(base, 'author');
+  await git(work, 'checkout', '--quiet', '-b', 'docs/v2');
+  await writeFile(path.join(work, 'guide.md'), '# Guide v2\n');
+  await git(work, 'add', '.');
+  await git(work, 'commit', '--quiet', '-m', 'Guide v2');
+  await git(work, 'push', '--quiet', 'origin', 'docs/v2');
   const { mountId } = await cloud.addRepository({
     scopeId: space.scopeId,
     url,
-    branch: 'main',
+    branch: 'docs/v2',
     folder: clones,
     existing: false,
     contentsRoot: 'contents',
@@ -341,6 +347,9 @@ test('Another device clones the recorded repository, or uses its own clone of it
     await readlink(path.join(space.root, 'contents', 'project')),
     path.join(elsewhere, 'project'),
   );
+  const checkedOut = await git(path.join(elsewhere, 'project'), 'branch', '--show-current');
+  assert.equal(checkedOut.stdout.trim(), 'docs/v2');
+  assert.equal((await files.read(space.scopeId, 'contents/project/guide.md')).text, '# Guide v2\n');
   await cloud.disconnect(space.scopeId, mountId);
   // A folder that is not a clone of it is refused; the person's own clone is taken.
   const other = path.join(base, 'Other');
@@ -448,6 +457,38 @@ test('A link left where a repository shows: one leading nowhere gives way, one t
   await writeFile(path.join(entry, 'mine.md'), '# Mine\n');
   await assert.rejects(again.connect(space.scopeId, mountId), /同じ名前|same name/);
   assert.equal(await readFile(path.join(entry, 'mine.md'), 'utf8'), '# Mine\n');
+});
+
+test('A clone that failed leaves no record, and its folder only where files were left in it', async (t) => {
+  const { space, cloud, clones } = await repositoryFixture(t);
+  const add = (branch?: string) =>
+    cloud.addRepository({
+      scopeId: space.scopeId,
+      url,
+      ...(branch && { branch }),
+      folder: clones,
+      existing: false,
+      contentsRoot: 'contents',
+      name: 'project',
+    });
+  await assert.rejects(add('nowhere'), /Remote branch nowhere not found/);
+  assert.deepEqual(await readdir(clones), []);
+  assert.deepEqual(await cloud.connections(space.scopeId), []);
+  // One that ends with files in the folder: they may be the person's, and are kept.
+  const git = cloud.repositories!;
+  const clone = git.clone.bind(git);
+  git.clone = async (_url, _branch, destination) => {
+    await writeFile(path.join(destination, 'partial'), 'kept\n');
+    throw Error('The connection was lost');
+  };
+  await assert.rejects(add(), /The connection was lost/);
+  assert.equal(await readFile(path.join(clones, 'project', 'partial'), 'utf8'), 'kept\n');
+  assert.deepEqual(await cloud.connections(space.scopeId), []);
+  // The name is free in the vault all along, and the folder once those files are gone.
+  git.clone = clone;
+  await rm(path.join(clones, 'project'), { recursive: true });
+  assert.equal((await add()).name, 'project');
+  assert.deepEqual(await readdir(path.join(clones, 'project')), ['.git', 'README.md']);
 });
 
 test('What the vault recorded while a repository was cloned stays, and a name taken meanwhile is not taken twice', async (t) => {

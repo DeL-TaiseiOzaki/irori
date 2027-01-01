@@ -27,10 +27,11 @@ const write = async (relative: string, text: string) => {
   await writeFile(path.join(root, relative), text);
 };
 const csv = '﻿id,label,unknown\r\nroot,ナレッジ,"keep, this"\r\nresearch,調査,"two\r\nlines"\r\n';
-const drifted = pageText({ type: 'synthesis', title: '障害対応' }, [
-  '{ rel: abuot, target: アルファ.md }',
-  '{ rel: part_of, target: アルファ.md }',
-]);
+const drifted = pageText(
+  { type: 'synthesis', title: '障害対応' },
+  ['{ rel: abuot, target: アルファ.md }', '{ rel: part_of, target: アルファ.md }'],
+  'Words of this page alone.\n',
+);
 for (const [relative, text] of [
   ['.property/property.json', JSON.stringify(vocabulary)],
   ['Knowledge_Base/index.md', '---\nokf_version: "0.2"\n---\n\n# Index\n'],
@@ -121,12 +122,12 @@ try {
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/irori-ontology.png' });
 
-  // A finding opens its page.
+  // A finding opens the page it names.
   await findings
     .getByRole('button', { name: 'Knowledge_Base/wiki/障害対応.md', exact: true })
     .first()
     .click();
-  await expect(page.locator('.ProseMirror')).toContainText('Body.');
+  await expect(page.locator('.ProseMirror')).toContainText('Words of this page alone.');
   // The page is put right on disk: the view follows without being asked.
   await open().click();
   panel = region();

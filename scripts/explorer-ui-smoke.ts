@@ -1,4 +1,5 @@
 import { _electron as electron } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -41,6 +42,17 @@ await new CloudService(files).addLocal({
   name: '共有',
   access: 'read-write',
 });
+// One that is connected to be read only.
+const readOnly = path.join(base, 'Box', '参照');
+await mkdir(readOnly);
+await writeFile(path.join(readOnly, 'source.txt'), 'source');
+await new CloudService(files).addLocal({
+  scopeId: space.scopeId,
+  path: readOnly,
+  contentsRoot: 'contents',
+  name: '参照',
+  access: 'read-only',
+});
 
 // The Schema layer shows with the vault agent on (ADR 021).
 await new SettingsService(files.dataDir).save({ vaultAgent: true });
@@ -68,7 +80,9 @@ try {
       await rename(filename, join(trash, basename(filename)));
     };
     const copies: string[] = [];
-    Object.assign(globalThis, { copies });
+    const revealed: string[] = [];
+    Object.assign(globalThis, { copies, revealed });
+    shell.showItemInFolder = (filename) => void revealed.push(filename);
     clipboard.writeText = async (text) => void copies.push(text);
   }, trash);
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -396,6 +410,78 @@ try {
   await expect(copyError).toBeVisible();
   await copyError.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(copyError).toHaveCount(0);
+
+  // The file manager is asked for the row's own file, one of a connected folder where it
+  // really lies.
+  const reveal = menuItem(
+    process.platform === 'darwin' ? 'Finder で表示' : 'ファイルマネージャーで表示',
+  );
+  const revealed = () =>
+    app.evaluate(() => (globalThis as unknown as { revealed: string[] }).revealed);
+  await row(contents, '参照').click();
+  await row(knowledge, 'table.csv').click({ button: 'right' });
+  await reveal.click();
+  await expect.poll(revealed).toEqual([tablePath]);
+  await row(contents, 'source.txt').click({ button: 'right' });
+  // A row that is to be read only offers to copy it and nothing that would change it, and
+  // takes none of the keys that would.
+  await expect(page.getByRole('menuitem')).toHaveText([
+    '開く',
+    'コピー',
+    'パスをコピー',
+    '相対パスをコピー',
+    /で表示$/,
+  ]);
+  await reveal.click();
+  await expect.poll(revealed).toEqual([tablePath, path.join(readOnly, 'source.txt')]);
+  await row(contents, 'source.txt').focus();
+  for (const key of ['F2', 'Delete', 'ControlOrMeta+X']) await page.keyboard.press(key);
+  await page.keyboard.press('ArrowUp');
+  await expect(row(contents, '参照')).toBeFocused();
+  await expect(nameField('source.txt')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '削除' })).toHaveCount(0);
+  await expect(row(contents, 'source.txt')).not.toHaveClass(/\bcut\b/);
+  await row(contents, '参照').click();
+
+  // An entry irori cannot open says why, and what is on show stays.
+  execFileSync('mkfifo', [path.join(root, 'Knowledge_Base/pipe.md')]);
+  await refresh();
+  const onShow = page.locator('.crumbs');
+  const before = (await onShow.textContent())!;
+  const pipe = knowledge.getByRole('button', { name: /^pipe 利用不可$/ });
+  const why = (await pipe.locator('.badge').getAttribute('title'))!;
+  expect(why).toContain('通常のファイルではない');
+  await pipe.click();
+  await expect(statusLine).toHaveText(why);
+  await expect(onShow).toHaveText(before);
+  await expect(pipe).not.toHaveAttribute('aria-current', 'page');
+  await rm(path.join(root, 'Knowledge_Base/pipe.md'));
+
+  // A folder with more entries than a list takes says how many it leaves out.
+  await mkdir(path.join(root, 'Knowledge_Base/big'));
+  await refresh();
+  await requests.hold('entries', 'asked', 'Knowledge_Base/big');
+  await row(knowledge, 'big').click();
+  await requests.waiting(1);
+  await requests.answerWaiting(0, {
+    ok: true,
+    value: [
+      {
+        name: 'first.txt',
+        path: 'Knowledge_Base/big/first.txt',
+        directory: false,
+        layer: 'Knowledge_Base',
+        note: false,
+        more: 1234,
+      },
+    ],
+  });
+  await expect(row(knowledge, 'first.txt')).toBeVisible();
+  await expect(knowledge).toContainText('ほか 1234 件は一覧に表示していません。');
+  await requests.release();
+  await rm(path.join(root, 'Knowledge_Base/big'), { recursive: true });
+  await refresh();
+  await expect(row(knowledge, 'big')).toHaveCount(0);
 
   // Held under a drag from the file manager, a closed folder opens; files dropped
   // there are copied in, keeping both where a name is taken.

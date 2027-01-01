@@ -475,6 +475,72 @@ test(
 );
 
 test(
+  'what a handed task asks while its host is away is shown once however often the device comes back, and its answer reaches the run (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const far = await farHost(t);
+    const { remote, host } = await hub(t, far);
+    // The stand-in `claude` of the vault's agent there, which begins once it is let.
+    const go = path.join(far.base, 'go');
+    const fixture = pathToFileURL(path.resolve('tests/fixtures/claude-your-ai.mjs')).href;
+    await writeFile(
+      path.join(far.base, 'bin', 'claude'),
+      `#!/usr/bin/env node\nconst { existsSync } = require('node:fs');\nconst begin = () => existsSync(${JSON.stringify(go)}) ? import(${JSON.stringify(fixture)}).then(m=>m.run()) : setTimeout(begin, 20);\nbegin();\n`,
+      { mode: 0o700 },
+    );
+    const vault = await remote.register(host.id, far.code, 'Code', 'team');
+    const heard: AgentEvent[] = [];
+    const { result } = await remote.handOff(
+      {
+        scopeId: vault.scopeId,
+        agent: 'claude',
+        access: 'full-access',
+        task: 'Write a note. Ask first.',
+      },
+      undefined,
+      (event) => heard.push(event),
+    );
+    const questions = () => heard.filter((event) => event.type === 'question');
+    const away = async () => {
+      far.network.down = true;
+      for (const login of far.logins) login.kill('SIGKILL');
+      await until(() => remote.hosts()[0].state !== 'connected');
+    };
+    const back = async () => {
+      far.network.down = false;
+      // Resolved once what was missed, and where the hand-off stands, has been taken in.
+      assert.equal((await remote.connect(host.id)).state, 'connected');
+    };
+    await away();
+    await writeFile(go, '');
+    // It is asked there before the device is back: another login, told all from the start, hears it.
+    const socket = net.connect(path.join(far.home, '.irori-host/data/host.sock'));
+    t.after(() => socket.destroy());
+    let told = '';
+    socket.setEncoding('utf8').on('data', (chunk: string) => (told += chunk));
+    const args = [{ version: 'looks', language: 'en', resume: 0 }];
+    socket.write(`${JSON.stringify({ id: 1, method: '$attach', args })}\n`);
+    await until(() => /"type":"question"/.test(told));
+    socket.destroy();
+    assert.deepEqual(questions(), []);
+    await back();
+    assert.equal(questions().length, 1);
+    // Left unanswered over another cut, it is not shown again.
+    await away();
+    await back();
+    const [{ requestId }, ...more] = questions();
+    assert.deepEqual(more, []);
+    await remote.respond(requestId!, true, { 'Which title?': 'From your AI' });
+    const { outcome, report } = await result;
+    assert.equal(outcome, 'completed');
+    assert.match(report, /Wrote Knowledge_Base\/from-your-ai\.md/);
+    const logged = await readFile(path.join(far.code, 'your-ai-fixture.jsonl'), 'utf8');
+    assert.match(logged, /"answers":\{"Which title\?":"From your AI"\}/);
+    assert.equal(questions().length, 1);
+  },
+);
+
+test(
   'a vault host keeps its place from another started there, and gives it up when asked, once no device is attached and no agent works there (protocol fixture)',
   posixOnly,
   async (t) => {

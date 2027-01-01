@@ -23,6 +23,7 @@ import { holdingRequests, windowRequests } from '../tests/fixtures/window-reques
 
 // A vault's settings are one sheet, kept in the vault's .irori as each is changed; the start
 // screen adds vaults and workspaces and takes them off. One launch goes through both.
+// Last, a closed group in the rail says what its vaults' agents do.
 // `codex` is a protocol fixture; no model runs.
 const base = await mkdtemp(path.join(tmpdir(), 'irori brain settings UI '));
 const files = new FileService(path.join(base, 'device'));
@@ -669,10 +670,53 @@ try {
       return lab.scopeIds.includes(added.scopeId);
     }),
   ).toBe(true);
+
+  // A closed group of vaults in the rail still says that one of them works, and before that,
+  // that one waits for the person.
+  const menuOf = async (name: string, item: string) => {
+    await rail.getByRole('button', { name: new RegExp(`^${name}・AI`) }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: item, exact: true }).click();
+  };
+  await menuOf('Product Lab', '新しいグループ');
+  const grouping = page.getByRole('dialog', { name: '新しいグループ' });
+  await grouping.getByRole('textbox', { name: 'グループ名' }).fill('研究');
+  await grouping.getByRole('button', { name: '作成', exact: true }).click();
+  await menuOf('Extra', '「研究」に入れる');
+  const toggle = rail.getByRole('button', { name: '研究', exact: true });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const closed = rail.locator('.rail-slot', {
+    has: page.getByRole('button', { name: '研究', exact: true }),
+  });
+  const says = async (words: string, ring: number, dot: number) => {
+    await expect(closed.locator('.rail-label')).toHaveText(`研究${words}`);
+    await expect(closed.locator('.rail-ring')).toHaveCount(ring);
+    await expect(closed.locator('.rail-dot.waiting')).toHaveCount(dot);
+  };
+  const start = (scopeId: string, prompt: string) =>
+    page.evaluate((input) => window.irori.start({ ...input, agent: 'codex' }), { scopeId, prompt });
+  const cancel = (scopeId: string) =>
+    page.evaluate((scopeId) => window.irori.cancel(scopeId), scopeId);
+  const extraId = await page.evaluate(
+    async () => (await window.irori.spaces()).find((space) => space.name === 'Extra')!.scopeId,
+  );
+  await says('', 0, 0);
+  await start(product.scopeId, 'hold');
+  await says('実行中', 1, 0);
+  await start(extraId, 'dialog');
+  await says('要対応', 0, 1);
+  await page.screenshot({ path: 'test-results/irori-rail-closed-group.png' });
+  await cancel(extraId);
+  await says('実行中', 1, 0);
+  await cancel(product.scopeId);
+  await expect(closed.locator('.rail-label')).not.toContainText('実行中');
   expect(errors).toEqual([]);
   console.log('Vault settings and start screen UI passed.');
 } finally {
   await rm(working, { force: true });
+  // A run left by a failure would hold the window open behind a confirmation.
+  const [first] = app.windows();
+  await first?.evaluate(() => window.irori.cancel()).catch(() => {});
   await quit(app);
   await rm(base, { recursive: true, force: true });
 }

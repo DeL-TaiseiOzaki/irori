@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
@@ -36,7 +37,21 @@ await workspaces.saveGroups(manyId, [
   { id: randomUUID(), name: 'Kept', scopeIds: many.slice(0, 2), open: false },
 ]);
 await chooseJapanese(files.dataDir);
-const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
+// `codex` is a protocol fixture; no model runs.
+const home = path.join(base, 'home');
+const bin = path.join(base, 'bin');
+for (const folder of [home, bin]) await mkdir(folder);
+await writeFile(
+  path.join(bin, 'codex'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
+  { mode: 0o755 },
+);
+const env = {
+  ...process.env,
+  HOME: home,
+  PATH: [bin, process.env.PATH].join(path.delimiter),
+  IRORI_DATA_DIR: files.dataDir,
+} as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const errors: string[] = [];
 const rail = (page: Page) => page.getByRole('navigation', { name: 'vault' });
@@ -93,6 +108,26 @@ try {
   await expect(vault(page, 'Home')).toBeVisible();
   await expect.poll(async () => (await saved())[0].open).toBe(false);
   await page.screenshot({ path: 'test-results/rail-groups-closed.png' });
+  // Closed, it shows the one state of its vaults that needs the person first: an agent that
+  // works in its first vault, and then one that asks in its second.
+  const start = (index: number, prompt: string) =>
+    page.evaluate((run) => window.irori.start({ ...run, agent: 'codex' }), {
+      scopeId: ids[index],
+      prompt,
+    });
+  const closed = slotOf(page, '研究');
+  const states = closed.locator('.rail-label-state');
+  await expect(states).toHaveCount(0);
+  await start(1, 'hold');
+  await expect(states).toHaveText(['実行中']);
+  await expect(closed.locator('.rail-ring')).toHaveCount(1);
+  await expect(closed.locator('.rail-dot')).toHaveCount(0);
+  await start(2, 'dialog');
+  await expect(states).toHaveText(['要対応']);
+  await expect(closed.locator('.rail-dot.waiting')).toHaveCount(1);
+  await expect(closed.locator('.rail-ring')).toHaveCount(0);
+  for (const index of [1, 2]) await page.evaluate((id) => window.irori.cancel(id), ids[index]);
+  await expect(closed.locator('.rail-dot.waiting, .rail-ring')).toHaveCount(0);
 
   await group(page, '研究').click();
   await expect(vault(page, 'Paper')).toBeVisible();
@@ -168,5 +203,5 @@ try {
 }
 expect(errors).toEqual([]);
 console.log(
-  'Rail groups UI passed: one kind of label, hidden after a click, grouped, closed, renamed and ungrouped, a group kept closed shown closed, and a long list of vaults scrolls between the rail buttons.',
+  'Rail groups UI passed: one kind of label, hidden after a click, grouped, closed, renamed and ungrouped, a closed group showing what its vaults need first, a group kept closed shown closed, and a long list of vaults scrolls between the rail buttons.',
 );

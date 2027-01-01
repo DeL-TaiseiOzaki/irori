@@ -1486,3 +1486,111 @@ test(
     assert.equal(await starts(), undefined);
   },
 );
+
+test(
+  'a person’s call of which one hand-off does not start names it with the reason, and the other goes on to its report (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { brains, root, events, log, turn, ended, reports, subs } = await session(t);
+    const [product, research] = brains;
+    // Research's own words for its agent leave no room for a task.
+    const file = path.join(research.root, '.claude', 'agents', 'vault-agent.md');
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, `---\ndescription: Research.\n---\n${'x'.repeat(33000)}`);
+    await (
+      await turn('run: irori call Product "run: echo tidied" Research "Read."', brains)
+    ).done;
+    const command = (await log(root)).find((call) => call.type === 'command');
+    assert.equal(command.code, 1);
+    assert.equal(command.stderr, 'irori: 1 of 2 hand-offs did not start: Research.\n');
+    assert.match(
+      command.stdout,
+      /^Handed to Product\. It works as a sub-session of this conversation\.\n/,
+    );
+    assert.match(command.stdout, /\n\nirori: no hand-off to Research\n.*vault-agent\.md.*\n$/);
+    assert.doesNotMatch(command.stdout, /Handed to Research/);
+    await until(() => ended().length === 2);
+    assert.deepEqual(
+      reports().map((event) => [event.delegate?.scopeId, event.delegate?.state, event.text.trim()]),
+      [[product.scopeId, 'reported', 'tidied']],
+    );
+    assert.ok(!events.some((event) => event.scopeId === research.scopeId));
+    assert.deepEqual(await subs(), []);
+  },
+);
+
+test(
+  'a sub-session that fails tells its conversation so, with the reason, in a turn of its own (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { brains, root, service, log, turn, ended, reports, subs } = await session(t);
+    const [product] = brains;
+    const first = await turn('run: irori call Product "Please fail."');
+    await first.done;
+    await until(() => ended().length === 2);
+    const [report, ...more] = reports();
+    assert.deepEqual(more, []);
+    assert.notEqual(report.runId, first.runId);
+    assert.equal(report.delegate?.scopeId, product.scopeId);
+    assert.equal(report.delegate?.state, 'failed');
+    assert.match(report.text, /Fixture provider error/);
+    // The agent hears that it did not finish, and why.
+    const given = (await log(root)).filter((call) => call.type === 'prompt').at(-1).message;
+    assert.match(given, /the sub-session you handed "Please fail\."\. It did not finish:/);
+    assert.ok(given.endsWith(report.text));
+    assert.equal(ended()[1].outcome, 'completed');
+    assert.deepEqual(await subs(), []);
+    assert.equal(service.reportsWaiting, false);
+  },
+);
+
+test(
+  'words sent into a turn a conversation started by itself let it hand work again (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { base, brains, id, root, service, events, run, log } = await handOffs(t);
+    const [product] = brains;
+    // Codex, which takes words mid-turn. The report's turn waits, then hands work.
+    const go = path.join(base, 'go');
+    await writeFile(
+      path.join(base, 'again.txt'),
+      `run: while [ ! -e '${go}' ]; do sleep 0.05; done; irori call Product "run: echo tidied"\n`,
+    );
+    const conversationId = service.createConversation(id, 'codex');
+    const first = await run(
+      'run: irori call Product "run: cat ../again.txt"',
+      [product],
+      { agent: 'codex' },
+      true,
+      conversationId,
+    );
+    // Eleven turns of its own are taken as played: the report starts its twelfth.
+    service['ownTurns'].set(conversationId, 11);
+    await first.done;
+    const mine = (type: AgentEvent['type']) =>
+      events.filter((event) => event.scopeId === id && event.type === type);
+    await until(() => service['ownTurns'].get(conversationId) === 12);
+    const report = events.find((event) => event.role === 'user' && event.delegate)!;
+    await until(() => mine('tool').some((event) => event.runId === report.runId));
+    const [item] = await service.queueMessage({
+      scopeId: id,
+      agent: 'codex',
+      conversationId,
+      prompt: 'Go on with it.',
+      brains: [product.scopeId],
+    });
+    const sent = await service.sendNow(id, conversationId, item.id);
+    assert.deepEqual([sent.steered, sent.runId], [true, report.runId]);
+    await writeFile(go, '');
+    // The hand-off it makes then is taken, and reports in a turn of its own.
+    await until(() => mine('done').length === 3);
+    const commands = (await log(root)).filter((call) => call.type === 'command');
+    assert.deepEqual(
+      commands.map((call) => [call.code, call.stderr]),
+      [
+        [0, ''],
+        [0, ''],
+      ],
+    );
+  },
+);
