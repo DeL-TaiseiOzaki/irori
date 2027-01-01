@@ -74,7 +74,9 @@ permanent-delete or automatic retention cleanup. Successful physical restoration
 with a failed recovery-ledger update is reported as partial success.
 
 Destination files are flushed before a move removes the source or a restore
-updates its ledger. A failed move may leave a destination copy or copied assets
+updates its ledger. A new note, a move or a restore the disk cannot finish
+removes the file it began, so its place is free for the next try. A failed move
+may still leave copied assets, and one cut short by a crash a destination copy,
 alongside the preserved original. External applications can still race a final
 observation and mutation; multi-file transactions and directory/power-loss
 durability are not claimed. Existing document save's external-writer race is

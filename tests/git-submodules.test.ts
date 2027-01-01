@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
+import { GitProcess } from '../src/git/process';
 import { GitService } from '../src/git/service';
 import { refusedField, submoduleFolderProblem, type GitTarget } from '../src/domain/git';
 import { hostArguments } from '../src/domain/host-requests';
@@ -19,10 +20,10 @@ function git(root: string, ...args: string[]) {
 }
 
 /** Bare repositories directly in `base` stand in for GitHub, fetched over `file`. */
-async function device(t: any, base: string, name: string) {
+async function device(t: any, base: string, name: string, process?: GitProcess) {
   const files = new FileService(path.join(base, name));
   await files.init();
-  const service = new GitService(files, undefined, undefined, undefined, undefined, {
+  const service = new GitService(files, undefined, undefined, process, undefined, {
     accepts: (url: string) => path.dirname(url) === base && url.endsWith('.git'),
     protocols: ['file'],
   });
@@ -299,6 +300,108 @@ test("switching the vault's branch moves a clean submodule to the commit it reco
   assert.match(state.notice ?? '', /projects\/edited/);
   assert.match(state.notice ?? '', /projects\/ignoring/);
   assert.doesNotMatch(state.notice ?? '', /projects\/clean/);
+});
+
+test("switching the vault's branch takes a clean submodule back to an older commit it records, and no commit is left where Git may clear it away", async (t) => {
+  const { service, space, root, library } = await fixture(t);
+  const id = space.scopeId;
+  // Git would otherwise move the submodules itself, off their branches, without these checks.
+  git(root, 'config', 'submodule.recurse', 'true');
+  const names = ['here', 'pushed', 'detached', 'another line', 'edited', 'ignoring'];
+  for (const name of names) git(root, 'submodule', 'add', '--', library, `projects/${name}`);
+  git(root, 'commit', '-m', 'Add the submodules');
+  const folder = (name: string) => path.join(root, 'projects', name);
+  const sub = (name: string, ...args: string[]) => git(folder(name), ...args);
+  const at = (name: string) => sub(name, 'rev-parse', 'HEAD');
+  const start = at('here');
+  const recorded = new Map(names.map((name) => [name, start]));
+  // `main` records a commit of its own line here, which the commit of `next` does not follow.
+  sub('another line', 'commit', '--allow-empty', '-m', 'Of main');
+  recorded.set('another line', at('another line'));
+  git(root, 'commit', '-am', 'Another line');
+  git(root, 'checkout', '-q', '--no-recurse-submodules', '-b', 'next');
+  sub('another line', 'reset', '-q', '--hard', start);
+  sub('detached', 'checkout', '-q', '--detach');
+  sub('ignoring', 'rm', '-q', 'doc.md');
+  for (const name of names) sub(name, 'commit', '--allow-empty', '-m', `Next of ${name}`);
+  sub('pushed', 'push', '-q', 'origin', 'HEAD:next');
+  git(root, 'commit', '-am', 'Record the next commits');
+  const next = new Map(names.map((name) => [name, at(name)]));
+  const note = path.join(folder('edited'), 'doc.md');
+  await writeFile(note, 'Unfinished\n');
+  const info = sub('ignoring', 'rev-parse', '--path-format=absolute', '--git-path', 'info');
+  await writeFile(path.join(info, 'exclude'), 'doc.md\n');
+  await writeFile(path.join(folder('ignoring'), 'doc.md'), 'Only on this computer\n');
+
+  let state = await service.switchBranch(id, 'main', (await service.status(id)).version);
+  for (const name of names) {
+    const stays = name === 'edited' || name === 'ignoring';
+    assert.equal(at(name), (stays ? next : recorded).get(name), `${name}: ${state.notice}`);
+    assert.equal(sub(name, 'branch', '--show-current'), name === 'detached' ? '' : 'main', name);
+    assert.equal(state.notice?.includes(`projects/${name}`), stays, name);
+    // Every commit it was on is still held by a ref.
+    assert.notEqual(sub(name, 'for-each-ref', '--contains', next.get(name)!), '', name);
+  }
+  assert.deepEqual(state.changes.map((c) => c.path).sort(), [
+    'projects/edited',
+    'projects/ignoring',
+  ]);
+  assert.equal(await readFile(note, 'utf8'), 'Unfinished\n');
+  assert.equal(
+    await readFile(path.join(folder('ignoring'), 'doc.md'), 'utf8'),
+    'Only on this computer\n',
+  );
+  // The file in the way is named, and what the notice says to do puts both there.
+  assert.match(state.notice ?? '', /projects\/ignoring: [^）]*doc\.md/);
+  assert.match(state.notice ?? '', /git submodule update/);
+  await rm(path.join(folder('ignoring'), 'doc.md'));
+  sub('edited', 'commit', '-am', 'Finished');
+  git(root, 'submodule', 'update');
+  for (const name of names) assert.equal(at(name), recorded.get(name), name);
+  assert.deepEqual((await service.status(id)).changes, []);
+
+  // Back on the other branch, each goes forward again.
+  state = await service.switchBranch(id, 'next', (await service.status(id)).version);
+  assert.equal(state.notice, undefined);
+  for (const name of names) assert.equal(at(name), next.get(name), name);
+  assert.deepEqual(state.changes, []);
+});
+
+test('a submodule with a commit of its own that no other branch keeps stays on it when the vault switches, and is named', async (t) => {
+  const { base, root, space, library } = await fixture(t);
+  const id = space.scopeId;
+  const names = ['own', 'own detached', 'kept'];
+  for (const name of names) git(root, 'submodule', 'add', '--', library, `projects/${name}`);
+  git(root, 'commit', '-m', 'Add the submodules');
+  const sub = (name: string, ...args: string[]) => git(path.join(root, 'projects', name), ...args);
+  const start = sub('own', 'rev-parse', 'HEAD');
+  git(root, 'checkout', '-q', '-b', 'next');
+  for (const name of names) sub(name, 'commit', '--allow-empty', '-m', `Next of ${name}`);
+  sub('own detached', 'checkout', '-q', '--detach');
+  git(root, 'commit', '-am', 'Record the next commits');
+  const own = new Map<string, string>();
+  // Another program commits in the submodules after the vault was seen without changes.
+  class Meanwhile extends GitProcess {
+    override async run(...input: Parameters<GitProcess['run']>) {
+      if (input[1][0] === 'switch' && !own.size)
+        for (const name of names) {
+          sub(name, 'commit', '--allow-empty', '-m', `Only in ${name}`);
+          own.set(name, sub(name, 'rev-parse', 'HEAD'));
+          if (name === 'kept') sub(name, 'branch', 'copy');
+        }
+      return super.run(...input);
+    }
+  }
+  const { files, service } = await device(t, base, 'device-c', new Meanwhile());
+  await files.register(root, 'Main', 'personal');
+  const state = await service.switchBranch(id, 'main', (await service.status(id)).version);
+  assert.equal(state.branch, 'main');
+  for (const name of ['own', 'own detached']) {
+    assert.equal(sub(name, 'rev-parse', 'HEAD'), own.get(name), name);
+    assert.match(state.notice ?? '', new RegExp(`projects/${name}(?! detached)`), name);
+  }
+  assert.equal(sub('kept', 'rev-parse', 'HEAD'), start);
+  assert.doesNotMatch(state.notice ?? '', /projects\/kept/);
 });
 
 test('a conflict, a submodule and a repository inside the vault are not discarded, nor a file of a submodule with unsaved words', async (t) => {

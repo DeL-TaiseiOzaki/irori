@@ -76,6 +76,8 @@ const partialKept = () =>
   t('取得途中のフォルダを保持しています。', 'The partially cloned folder is kept.');
 const literal = (name: string) => `:(top,literal)${name}`;
 const oidPattern = /^[a-f0-9]{40,64}$/;
+/** Checks out a branch or a commit, leaving ignored files and the submodules as they are. */
+const checkout = ['switch', '--no-overwrite-ignore', '--no-recurse-submodules'];
 const conflictCodes = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
 const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-color'];
 /** How many changes a status lists; staging takes as many paths at once. */
@@ -1160,16 +1162,16 @@ export class GitService {
       );
     return state.remote;
   }
-  /** The submodule paths whose commit differs between two commits of a vault. */
+  /** The submodules whose commit differs between two commits of a vault, by path, with both. */
   private async movedSubmodules(s: Repo, from: string, to: string) {
     const raw = (
       await this.git(s, ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', from, to, '--'])
     ).split('\0');
-    const moved = new Map<string, string>();
+    const moved = new Map<string, { was: string; oid: string }>();
     for (let i = 0; i + 1 < raw.length; i += 2) {
       // `:old-mode new-mode old-oid new-oid status`
-      const [, mode, , oid] = raw[i].split(' ');
-      if (mode === '160000') moved.set(raw[i + 1], oid);
+      const [, mode, was, oid] = raw[i].split(' ');
+      if (mode === '160000') moved.set(raw[i + 1], { was, oid });
     }
     return moved;
   }
@@ -1280,8 +1282,8 @@ export class GitService {
   /**
    * Checks out another branch. One only the remote has is fetched and made here,
    * tracking the remote's. Nothing uncommitted may be in the way, and Git leaves
-   * ignored files as they are. After a vault's switch, its submodules follow as
-   * after a pull, and a changed declaration is taken in.
+   * ignored files as they are. After a vault's switch, its submodules go to the
+   * commits the branch records (`follow`), and a changed declaration is taken in.
    */
   async switchBranch(id: GitTarget, branch: string, version: string): Promise<GitStatus> {
     if (!isBranchName(branch))
@@ -1341,12 +1343,12 @@ export class GitService {
       await this.git(
         s,
         tracking
-          ? ['switch', '--no-guess', '--no-overwrite-ignore', '--track', '-c', branch, tracking]
-          : ['switch', '--no-guess', '--no-overwrite-ignore', branch],
+          ? [...checkout, '--no-guess', '--track', '-c', branch, tracking]
+          : [...checkout, '--no-guess', branch],
       );
       // Renamed layers, their names and the look apply now, without a restart (ADR 028).
       if (declaration) await this.files.reloadDeclaration(s.space.scopeId);
-      const notice = s.prefix ? undefined : await this.follow(s, state.head, target);
+      const notice = s.prefix ? undefined : await this.follow(s, state.head, target, true);
       const status = await this.snapshot(s);
       return notice ? { ...status, notice } : status;
     });
@@ -1373,25 +1375,34 @@ export class GitService {
     if (await this.files.incomingDeclarationProblem(s.space.scopeId, text)) throw refused();
   }
   /**
-   * After a pull moved the commits the vault records for its submodules, moves
-   * each submodule along when that is a fast-forward of its branch with nothing
-   * uncommitted and no untracked file in the way. Returns what it left for the
-   * person to do.
+   * After a pull or a switch moved the commits the vault records for its submodules,
+   * moves each submodule along when it has nothing uncommitted and no untracked file
+   * in the way. After a pull that is a fast-forward of its branch only; after a
+   * `switched` branch a clean submodule also goes back, or to another line, unless
+   * that would leave a commit of its own on no branch (ADR 088 D4). Returns what it
+   * left for the person to do.
    */
-  private async follow(s: Repo, from: string, to: string): Promise<string | undefined> {
+  private async follow(
+    s: Repo,
+    from: string,
+    to: string,
+    switched = false,
+  ): Promise<string | undefined> {
     const left: string[] = [];
-    for (const [p, oid] of await this.movedSubmodules(s, from, to)) {
+    const inTheWay: string[] = [];
+    for (const [p, { was, oid }] of await this.movedSubmodules(s, from, to)) {
       const root = path.join(s.root, p);
       if (!oidPattern.test(oid) || !(await this.initialized(root))) continue;
       const sub = { root };
       try {
-        const [head, branch, dirty] = await Promise.all([
+        const [head, ref, dirty] = await Promise.all([
           this.optional(sub, ['rev-parse', '--verify', 'HEAD']),
-          this.optional(sub, ['symbolic-ref', '--short', 'HEAD']),
+          this.optional(sub, ['symbolic-ref', '--quiet', 'HEAD']),
           this.optional(sub, ['status', '--porcelain', '--ignore-submodules=all']),
         ]);
         if (head === oid) continue;
-        if (!branch || dirty) throw Error('unsafe');
+        const branch = ref.replace(/^refs\/heads\//, '');
+        if (dirty || (!branch && !switched)) throw Error('unsafe');
         if (!(await this.ref(sub, `${oid}^{commit}`))) {
           const remote =
             (await this.optional(sub, ['config', '--get', `branch.${branch}.remote`])) || 'origin';
@@ -1400,22 +1411,58 @@ export class GitService {
           await this.git(sub, ['fetch', '--no-tags', '--no-recurse-submodules', '--', remote], {
             network: true,
           });
+          if (!(await this.ref(sub, `${oid}^{commit}`))) throw Error('missing');
         }
-        await this.git(sub, ['merge-base', '--is-ancestor', head, oid]);
+        const forward = await this.git(sub, ['merge-base', '--is-ancestor', head, oid]).then(
+          () => true,
+          () => false,
+        );
+        const unkept = !forward && !(await this.keptElsewhere(sub, head, ref));
+        if (!forward && (!switched || (unkept && head !== was))) throw Error('unsafe');
         await keepUntracked((args, options) => this.git(sub, args, options), root, {
           head,
           target: oid,
+        }).catch((error: Error) => {
+          inTheWay.push(`${p}: ${error.message}`);
+          throw error;
         });
-        await this.git(sub, ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', oid]);
+        // The vault's history names this commit, but only a ref keeps Git from clearing it away.
+        if (unkept) await this.git(sub, ['update-ref', `refs/irori/kept/${head}`, head]);
+        await this.git(
+          sub,
+          forward && branch
+            ? ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', oid]
+            : [...checkout, ...(branch ? ['-C', branch] : ['--detach']), oid],
+        );
       } catch {
         left.push(p);
       }
     }
-    if (left.length)
+    if (!left.length) return;
+    const one = left.length === 1;
+    if (!switched)
       return t(
         `submodule ${left.join('、')} は記録された commit に移していません。各 submodule で Pull してください。`,
-        `The submodule${left.length === 1 ? '' : 's'} ${left.join(', ')} ${left.length === 1 ? 'was' : 'were'} not moved to the recorded commit. Pull in each submodule.`,
+        `The submodule${one ? '' : 's'} ${left.join(', ')} ${one ? 'was' : 'were'} not moved to the recorded commit. Pull in each submodule.`,
       );
+    // A Pull in the submodule only goes forward, so it cannot bring an older commit back.
+    return t(
+      `submodule ${left.join('、')} は記録された commit に移していません${inTheWay.length ? `（${inTheWay.join('、')}）` : ''}。中の変更と commit をブランチに残してから、vault のターミナルで git submodule update を実行してください。`,
+      `The submodule${one ? '' : 's'} ${left.join(', ')} ${one ? 'was' : 'were'} not moved to the recorded commit${inTheWay.length ? ` (${inTheWay.join('; ')})` : ''}. Keep ${one ? 'its' : 'their'} changes and commits on a branch, then run git submodule update in the vault's terminal.`,
+    );
+  }
+  /** Whether a branch here or on a remote, other than `except`, holds the commit. */
+  private async keptElsewhere(s: Pick<Space, 'root'>, commit: string, except: string) {
+    const refs = await this.git(s, [
+      'for-each-ref',
+      '--contains',
+      commit,
+      // A symbolic ref is another name of a branch, `except` perhaps.
+      '--format=%(if)%(symref)%(then)%(else)%(refname)%(end)',
+      'refs/heads/',
+      'refs/remotes/',
+    ]);
+    return refs.split('\n').some((ref) => ref && ref !== except);
   }
   /** Pushes the checked-out commit to its branch on `remote`, and the notes after it. */
   private async push(s: Repo, state: GitStatus, remote: GitRemote): Promise<string | undefined> {

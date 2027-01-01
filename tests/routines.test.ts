@@ -1311,6 +1311,14 @@ test(
       await rename(outside, linked);
       assert.equal((await listed(ref)).problem, undefined, says);
     }
+    // With no routines there yet, no folder for them is made where the link leads either.
+    await rm(path.join(irori, 'routines'), { recursive: true });
+    const outside = path.join(base, 'outside');
+    await rename(irori, outside);
+    await symlink(outside, irori);
+    const before = await readdir(outside);
+    await assert.rejects(routines.create(space.scopeId, 'New', yaml), /持ち主のフォルダの外/);
+    assert.deepEqual(await readdir(outside), before);
   },
 );
 

@@ -16,6 +16,7 @@ import { promises as fs } from 'node:fs';
 import { FileService } from '../src/host/files';
 import { ImageService } from '../src/host/images';
 import { newNoteFilename } from '../src/domain/note-operations';
+import { connectedFixture, connectionRoot } from './fixtures/cloud';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-note-operations-'));
@@ -31,19 +32,37 @@ async function fixture(t: TestContext) {
 
 /**
  * Makes the disk full for a new file at `filename`, until `restore`: halfway through its bytes,
- * or with all of them written and not yet flushed.
+ * or with all of them written and not yet flushed. A file written in one call is cut off halfway.
  */
 function cutOff(t: TestContext, filename: string, at: 'writeFile' | 'sync') {
   const open = fs.open.bind(fs);
-  return t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
+  const write = fs.writeFile.bind(fs);
+  const full = () => Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  const opened = t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
     const handle = await open(...args);
     if (args[0] === filename && args[1] === 'wx')
       t.mock.method(handle, at, async (data = '') => {
         await handle.write(data.slice(0, data.length / 2));
-        throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        throw full();
       });
     return handle;
-  }).mock;
+  });
+  const written = t.mock.method(
+    fs,
+    'writeFile',
+    async (...args: Parameters<typeof fs.writeFile>) => {
+      if (args[0] !== filename) return write(...args);
+      const data = args[1] as string | Uint8Array;
+      await write(filename, data.slice(0, data.length / 2), args[2]);
+      throw full();
+    },
+  );
+  return {
+    restore() {
+      opened.mock.restore();
+      written.mock.restore();
+    },
+  };
 }
 
 test('Create notes in a selected folder or root, keeping the default and existing bytes', async (t) => {
@@ -176,7 +195,10 @@ test('Trash survives restart and restores exact bytes into an unoccupied origina
   await restarted.init();
   assert.deepEqual(await restarted.trashedNotes(id), [deleted]);
   await writeFile(path.join(root, note.path), 'A different note now owns this path');
-  await assert.rejects(restarted.restoreNote(id, deleted.id), { code: 'EEXIST' });
+  await assert.rejects(restarted.restoreNote(id, deleted.id), {
+    code: 'EEXIST',
+    message: '同じ名前のファイルまたはフォルダが既にあります。',
+  });
   assert.equal(
     await readFile(path.join(root, note.path), 'utf8'),
     'A different note now owns this path',
@@ -194,23 +216,120 @@ test('A deleted note whose folders are gone comes back with them', async (t) => 
   const note = await files.createNote(id, 'Nested', 'Knowledge_Base/Projects/Client');
   const deleted = await files.trashNote(note);
   await rm(path.join(root, 'Knowledge_Base/Projects'), { recursive: true });
+  // Not from a restore that fails.
+  const full = cutOff(t, path.join(root, note.path), 'writeFile');
+  await assert.rejects(files.restoreNote(id, deleted.id), { code: 'ENOSPC' });
+  full.restore();
+  await assert.rejects(readdir(path.join(root, 'Knowledge_Base/Projects')), { code: 'ENOENT' });
   assert.deepEqual(await files.restoreNote(id, deleted.id), note);
   assert.equal(await readFile(path.join(root, note.path), 'utf8'), note.text);
 });
 
-test('A restore the disk cannot finish keeps the deleted note to be restored', async (t) => {
+test('A restore, a move, a new note or a file brought in that the disk cannot finish leaves nothing in its place, so the next try succeeds', async (t) => {
   const { files, id, root } = await fixture(t);
+  await mkdir(path.join(root, 'Knowledge_Base/Elsewhere'), { recursive: true });
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6VEQAAAAASUVORK5CYII=',
+    'base64',
+  );
   for (const at of ['writeFile', 'sync'] as const) {
-    const note = await files.createNote(id, `Kept ${at}`);
-    const deleted = await files.trashNote(note);
-    const filename = path.join(root, note.path);
-    const full = cutOff(t, filename, at);
-    await assert.rejects(files.restoreNote(id, deleted.id), { code: 'ENOSPC' }, at);
+    const gone = await files.createNote(id, `Kept ${at}`);
+    const deleted = await files.trashNote(gone);
+    const moving = await files.createNote(id, `Moved ${at}`);
+    const shown = await files.createNote(id, `Shown ${at}`);
+    const image = await new ImageService(files).save(
+      id,
+      shown.path,
+      Buffer.concat([png, Buffer.from(at)]),
+    );
+    const pictured = await files.save({ ...shown, text: `![image](${image})\n` });
+    const elsewhere = (note: { path: string }) =>
+      `Knowledge_Base/Elsewhere/${path.posix.basename(note.path)}`;
+    const placed = `Knowledge_Base/Notes/Placed ${at}.md`;
+    for (const [what, cut, place, text, act] of [
+      ['a restore', gone.path, gone.path, gone.text, () => files.restoreNote(id, deleted.id)],
+      [
+        'a move',
+        elsewhere(moving),
+        elsewhere(moving),
+        moving.text,
+        () => files.moveNote(moving, elsewhere(moving)),
+      ],
+      [
+        "a move, at the note's image",
+        `Knowledge_Base/Elsewhere/${image}`,
+        elsewhere(pictured),
+        pictured.text,
+        () => files.moveNote(pictured, elsewhere(pictured)),
+      ],
+      [
+        'a new note',
+        placed,
+        placed,
+        `# Placed ${at}\n\n`,
+        () => files.createNote(id, `Placed ${at}`),
+      ],
+      [
+        'a new note written from outside',
+        `Knowledge_Base/Notes/Sent ${at}.md`,
+        `Knowledge_Base/Notes/Sent ${at}.md`,
+        'Sent\n',
+        () =>
+          files.writeExternalNote(
+            id,
+            `Knowledge_Base/Notes/Sent ${at}.md`,
+            'Sent\n',
+            null,
+            async () => {},
+          ),
+      ],
+    ] as const) {
+      const message = `${what}, ${at}`;
+      const full = cutOff(t, path.join(root, cut), at);
+      await assert.rejects(act(), { code: 'ENOSPC' }, message);
+      full.restore();
+      await assert.rejects(readFile(path.join(root, cut)), { code: 'ENOENT' }, message);
+      // A note whose restore failed is still there to be restored.
+      if (what === 'a restore') assert.deepEqual(await files.trashedNotes(id), [deleted], message);
+      assert.equal((await act()).text, text, message);
+      assert.equal(await readFile(path.join(root, place), 'utf8'), text, message);
+    }
+  }
+  // These are written without a flush, so only the bytes themselves are cut off.
+  const again = await files.createNote(id, 'Again');
+  await rm(path.join(root, again.path));
+  const connected = await connectedFixture(t, { writable: true });
+  for (const [what, filename, text, act] of [
+    [
+      'a note saved again after its file went',
+      path.join(root, again.path),
+      again.text,
+      () => files.save({ ...again, hash: '' }),
+    ],
+    [
+      'a file brought in',
+      path.join(root, 'Knowledge_Base/Notes/Brought.txt'),
+      'Brought in',
+      () =>
+        files.createEntry(id, 'Knowledge_Base/Notes', {
+          kind: 'file',
+          name: 'Brought.txt',
+          bytes: Buffer.from('Brought in'),
+        }),
+    ],
+    [
+      'a new note of a connected folder',
+      path.join(connected.target, 'Idea.md'),
+      '# Idea\n\n',
+      () => connected.cloud.createNote(connected.space.scopeId, connectionRoot, 'Idea'),
+    ],
+  ] as const) {
+    const full = cutOff(t, filename, 'writeFile');
+    await assert.rejects(act(), { code: 'ENOSPC' }, what);
     full.restore();
-    assert.deepEqual(await files.trashedNotes(id), [deleted], at);
-    // What the failed write left in its place, if anything, is not in the way of this check.
-    await rm(filename, { force: true });
-    assert.equal((await files.restoreNote(id, deleted.id)).text, note.text, at);
+    await assert.rejects(readFile(filename), { code: 'ENOENT' }, what);
+    await act();
+    assert.equal(await readFile(filename, 'utf8'), text, what);
   }
 });
 
@@ -455,10 +574,10 @@ test('A new note name over 200 UTF-8 bytes is refused in words before anything i
 });
 
 test(
-  'A folder name or a whole path too long for the system is refused in words when a note is made or moved, with nothing half made',
+  'A folder name or a whole path too long for the system is refused in words when a note, file or folder is made, copied or moved, with nothing half made',
   { skip: process.platform === 'win32' && 'Windows says that such a path does not exist' },
   async (t) => {
-    const { files, id, root } = await fixture(t);
+    const { base, files, id, root } = await fixture(t);
     const note = await files.createNote(id, 'Short');
     const long = 'x'.repeat(300);
     // A folder that can be reached, in which no name of 190 bytes can.
@@ -468,12 +587,38 @@ test(
       deep += `/${'d'.repeat(Math.min(100, limit - 101 - path.join(root, deep).length))}`;
     await mkdir(path.join(root, deep), { recursive: true });
     const name = 'n'.repeat(190);
+    await mkdir(path.join(root, 'Knowledge_Base/Folder'));
+    await mkdir(path.join(base, 'Other', 'Knowledge_Base', name), { recursive: true });
+    const other = await files.register(path.join(base, 'Other'), 'Other', 'team');
+    const noTrash = async () => assert.fail('nothing was moved');
     const before = (await readdir(root, { recursive: true })).sort();
     for (const [what, act] of [
       ['a new note in such a folder', () => files.createNote(id, 'New', `Knowledge_Base/${long}`)],
       ['a new note there', () => files.createNote(id, name, deep)],
       ['a move to such a folder', () => files.moveNote(note, `Knowledge_Base/${long}/Short.md`)],
       ['a move there', () => files.moveNote(note, `${deep}/${name}.md`)],
+      [
+        'a new note whose folder is made on the way to such a name',
+        () => files.createNote(id, 'New', `Knowledge_Base/New/${long}`),
+      ],
+      [
+        'a new note too long in a folder made for it',
+        () => files.createNote(id, name, `${deep}/New`),
+      ],
+      ['a new folder there', () => files.createEntry(id, deep, { kind: 'folder', name })],
+      ['a new file there', () => files.createEntry(id, deep, { kind: 'file', name })],
+      [
+        'a copy there',
+        () => files.copyEntry(id, deep, path.join(root, 'Knowledge_Base/Folder'), name),
+      ],
+      [
+        'a folder moved there',
+        () => files.moveEntry(id, 'Knowledge_Base/Folder', `${deep}/${name}`),
+      ],
+      [
+        'a folder of another vault moved there',
+        () => files.moveAcross(other.scopeId, `Knowledge_Base/${name}`, id, deep, noTrash),
+      ],
     ] as const) {
       await assert.rejects(
         act(),

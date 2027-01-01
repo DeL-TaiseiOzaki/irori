@@ -83,7 +83,9 @@ requests are on GitHub and are not listed here.
   the task's sessions, and every run leaves an entry in the work log under
   `~/irori/logs`. What shows a task, its Sandbox and the log, the closing
   summary, the destination an agent states, the number of days and the reminder
-  are not built. Step 6
+  are not built. Decided for them on 2027-01-01: the agent declares a result's
+  destination with a form of the `irori` command (ADR 112 decision 4), and the
+  words of the log's form stay English. Step 6
   has no decision record yet and needs one before it is built.
 
 ## Follow-ups to take up when asked

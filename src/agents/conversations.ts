@@ -21,6 +21,7 @@ import {
   conversationName,
   conversationTitle,
   messageInput,
+  notWhileQueued,
   queuedMessage,
   type ConversationMeta,
   type ConversationOwner,
@@ -289,6 +290,8 @@ export const jsonLine = (value: unknown) =>
   JSON.stringify(value)
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029') + '\n';
+/** A line that parsed as an event, as it was written: with the keys a later version added. */
+const asWritten = (raw: string) => JSON.parse(raw) as StoredEvent;
 /** An event as `events.jsonl` keeps it. */
 export function storedLine(event: AgentEvent, at = new Date().toISOString()): StoredEvent {
   const details = event.details === undefined ? undefined : cutBytes(event.details, detailLimit);
@@ -969,11 +972,11 @@ export class ConversationStore {
       const cached = this.counted.get(id);
       const kept = cached && cached.offset <= start ? cached : undefined;
       const count = kept ? { ...kept } : { offset: first, events: 0, damaged: 0 };
-      // A reply can straddle the window's edge or the counted part's. The text id
-      // on the newer side (the unwritten lines, when the window has nothing from
-      // the file) joins its lines here; the newest line counted here is kept, so
+      // A reply can straddle the window's edge or the counted part's. An unwritten reply
+      // that did not fit the window joins its lines here, also past damaged ones: the
+      // window then has nothing from the file. The newest line counted here is kept, so
       // the lines a later turn adds to its reply join it then.
-      let lastText = start === size ? newerText : undefined;
+      let lastText = newerText;
       let newest: string | undefined;
       let oldest: { id: string; type: string } | undefined;
       for await (const { line } of linesBackward(handle, count.offset, start)) {
@@ -1617,13 +1620,17 @@ export class ConversationStore {
    * This device's next turn goes on from where the session stood at the end of
    * the run before, when that run left a point here; otherwise it starts a new
    * session. Other devices' sessions, which hold the set-aside turns, are dropped.
+   * Refused while the conversation runs or has instructions waiting.
    * Answers the message, to be edited and sent again.
    */
   rewind(id: string, eventId: string) {
     return this.queued(id, async () => {
       await this.init();
       this.usable(id);
-      if (this.states.get(id)?.active) throw Error(runningNow());
+      const state = this.states.get(id);
+      if (state?.active) throw Error(runningNow());
+      // What waits follows what would be set aside; one being handed to a run may come back to wait.
+      if (state?.queued.length) throw Error(notWhileQueued());
       await this.drain(id);
       const lines = await this.rawLines(id);
       const index = lines.findIndex(({ line }) => line && !line.aside && line.id === eventId);
@@ -1657,7 +1664,7 @@ export class ConversationStore {
           if (at < index || !line || line.aside) return `${raw}\n`;
           const { first, files } = changed.get(line.runId)!;
           return jsonLine({
-            ...line,
+            ...asWritten(raw),
             aside: mark,
             ...(files.length && { kept: true }),
             ...(files.length && line === first && { changed: files }),
@@ -1697,23 +1704,27 @@ export class ConversationStore {
       await this.init();
       await this.drain(id);
       const meta = await this.meta(id);
-      const lines = (await this.rawLines(id)).flatMap(({ line }) =>
-        line && !line.aside ? [line] : [],
+      const lines = (await this.rawLines(id)).flatMap(({ raw, line }) =>
+        line && !line.aside ? [{ raw, line }] : [],
       );
-      const index = lines.findIndex((line) => line.id === eventId);
+      const index = lines.findIndex(({ line }) => line.id === eventId);
       if (index < 0)
         throw Error(t('この発言は会話にありません。', 'This message is not in the conversation.'));
-      const runId = lines[index].runId;
+      const runId = lines[index].line.runId;
       if (this.states.get(id)?.active?.runId === runId) throw Error(runningNow());
       let end = index;
-      while (end + 1 < lines.length && lines[end + 1].runId === runId) end++;
-      const copied: StoredEvent[] = [];
-      for (const line of lines.slice(0, end + 1))
-        copied.push(
-          line.attachments?.length ? { ...line, attachments: await copy(line.attachments) } : line,
-        );
+      while (end + 1 < lines.length && lines[end + 1].line.runId === runId) end++;
+      const copied = lines.slice(0, end + 1);
+      let text = '';
+      for (const { raw, line } of copied) {
+        if (!line.attachments?.length) text += `${raw}\n`;
+        else {
+          const written = asWritten(raw);
+          text += jsonLine({ ...written, attachments: await copy(written.attachments!) });
+        }
+      }
       const deviceId = await this.device.id();
-      const point = [...copied].reverse().find((line) => line.type === 'done')?.native;
+      const point = [...copied].reverse().find(({ line }) => line.type === 'done')?.line.native;
       const at = this.now();
       const created = await this.writeMeta(
         newMeta({
@@ -1733,13 +1744,13 @@ export class ConversationStore {
           // A copy keeps the access the conversation had (ADR 009), and its accounts.
           ...(meta.access && { access: meta.access }),
           ...(meta.accounts && { accounts: meta.accounts }),
-          forkedFrom: { conversationId: id, eventId: lines[end].id },
+          forkedFrom: { conversationId: id, eventId: lines[end].line.id },
           // A copy is a session of the task its conversation is in, and works in the same
           // Sandbox: of the task that conversation begins, when it joined none (ADR 112).
           task: meta.task ?? meta.id,
           native: point?.device === deviceId ? { [deviceId]: branchFrom(point) } : {},
         }),
-        copied.map(jsonLine).join(''),
+        text,
       );
       return this.summary(created);
     });
