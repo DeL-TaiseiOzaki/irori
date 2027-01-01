@@ -50,11 +50,22 @@ const folderLimit = 5 * 1024 * 1024;
 const textLimit = 256 * 1024;
 /** Texts kept with a review, so the next one can show what changed. */
 const keptTextLimit = 1024 * 1024;
+/** What a record keeps of a step's output, in bytes of UTF-8. */
 const outputLimit = 16 * 1024;
 /** The most a step may write back to `IRORI_SECRETS_OUT`. */
 const writeBackLimit = 64 * 1024;
 const keptRuns = 20;
 const javascript = ['.js', '.mjs', '.cjs'];
+
+/** The end of `text` a record keeps, from a whole character on, and whether its start was cut. */
+function keptOutput(text: string) {
+  const bytes = Buffer.from(text);
+  let start = bytes.length - outputLimit;
+  if (start <= 0) return { text, cut: false };
+  // A byte 10xxxxxx goes on with the character before it.
+  while ((bytes[start] & 0xc0) === 0x80) start++;
+  return { text: bytes.toString('utf8', start), cut: true };
+}
 
 /** A routine folder's digest, from its files in the order of their paths (D4). */
 const digestOf = (files: { path: string; hash: string }[]) =>
@@ -1070,11 +1081,9 @@ export class RoutineService {
       let stdout = '';
       const append = (text: string) => {
         if (!text) return;
-        record.output += text;
-        if (record.output.length > outputLimit) {
-          record.output = record.output.slice(-outputLimit);
-          record.truncated = true;
-        }
+        const kept = keptOutput(record.output + text);
+        record.output = kept.text;
+        if (kept.cut) record.truncated = true;
         this.touch(active);
       };
       child.stdout!.on('data', (bytes: Buffer) => {
@@ -1212,8 +1221,9 @@ export class RoutineService {
       const end = await started.done;
       // A value an earlier step received can reach the agent through IRORI_WORK.
       const report = active.redactor.hide(end.report);
-      record.output = report.slice(-outputLimit);
-      record.truncated = report.length > outputLimit || undefined;
+      const kept = keptOutput(report);
+      record.output = kept.text;
+      record.truncated = kept.cut || undefined;
       const failed = failedReport(report);
       if (end.outcome === 'cancelled') record.state = 'stopped';
       else if (end.outcome === 'failed') {

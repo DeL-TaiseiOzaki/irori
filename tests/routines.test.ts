@@ -787,6 +787,47 @@ test(
 );
 
 test(
+  'a step’s kept output and an agent’s report are the last 16 KiB, whatever their letters, from a whole letter on',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended } = await setup(t);
+    const limit = 16 * 1024;
+    for (const [folder, printed, kept] of [
+      ['whole', 'a'.repeat(limit), undefined],
+      ['latin', 'a'.repeat(limit) + '.', 'a'.repeat(limit - 1) + '.'],
+      ['kana', 'あ'.repeat(limit) + '.', 'あ'.repeat((limit - 1) / 3) + '.'],
+      // Four bytes each, so the limit falls inside one.
+      ['emoji', '😀'.repeat(limit) + '.', '😀'.repeat(limit / 4 - 1) + '.'],
+    ] as const) {
+      const ref = await routine(folder, {
+        'routine.yaml': `name: Long
+steps:
+  - run: print.js
+  - agent: vault
+    cli: antigravity
+    access: default
+    prompt: |
+      run: cat "$IRORI_WORK/printed"
+`,
+        'print.js': `const printed = require('node:fs').readFileSync(process.env.IRORI_ROUTINE + '/long.txt');
+require('node:fs').writeFileSync(process.env.IRORI_WORK + '/printed', printed);
+process.stdout.write(printed);
+`,
+        'long.txt': printed,
+      });
+      const run = await ended(ref, await start(ref));
+      assert.equal(run.state, 'succeeded', folder);
+      for (const { label, output, truncated } of run.steps) {
+        const bytes = Buffer.byteLength(output);
+        assert.ok(bytes <= limit, `${folder}, ${label}: ${bytes} bytes are kept`);
+        assert.ok(output === (kept ?? printed), `${folder}, ${label}: ${output.slice(0, 8)}…`);
+        assert.equal(truncated, kept === undefined ? undefined : true, `${folder}, ${label}`);
+      }
+    }
+  },
+);
+
+test(
   'different routines run at the same time, and 停止 of one leaves the other to finish',
   fixtureOptions,
   async (t) => {
