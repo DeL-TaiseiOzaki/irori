@@ -184,3 +184,49 @@ test('Only absolute paths inside one handed SSH vault go back to that host', asy
   assert.equal(await hasSavedResult('[Unclear](/srv/lab/report.md)', options), false);
   assert.equal(batches.length, 1);
 });
+
+test('The check of a reply goes as far as 64 paths and a document of 1 MiB, and no further', async (t) => {
+  const { root, scratch, schema, unsafe } = await fixture(t);
+  const link = (file: string) => `[file](${pathToFileURL(file).href})`;
+  const files = (count: number) =>
+    Array.from({ length: count }, (_, index) => link(path.join(root, 'notes', `${index}.txt`)));
+  // Found only when the document itself is looked at and read.
+  const note = path.join(root, 'notes', 'report.md');
+  const data = '[Data](../contents/work/data.csv)\n';
+  await writeFile(note, data);
+  for (const [before, looked] of [
+    [63, true],
+    [64, false],
+  ] as const)
+    assert.equal(
+      await unsafe([...files(before), link(note)].join('\n')),
+      looked,
+      `after ${before} other files`,
+    );
+  for (const [size, read] of [
+    [1024 * 1024, true],
+    [1024 * 1024 + 1, false],
+  ] as const) {
+    await writeFile(note, data.padEnd(size, 'x'));
+    assert.equal(await unsafe(link(note)), read, `${size} bytes`);
+  }
+  // An SSH host is asked about 64 files at most, beside those of this computer.
+  const asked: string[] = [];
+  const remote = Array.from({ length: 65 }, (_, index) => `/srv/lab/notes/${index}.md`);
+  await inspectWorkReport([...files(64), ...remote.map((file) => `[file](${file})`)].join('\n'), {
+    schema,
+    scratch,
+    roots: [root],
+    workFolders: [],
+    remote: [
+      {
+        root: '/srv/lab',
+        verify: async (paths) => {
+          asked.push(...paths);
+          return { unsafe: false, saved: true };
+        },
+      },
+    ],
+  });
+  assert.deepEqual(asked, remote.slice(0, 64));
+});
