@@ -148,6 +148,47 @@ try {
   expect(await readFile(path.join(root, 'projects/library/doc.md'), 'utf8')).toContain(
     'Edited in irori',
   );
+
+  // The list of the vault's repositories opens the page of the one clicked, at the branch
+  // checked out as the list opens. The browser is the system's: what it would open is kept.
+  await app.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Object.assign(globalThis, { opened });
+    shell.openExternal = async (url) => void opened.push(url);
+  });
+  const opened = () =>
+    app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened.splice(0));
+  git(root, 'remote', 'add', 'origin', 'https://github.com/irori-fixture/kb.git');
+  await page
+    .getByRole('radiogroup', { name: 'vault の表示' })
+    .getByRole('radio', { name: /^ファイル/ })
+    .click();
+  const listButton = page
+    .locator('.brain-panel')
+    .getByRole('button', { name: 'GitHub リポジトリとブランチ', exact: true });
+  const openRow = async (repository: string, url: string) => {
+    await page
+      .locator('.vault-repositories-list li')
+      .filter({ hasText: repository })
+      .getByRole('button', { name: 'GitHub で開く', exact: true })
+      .click();
+    await expect.poll(opened).toEqual([url]);
+  };
+  await listButton.click();
+  await expect(page.locator('.vault-repositories-name')).toHaveText([
+    'irori-fixture/kb',
+    'irori-fixture/library',
+  ]);
+  await openRow('irori-fixture/library', 'https://github.com/irori-fixture/library/tree/main');
+  await openRow('irori-fixture/kb', 'https://github.com/irori-fixture/kb/tree/main');
+  await page
+    .locator('.vault-repositories')
+    .getByRole('button', { name: '閉じる', exact: true })
+    .click();
+  await expect(page.locator('.vault-repositories-list')).toHaveCount(0);
+  git(path.join(root, 'projects/library'), 'switch', '-c', 'draft');
+  await listButton.click();
+  await openRow('irori-fixture/library', 'https://github.com/irori-fixture/library/tree/draft');
   expect(errors).toEqual([]);
   console.log('Submodule UI checks passed with disposable Git repositories; no live GitHub.');
 } finally {

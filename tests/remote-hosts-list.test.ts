@@ -88,6 +88,33 @@ test('a host whose destination or port is edited is reached there from then on, 
   await until(() => open().join() === '0,0,1');
 });
 
+test('two SSH hosts do not have one name, and a host keeps its own', async (t) => {
+  const lab = standIn('lab');
+  const gpu = standIn('gpu');
+  const { remote, id, file } = await deviceWith(t, [lab, gpu]);
+  const listed = () => remote.hosts().map(({ name, destination }) => [name, destination]);
+  const kept = await readFile(file, 'utf8');
+  for (const [says, input] of [
+    ['a new host', { name: 'lab', destination: 'elsewhere' }],
+    ['a new host, with a space after its name', { name: 'lab ', destination: 'elsewhere' }],
+    ['another one renamed', { id: id(gpu), name: 'lab', destination: 'gpu' }],
+  ] as const)
+    await assert.rejects(remote.saveHost(input), /同じ名前の SSH ホストがあります/, says);
+  assert.deepEqual(listed(), [
+    ['lab', 'lab'],
+    ['gpu', 'gpu'],
+  ]);
+  assert.equal(await readFile(file, 'utf8'), kept);
+  // Its own name is not another's, and a name given up is free.
+  await remote.saveHost({ id: id(lab), name: 'lab', destination: 'lab2' });
+  await remote.saveHost({ id: id(lab), name: 'old lab', destination: 'lab2' });
+  await remote.saveHost({ id: id(gpu), name: 'lab', destination: 'gpu' });
+  assert.deepEqual(listed(), [
+    ['old lab', 'lab2'],
+    ['lab', 'gpu'],
+  ]);
+});
+
 test('a vault its SSH host does not let go of stays on the list, and one the host no longer has goes off', async (t) => {
   const why = 'Do this after what is running on this SSH host finishes.';
   let gone = false;

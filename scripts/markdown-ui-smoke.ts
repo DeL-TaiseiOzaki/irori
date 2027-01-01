@@ -303,6 +303,20 @@ try {
     await expect(button).toBeFocused();
     await expect(button).toHaveCSS('opacity', '1');
   }
+  // The last of them shows the diagram's code, and then the diagram alone; the note keeps
+  // its text (the whole file is compared below as well).
+  const mermaid = editor.locator('.milkdown-code-block:has(.preview-toggle-button)');
+  const mermaidCode = mermaid.locator('.cm-content');
+  await expect(mermaidCode).toBeHidden();
+  await page.getByRole('button', { name: '編集', exact: true }).press('Enter');
+  await expect(mermaidCode).toBeVisible();
+  await expect(mermaidCode).toContainText('flowchart TD');
+  await expect(diagram).toBeVisible();
+  await page.getByRole('button', { name: '図だけ表示', exact: true }).press('Enter');
+  await expect(mermaidCode).toBeHidden();
+  await expect(diagram).toContainText('人は言葉で指示・理解したい');
+  await expect(page.getByRole('button', { name: '編集', exact: true })).toBeVisible();
+  expect(await readFile(path.join(root, 'problem.md'), 'utf8')).toBe(note);
 
   // The reader's text size and line spacing reach the note; headings follow the size.
   const typography = () =>
@@ -694,6 +708,13 @@ try {
   await page.keyboard.press('Enter');
   await expect(editor.locator('.math-block .math-source')).toBeVisible();
   await page.keyboard.type('a^2');
+  const formulaShown = editor.locator('.math-block .math-preview');
+  await expect(formulaShown.locator('.katex')).toBeVisible();
+  // TeX that cannot be read shows as it is written, not as nothing.
+  await page.keyboard.type('\\nope');
+  await expect(formulaShown).toHaveText('$$a^2\\nope$$');
+  for (let letter = 0; letter < '\\nope'.length; letter++) await page.keyboard.press('Backspace');
+  await expect(formulaShown.locator('.katex')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.type('Then');
   await page.keyboard.press('Enter');
@@ -776,7 +797,7 @@ try {
           'a footnote mark in a paragraph, a list item and a table cell is a piece of an editable block',
           'a footnote definition shows its name before its text',
           'wiki links show their labels, a callout its title',
-          'a Mermaid block draws its diagram',
+          'a Mermaid block draws its diagram, and shows its code and hides it again with no change',
           'a short code block is as tall as its code',
           "the reader's text size and line spacing reach paragraphs and headings, not a diagram's labels",
           'typing in a list item and a table cell shows no source; typed links and marks become pieces',
@@ -793,6 +814,7 @@ try {
           'text of several lines pasted into a table cell goes into that cell',
           'both parts of the block handle are on a narrow page, beside their block',
           'callouts, toggles, formulas and highlights drawn; folding writes nothing',
+          'TeX that cannot be read shows as it is written',
           'writing goes on below a formula and a web page just added',
           'one press in a table cell puts the cursor in its words',
           'an edited toggle is written where it stood',

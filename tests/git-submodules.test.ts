@@ -2,7 +2,7 @@ import './fixtures/own-git-config';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
@@ -265,6 +265,27 @@ test('another device fetches the submodule on its branch; a pull moves it along,
     /commit していない変更/,
   );
   assert.deepEqual(await seen(), before);
+});
+
+test('a clone fetches its submodules, and names one it could not fetch while the rest is there', async (t) => {
+  const { service, space, root, library, vault, base } = await fixture(t);
+  const id = space.scopeId;
+  // The repository of the first one goes away before anyone clones the vault.
+  const gone = path.join(base, 'gone.git');
+  git(base, 'clone', '--bare', library, gone);
+  await service.addSubmodule(id, { url: gone, path: 'archive/gone' });
+  await service.addSubmodule(id, { url: library, path: 'library' });
+  await service.commit(id, 'Add both', (await service.status(id)).version);
+  await push(service, id);
+  await rm(gone, { recursive: true });
+  const url = 'https://github.com/octo/vault.git';
+  git(base, 'config', '--global', `url.${vault}.insteadOf`, url);
+  const { path: clone, notice } = await service.clone({ url, parent: base, name: 'Clone' });
+  assert.equal(notice, 'submodule archive/gone を取得できませんでした。');
+  assert.equal(await readFile(path.join(clone, 'index.md'), 'utf8'), '# Main\n');
+  assert.equal(await readFile(path.join(clone, 'library/doc.md'), 'utf8'), '# Library\n');
+  assert.equal(git(path.join(clone, 'library'), 'symbolic-ref', '--short', 'HEAD'), 'main');
+  assert.deepEqual(await readdir(path.join(clone, 'archive/gone')), []);
 });
 
 test("switching the vault's branch moves a clean submodule to the commit it records, and leaves one with edits or an ignored file in the way and says so", async (t) => {

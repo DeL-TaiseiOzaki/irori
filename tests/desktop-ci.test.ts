@@ -1,13 +1,16 @@
 import './fixtures/own-git-config';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -155,7 +158,7 @@ test(
   'the lightweight PR route uses the tested merge and only regular record edits',
   bashFixtures,
   (t) => {
-    const { git, write, commit, published, plan } = fixture(t);
+    const { cwd, git, write, commit, published, plan } = fixture(t);
     const mergeRequest = () => {
       const head = git('rev-parse', 'HEAD');
       git('switch', '-q', 'main');
@@ -176,6 +179,49 @@ test(
     write('docs/THIRD_PARTY_NOTICES.md', '# Notices\n\nNew distribution dependency.\n');
     commit('Update bundled notices');
     assert.equal(plan('pull_request', mergeRequest()), 'mode=full');
+
+    // Of the two records too, only what they say may change.
+    const status = path.join(cwd, 'docs/STATUS.md');
+    const records = (edit: () => void, base = published) => {
+      git('switch', '-q', 'main');
+      git('reset', '-q', '--hard', base);
+      git('switch', '-qC', 'topic');
+      edit();
+      commit('Change a record');
+      return plan('pull_request', { ...mergeRequest(), PR_BASE_SHA: base });
+    };
+    for (const [name, edit, mode] of [
+      [
+        'both edited',
+        () => ['STATUS', 'HANDOFF'].forEach((file) => write(`docs/${file}.md`, '# A\n')),
+        'record-only',
+      ],
+      ['one removed', () => rmSync(status), 'full'],
+      [
+        'one renamed over the other',
+        () => git('mv', '-f', 'docs/STATUS.md', 'docs/HANDOFF.md'),
+        'full',
+      ],
+      ['one made executable', () => chmodSync(status, 0o755), 'full'],
+      [
+        'a link in the place of one',
+        () => {
+          rmSync(status);
+          symlinkSync('HANDOFF.md', status);
+        },
+        'full',
+      ],
+    ] as const)
+      assert.equal(records(edit), `mode=${mode}`, name);
+    git('switch', '-q', 'main');
+    git('reset', '-q', '--hard', published);
+    rmSync(status);
+    const without = commit('Remove the status');
+    assert.equal(
+      records(() => write('docs/STATUS.md', '# Status\n'), without),
+      'mode=full',
+      'one added',
+    );
   },
 );
 
@@ -205,23 +251,319 @@ test(
   },
 );
 
+const jqFixtures = {
+  skip:
+    bashFixtures.skip ||
+    (spawnSync('jq', ['--version']).error && 'jq, which the workflows use, is missing'),
+};
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/**
+ * Runs the shell of a workflow's own step in a folder of its own holding `files`, as GitHub
+ * runs it, with `commands` standing in for what would reach GitHub: nothing is published.
+ */
+function runStep(
+  t: TestContext,
+  [workflow, job, step]: [workflow: string, job: string, step: string],
+  files: Record<string, string>,
+  commands: Record<string, string>,
+  env: NodeJS.ProcessEnv,
+) {
+  const { jobs } = parse(
+    readFileSync(path.join(project, '.github/workflows', `${workflow}.yml`), 'utf8'),
+  );
+  const script = jobs[job].steps.find(({ name }: { name?: string }) => name === step).run;
+  const cwd = mkdtempSync(path.join(tmpdir(), 'irori workflow step '));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const write = (file: string, text: string, mode?: number) => {
+    mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+    writeFileSync(path.join(cwd, file), text, { mode });
+  };
+  for (const [file, text] of Object.entries(files)) write(file, text);
+  for (const [name, text] of Object.entries(commands)) write(`.bin/${name}`, text, 0o755);
+  const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', script], {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      PATH: `${path.join(cwd, '.bin')}${path.delimiter}${process.env.PATH}`,
+      GITHUB_REPOSITORY: 'example/irori',
+      GITHUB_OUTPUT: path.join(cwd, '.output'),
+      GITHUB_STEP_SUMMARY: path.join(cwd, '.summary'),
+      ...env,
+    },
+  });
+  return { cwd, status, said: `${stdout}${stderr}` };
+}
+
+const collect = ['release', 'publish', 'Collect the tested installers'] as [string, string, string];
+/** What a package job of `version` uploads: its files, and the record of them it tested. */
+function packaged(platform: string, version: string, names: string[]) {
+  const file = (name: string) => `out/make/${name.replace('{}', version)}`;
+  const artifacts = names.map((name) => {
+    const text = `the bytes of ${name}`;
+    return { file: file(name), size: text.length, sha256: sha256(text) };
+  });
+  const folder = `built/unsigned-irori-${platform}-abc`;
+  const evidence = { runtime: { version }, artifacts };
+  return {
+    evidence,
+    files: {
+      ...Object.fromEntries(
+        names.map((name) => [`${folder}/${file(name)}`, `the bytes of ${name}`]),
+      ),
+      [`${folder}/test-results/package-smoke.json`]: JSON.stringify(evidence),
+    } as Record<string, string>,
+  };
+}
+
+test(
+  'a release carries the very files the package jobs recorded, of the version its tag names',
+  jqFixtures,
+  (t) => {
+    // `gh run download <run> -n <name> -D <folder>`.
+    const gh =
+      '#!/bin/bash\n[ "$1 $2 $3 $4 $6" = "run download 42 -n -D" ] && cp -r "built/$5" "$7"\n';
+    const mac = packaged('darwin-arm64', '1.2.3', ['irori-{}.dmg', 'irori-darwin-{}.zip']);
+    const windows = packaged('win32-x64', '1.2.3', [
+      'irori-{} Setup.exe',
+      'irori-{}-full.nupkg',
+      'RELEASES',
+    ]);
+    const built = { ...mac.files, ...windows.files };
+    const run = (files: Record<string, string>, PLATFORMS = 'both') =>
+      runStep(
+        t,
+        collect,
+        files,
+        { gh },
+        { RUN_ID: '42', BUILT: 'abc', TAG: 'v1.2.3-preview.1', PLATFORMS },
+      );
+    const names = {
+      macos: ['irori-1.2.3-macos-arm64.dmg'],
+      windows: ['irori-1.2.3-full.nupkg', 'irori-1.2.3-windows-x64-Setup.exe'],
+    };
+    const original: Record<string, string> = {
+      [names.macos[0]]: 'the bytes of irori-{}.dmg',
+      [names.windows[0]]: 'the bytes of irori-{}-full.nupkg',
+      [names.windows[1]]: 'the bytes of irori-{} Setup.exe',
+    };
+    for (const [platforms, files] of [
+      ['both', [names.windows[0], names.macos[0], names.windows[1]]],
+      ['macos', names.macos],
+      ['windows', names.windows],
+    ] as const) {
+      const { cwd, status, said } = run(built, platforms);
+      assert.equal(status, 0, `${platforms}: ${said}`);
+      const staged = (name: string) => readFileSync(path.join(cwd, 'staged', name), 'utf8');
+      const evidence = ['macos', 'windows'].filter(
+        (one) => platforms === 'both' || platforms === one,
+      );
+      assert.deepEqual(readdirSync(path.join(cwd, 'staged')).sort(), [
+        'SHA256SUMS.txt',
+        ...[...files, ...evidence.map((one) => `${one}-package-evidence.json`)].sort(),
+      ]);
+      for (const name of files) assert.equal(staged(name), original[name], name);
+      assert.equal(
+        staged('SHA256SUMS.txt'),
+        files.map((name) => `${sha256(original[name])}  ${name}\n`).join(''),
+      );
+    }
+
+    const evidence = (platform: string) =>
+      `built/unsigned-irori-${platform}-abc/test-results/package-smoke.json`;
+    const dmg = 'built/unsigned-irori-darwin-arm64-abc/out/make/irori-1.2.3.dmg';
+    const recorded = (artifacts: object[]) => ({
+      ...built,
+      [evidence('darwin-arm64')]: JSON.stringify({ ...mac.evidence, artifacts }),
+    });
+    for (const [name, files, problem] of [
+      [
+        'a changed byte',
+        { ...built, [dmg]: built[dmg].replace('bytes', 'bites') },
+        /irori-1\.2\.3\.dmg: FAILED/,
+      ],
+      ['a file cut short', { ...built, [dmg]: 'the' }, /irori-1\.2\.3\.dmg size differs/],
+      [
+        'two files one name could mean',
+        recorded([
+          ...mac.evidence.artifacts,
+          { ...mac.evidence.artifacts[0], file: 'out/make/other.dmg' },
+        ]),
+        /Expected one file matching .*dmg.* saw 2/,
+      ],
+      [
+        'no installer recorded',
+        recorded(mac.evidence.artifacts.slice(1)),
+        /Expected one file matching .*dmg.* saw 0/,
+      ],
+      [
+        'another version than the tag names',
+        {
+          ...built,
+          ...packaged('win32-x64', '1.2.4', ['irori-{} Setup.exe', 'irori-{}-full.nupkg']).files,
+        },
+        /win32-x64 packaged 1\.2\.4, not the version v1\.2\.3-preview\.1 names/,
+      ],
+    ] as const) {
+      const { status, said } = run(files);
+      assert.notEqual(status, 0, `${name}: ${said}`);
+      assert.match(said, problem, name);
+    }
+  },
+);
+
+test(
+  'published notes end with the exact package: the source, the run that tested it, and each file’s size and digest',
+  jqFixtures,
+  (t) => {
+    const files = {
+      'irori-1.2.3-macos-arm64.dmg': 'mac',
+      'irori-1.2.3-windows-x64-Setup.exe': 'windows',
+    };
+    const sums = Object.entries(files).map(([name, text]) => `${sha256(text)}  ${name}\n`);
+    const run = (notes: string, PULL_REQUEST: string, name = 'docs/releases/1.2.3-preview.1.md') =>
+      runStep(
+        t,
+        ['release', 'publish', 'Write the release notes'],
+        {
+          [name]: notes,
+          'staged/SHA256SUMS.txt': sums.join(''),
+          ...Object.fromEntries(
+            Object.entries(files).map(([file, text]) => [`staged/${file}`, text]),
+          ),
+        },
+        {},
+        {
+          TAG: 'v1.2.3-preview.1',
+          SHA: 'c0mm1t',
+          TREE: 'tr33',
+          PULL_REQUEST,
+          RUN_URL: 'https://github.com/example/irori/actions/runs/42',
+        },
+      );
+    const notes = '# irori 1.2.3 — fixture\n\nWhat changed.\n';
+    for (const [pullRequest, source, other] of [
+      [
+        '',
+        /`c0mm1t`\. \[CI\]\(\S+\/runs\/42\) verified and packaged exactly that commit/,
+        /pull request/,
+      ],
+      [
+        '77',
+        /`c0mm1t`\. \[CI\]\(\S+\/runs\/42\) verified and packaged pull request #77 .*`tr33`/,
+        /exactly that commit/,
+      ],
+    ] as const) {
+      const { cwd, status, said } = run(notes, pullRequest);
+      assert.equal(status, 0, said);
+      const body = readFileSync(path.join(cwd, 'release-body.md'), 'utf8');
+      assert.ok(body.startsWith(`${notes}\n## Exact package\n\n`), body);
+      const [first, ...listed] = body.slice(body.indexOf('## Exact package')).split('\n').slice(2);
+      assert.match(first, source);
+      assert.doesNotMatch(first, other);
+      assert.deepEqual(
+        listed.slice(0, 2),
+        Object.entries(files).map(
+          ([name, text]) => `- \`${name}\`: ${text.length} bytes, SHA-256 \`${sha256(text)}\`.`,
+        ),
+      );
+      assert.equal(
+        readFileSync(path.join(cwd, '.output'), 'utf8'),
+        'title=irori 1.2.3 — fixture\n',
+      );
+    }
+    // Nothing is published without the notes that were reviewed, or without a title to go by.
+    assert.match(
+      run(notes, '', 'docs/releases/1.2.4-preview.1.md').said,
+      /Missing docs\/releases\/1\.2\.3/,
+    );
+    const untitled = run('What changed.\n', '');
+    assert.notEqual(untitled.status, 0);
+    assert.match(untitled.said, /must start with a '# ' title/);
+  },
+);
+
+test(
+  'the hourly check fails on a release that lacks a file and on a download page that does not offer it',
+  jqFixtures,
+  (t) => {
+    // `gh api … --jq <filter>` on the release and its files, and `curl … <address>` on the page.
+    const gh = `#!/bin/bash
+case "$*" in
+  *"/releases/tags/$TAG "*) file=release.json ;;
+  *"/releases/7/assets"*) file=assets.json ;;
+  *) exit 1 ;;
+esac
+while [ "$1" != --jq ]; do shift; done
+exec jq -r "$2" "$file"
+`;
+    const curl = `#!/bin/bash
+address="\${!#}"
+file="site/\${address#"$SITE"}"
+[ "$file" = site/ ] && file=site/index.html
+[ -f "$file" ] || exit 22
+exec cat "$file"
+`;
+    const required = (version: string) => [
+      `irori-${version}-windows-x64-Setup.exe`,
+      `irori-${version}-macos-arm64.dmg`,
+      'SHA256SUMS.txt',
+      `irori-${version}-full.nupkg`,
+    ];
+    const offers = (tag: string) =>
+      `const url = "https://github.com/example/irori/releases/download/${tag}/irori.exe";`;
+    const check = (tag: string, names: string[], page = offers(tag), starter?: string) =>
+      runStep(
+        t,
+        ['release-sync', 'drift', 'Check that the latest release and the download page are whole'],
+        {
+          'release.json': '{"id": 7}',
+          'assets.json': JSON.stringify(
+            names.map((name) => ({ name, state: name === starter ? 'starter' : 'uploaded' })),
+          ),
+          'site/index.html':
+            '<link href="./assets/style.css"><script src="./assets/theme-a1.js"></script><script src="./assets/index-b2.js"></script>',
+          'site/assets/theme-a1.js': 'const theme = "light";',
+          ...(page && { 'site/assets/index-b2.js': page }),
+        },
+        { gh, curl },
+        { TAG: tag, SITE: 'https://example.invalid/irori/' },
+      );
+    const tag = 'v1.2.3-preview.1';
+    const whole = check(tag, required('1.2.3'));
+    assert.equal(whole.status, 0, whole.said);
+    const refused = ({ status, said }: ReturnType<typeof check>, problem: string) => {
+      assert.notEqual(status, 0, problem);
+      assert.ok(said.includes(problem), `${problem}: ${said}`);
+    };
+    for (const name of required('1.2.3')) {
+      const others = required('1.2.3').filter((other) => other !== name);
+      refused(check(tag, others), `${tag} has no uploaded ${name}`);
+      refused(check(tag, required('1.2.3'), undefined, name), `${tag} has no uploaded ${name}`);
+    }
+    // An installed irori takes the full package from 0.1.29 on, by version and not by letters.
+    for (const [version, needed] of [
+      ['0.1.9', false],
+      ['0.1.28', false],
+      ['0.1.29', true],
+      ['0.1.100', true],
+    ] as const)
+      assert.equal(
+        check(`v${version}-preview.1`, required(version).slice(0, 3)).status === 0,
+        !needed,
+        version,
+      );
+    for (const page of [offers('v1.2.2-preview.1'), offers('v1.2.3-preview.10'), ''])
+      refused(check(tag, required('1.2.3'), page), `The download website does not offer ${tag}`);
+  },
+);
+
 test(
   'a release is published only once GitHub holds every staged file, by its name',
-  {
-    skip:
-      bashFixtures.skip ||
-      (spawnSync('jq', ['--version']).error && 'jq, which stands in for the one in gh, is missing'),
-  },
+  jqFixtures,
   (t) => {
-    const workflow = parse(
-      readFileSync(path.join(project, '.github/workflows/release.yml'), 'utf8'),
-    );
-    const step = workflow.jobs.publish.steps.find(
-      ({ name }: { name?: string }) => name === 'Publish the prerelease',
-    );
     const staged = ['SHA256SUMS.txt', 'irori-1.2.3-macos-arm64.dmg'];
     const uploaded = (name: string) => ({ name, state: 'uploaded' });
-    // The step's own shell runs, with stand-ins for `gh` and `sleep`: nothing is published.
     for (const [name, assets, published] of [
       ['every file uploaded', staged.map(uploaded), true],
       ['listed in another order', [...staged].reverse().map(uploaded), true],
@@ -234,39 +576,29 @@ test(
         false,
       ],
     ] as const) {
-      const cwd = mkdtempSync(path.join(tmpdir(), 'irori release '));
-      t.after(() => rmSync(cwd, { recursive: true, force: true }));
-      const bin = path.join(cwd, 'bin');
-      mkdirSync(bin);
-      mkdirSync(path.join(cwd, 'staged'));
-      for (const file of staged) writeFileSync(path.join(cwd, 'staged', file), file);
-      writeFileSync(path.join(cwd, 'assets.json'), JSON.stringify({ assets }));
-      writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\n', { mode: 0o755 });
-      writeFileSync(
-        path.join(bin, 'gh'),
-        `#!/bin/bash
+      const run = runStep(
+        t,
+        ['release', 'publish', 'Publish the prerelease'],
+        {
+          ...Object.fromEntries(staged.map((file) => [`staged/${file}`, file])),
+          'assets.json': JSON.stringify({ assets }),
+        },
+        {
+          sleep: '#!/bin/sh\n',
+          gh: `#!/bin/bash
 echo "$*" >> gh.log
 [ "$2" = view ] || exit 0
 while [ "$1" != --jq ]; do shift; done
 exec jq -r "$2" assets.json
 `,
-        { mode: 0o755 },
-      );
-      const run = spawnSync('bash', ['-e', '-c', step.run], {
-        cwd,
-        encoding: 'utf8',
-        env: {
-          PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-          TAG: 'v1.2.3-preview.1',
-          SHA: 'abc',
-          TITLE: 'irori',
         },
-      });
-      const asked = readFileSync(path.join(cwd, 'gh.log'), 'utf8');
+        { TAG: 'v1.2.3-preview.1', SHA: 'abc', TITLE: 'irori' },
+      );
+      const asked = readFileSync(path.join(run.cwd, 'gh.log'), 'utf8');
       assert.deepEqual(
         [run.status, asked.includes('--draft=false')],
         published ? [0, true] : [1, false],
-        `${name}: ${run.stdout}${run.stderr}`,
+        `${name}: ${run.said}`,
       );
     }
   },

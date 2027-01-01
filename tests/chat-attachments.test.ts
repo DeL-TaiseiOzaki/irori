@@ -372,3 +372,59 @@ test(
     assert.equal(answer.response.updatedInput.answers['Which plan?'], 'Large');
   },
 );
+
+// Claude Code passing on a form of an MCP server's: it keeps what the person's answer came to.
+const claudeForm = `#!/usr/bin/env node
+const fs = require('node:fs');
+const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+  const message = JSON.parse(line);
+  if (message.type === 'control_request')
+    send({type:'control_response',response:{subtype:'success',request_id:message.request_id,response:{}}});
+  if (message.type === 'user') {
+    send({type:'system',subtype:'init',session_id:'fixture-session'});
+    send({type:'control_request',request_id:'form',request:{subtype:'elicitation',mcp_server_name:'fixture',message:'Order a shirt',mode:'form',requested_schema:{type:'object',required:['size'],properties:{size:{type:'string',enum:['S','M']},count:{type:'integer'}}}}});
+  }
+  if (message.type === 'control_response' && message.response.request_id === 'form') {
+    fs.writeFileSync('form.json', JSON.stringify(message.response.response));
+    send({type:'result',subtype:'success',result:'done',is_error:false,session_id:'fixture-session',duration_ms:1,duration_api_ms:0,num_turns:1,total_cost_usd:0,usage:{},modelUsage:{},permission_denials:[]});
+  }
+});
+`;
+
+test(
+  'A form an MCP server sends through Claude Code is asked of the person, and the server gets the answer or the refusal',
+  fixture,
+  async (t) => {
+    const { root, files, space } = await setup(t, 'claude', claudeForm);
+    for (const [allow, answer] of [
+      [true, { action: 'accept', content: { size: 'M', count: 3 } }],
+      [false, { action: 'decline' }],
+    ] as const) {
+      const asked: AgentEvent[] = [];
+      let ended!: (event: AgentEvent) => void;
+      const done = new Promise<AgentEvent>((resolve) => (ended = resolve));
+      const service = new AgentService(files, (event) => {
+        if (event.type === 'question') {
+          asked.push(event);
+          service.respond(event.requestId!, allow, allow ? { size: 'M', count: '3' } : undefined);
+        }
+        if (event.type === 'done') ended(event);
+      });
+      t.after(() => service.cancel());
+      service.start({ scopeId: space.scopeId, agent: 'claude', prompt: 'Order it' });
+      assert.equal((await done).outcome, 'completed');
+      // The words are the server's own, so the server is named before them.
+      assert.deepEqual(
+        asked.map(({ text, questions }) => [text, questions?.map((question) => question.id)]),
+        [['fixture: Order a shirt', ['size', 'count']]],
+      );
+      assert.deepEqual(asked[0].questions?.[0].options, [{ label: 'S' }, { label: 'M' }]);
+      assert.deepEqual(
+        JSON.parse(await readFile(path.join(root, 'form.json'), 'utf8')),
+        answer,
+        `allowed: ${allow}`,
+      );
+    }
+  },
+);

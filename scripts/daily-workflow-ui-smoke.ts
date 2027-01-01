@@ -466,11 +466,21 @@ try {
   await brainButton(page, spaces[0]).click();
   await expect(page.locator('.brain-names strong')).toHaveText(spaces[0].name);
   // While the vault's agent runs, nothing it may be working on moves, goes or comes from
-  // another vault; adding goes on (ADR 020, 071). The stand-in CLI runs on POSIX only.
+  // another vault; adding goes on, and a deleted note comes back (ADR 020, 071). The stand-in
+  // CLI runs on POSIX only.
   const starts = process.platform === 'win32' ? 0 : 1;
   if (starts) {
     await app!.evaluate(() => void delete globalThis.windowRequests.answers.start);
     const [busy, other] = spaces.map((space) => space.scopeId);
+    await writeFile(path.join(root, '戻す.md'), '# 戻す\n');
+    const back = await files.read(busy, '戻す.md');
+    await page.evaluate((ref) => window.irori.trashNote(ref), {
+      scopeId: busy,
+      path: back.path,
+      hash: back.hash,
+    });
+    const deleted = await page.evaluate((scopeId) => window.irori.trashedNotes(scopeId), busy);
+    const trashed = deleted.find((note) => 'path' in note && note.path === '戻す.md')!;
     await page.evaluate(
       (scopeId) => window.irori.start({ scopeId, agent: 'codex', prompt: 'hold' }),
       busy,
@@ -511,6 +521,8 @@ try {
       );
     expect(await kept()).toEqual(before);
     expect(await ask('createEntry', busy, '', { kind: 'file', name: '実行中.md' })).toBe('done');
+    expect(await ask('restoreNote', busy, trashed.id)).toBe('done');
+    expect(await readFile(path.join(root, '戻す.md'), 'utf8')).toBe('# 戻す\n');
     await page.evaluate((scopeId) => window.irori.cancel(scopeId), busy);
     await expect
       .poll(() => ask('moveEntry', busy, '実行中.md', `${destination}/実行後.md`))

@@ -26,6 +26,7 @@ import {
   liveChildren,
   onSearchPath,
   parseCommands,
+  refreshSearchPath,
   sameCommandUnder,
   version,
 } from '../src/agents/process';
@@ -550,6 +551,108 @@ test('a missing CLI is installed by its installer, and then found', posix, async
   await setup.install('codex');
   assert.deepEqual(source.asked, ['/codex.sh']);
 });
+
+test(
+  'an installer that asks something gets no answer and goes on, and is not waited for',
+  waits,
+  async (t) => {
+    const { home, env, agents } = await device(t);
+    const source = await served(t, {
+      '/codex.sh': `#!/bin/sh\nread -r answer; echo "$?" > "$HOME/asked"\n${installerScript('codex').replace('#!/bin/sh\n', '')}`,
+    });
+    const setup = new ProviderSetup({
+      agents,
+      env,
+      installers: { codex: from(source.url('/codex.sh')) },
+      // One left waiting for the person ends here, and the installation is refused.
+      timeout: 20_000,
+    });
+    assert.equal(one(await setup.install('codex'), 'codex').available, true);
+    assert.equal(await readFile(path.join(home, 'asked'), 'utf8'), '1\n', 'its input had ended');
+  },
+);
+
+test(
+  'on Windows a CLI is found once its installer has added its folder to the person’s Path, also while that Path was being read',
+  waits,
+  async (t) => {
+    // Linux and macOS play Windows: a stand-in PowerShell says what the person's Path is,
+    // and the system is called Windows only while that Path is read.
+    const system = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    const kept = { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH };
+    let windowsNow = () => false;
+    Object.defineProperty(process, 'platform', {
+      configurable: true,
+      enumerable: true,
+      get: () => (windowsNow() ? 'win32' : system.value),
+    });
+    t.after(() => {
+      Object.defineProperty(process, 'platform', system);
+      for (const [name, value] of Object.entries(kept))
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+    });
+    for (const reading of [false, true]) {
+      const { base, home, bin } = await device(t);
+      const tools = path.join(base, 'tools');
+      const shell = path.join(base, 'System32', 'WindowsPowerShell', 'v1.0');
+      await mkdir(shell, { recursive: true });
+      await writeFile(path.join(home, 'path'), `C:\\Windows\n${bin}\n`);
+      // A reading has the Path as it was when it began, however long it takes.
+      await writeFile(
+        path.join(shell, 'powershell.exe'),
+        `#!/bin/sh\nPATH=/usr/bin:/bin\nread=$(cat '${home}/path'); echo x >> '${home}/readings'\n` +
+          `[ -e '${home}/hold' ] && while [ ! -e '${home}/done' ]; do sleep 0.05; done\necho "$read"\n`,
+        { mode: 0o700 },
+      );
+      process.env.SystemRoot = base;
+      process.env.PATH = `${bin};/usr/bin;/bin`;
+      const env = () => ({ HOME: home, PATH: process.env.PATH!.replaceAll(';', ':') });
+      const source = await served(t, {
+        '/codex.sh': [
+          '#!/bin/sh',
+          'set -e',
+          `mkdir '${tools}'`,
+          'echo 1.0.0 > "$HOME/codex.version"',
+          `cat > '${tools}/codex' <<'CLI'\n${standIn('codex')}CLI`,
+          `chmod +x '${tools}/codex'`,
+          `echo '${tools}' >> "$HOME/path"`,
+          'rm -f "$HOME/hold"',
+          'echo > "$HOME/done"',
+          '',
+        ].join('\n'),
+      });
+      const setup = new ProviderSetup({
+        agents: async () => [],
+        env,
+        platform: 'linux',
+        installers: { codex: from(source.url('/codex.sh')) },
+      });
+      const asked = () =>
+        existsSync(path.join(home, 'readings'))
+          ? readFileSync(path.join(home, 'readings'), 'utf8').length / 2
+          : 0;
+      if (reading) {
+        // As when a window was given the focus just before the installer ended.
+        await writeFile(path.join(home, 'hold'), '');
+        windowsNow = () => true;
+        void refreshSearchPath(true);
+        windowsNow = () => false;
+        await until(() => asked() === 1);
+      }
+      windowsNow = () => existsSync(path.join(home, 'done'));
+      await setup.install('codex');
+      windowsNow = () => false;
+      // What irori starts from now on has the folder too, after those it had.
+      assert.equal(
+        process.env.PATH,
+        `${bin};/usr/bin;/bin;C:\\Windows;${tools}`,
+        `a reading under way: ${reading}`,
+      );
+      assert.equal(asked(), reading ? 2 : 1);
+    }
+  },
+);
 
 test('each CLI is worked on apart from the others', posix, async (t) => {
   const { home, env, agents } = await device(t);

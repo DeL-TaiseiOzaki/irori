@@ -573,6 +573,16 @@ try {
     );
   }, onePixel);
   await expect(page.locator('.composer-attachments .attachment')).toHaveCount(3);
+  // One dropped on the message box goes with it too, and the window stays on the vault.
+  await instruction.evaluate((box) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['dropped words'], 'dropped.txt', { type: 'text/plain' }));
+    const event = { dataTransfer: transfer, bubbles: true, cancelable: true };
+    // A drag over what does not take it ends without a drop.
+    if (!box.dispatchEvent(new DragEvent('dragover', event)))
+      box.dispatchEvent(new DragEvent('drop', event));
+  });
+  await expect(page.locator('.composer-attachments .attachment')).toHaveCount(4);
   await expect(page.locator('.composer-attachments .attachment.pending')).toHaveCount(0);
   await expect(page.locator('.composer-attachments img')).toHaveCount(2);
   const stagedName = page.locator('.composer-attachments .attachment-name').first();
@@ -590,6 +600,8 @@ try {
   const prompt = (await requests()).at(-1);
   expect(prompt.images).toHaveLength(2);
   expect(prompt.message).toContain('notes_meeting_.txt');
+  const dropped = /"([^"\n]*dropped\.txt)"/.exec(prompt.message)?.[1];
+  expect(await readFile(dropped ?? '', 'utf8')).toBe('dropped words');
   await page.screenshot({ path: 'test-results/irori-attachments-sent.png' });
   // Typing `/` offers the CLI's commands and skills; a choice fills the box (ADR 040).
   await instruction.fill('/');
@@ -600,6 +612,20 @@ try {
     /\/weekly.*スキル.*Writes the weekly review\./,
   ]);
   await page.screenshot({ path: 'test-results/irori-command-menu.png' });
+  // The arrows move the choice, past an end to the other, and Enter takes the one chosen.
+  const chosen = commands.getByRole('option', { selected: true });
+  await expect(chosen).toHaveText(/\/compact/);
+  for (const [key, name] of [
+    ['ArrowUp', /\/weekly/],
+    ['ArrowDown', /\/compact/],
+    ['ArrowDown', /\/review/],
+  ] as const) {
+    await instruction.press(key);
+    await expect(chosen).toHaveText(name);
+  }
+  await instruction.press('Enter');
+  await expect(instruction).toHaveValue('/review ');
+  await expect(commands).toHaveCount(0);
   await instruction.fill('/we');
   await expect(commands.getByRole('option')).toHaveCount(1);
   await instruction.press('Enter');
@@ -698,7 +724,7 @@ try {
           'the pictures of a step, large and in turn',
           'the files a run changed: their differences, undone and applied again',
           'the history by note, and what a message was about',
-          'files picked and pasted with an instruction',
+          'files picked, pasted and dropped with an instruction',
           'the list of commands, by keyboard',
           'model, thinking level and full access chosen in the menu, reaching the CLI',
         ],

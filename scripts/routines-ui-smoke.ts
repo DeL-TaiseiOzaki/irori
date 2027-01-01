@@ -11,11 +11,12 @@ import { YourAiService } from '../src/host/you';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // Routines from their own rail entry (ADR 016): the page and its place beside the irori agent, a
 // routine made from the page's form and edited as a form and as text, one deleted, the request to
-// the irori agent, JavaScript added from the row and switched in the settings, the review before
-// the first run and after a change, a run's steps, output and changed files, what waits for a
+// the irori agent, JavaScript added from the row and switched in the settings, Python added
+// there, the review before the first run and after a change, a run's steps, output and changed files, what waits for a
 // run, 停止, the mark of a failure, secrets entered from the row and in the editor, and an agent
 // step answered in its step.
 // What a routine may be and how it runs is in tests/routines.test.ts. The display has no keychain,
@@ -102,11 +103,13 @@ const env = {
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
   args: [
+    ...holdingRequests,
     ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
     '.',
   ],
   env,
 });
+const requests = windowRequests(() => app);
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
@@ -365,6 +368,38 @@ try {
   await expect
     .poll(async () => (await page.evaluate(() => window.irori.deviceSettings())).routineRuntimes)
     .toEqual(['javascript']);
+  // Python's download says that it goes on, in settings opened again too, and a failed one is told
+  // and leaves the switch off. The download is the smoke's: nothing is fetched.
+  const python = page.getByRole('switch', { name: 'Python', exact: true });
+  const progress = page.getByRole('status').filter({ hasText: 'uv をダウンロードして準備' });
+  const runtimes = async () =>
+    (await page.evaluate(() => window.irori.deviceSettings())).routineRuntimes;
+  await requests.hold('installPython');
+  await python.click();
+  await requests.waiting(1);
+  await expect(progress).toBeVisible();
+  await expect(python).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(python).toHaveCount(0);
+  await settings();
+  await expect(progress).toBeVisible();
+  expect(await runtimes()).toEqual(['javascript']);
+  await requests.answerWaiting(0, { ok: false, error: 'The smoke cut the download.' });
+  await expect(page.getByText('The smoke cut the download.')).toBeVisible();
+  await expect(progress).toHaveCount(0);
+  await expect(python).not.toBeChecked();
+  expect(await runtimes()).toEqual(['javascript']);
+  // Tried again, it is on once the download is there, and not before.
+  await python.click();
+  await requests.waiting(1);
+  await expect(progress).toBeVisible();
+  expect(await runtimes()).toEqual(['javascript']);
+  await requests.answerWaiting(0, { ok: true });
+  await expect(progress).toHaveCount(0);
+  await expect(python).toBeChecked();
+  await expect.poll(runtimes).toEqual(['javascript', 'python']);
+  await python.click();
+  await expect.poll(runtimes).toEqual(['javascript']);
   await page.keyboard.press('Escape');
 
   // The first 実行 shows every file and runs only after the confirmation.
@@ -413,6 +448,11 @@ try {
     chip.locator('.routine-state').boundingBox(),
   ]);
   expect(result!.x - (time!.x + time!.width)).toBeGreaterThanOrEqual(4);
+  // An older entry shows that run, and the newest its own again.
+  await collect.locator('.routine-history button').last().click();
+  await expect(steps.nth(0).locator('pre')).toHaveText('fetched 2\n');
+  await chip.click();
+  await expect(steps.nth(0).locator('pre')).toHaveText('fetched two\n');
 
   // 停止 ends the step in progress.
   const long = card('Long');

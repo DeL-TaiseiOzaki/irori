@@ -801,6 +801,26 @@ try {
   await expect(panel).toHaveAttribute('aria-label', 'Remote bench');
   await expect(tile(page, 'Remote bench')).toBeVisible();
   await page.screenshot({ path: 'test-results/remote-hosts-git.png' });
+  // So does a branch's: switched there, the vault is on show as that branch declares it.
+  gitThere(elsewhere, 'switch', '-qc', 'review');
+  await writeFile(
+    declaration,
+    (await readFile(declaration, 'utf8')).replace('"Remote bench"', '"Review bench"'),
+  );
+  gitThere(elsewhere, 'commit', '-qam', 'A name for the review');
+  gitThere(elsewhere, 'push', '-q', 'origin', 'review');
+  const switcher = page.getByRole('form', { name: 'ブランチを切り替え' });
+  for (const [branch, name] of [
+    ['review', 'Review bench'],
+    ['main', 'Remote bench'],
+  ]) {
+    await source.getByRole('button', { name: 'ブランチを切り替え', exact: true }).click();
+    await switcher.getByRole('combobox', { name: 'ブランチ', exact: true }).selectOption(branch);
+    await switcher.getByRole('button', { name: '切り替え', exact: true }).click();
+    await expect(source.locator('.git-branch')).toContainText(branch);
+    await expect(panel).toHaveAttribute('aria-label', name);
+    await expect(tile(page, name)).toBeVisible();
+  }
   // The programs its repository names are asked about here before its Git runs them.
   const hook = path.join(notes, '.git', 'hooks', 'pre-commit');
   for (const allow of [true, false]) {

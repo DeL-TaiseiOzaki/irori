@@ -1438,3 +1438,107 @@ test('discarding gives up only what is not staged of one file, which goes to the
     /ファイルを書き換える Git 操作/,
   );
 });
+
+test('the history comes 30 commits at a time, each commit once and the newest first', async (t) => {
+  const { service, space, root } = await fixture(t);
+  const pages = async () => {
+    const found: string[][] = [];
+    for (let offset = 0, more = true; more; offset += found.at(-1)!.length) {
+      const page = await service.history(space.scopeId, offset);
+      found.push(page.commits.map((commit) => commit.subject));
+      more = page.more;
+    }
+    return found;
+  };
+  const subjects = ['Initial notes'];
+  for (const [total, sizes] of [
+    [30, [30]],
+    [31, [30, 1]],
+    [61, [30, 30, 1]],
+  ] as const) {
+    while (subjects.length < total) {
+      const subject = `Change ${subjects.length}`;
+      git(root, 'commit', '--quiet', '--allow-empty', '-m', subject);
+      subjects.unshift(subject);
+    }
+    const found = await pages();
+    assert.deepEqual(
+      found.map((page) => page.length),
+      sizes,
+    );
+    assert.deepEqual(found.flat(), subjects);
+  }
+});
+
+test('a changed file that is binary or over 2 MiB says so in place of its text, and is staged as it is', async (t) => {
+  const { service, space, root } = await fixture(t);
+  const large = 2 * 1024 * 1024;
+  await writeFile(path.join(root, 'tracked.bin'), Buffer.from([0, 1, 2]));
+  await writeFile(path.join(root, 'tracked-large.md'), 'small\n');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'Binary');
+  const binary = /新規のバイナリファイルです/;
+  const over = /2 MiB の差分・編集上限を超えています/;
+  const files: [name: string, bytes: Buffer, says: RegExp, refused?: boolean][] = [
+    ['new.bin', Buffer.from([0, 255, 254, 10, 13]), binary],
+    ['not-utf-8.md', Buffer.from([0x83, 0x65, 0x83, 0x58]), binary],
+    ['tracked.bin', Buffer.from([0, 9, 9]), /^Binary files .* differ$/m],
+    ['at-the-limit.md', Buffer.alloc(large, 'a'), /^\+a{100}/m],
+    ['new-large.md', Buffer.alloc(large + 1, 'b'), over, true],
+    ['tracked-large.md', Buffer.alloc(large + 1, 'c'), over, true],
+  ];
+  for (const [name, bytes, says, refused] of files) {
+    await writeFile(path.join(root, name), bytes);
+    const diff = service.diff(space.scopeId, name, false);
+    if (refused) await assert.rejects(diff, says, name);
+    else assert.match((await diff).patch, says, name);
+  }
+  const { version } = await service.status(space.scopeId);
+  const names = files.map(([name]) => name);
+  await service.stageMany(space.scopeId, names, true, version);
+  for (const [name, bytes] of files) {
+    const staged = execFileSync('git', ['show', `:${name}`], {
+      cwd: root,
+      maxBuffer: 2 * large,
+    });
+    assert.ok(staged.equals(bytes), name);
+  }
+});
+
+test("a merge's diff in the history is what it brought in, not what was here already", async (t) => {
+  const { service, space, root } = await fixture(t);
+  git(root, 'switch', '--quiet', '-c', 'theirs');
+  await writeFile(path.join(root, 'other.md'), '# Brought in\n');
+  git(root, 'commit', '--quiet', '-am', 'Theirs');
+  git(root, 'switch', '--quiet', 'main');
+  await writeFile(path.join(root, '日本語 note.md'), '# Written here\n');
+  git(root, 'commit', '--quiet', '-am', 'Ours');
+  git(root, 'merge', '--quiet', '--no-ff', '-m', 'Merge theirs', 'theirs');
+  const [merge] = (await service.history(space.scopeId)).commits;
+  assert.equal(merge.subject, 'Merge theirs');
+  const patch = await service.commitDiff(space.scopeId, merge.oid);
+  assert.match(patch, /^-# Other\n\+# Brought in$/m);
+  assert.doesNotMatch(patch, /Written here/);
+});
+
+test('the diff of a commit or a merge in the history leaves out Contents and a vault inside the vault', async (t) => {
+  const { service, files, space, root } = await fixture(t);
+  await mkdir(path.join(root, 'Inner'));
+  await files.register(path.join(root, 'Inner'), 'Inner', 'team');
+  await mkdir(path.join(root, 'contents'));
+  git(root, 'switch', '--quiet', '-c', 'theirs');
+  // Committed outside irori, which stages neither.
+  for (const name of ['other.md', 'contents/drive.md', 'Inner/inner.md'])
+    await writeFile(path.join(root, name), `Words of ${name}\n`);
+  git(root, 'add', '--force', 'other.md', 'contents', 'Inner');
+  git(root, 'commit', '--quiet', '-m', 'All three');
+  git(root, 'switch', '--quiet', 'main');
+  git(root, 'merge', '--quiet', '--no-ff', '-m', 'Merge all three', 'theirs');
+  const { commits } = await service.history(space.scopeId);
+  for (const subject of ['Merge all three', 'All three']) {
+    const { oid } = commits.find((commit) => commit.subject === subject)!;
+    const patch = await service.commitDiff(space.scopeId, oid);
+    assert.deepEqual(patch.match(/Words of .*/g), ['Words of other.md'], subject);
+    assert.doesNotMatch(patch, /drive\.md|inner\.md/, subject);
+  }
+});

@@ -1323,6 +1323,77 @@ test(
 );
 
 test(
+  'a routine’s folder holds up to 100 files, 5 MiB, eight levels of folders and 64 KiB of YAML, and past any of them says which',
+  fixtureOptions,
+  async (t) => {
+    const { root, routine, listed, start } = await setup(t);
+    const yaml = 'name: Full\nsteps:\n  - run: [git, --version]\n';
+    const comment = (bytes: number) => `${yaml}#${'x'.repeat(bytes - yaml.length - 1)}`;
+    const levels = (count: number) => `${'sub/'.repeat(count)}a.txt`;
+    const mebibytes = 5 * 1024 * 1024;
+    for (const [folder, contents, over, problem] of [
+      [
+        'files',
+        Object.fromEntries(Array.from({ length: 99 }, (_, index) => [`${index}.txt`, ''])),
+        ['99.txt', ''],
+        'ファイルが 100 個を超えています。',
+      ],
+      [
+        'bytes',
+        { 'a.bin': 'x'.repeat(mebibytes - yaml.length) },
+        ['b.bin', 'x'],
+        'ファイルが合計 5 MiB を超えています。',
+      ],
+      ['levels', { [levels(8)]: '' }, [levels(9), ''], 'フォルダが深すぎます。'],
+      [
+        'yaml',
+        { 'routine.yaml': comment(64 * 1024) },
+        ['routine.yaml', comment(64 * 1024 + 1)],
+        'routine.yaml が大きすぎます。',
+      ],
+    ] as const) {
+      const ref = await routine(folder, { 'routine.yaml': yaml, ...contents });
+      assert.equal((await listed(ref)).problem, undefined, `${folder}: at the limit`);
+      await routine(folder, { [over[0]]: over[1] });
+      assert.equal((await listed(ref)).problem, problem);
+      await assert.rejects(start(ref), { message: problem }, `${folder}: past it`);
+    }
+    assert.equal(existsSync(path.join(root, 'fixture-requests.jsonl')), false);
+  },
+);
+
+test(
+  'the irori agent’s routines stay in its default folder when a workspace chooses another for it',
+  fixtureOptions,
+  async (t) => {
+    const { base, files, you, youId, youRoot, workspace, routine, routines } = await setup(t);
+    const yaml = (name: string) => `name: ${name}\nsteps:\n  - run: [git, --version]\n`;
+    await routine('mail', { 'routine.yaml': yaml('Mail') }, 'irori');
+    const chosen = path.join(base, 'Work agent');
+    await mkdir(chosen);
+    await you.choose(
+      workspace.id,
+      chosen,
+      files.list().map((space) => space.root),
+    );
+    // As the window of that workspace asks, with the agent of its own folder set up.
+    await you.inWorkspace(workspace.id, async () => {
+      assert.equal((await you.create()).root, chosen);
+      const elsewhere = path.join(chosen, 'routines', 'elsewhere');
+      await mkdir(elsewhere, { recursive: true });
+      await writeFile(path.join(elsewhere, 'routine.yaml'), yaml('Elsewhere'));
+      const made = await routines.create(youId, 'Made here', yaml('Made here'));
+      assert.deepEqual((await routines.list(workspace.id)).map((item) => item.path).sort(), [
+        path.join(youRoot, 'routines', 'Made here'),
+        path.join(youRoot, 'routines', 'mail'),
+      ]);
+      assert.equal(await routines.folder(made), path.join(youRoot, 'routines', 'Made here'));
+    });
+    assert.deepEqual(await readdir(path.join(chosen, 'routines')), ['elsewhere']);
+  },
+);
+
+test(
   '`irori routines` tells the irori agent which routines are ready and why the others are not',
   fixtureOptions,
   async (t) => {
@@ -2022,6 +2093,45 @@ test(
         if (!given) assert.ok(!args.includes(root), `${vaults || 'none'}: ${name} is not opened`);
       }
     }
+  },
+);
+
+test(
+  'a step that hands work to a vault goes on once the vault’s report is there, and ends with it',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, routines, root } = await setup(t);
+    const ref = await routine(
+      'hand-over',
+      {
+        'routine.yaml': `name: Hand over
+steps:
+  - agent: irori
+    vaults: [Product]
+    cli: antigravity
+    access: full-access
+    prompt: |
+      run: irori call Product "run: until [ -e go ]; do sleep 0.05; done; echo FILED TWO MAILS"
+  - run: [touch, after]
+`,
+      },
+      'irori',
+    );
+    const id = await start(ref);
+    // The vault's agent is at work, and holds the step and what comes after it.
+    await until(
+      async () => existsSync(path.join(root, 'fixture-requests.jsonl')),
+      'the vault agent to start',
+    );
+    const [held] = await routines.runs(ref);
+    assert.deepEqual(
+      held.steps.map((step) => step.state),
+      ['running', 'pending'],
+    );
+    await writeFile(path.join(root, 'go'), '');
+    const run = await ended(ref, id);
+    assert.equal(run.state, 'succeeded', JSON.stringify(run));
+    assert.equal(run.steps[0].output, 'FILED TWO MAILS\n');
   },
 );
 

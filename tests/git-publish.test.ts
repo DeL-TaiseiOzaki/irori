@@ -25,7 +25,10 @@ function git(root: string, ...args: string[]) {
  * `repo create` makes a bare repository that the fixture's Git configuration
  * substitutes for the new github.com URL.
  */
-async function fakeGh(base: string, { exists = false, bare = true } = {}) {
+async function fakeGh(
+  base: string,
+  { exists = false, bare = true, protocol = 'https', organizations = true } = {},
+) {
   const log = path.join(base, 'gh.log');
   const gh = path.join(base, 'gh');
   await writeFile(
@@ -34,8 +37,9 @@ async function fakeGh(base: string, { exists = false, bare = true } = {}) {
 printf '%s|%s\\n' "$GH_HOST" "$*" >> '${log}'
 case "$*" in
   "api user --jq .login") echo octo ;;
-  "api user/orgs --paginate --jq .[].login") printf 'team-b\\nocto\\nteam-a\\n' ;;
-  "config get git_protocol --host github.com") echo https ;;
+  "api user/orgs --paginate --jq .[].login")
+    ${organizations ? `printf 'team-b\\nocto\\nteam-a\\n'` : `echo 'gh: This API operation needs the "read:org" scope. (HTTP 403)' >&2; exit 1`} ;;
+  "config get git_protocol --host github.com") echo ${protocol} ;;
   "repo create "*)
     ${exists ? `echo 'GraphQL: Name already exists on this account (createRepository)' >&2; exit 1` : bare ? `git init --quiet --bare '${path.join(base, 'remote.git')}'` : 'true'}
     echo "https://github.com/$3" ;;
@@ -55,7 +59,7 @@ async function fixture(t: any, options: Parameters<typeof fakeGh>[1] = {}) {
   await writeFile(
     globalConfig,
     `[user]\n\tname = Git fixture\n\temail = fixture@example.invalid\n[commit]\n\tgpgsign = false\n` +
-      `[url "${path.join(base, 'remote.git')}"]\n\tinsteadOf = https://github.com/octo/kb.git\n`,
+      `[url "${path.join(base, 'remote.git')}"]\n\tinsteadOf = https://github.com/octo/kb.git\n\tinsteadOf = git@github.com:octo/kb.git\n`,
   );
   const previous = process.env.GIT_CONFIG_GLOBAL;
   process.env.GIT_CONFIG_GLOBAL = globalConfig;
@@ -246,6 +250,34 @@ test('publishing creates the GitHub repository with gh, sets origin and pushes t
     ),
     /already has a remote|すでにリモート/,
   );
+});
+
+test('a repository made for someone whose gh uses SSH gets an SSH origin, which the push goes to', async (t) => {
+  const f = await fixture(t, { protocol: 'ssh' });
+  const { root, space } = await createVault(f);
+  const status = await f.service.status(space.scopeId);
+  const published = await f.service.publish(
+    space.scopeId,
+    { owner: 'octo', name: 'kb', visibility: 'private' },
+    status.version,
+  );
+  assert.equal(git(root, 'config', 'remote.origin.url'), 'git@github.com:octo/kb.git');
+  assert.equal(published.ahead, 0);
+  assert.equal(git(path.join(f.base, 'remote.git'), 'rev-parse', 'main'), status.head);
+});
+
+test('an account whose organizations GitHub will not list is offered alone, and publishes to its own', async (t) => {
+  const f = await fixture(t, { organizations: false });
+  const { space } = await createVault(f);
+  const { login, organizations } = await f.service.githubAccount();
+  assert.deepEqual(organizations, []);
+  const status = await f.service.status(space.scopeId);
+  await f.service.publish(
+    space.scopeId,
+    { owner: login, name: 'kb', visibility: 'private' },
+    status.version,
+  );
+  assert.equal(git(path.join(f.base, 'remote.git'), 'rev-parse', 'main'), status.head);
 });
 
 test('publishing refuses a vault without a commit, and reports what GitHub refused', async (t) => {

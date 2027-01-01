@@ -267,6 +267,33 @@ test('file reads are scoped saved text; listing is bounded and search accurately
   assert.equal((await f.call(descriptor, '/v1/files/read', target)).status, 403);
 });
 
+test('a search cut off at the limit the tool gave says it is incomplete, and a whole one does not', async (t) => {
+  const f = await fixture(t);
+  const { descriptor } = await f.create('read');
+  const scopeId = f.vaults[0].scopeId;
+  // Three lines in all, in two notes: one of them in the fixture's own.
+  await writeFile(path.join(f.vaults[0].root, 'Knowledge_Base/More.md'), 'needle\nneedle again\n');
+  for (const [limit, hits, incomplete] of [
+    [1, 1, true],
+    [2, 2, true],
+    [3, 3, false],
+    [4, 3, false],
+    [undefined, 3, false],
+  ]) {
+    const { status, body } = await f.call(descriptor, '/v1/files/search', {
+      scopeId,
+      query: 'needle',
+      limit,
+    });
+    assert.equal(status, 200);
+    assert.deepEqual(
+      [body.search.hits.length, body.search.incomplete],
+      [hits, incomplete],
+      `${limit}`,
+    );
+  }
+});
+
 test('Knowledge writes compare saved versions, preserve unsaved drafts and create exclusively', async (t) => {
   const f = await fixture(t);
   const { descriptor } = await f.create('read-write');

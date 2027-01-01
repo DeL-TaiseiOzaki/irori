@@ -177,6 +177,14 @@ try {
   await page.getByRole('button', { name: 'コメント 2 件', exact: true }).click();
   await expect(popover.getByLabel('新しいコメント')).toHaveValue('書きかけのコメント');
 
+  // A comment whose passage was rewritten since says so, and the list stays open on it.
+  await writeFile(path.join(root, 'topic.md'), text.replace('Cited here.[^src] Then', 'Now'));
+  await expect(editor).not.toContainText('Cited here.');
+  const gone = popover.locator('li', { hasText: 'ここも出典を' });
+  await gone.locator('button.comment-quote').click();
+  await expect(gone.getByRole('status')).toHaveText('本文に見当たりません');
+  await expect(popover.getByRole('status')).toHaveCount(1);
+
   // A comment opened from a passage far down closes with the passage where it was.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'long', exact: true }).click();
@@ -204,7 +212,7 @@ try {
 
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Comments UI smoke passed: the second of two identical passages quoted with its line in the file under frontmatter and found again, a whole-note comment, a comment from the selection toolbar beside its passage with a footnote mark quoted as written, an on-disk change shown, a comment resolved, an unsent comment kept across a note switch, and a passage left in its place as its comment closes.',
+    'Comments UI smoke passed: the second of two identical passages quoted with its line in the file under frontmatter and found again, a whole-note comment, a comment from the selection toolbar beside its passage with a footnote mark quoted as written, an on-disk change shown, a comment resolved, an unsent comment kept across a note switch, a passage no longer in the note said to be gone, and a passage left in its place as its comment closes.',
   );
 } finally {
   await quit(app);

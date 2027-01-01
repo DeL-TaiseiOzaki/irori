@@ -479,10 +479,24 @@ test('A failure needs the person, seen or not and after a restart, until it runs
 });
 
 test('A card names the person’s latest request; one the person did not write names its routine or task', () => {
-  const heard = fold([event({ role: 'user', text: 'Read this week’s journal and…' })]);
+  const asked = event({ role: 'user', text: 'Read this week’s journal and…' });
+  const heard = fold([asked]);
+  // A sub-session's report starts a turn of the conversation that handed it the task.
+  const reported = fold([
+    asked,
+    event({ type: 'done', outcome: 'completed' }),
+    event({
+      runId: 'report',
+      role: 'user',
+      text: 'Filed two notes.',
+      delegate: { scopeId: 'vault', task: 'task', state: 'reported' },
+    }),
+  ]);
+  assert.equal(reported.runId, 'report');
   const title = 'ルーティン: 週次レビュー（ステップ 1）';
   for (const [name, item, live, request] of [
     ['asked here', row('a', { request: 'Before' }), heard, 'Read this week’s journal and…'],
+    ['a report', row('a', { request: 'Before' }), reported, 'Read this week’s journal and…'],
     // Read after a restart, the host's row keeps the latest one.
     ['after a restart', row('a', { title: 'First', request: 'Then this' }), undefined, 'Then this'],
     ['none kept', row('a', { title: 'First' }), undefined, 'First'],

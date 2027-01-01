@@ -814,3 +814,73 @@ test(
     assert.equal(lines.at(-1).type, 'done');
   },
 );
+
+test(
+  'Codex is given a vault’s sub-agents written for Claude Code, while its run lasts (protocol fixture)',
+  fixtureOptions,
+  async (t) => {
+    const { root, space, files, calls } = await setup(t);
+    await mkdir(path.join(root, '.claude', 'agents'), { recursive: true });
+    for (const [name, says] of [
+      ['reviewer', 'Check every date.'],
+      // The vault's own agent is the one that runs: it is not a sub-agent of itself.
+      ['vault-agent', 'Tidy the vault.'],
+    ])
+      await writeFile(
+        path.join(root, '.claude', 'agents', `${name}.md`),
+        `---\nname: ${name}\ndescription: ${name} of the vault.\n---\n\n${says}\n`,
+      );
+    let working!: () => void;
+    let ended!: (event: AgentEvent) => void;
+    const atWork = new Promise<void>((resolve) => (working = resolve));
+    const done = new Promise<AgentEvent>((resolve) => (ended = resolve));
+    const service = new AgentService(files, (event) => {
+      if (event.type === 'tool') working();
+      if (event.type === 'done') {
+        working();
+        ended(event);
+      }
+    });
+    t.after(() => service.cancel());
+    service.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'hold' });
+    await atWork;
+    const { params } = (await calls()).find((call) => call.method === 'thread/start');
+    const roles = Object.entries(params.config).filter(([name]) => name.startsWith('agents.'));
+    const file = params.config['agents.reviewer.config_file'];
+    assert.deepEqual(Object.fromEntries(roles), {
+      'agents.reviewer.description': 'reviewer of the vault.',
+      'agents.reviewer.config_file': file,
+    });
+    // Codex reads the file when the sub-agent is called, so it is there as long as the run.
+    assert.match(await readFile(file, 'utf8'), /Check every date\./);
+    await service.cancel();
+    assert.equal((await done).outcome, 'cancelled');
+    await assert.rejects(readFile(file), { code: 'ENOENT' });
+  },
+);
+
+test(
+  'An Antigravity CLI that prints a line without end is stopped, and its run ends saying so',
+  fixtureOptions,
+  async (t) => {
+    const { base, root, execute } = await setup(t);
+    // One byte over the 8 MiB a line may have, with no end to it; then it works on.
+    await writeFile(
+      path.join(base, 'bin', 'agy'),
+      `#!/usr/bin/env node
+require('node:fs').writeFileSync('pid', String(process.pid));
+process.stdout.write('{"event":"init","text":"'.padEnd(8 * 1024 * 1024 + 1, 'x'));
+setInterval(() => {}, 1000);
+`,
+      { mode: 0o700 },
+    );
+    const { events } = await execute('antigravity', 'Tidy the note');
+    assert.equal(events.at(-1)?.outcome, 'failed', JSON.stringify(events.slice(-3)));
+    assert.ok(
+      events.some((event) => event.type === 'error' && /exceeds limit/.test(event.text)),
+      JSON.stringify(events),
+    );
+    const pid = Number(await readFile(path.join(root, 'pid'), 'utf8'));
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  },
+);

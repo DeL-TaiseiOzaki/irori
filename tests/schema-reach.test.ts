@@ -11,7 +11,7 @@ import { SearchService } from '../src/host/search';
 import { SchemaSettingsService } from '../src/host/schema-settings';
 import { spaceFolder } from '../src/host/schema-folder';
 import { AgentService, type StepRun } from '../src/agents/service';
-import { codexHookTrust } from '../src/agents/hook-bridge';
+import { codexHookTrust, pruneAntigravityHookFolders } from '../src/agents/hook-bridge';
 import { forgetVersion, version } from '../src/agents/process';
 import { sharedSchemaId } from '../src/domain/you';
 import type { AgentEvent, AgentId, StartRun } from '../src/domain/types';
@@ -53,7 +53,7 @@ async function harness(t: TestContext) {
   await writeFile(path.join(kb, 'note.md'), '# Note\n');
   const space = await files.register(kb, 'Vault', 'personal');
   const asked: string[] = [];
-  let answer = true;
+  let answer: boolean | 'stop' = true;
   let approve = true;
   let setup: AgentService['setup'];
   const approvals: string[][] = [];
@@ -75,7 +75,8 @@ async function harness(t: TestContext) {
         events.push(event);
         if (event.type === 'permission' || event.type === 'question') {
           asked.push(event.text);
-          void service.respond(event.requestId!, answer);
+          if (answer === 'stop') void service.cancel();
+          else void service.respond(event.requestId!, answer);
         }
         if (event.type === 'done') end();
       },
@@ -112,7 +113,8 @@ async function harness(t: TestContext) {
     lines,
     asked,
     approvals,
-    answer: (value: boolean) => {
+    /** What the person does when asked from now on: answers, or stops the run. */
+    answer: (value: boolean | 'stop') => {
       answer = value;
     },
     /** What the person says to the configuration that runs without asking. */
@@ -423,11 +425,27 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
       log({ type: 'sub-start', stdout: run('SubagentStart', { agent_id: 'agent-1', agent_type: 'explore' }) });
       log({ type: 'sub-stop', stdout: run('SubagentStop', { agent_id: 'agent-1', agent_type: 'explore', last_assistant_message: 'Found note.md' }) });
     }
+    // Codex compacts the session: by itself, or as it was asked to.
+    if (text.includes('compact-hooks'))
+      log({ type: 'pre-compact', stdout: run('PreCompact', { trigger: text.includes('by hand') ? 'manual' : 'auto', custom_instructions: '' }) });
+    // A tool's background hook ends while the turn goes on: the next hook answers after it.
+    if (text.includes('background-hooks')) {
+      run('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'make' }, tool_response: 'ok', tool_use_id: 'c1' });
+      const gone = () => {
+        try { process.kill(Number(fs.readFileSync('background-pid', 'utf8')), 0); return false; } catch (error) { return error.code === 'ESRCH'; }
+      };
+      while (!gone()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      run('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: 'c2' });
+    }
     // A tool runs during the turn, before it ends.
     if (text.includes('tool-step')) send({ method: 'item/started', params: { item: { type: 'commandExecution', id: 'step-' + Date.now(), command: 'ls' } } });
     send({ method: 'item/agentMessage/delta', params: { delta: 'done' } });
     if (text.includes('needs-approval')) {
       send({ id: 'approval-1', method: 'item/commandExecution/requestApproval', params: { threadId: 'thread-1', turnId: 'turn-1', itemId: 'item-1', command: 'rm -rf data', reason: 'Run rm?', ...(text.includes('with-network') && { additionalPermissions: { network: { enabled: true } } }), ...(text.includes('with-host') && { networkApprovalContext: { host: 'example.invalid', protocol: 'https' } }), ...(text.includes('with-folder') && { additionalPermissions: { fileSystem: { write: ['/srv'] } } }) } });
+      return;
+    }
+    if (text.includes('needs-answer')) {
+      send({ id: 'approval-1', method: 'item/tool/requestUserInput', params: { threadId: 'thread-1', turnId: 'turn-1', itemId: 'item-1', questions: [{ id: 'which', question: 'Which one?' }] } });
       return;
     }
     if (text.includes('compact-now')) send({ method: 'item/completed', params: { item: { type: 'contextCompaction', id: 'cc' } } });
@@ -982,6 +1000,28 @@ test(
       stopped.find((event) => event.type === 'error')?.text ?? '',
       /irori のフックを読み込まなかった|did not load irori's hooks/,
     );
+  },
+);
+
+test(
+  'irori starting removes the hooks folder a conversation left by a crash, and never one still running',
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    await writeFile(path.join(h.bin, 'agy'), agyStandIn, { mode: 0o700 });
+    const folders = path.join(h.files.dataDir, 'agy-hooks');
+    const leave = async (id: string) => {
+      await mkdir(path.join(folders, id, '.agents'), { recursive: true });
+      await writeFile(path.join(folders, id, '.agents', 'hooks.json'), '{}');
+    };
+    await leave('crashed');
+    assert.equal((await h.execute('antigravity', 'one')).at(-1)?.outcome, 'completed');
+    assert.deepEqual(await readdir(folders), []);
+    await leave('crashed');
+    await leave('running');
+    await pruneAntigravityHookFolders(h.files.dataDir, (id) => id === 'running');
+    assert.deepEqual(await readdir(folders), ['running']);
+    assert.ok(existsSync(path.join(folders, 'running', '.agents', 'hooks.json')));
   },
 );
 
@@ -1626,6 +1666,143 @@ test(
     const heard = JSON.parse(await readFile(path.join(h.kb, 'post-compact.json'), 'utf8'));
     assert.equal(heard.hook_event_name, 'PostCompact');
     assert.equal(heard.trigger, 'auto');
+  },
+);
+
+test(
+  'a PreCompact hook hears whether Codex compacts by itself, and the person hears what Codex does not take from it',
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    const settings = path.join(h.kb, '.claude', 'settings.json');
+    await mkdir(path.dirname(settings));
+    const heard = path.join(h.kb, 'pre-compact.json');
+    const cannotStop =
+      /(asked to stop the compaction, which this CLI cannot do|この CLI では止められません): KEEP IT ALL/;
+    const cannotTell =
+      /instructions for the summary cannot be given to this CLI|要約への指示は、この CLI には渡せません/;
+    for (const [request, trigger, does, told] of [
+      ['compact-hooks', 'auto', 'echo KEEP IT ALL >&2; exit 2', cannotStop],
+      ['compact-hooks by hand', 'manual', 'echo Keep the names.', cannotTell],
+      ['compact-hooks', 'auto', 'exit 0', undefined],
+    ] as const) {
+      const other = trigger === 'auto' ? 'manual' : 'auto';
+      const hook = (command: string) => [{ type: 'command', command }];
+      await writeFile(
+        settings,
+        hooksJson({
+          PreCompact: [
+            { matcher: trigger, hooks: hook(`cat > pre-compact.json; ${does}`) },
+            { matcher: other, hooks: hook('echo ANOTHER TRIGGER >&2; exit 2') },
+          ],
+        }),
+      );
+      const events = await h.execute('codex', request);
+      const says = `${trigger}: ${does}`;
+      // Codex compacts and goes on, whatever the hook says.
+      assert.equal(events.at(-1)?.outcome, 'completed', says);
+      assert.equal(JSON.parse(await readFile(heard, 'utf8')).trigger, trigger, says);
+      await rm(heard);
+      const words = events.map((event) => event.text).join('\n');
+      for (const warning of [cannotStop, cannotTell])
+        assert.equal(warning.test(words), warning === told, `${says}: ${words}`);
+      assert.doesNotMatch(words, /ANOTHER TRIGGER/, says);
+    }
+  },
+);
+
+test(
+  'what a background hook says to wake the agent goes with the next turn, once',
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    await h.settings.write(
+      h.space.scopeId,
+      '.claude/settings.json',
+      hooksJson({
+        PreToolUse: [{ hooks: [{ type: 'command', command: 'exit 0' }] }],
+        PostToolUse: [
+          {
+            hooks: [
+              {
+                type: 'command',
+                command: 'printf %s $$ > background-pid; echo THE BUILD BROKE >&2; exit 2',
+                asyncRewake: true,
+              },
+            ],
+          },
+        ],
+      }),
+      null,
+    );
+    const events = await h.execute('codex', 'run background-hooks');
+    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
+    assert.equal((await h.execute('codex', 'go on')).at(-1)?.outcome, 'completed');
+    const sent = await codexTurns(h.lines, h.kb);
+    assert.equal(sent.length, 3, sent.join('\n---\n'));
+    assert.equal(sent[1], 'PostToolUse hook feedback from the Schema:\nTHE BUILD BROKE');
+    assert.deepEqual(
+      sent.map((text) => text.includes('THE BUILD BROKE')),
+      [false, true, false],
+    );
+  },
+);
+
+test(
+  'a Notification hook hears that the person is asked, for what it matches, and a SessionEnd hook that the run ended, finished or stopped, on each CLI irori runs them for',
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    await writeFile(path.join(h.bin, 'agy'), agyStandIn, { mode: 0o700 });
+    const hook = (command: string) => [{ type: 'command', command }];
+    const ask = JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'ask',
+        permissionDecisionReason: 'Really remove it?',
+      },
+    });
+    const notify = (type: string) => ({
+      matcher: type,
+      hooks: hook(`cat > asked-${type}.json`),
+    });
+    await h.settings.write(
+      h.space.scopeId,
+      '.claude/settings.json',
+      hooksJson({
+        PreToolUse: [{ matcher: 'Bash', hooks: hook(`printf '%s' '${ask}'`) }],
+        Notification: [notify('permission_prompt'), notify('elicitation_dialog')],
+        SessionEnd: [{ hooks: hook('cat > ended.json') }],
+      }),
+      null,
+    );
+    /** What the hook that writes `name` heard, and nothing of it left for the next run. */
+    const heard = async (name: string) => {
+      const file = path.join(h.kb, `${name}.json`);
+      const text = await readFile(file, 'utf8').catch(() => undefined);
+      await rm(file, { force: true });
+      return text && JSON.parse(text);
+    };
+    for (const [agent, request, matched, other, words] of [
+      ['codex', 'run schema-hooks', 'permission_prompt', 'elicitation_dialog', /Really remove/],
+      ['codex', 'needs-answer', 'elicitation_dialog', 'permission_prompt', /Question|質問/],
+      ['antigravity', 'run schema-hooks', 'permission_prompt', 'elicitation_dialog', /Really/],
+    ] as const) {
+      const says = `${agent}: ${request}`;
+      h.answer(true);
+      assert.equal((await h.execute(agent, request)).at(-1)?.outcome, 'completed', says);
+      const asked = await heard(`asked-${matched}`);
+      assert.equal(asked?.hook_event_name, 'Notification', says);
+      assert.equal(asked.notification_type, matched, says);
+      assert.match(asked.message, words, says);
+      assert.equal(await heard(`asked-${other}`), undefined, says);
+      const ended = await heard('ended');
+      assert.deepEqual([ended?.hook_event_name, ended?.reason], ['SessionEnd', 'other'], says);
+      h.answer('stop');
+      assert.equal((await h.execute(agent, request)).at(-1)?.outcome, 'cancelled', says);
+      assert.equal((await heard('ended'))?.hook_event_name, 'SessionEnd', `${says}, stopped`);
+      await rm(path.join(h.kb, `asked-${matched}.json`), { force: true });
+    }
   },
 );
 

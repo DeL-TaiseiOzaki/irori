@@ -91,8 +91,9 @@ await writeFile(file('other.html'), '<p id="second">二つ目のページ</p>');
 // A page written as pages on the web are: it keeps a count and has a copy button.
 await writeFile(
   file('tools.html'),
-  `<!doctype html><p id="kept"></p><button id="copy">copy</button><p id="copied"></p><button id="read">read</button><textarea id="field"></textarea><p id="told"></p><script>
-try { localStorage.setItem('n', '1'); localStorage.theme = 'a'; kept.textContent = localStorage.getItem('n') + ' ' + localStorage.theme + ' ' + localStorage.length; } catch (e) { kept.textContent = e.name; }
+  `<!doctype html><p id="before"></p><p id="kept"></p><button id="copy">copy</button><p id="copied"></p><button id="read">read</button><textarea id="field"></textarea><p id="told"></p><script>
+try { before.textContent = localStorage.length + ' ' + sessionStorage.length + ' ' + localStorage.getItem('n'); } catch (e) { before.textContent = e.name; }
+try { sessionStorage.setItem('n', '1'); localStorage.setItem('n', '1'); localStorage.theme = 'a'; kept.textContent = localStorage.getItem('n') + ' ' + localStorage.theme + ' ' + localStorage.length; } catch (e) { kept.textContent = e.name; }
 navigator.clipboard.writeText('unasked').then(() => (copied.textContent = 'unasked'), () => 0);
 copy.onclick = () => navigator.clipboard.writeText('from the page').then(() => (copied.textContent = 'copied'), (e) => (copied.textContent = e.name));
 document.addEventListener('paste', (e) => { field.value += e.clipboardData.getData('text'); });
@@ -570,6 +571,16 @@ try {
   await pressInside(tools.locator('#read'));
   await expect(tools.locator('#told')).toHaveText('NotAllowedError');
   await expect(tools.locator('#field')).toHaveValue('');
+
+  // Drawn again, it finds nothing of what it kept.
+  await expect(tools.locator('#before')).toHaveText('0 0 null');
+  await writeFile(
+    file('tools.html'),
+    `${await readFile(file('tools.html'), 'utf8')}<p id="again">again</p>`,
+  );
+  await expect(tools.locator('#again')).toHaveText('again');
+  await expect(tools.locator('#kept')).toHaveText('1 a 2');
+  await expect(tools.locator('#before')).toHaveText('0 0 null');
 
   // Its source opens to edit, and the edit is drawn without saving.
   await page.getByRole('button', { name: 'report.html', exact: true }).click();

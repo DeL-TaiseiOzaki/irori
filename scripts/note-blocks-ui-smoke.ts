@@ -50,6 +50,7 @@ const notes: Record<string, string> = {
   fold: page('Words here', toggleOf('Kept', 'Inside'), toggleOf('Other', 'More inside')),
   keys: page('Alpha', 'Beta', 'Gamma'),
   turn: page('Alpha', 'Beta', 'Gamma'),
+  add: page('Alpha', 'Beta', 'Gamma'),
   rule: page('Above', '---', 'Below'),
   ime: page('Words'),
   table: page('| a | b |\n| - | - |\n| 1 | 2 |', 'After'),
@@ -448,6 +449,24 @@ try {
     await window.getByRole('menuitem', { name: '種類を変える' }).click();
     await window.getByRole('menuitem', { name: '見出し2' }).click();
     await saved('turn', page('Alpha', '## Beta', 'Gamma'));
+  });
+  await step('The + beside a block adds below that block what the arrows choose', async () => {
+    await open('add');
+    await text('Alpha').click();
+    await grip(text('Beta'));
+    await window.getByRole('button', { name: '下にブロックを追加', exact: true }).click();
+    const chosen = window.locator('[role="option"][aria-selected="true"]');
+    await expect(chosen).toHaveText(/^.*本文/);
+    await keyboard.press('ArrowDown');
+    await keyboard.press('ArrowDown');
+    await expect(chosen).toHaveText(/見出し2/);
+    await keyboard.press('ArrowDown');
+    await expect(chosen).toHaveText(/見出し3/);
+    await keyboard.press('ArrowUp');
+    await expect(chosen).toHaveText(/見出し2/);
+    await keyboard.press('Enter');
+    await keyboard.type('Added');
+    await saved('add', page('Alpha', 'Beta', '## Added', 'Gamma'));
   });
   await step('What is pasted over a selected block goes below it', async () => {
     await open('rule');
