@@ -1281,7 +1281,9 @@ test(
           detail!.startsWith('CODEX_HOME=') &&
             detail!.endsWith(` codex ${accountCommands.codex[what]}`),
         );
-        assert.doesNotMatch(error.message, /secret-code|1455/, what);
+        // The folder's name is random: what the CLI printed is looked for in the words alone.
+        assert.doesNotMatch(advice!, /secret-code|1455/, what);
+        assert.equal(error.message.split('\n\n').length, 2, what);
         return true;
       });
   },
@@ -1342,6 +1344,15 @@ test('the command for a further account names its folder by the CLI’s variable
       'D:\\it`s $5 "x" “y” „z',
       '& { $env:CLAUDE_CONFIG_DIR = "D:\\it``s `$5 `"x`" `“y`” `„z"; claude auth login }',
     ],
+    // Where no home folder is known, the folder is written out.
+    [
+      'codex',
+      'signOut',
+      'win32',
+      '',
+      'C:\\Users\\me\\x',
+      '& { $env:CODEX_HOME = "C:\\Users\\me\\x"; codex logout }',
+    ],
   ];
   for (const [id, what, platform, home, folder, line] of cases)
     assert.equal(furtherAccountCommandLine(id, what, folder, platform, home), line, folder);
@@ -1364,23 +1375,79 @@ const accountFolders = (names: string[]) =>
   [homedir(), process.platform === 'win32' ? 'C:\\irori test' : '/irori test'].flatMap((under) =>
     names.map((name) => path.join(under, 'cli accounts', name)),
   );
-const windowsNames = ['accounts', 'a b', "it's $5 `x` & (y) !", 'say “x” „y'];
+const windowsNames = ['accounts', 'a b', "it's $5 `x` & (y) !", 'say “x” „y', 'a {b} c'];
+const posixNames = ['accounts', 'a b', 'it\'s "$5" `x` \\ & (y) !', 'a!b', '名前'];
+/** What a program printed. */
+const printed = async (file: string, args: string[], env = process.env): Promise<string> =>
+  (await promisify(execFile)(file, args, { env })).stdout;
 
 test('the shell of a terminal reads a further account’s folder from its command as it is', async () => {
   const windows = process.platform === 'win32';
-  const run = promisify(execFile);
-  const names = windows
-    ? windowsNames
-    : ['accounts', 'a b', 'it\'s "$5" `x` \\ & (y) !', 'a!b', '名前'];
-  for (const folder of accountFolders(names)) {
+  // Windows PowerShell's own word for the home folder is the home drive's, which can be
+  // another place than the profile folder.
+  const elsewhere = { ...process.env, HOMEDRIVE: 'H:', HOMEPATH: '\\' };
+  // Every shell of this computer that reads a line as `sh` does.
+  const shells = ['sh', 'bash', 'zsh'].filter((name) => onSearchPath(name, process.env));
+  for (const folder of accountFolders(windows ? windowsNames : posixNames)) {
     const line = furtherAccountCommandLine('codex', 'signIn', folder);
     // The line with a stand-in for its command: the variable as the shell then has it.
-    const { stdout } = windows
-      ? await run('powershell.exe', encoded(line.replace('codex login', printsFolder)))
-      : await run('sh', ['-c', line.replace('codex login', 'printenv CODEX_HOME')]);
-    assert.equal(stdout, windows ? bytesOf(folder) : folder + '\n', line);
+    if (windows)
+      for (const env of [process.env, elsewhere])
+        assert.equal(
+          await printed('powershell.exe', encoded(line.replace('codex login', printsFolder)), env),
+          bytesOf(folder),
+          line,
+        );
+    else
+      for (const shell of shells)
+        assert.equal(
+          await printed(shell, ['-c', line.replace('codex login', 'printenv CODEX_HOME')]),
+          folder + '\n',
+          `${shell}: ${line}`,
+        );
   }
 });
+
+test(
+  'a shell a person types in reads a further account’s folder from its command as it is, an exclamation mark too',
+  posix,
+  async (t) => {
+    const found = (
+      [
+        ['bash', ['--norc', '--noprofile', '-i']],
+        ['zsh', ['-f', '-i']],
+      ] as [string, string[]][]
+    ).filter(([name]) => onSearchPath(name, process.env));
+    if (!found.length) {
+      t.skip('Neither bash nor zsh is on this computer');
+      return;
+    }
+    // A home of its own, and no history kept: a shell that is typed in reads `!` as a line of
+    // its history, and writes what it was given there.
+    const home = await realpath(await mkdtemp(path.join(tmpdir(), 'irori typed ')));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const typed = (shell: string, args: string[], line: string) =>
+      new Promise<string>((resolve, reject) => {
+        const child = execFile(
+          shell,
+          args,
+          { env: { HOME: home, PATH: process.env.PATH, HISTFILE: '/dev/null' }, timeout: 30_000 },
+          (error, stdout) => (error ? reject(error) : resolve(stdout)),
+        );
+        child.stdin!.end(`${line}\n`);
+      });
+    for (const [shell, args] of found)
+      for (const name of posixNames) {
+        const folder = path.join(home, 'cli accounts', name);
+        const line = furtherAccountCommandLine('codex', 'signIn', folder, process.platform, home);
+        assert.equal(
+          await typed(shell, args, line.replace('codex login', 'printenv CODEX_HOME')),
+          folder + '\n',
+          `${shell}: ${line}`,
+        );
+      }
+  },
+);
 
 test(
   'on Windows, PowerShell 7 reads a further account’s folder from its command as Windows PowerShell does',
@@ -1450,7 +1517,7 @@ test(
   'on Windows a further account’s sign-in that fails says PowerShell’s command, with its folder',
   windows,
   async (t) => {
-    const { base, home, env, agents } = await device(t);
+    const { home, env, agents } = await device(t);
     await mkdir(path.join(home, '.local', 'bin'), { recursive: true });
     await writeFile(
       path.join(home, '.local', 'bin', 'codex.cmd'),
@@ -1462,15 +1529,36 @@ test(
         '',
       ].join('\r\n'),
     );
-    const store = new CliAccounts(path.join(base, 'data'));
+    // In the home folder that the environment names, which is what a terminal is given.
+    const store = new CliAccounts(path.join(home, 'irori data'));
     const setup = new ProviderSetup({ agents, env, accounts: store });
     const work = one(await setup.addAccount('codex', 'Work'), 'codex').accounts![0].id;
     await assert.rejects(setup.signIn('codex', work), (error: Error) => {
       const [advice, detail] = error.message.split('\n\n');
       assert.match(advice!, /7/);
-      assert.equal(detail, furtherAccountCommandLine('codex', 'signIn', store.folder(work)));
+      assert.equal(
+        detail,
+        furtherAccountCommandLine('codex', 'signIn', store.folder(work), 'win32', home),
+      );
       assert.ok(
-        detail!.startsWith('& { $env:CODEX_HOME = "') && detail!.endsWith('; codex login }'),
+        detail!.startsWith('& { $env:CODEX_HOME = "${env:USERPROFILE}\\irori data\\') &&
+          detail!.endsWith('"; codex login }'),
+      );
+      return true;
+    });
+    // Where the environment names no home folder, the terminal has none to read either.
+    const unnamed = new ProviderSetup({
+      agents,
+      env: () =>
+        Object.fromEntries(
+          Object.entries(env()).filter(([name]) => name.toUpperCase() !== 'USERPROFILE'),
+        ),
+      accounts: store,
+    });
+    await assert.rejects(unnamed.signIn('codex', work), (error: Error) => {
+      assert.equal(
+        error.message.split('\n\n')[1],
+        `& { $env:CODEX_HOME = "${store.folder(work)}"; codex login }`,
       );
       return true;
     });

@@ -439,8 +439,14 @@ export class ProviderSetup {
     account: string | undefined,
   ) {
     const folder = account && takesAccounts(id) ? env[accountFolderVariables[id]] : undefined;
+    // PowerShell's line names the home folder by the variable a terminal is given as irori
+    // has it: where irori has none, the line has the folder written out.
+    const home =
+      this.platform === 'win32'
+        ? (Object.entries(env).find(([name]) => name.toUpperCase() === 'USERPROFILE')?.[1] ?? '')
+        : homedir();
     return folder && takesAccounts(id)
-      ? furtherAccountCommandLine(id, what, folder, this.platform)
+      ? furtherAccountCommandLine(id, what, folder, this.platform, home)
       : accountCommandLine(id, what);
   }
   /** The environment a CLI uses a further account in: irori's, with the account's folder named. */
@@ -986,9 +992,9 @@ const toldToRun = (words: string, command: string) => Error(`${words}\n\n${comma
  * CLI's own, told the account's folder by its vendor's variable. The bare command
  * is the CLI's own account's, so a terminal would sign in to or out of that one. The
  * home folder is the shell's own word for it. On Windows the line is PowerShell's,
- * where the variable stays set for that terminal, and it begins so that Command Prompt
- * and Git Bash refuse the whole of it: read piece by piece there, the command would run
- * with no folder named.
+ * where the variable stays set for that terminal, and it begins so that Git Bash refuses
+ * the whole of it, as Command Prompt does: Git Bash would read the line piece by piece
+ * and run the command with no folder named.
  */
 export function furtherAccountCommandLine(
   id: AccountAgent,
