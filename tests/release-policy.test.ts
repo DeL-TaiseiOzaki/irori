@@ -188,6 +188,29 @@ test('Drift counts from the first shipped change main holds beyond the latest re
   assert.equal(checkDrift(r.root, 'main', shippedAt + 600 * 60000, 60).outputs.state, 'in-sync');
 });
 
+test('A latest preview that is not on main stops automatic publishing and shows as drift', async (t) => {
+  const r = await repository(t);
+  r.git('checkout', '-q', '-b', 'side');
+  await r.version('0.1.1');
+  await r.write('docs/releases/0.1.1-preview.1.md', '# irori 0.1.1 — fixture\n');
+  r.commit('A version main never had');
+  r.git('tag', 'v0.1.1-preview.1');
+  r.git('checkout', '-q', 'main');
+  // In step with its own last preview or due another, main is measured against none of them.
+  for (const change of ['docs/STATUS.md', 'src/a.ts']) {
+    await r.write(change, 'changed\n');
+    r.commit(change);
+    for (const report of [checkDue(r.root, 'main'), checkDrift(r.root, 'main', r.at(0), 60)]) {
+      assert.equal(report.ok, false, change);
+      assert.deepEqual(report.lines, ['`v0.1.1-preview.1` is not on `main`.']);
+      assert.notEqual(report.outputs.due, 'true');
+      assert.notEqual(report.outputs.state, 'in-sync');
+    }
+  }
+  r.git('merge', '-q', '--no-edit', 'side');
+  assert.equal(checkDrift(r.root, 'main', r.at(0), 60).ok, true);
+});
+
 test('Automatic publishing acts only on a shipped change main can publish', async (t) => {
   const r = await repository(t);
   await r.write('docs/STATUS.md', 'docs after the release\n');

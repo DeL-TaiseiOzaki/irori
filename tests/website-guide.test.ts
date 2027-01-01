@@ -21,7 +21,10 @@ const all = (html: string, pattern: RegExp) => [...html.matchAll(pattern)].map((
 const first = (html: string, pattern: RegExp) => pattern.exec(html)?.[1];
 const text = (html: string) => html.replace(/<[^>]+>/g, '');
 
-/** The guide as the website's build writes it, in a folder of its own. */
+/**
+ * The guide as the website's build writes it, in a folder of its own. A page's `content` may
+ * bring metadata of its own, or begin with `!` to have none.
+ */
 function site(name: string, content?: (language: string, slug: string) => string) {
   const root = path.join(scratch, name);
   mkdirSync(path.join(root, 'docs'), { recursive: true });
@@ -34,10 +37,9 @@ function site(name: string, content?: (language: string, slug: string) => string
       for (const { slug } of pages) {
         const file = path.join(root, 'docs/content', language, `${slug}.md`);
         mkdirSync(path.dirname(file), { recursive: true });
-        writeFileSync(
-          file,
-          `---\ntitle: ${slug}\ndescription: A page\n---\n${content(language, slug)}`,
-        );
+        const text = content(language, slug);
+        const metadata = `---\ntitle: ${slug}\ndescription: A page\n---\n`;
+        writeFileSync(file, /^(---|!)/.test(text) ? text : metadata + text);
       }
   const { inputs } = documentation(root);
   const page = (language: string, slug: string) =>
@@ -128,4 +130,35 @@ test('A # line inside a code example is no section of the page', () => {
   const headings = all(html, /<h2 id="([^"]+)"/g);
   assert.deepEqual(headings, ['section-1', 'section-2']);
   assert.match(text(html), /# a comment\n## and another/);
+});
+
+test('The guide is not built with a page that lacks its title or description, has other sections than its translation or leads nowhere', () => {
+  const sections = '\n## First\n\nText.\n\n## Second\n\nText.\n';
+  const metadata = (fields: string) => `---\n${fields}\n---\n${sections}`;
+  /** The guide with this text as its English page on notes. */
+  const build = (name: string, text: string) =>
+    site(name, (language, slug) => (language === 'en' && slug === 'notes' ? text : sections));
+  const links = (target: string) => `${sections}\nSee [this](${target}).\n`;
+  for (const [index, target] of [
+    'links.md',
+    'links.md#section-2',
+    '#section-2',
+    'https://example.com/none.md',
+  ].entries())
+    build(`whole-${index}`, links(target));
+  for (const [index, [text, problem]] of (
+    [
+      [`!${sections}`, /^Missing metadata: en\/notes$/],
+      [metadata('description: A page'), /^Invalid title or description: en\/notes$/],
+      [metadata('title: Notes'), /^Invalid title or description: en\/notes$/],
+      [metadata('title:\ndescription: A page'), /^Invalid title or description: en\/notes$/],
+      ['\nText without a section.\n', /^Use level-two sections: en\/notes$/],
+      [`${sections}\n## Third\n`, /^Section parity failed: notes$/],
+      [links('none.md'), /^Broken guide link: en\/notes -> none\.md$/],
+      [links('links.md#section-3'), /^Broken guide link: en\/notes -> links\.md#section-3$/],
+      [links('#section-3'), /^Broken guide link: en\/notes -> #section-3$/],
+      [links('screens/none.png'), /^ENOENT: .*none\.png/],
+    ] as const
+  ).entries())
+    assert.throws(() => build(`refused-${index}`, text), { message: problem }, text);
 });
