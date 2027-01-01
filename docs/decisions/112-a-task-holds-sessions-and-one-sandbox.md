@@ -2,7 +2,7 @@
 
 Date: 2026-12-29. Status: the owner's answers in an interview of 2026-12-29.
 **Decisions 2 and 3 and the run entries of decision 9 are built on the host**, as
-"A task and its Sandbox as built" says, on a branch that is not released; the
+"A task and its Sandbox as built" says, and out in 0.3.114 preview 1; the
 other decisions are a draft, and no screen shows any of it yet.
 Would revise decisions 1, 2, 4, 5 and 7 of [ADR 097](097-session-work.md) and
 [ADR 045](045-work-folder-in-contents.md), and adds a log beside the sessions of
@@ -282,6 +282,12 @@ What follows was settled by whoever built it, where the decisions left it open.
   said to have gone once: its record says that the entry is written, until a
   session uses the folder again. A session that comes for such a folder works
   in what is left of it.
+- **A run is told its own work folder or none.** irori may be started from
+  inside a run of another irori, as a test or an agent starts it, and then has
+  that run's `IRORI_SESSION_WORK`, `IRORI_SCHEMA_ROOT` and `IRORI_COMMAND` in
+  its own environment, and a routine step's variables likewise. None of them is
+  passed on to what this irori starts: a run with no work folder was told the
+  other session's until 0.3.114, and wrote there.
 - **Seven days are unchanged** in this part (ADR 097 decision 5). Decisions 4
   and 6 to 8, the closing summary of decision 9 and the setting of the log's
   place are not built, and irori shows no log yet.
