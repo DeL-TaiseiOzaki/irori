@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { saveVaultSettings } from '../src/host/vault-settings';
 import { connectedFixture, connectionName } from './fixtures/cloud';
+import { fullDisk } from './fixtures/full-disk';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -287,7 +288,9 @@ test('A refused save names the unsaved text that cannot follow a folder that sta
 
 test('A layer folder’s rename is refused before anything moves, or goes back as a whole', async (t) => {
   const { files, root, id, write } = await fixture(t);
-  await write('.gitignore', '/contents/\n');
+  // Not UTF-8, and without an end to its last line.
+  const lines = Buffer.concat([Buffer.from([0x23, 0x83, 0x81, 0x0a]), Buffer.from('/contents/')]);
+  await write('.gitignore', lines);
   const before = await tree(root);
   const ignore = path.join(root, '.gitignore');
   const moved = t.mock.method(fs, 'rename');
@@ -298,13 +301,27 @@ test('A layer folder’s rename is refused before anything moves, or goes back a
     assert.equal(moved.mock.callCount(), 0);
     await chmod(ignore, 0o644);
   }
-  t.mock.method(fs, 'appendFile', async () => {
-    throw Object.assign(Error('EIO'), { code: 'EIO', syscall: 'write' });
-  });
-  await assert.rejects(files.renameLayerFolder(id, 'contents', 'materials'), /EIO/);
-  t.mock.restoreAll();
-  assert.deepEqual(await tree(root), before);
-  assert.deepEqual(files.get(id).contents, ['contents']);
+  moved.mock.restore();
+  const vault = files.get(id).root;
+  let full = false;
+  for (const [what, at] of [
+    // From then on nothing can be written, the way back included.
+    ['full as .gitignore is written', (file) => (full ||= path.dirname(file) === vault)],
+    ['no room for the declaration', (file) => path.dirname(file) === path.join(vault, '.irori')],
+  ] as [string, (file: string) => boolean][]) {
+    const room = fullDisk(t, at);
+    // Refused for the disk alone: nothing is named as left behind.
+    await assert.rejects(
+      files.renameLayerFolder(id, 'contents', 'materials'),
+      { code: 'ENOSPC' },
+      what,
+    );
+    room();
+    assert.deepEqual(await tree(root), before, what);
+    assert.deepEqual(files.get(id).contents, ['contents'], what);
+  }
+  await files.renameLayerFolder(id, 'contents', 'materials');
+  assert.deepEqual(await readFile(ignore), Buffer.concat([lines, Buffer.from('\n/materials/\n')]));
 });
 
 test('A refused save links the connected folders again where they were', async (t) => {

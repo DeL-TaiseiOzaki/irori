@@ -1147,7 +1147,10 @@ export class FileService {
     const cleared = new Map<string, Buffer>();
     const records =
       layer === 'contents' ? await this.contentsRecords(at('.irori'), previous, next) : [];
-    let ignored: Awaited<ReturnType<FileService['ignoring']>>;
+    // Written before anything moves, as a registration does: a disk with no room for it
+    // leaves the vault untouched, and a renamed folder is never without its line.
+    const ignored = layer === 'contents' ? await this.ignoring(s.root, previous, next) : undefined;
+    if (ignored) await replaceFrom(ignored.filename, ignored.was, ignored.wrote);
     type Attempt = (name: string, work: () => Promise<unknown>) => Promise<unknown>;
     const draftOf = (place: string) => t(`${place} の下書き`, `the unsaved draft of ${place}`);
     // What names the folder goes with it: refused at the first that cannot, or each by itself.
@@ -1218,8 +1221,10 @@ export class FileService {
         if (!place) continue;
         await attempt(draftOf(place), async () => void (await this.moveDraft(id, file, place)));
       }
-      const line = ignored;
-      if (line) await attempt('.gitignore', () => restoreFile(line.filename, line.was, line.wrote));
+      if (ignored)
+        await attempt('.gitignore', () =>
+          restoreFile(ignored.filename, ignored.was, ignored.wrote),
+        );
       return [...left, ...beside.map(([, name]) => name)];
     };
     done.push({ name: next || path.basename(s.root), back });
@@ -1240,10 +1245,6 @@ export class FileService {
     await this.declare(s, text, wrote);
     declared = true;
     await follow();
-    if (layer === 'contents') {
-      ignored = await this.ignoring(s.root, previous, next);
-      if (ignored) await fs.appendFile(ignored.filename, ignored.line);
-    }
   }
   /**
    * Declares a folder the vault already has as contents beside its contents
@@ -1386,7 +1387,7 @@ export class FileService {
     const lines = before.split(/\r?\n/);
     if (!lines.includes(`/${previous}/`) || lines.includes(`/${next}/`)) return;
     const line = `${before && !before.endsWith('\n') ? '\n' : ''}/${next}/\n`;
-    return { filename, line, was, wrote: Buffer.concat([was, Buffer.from(line)]) };
+    return { filename, was, wrote: Buffer.concat([was, Buffer.from(line)]) };
   }
   /** The KB's own `.irori/scope.json`, refusing a link that leads out of it. */
   private async metadata(root: string) {
