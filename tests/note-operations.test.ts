@@ -176,7 +176,10 @@ test('Trash survives restart and restores exact bytes into an unoccupied origina
   await restarted.init();
   assert.deepEqual(await restarted.trashedNotes(id), [deleted]);
   await writeFile(path.join(root, note.path), 'A different note now owns this path');
-  await assert.rejects(restarted.restoreNote(id, deleted.id), { code: 'EEXIST' });
+  await assert.rejects(restarted.restoreNote(id, deleted.id), {
+    code: 'EEXIST',
+    message: '同じ名前のファイルまたはフォルダが既にあります。',
+  });
   assert.equal(
     await readFile(path.join(root, note.path), 'utf8'),
     'A different note now owns this path',
@@ -194,6 +197,11 @@ test('A deleted note whose folders are gone comes back with them', async (t) => 
   const note = await files.createNote(id, 'Nested', 'Knowledge_Base/Projects/Client');
   const deleted = await files.trashNote(note);
   await rm(path.join(root, 'Knowledge_Base/Projects'), { recursive: true });
+  // Not from a restore that fails.
+  const full = cutOff(t, path.join(root, note.path), 'writeFile');
+  await assert.rejects(files.restoreNote(id, deleted.id), { code: 'ENOSPC' });
+  full.restore();
+  await assert.rejects(readdir(path.join(root, 'Knowledge_Base/Projects')), { code: 'ENOENT' });
   assert.deepEqual(await files.restoreNote(id, deleted.id), note);
   assert.equal(await readFile(path.join(root, note.path), 'utf8'), note.text);
 });
@@ -511,10 +519,10 @@ test('A new note name over 200 UTF-8 bytes is refused in words before anything i
 });
 
 test(
-  'A folder name or a whole path too long for the system is refused in words when a note is made or moved, with nothing half made',
+  'A folder name or a whole path too long for the system is refused in words when a note, file or folder is made, copied or moved, with nothing half made',
   { skip: process.platform === 'win32' && 'Windows says that such a path does not exist' },
   async (t) => {
-    const { files, id, root } = await fixture(t);
+    const { base, files, id, root } = await fixture(t);
     const note = await files.createNote(id, 'Short');
     const long = 'x'.repeat(300);
     // A folder that can be reached, in which no name of 190 bytes can.
@@ -524,12 +532,38 @@ test(
       deep += `/${'d'.repeat(Math.min(100, limit - 101 - path.join(root, deep).length))}`;
     await mkdir(path.join(root, deep), { recursive: true });
     const name = 'n'.repeat(190);
+    await mkdir(path.join(root, 'Knowledge_Base/Folder'));
+    await mkdir(path.join(base, 'Other', 'Knowledge_Base', name), { recursive: true });
+    const other = await files.register(path.join(base, 'Other'), 'Other', 'team');
+    const noTrash = async () => assert.fail('nothing was moved');
     const before = (await readdir(root, { recursive: true })).sort();
     for (const [what, act] of [
       ['a new note in such a folder', () => files.createNote(id, 'New', `Knowledge_Base/${long}`)],
       ['a new note there', () => files.createNote(id, name, deep)],
       ['a move to such a folder', () => files.moveNote(note, `Knowledge_Base/${long}/Short.md`)],
       ['a move there', () => files.moveNote(note, `${deep}/${name}.md`)],
+      [
+        'a new note whose folder is made on the way to such a name',
+        () => files.createNote(id, 'New', `Knowledge_Base/New/${long}`),
+      ],
+      [
+        'a new note too long in a folder made for it',
+        () => files.createNote(id, name, `${deep}/New`),
+      ],
+      ['a new folder there', () => files.createEntry(id, deep, { kind: 'folder', name })],
+      ['a new file there', () => files.createEntry(id, deep, { kind: 'file', name })],
+      [
+        'a copy there',
+        () => files.copyEntry(id, deep, path.join(root, 'Knowledge_Base/Folder'), name),
+      ],
+      [
+        'a folder moved there',
+        () => files.moveEntry(id, 'Knowledge_Base/Folder', `${deep}/${name}`),
+      ],
+      [
+        'a folder of another vault moved there',
+        () => files.moveAcross(other.scopeId, `Knowledge_Base/${name}`, id, deep, noTrash),
+      ],
     ] as const) {
       await assert.rejects(
         act(),

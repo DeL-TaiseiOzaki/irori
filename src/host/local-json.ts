@@ -350,7 +350,8 @@ export async function stableHash(
  * `create` is set. Each must be an ordinary folder, not a link or a file, that
  * `resolve` finds where `location` says it is. With `linked`, a link to a folder
  * is followed when `linked` accepts where `resolve` finds it, and the folders
- * after it must be where that folder holds them. Returns the folders it made.
+ * after it must be where that folder holds them. Returns the folders it made;
+ * refused on the way, it leaves none of them.
  */
 export async function ordinaryFolders(
   relative: string,
@@ -367,28 +368,34 @@ export async function ordinaryFolders(
   let prefix = '';
   // The real path so far, once a link was followed.
   let real: string | undefined;
-  for (const part of relative.split('/').filter(Boolean)) {
-    prefix = prefix ? `${prefix}/${part}` : part;
-    const filename = check.location(prefix);
-    let stat = await fs.lstat(filename).catch((error) => {
-      if (!isMissing(error) || !create) throw error;
-    });
-    if (!stat) {
-      await fs.mkdir(filename);
-      made.push(filename);
-      stat = await fs.lstat(filename);
+  try {
+    for (const part of relative.split('/').filter(Boolean)) {
+      prefix = prefix ? `${prefix}/${part}` : part;
+      const filename = check.location(prefix);
+      let stat = await fs.lstat(filename).catch((error) => {
+        if (!isMissing(error) || !create) throw error;
+      });
+      if (!stat) {
+        await fs.mkdir(filename);
+        made.push(filename);
+        stat = await fs.lstat(filename);
+      }
+      if (stat.isSymbolicLink() && check.linked) {
+        const actual = await check.resolve(prefix).catch(() => undefined);
+        if (!actual || !check.linked(prefix, actual) || !(await fs.stat(actual)).isDirectory())
+          throw check.notFolder();
+        real = actual;
+        continue;
+      }
+      if (stat.isSymbolicLink() || !stat.isDirectory()) throw check.notFolder();
+      const expected = real ? path.join(real, part) : filename;
+      if ((await check.resolve(prefix)) !== expected) throw check.moved();
+      if (real) real = expected;
     }
-    if (stat.isSymbolicLink() && check.linked) {
-      const actual = await check.resolve(prefix).catch(() => undefined);
-      if (!actual || !check.linked(prefix, actual) || !(await fs.stat(actual)).isDirectory())
-        throw check.notFolder();
-      real = actual;
-      continue;
-    }
-    if (stat.isSymbolicLink() || !stat.isDirectory()) throw check.notFolder();
-    const expected = real ? path.join(real, part) : filename;
-    if ((await check.resolve(prefix)) !== expected) throw check.moved();
-    if (real) real = expected;
+  } catch (error) {
+    // One that holds something by now is another program's as well.
+    for (const folder of made.reverse()) await fs.rmdir(folder).catch(() => {});
+    throw error;
   }
   return made;
 }

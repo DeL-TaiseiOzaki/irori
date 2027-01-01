@@ -259,6 +259,9 @@ test('Folders on the way are made when asked, and a link or a moved folder is re
   await ordinaryFolders('a/b', false, check());
   await writeFile(path.join(root, 'file'), '');
   await assert.rejects(ordinaryFolders('file/c', true, check()), /not a folder/);
+  // Refused on the way, it leaves none of the folders it made.
+  await assert.rejects(ordinaryFolders(`new/inner/${'x'.repeat(300)}`, true, check()));
+  assert.equal(await ifPresent(stat(path.join(root, 'new'))), undefined);
   await assert.rejects(
     ordinaryFolders(
       'a',

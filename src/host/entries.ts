@@ -6,8 +6,8 @@ import { entryNameError, nameKey } from '../domain/connections';
 import { t } from '../domain/i18n';
 import { isSchemaPath } from '../domain/layers';
 import { parentPath } from '../domain/paths';
-import { nameConflict } from './file-errors';
-import { ifPresent, isMissing, stableHash } from './local-json';
+import { nameConflict, namedError } from './file-errors';
+import { isMissing, stableHash } from './local-json';
 import type { NewEntry } from '../domain/types';
 
 export function isNewEmptyFile(entry: NewEntry) {
@@ -98,8 +98,8 @@ export async function copyEntryInto(
   } catch (error) {
     // A name taken meanwhile holds someone else's entry; anything else is this copy's.
     if ((error as NodeJS.ErrnoException).code !== 'ERR_FS_CP_EEXIST')
-      await fs.rm(destination, { recursive: true, force: true });
-    throw error;
+      await removeCopy(destination).catch(() => {});
+    throw namedError(error);
   }
   return { name: free, directory: info.isDirectory() };
 }
@@ -124,10 +124,12 @@ export async function holdsCopy(original: string, copy: string): Promise<boolean
 /** Removes a copy, whole or cut short. A read-only folder's copy is one too, and is opened first. */
 export async function removeCopy(copy: string) {
   const open = async (folder: string) => {
-    if (!(await ifPresent(fs.lstat(folder)))?.isDirectory()) return;
+    if (!(await fs.lstat(folder)).isDirectory()) return;
     await fs.chmod(folder, 0o700);
     for (const name of await fs.readdir(folder)) await open(path.join(folder, name));
   };
+  // Nothing is there when the name itself was refused.
+  if (!(await fs.lstat(copy).catch(() => undefined))) return;
   await open(copy);
   await fs.rm(copy, { recursive: true, force: true });
 }
@@ -195,8 +197,7 @@ export async function writeNewEntry(
       return { name, upload };
     } else await fs.writeFile(filename, entry.bytes ?? '', { flag: 'wx' });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw nameConflict();
-    throw error;
+    throw namedError(error);
   }
   return { name };
 }
@@ -247,14 +248,18 @@ export async function renameEntry(actual: string, destination: string) {
   const name = path.basename(destination);
   if (await nameTaken(parent, name, actual)) throw nameConflict();
   if (destination === actual) return;
+  const rename = (from: string, to: string) =>
+    fs.rename(from, to).catch((error) => {
+      throw namedError(error);
+    });
   if (path.dirname(actual) === parent && nameKey(path.basename(actual)) === nameKey(name)) {
     const temporary = path.join(parent, `${name}.irori-${randomUUID().slice(0, 8)}`);
-    await fs.rename(actual, temporary);
+    await rename(actual, temporary);
     try {
-      await fs.rename(temporary, destination);
+      await rename(temporary, destination);
     } catch (error) {
       await fs.rename(temporary, actual).catch(() => {});
       throw error;
     }
-  } else await fs.rename(actual, destination);
+  } else await rename(actual, destination);
 }

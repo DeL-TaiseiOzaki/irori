@@ -1751,13 +1751,13 @@ export class FileService {
       const destination = this.noteLocation(id, rel);
       newNoteFilename(path.posix.basename(rel));
       const directory = path.posix.dirname(rel);
-      try {
-        await this.noteDirectory(id, directory === '.' ? '' : directory, true);
+      await whole(async (done) => {
+        await this.noteDirectory(id, directory === '.' ? '' : directory, true, done);
         await writeExclusive(destination, text);
-      } catch (error) {
+      }).catch((error) => {
         // A path longer than the file system takes is said in words, without the path (#917).
         throw namedError(error);
-      }
+      });
       return this.read(id, rel);
     });
   }
@@ -1782,10 +1782,12 @@ export class FileService {
         }
         await authorize();
         const directory = path.posix.dirname(rel);
-        await this.noteDirectory(id, directory === '.' ? '' : directory, true);
-        await authorize();
-        await this.noteDirectory(id, directory === '.' ? '' : directory);
-        await writeExclusive(filename, text);
+        await whole(async (done) => {
+          await this.noteDirectory(id, directory === '.' ? '' : directory, true, done);
+          await authorize();
+          await this.noteDirectory(id, directory === '.' ? '' : directory);
+          await writeExclusive(filename, text);
+        });
       } else {
         const ref = { scopeId: id, path: rel, hash: expectedHash };
         const { doc, stat } = await this.existingNote(ref);
@@ -2089,7 +2091,7 @@ export class FileService {
         try {
           await fs.rename(actual, destination);
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+          if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw namedError(error);
           const copy: Undo = { name: to, back: () => removeCopy(destination).then(() => true) };
           try {
             await fs.cp(actual, destination, {
@@ -2101,7 +2103,7 @@ export class FileService {
           } catch (error) {
             // A name taken meanwhile holds someone else's entry; anything else is this move's.
             if ((error as NodeJS.ErrnoException).code !== 'ERR_FS_CP_EEXIST') done.push(copy);
-            throw error;
+            throw namedError(error);
           }
           done.push(copy);
           try {
@@ -2166,7 +2168,7 @@ export class FileService {
         await writeExclusive(copy, bytes);
         done.push({ name: image, back: () => restoreFile(copy, undefined, bytes) });
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw namedError(error);
         // Managed images are named by their contents, so the one there is the same.
         if (hash(await fs.readFile(copy)) !== hash(bytes))
           throw Error(
@@ -2444,7 +2446,7 @@ export class FileService {
         try {
           await writeExclusive(newFile, bytes);
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw namedError(error);
           const existing = await fs.lstat(newFile);
           if (
             !existing.isFile() ||
@@ -2593,8 +2595,12 @@ export class FileService {
         throw Error(t('復元するノートを確認してください。', 'Check the note to restore.'));
       const destination = this.noteLocation(scopeId, record.path);
       const directory = path.posix.dirname(record.path);
-      await this.noteDirectory(scopeId, directory === '.' ? '' : directory, true);
-      await writeExclusive(destination, record.text);
+      await whole(async (done) => {
+        await this.noteDirectory(scopeId, directory === '.' ? '' : directory, true, done);
+        await writeExclusive(destination, record.text);
+      }).catch((error) => {
+        throw namedError(error);
+      });
       const doc = await this.read(scopeId, record.path);
       try {
         // The note is back in the vault; irori keeps no second copy of its text.
