@@ -6,6 +6,7 @@ import { t } from '../domain/i18n';
 import { routineFolder } from '../domain/routines';
 import { within } from '../domain/scopes';
 import { utf8Text } from './files';
+import { foldersTo, newFile, newFolder, whole } from './put-back';
 
 /**
  * The irori agent's routines kept beside the saved environment (ADR 043):
@@ -154,7 +155,8 @@ export const routineHere = (agentRoot: string, folder: string) =>
 
 /**
  * Adds a saved routine to the irori agent's folder. It writes only a folder
- * that did not exist; the routine runs on this device after its review.
+ * that did not exist, and leaves none when a file cannot be written, so that the
+ * next restore adds it; the routine runs on this device after its review.
  */
 export async function addRoutine(agentRoot: string, routine: StoredRoutine) {
   const dir = routinesDir(agentRoot);
@@ -167,20 +169,19 @@ export async function addRoutine(agentRoot: string, routine: StoredRoutine) {
       ),
     );
   const target = path.join(dir, routine.folder);
-  try {
-    await fs.mkdir(target);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST')
-      throw Error(t(`${target} はすでにあります。`, `${target} already exists.`));
-    throw error;
-  }
-  for (const file of routine.files) {
-    const destination = path.join(target, ...file.path.split('/'));
-    await fs.mkdir(path.dirname(destination), { recursive: true });
-    await fs.writeFile(
-      destination,
-      'text' in file ? file.text : Buffer.from(file.base64, 'base64'),
-      { flag: 'wx', mode: file.executable ? 0o755 : 0o644 },
-    );
-  }
+  await whole(async (done) => {
+    try {
+      await newFolder(target, done);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+        throw Error(t(`${target} はすでにあります。`, `${target} already exists.`));
+      throw error;
+    }
+    for (const file of routine.files) {
+      const destination = path.join(target, ...file.path.split('/'));
+      await foldersTo(path.dirname(destination), done);
+      const data = 'text' in file ? file.text : Buffer.from(file.base64, 'base64');
+      await newFile(destination, data, done, file.executable ? 0o755 : 0o644);
+    }
+  });
 }

@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { packAgentFiles, restoreAgentFiles, storedAgentFiles } from '../src/host/environment-agent';
 import { iroriAgentSkills, yourAiStarter } from '../prompts';
+import { addRoutine, routineHere } from '../src/host/environment-routines';
 import { fullDisk } from './fixtures/full-disk';
 
 test('credential files stay on this device when the irori agent’s folder is saved', async (t) => {
@@ -89,4 +90,21 @@ test('a restore of the irori agent’s files the disk cannot finish leaves its f
       assert.deepEqual((await restore()).kept, [], says);
       assert.deepEqual(await contents(root), { ...before, ...saved }, says);
     }
+});
+
+test('a saved routine the disk cannot finish is not here, so the next restore adds it', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'irori routine restore '));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const files = [
+    { path: 'lib/fetch.js', text: 'console.log("fetch")\n' },
+    { path: 'routine.yaml', text: 'name: Mail\nsteps:\n  - run: lib/fetch.js\n' },
+  ];
+  const routine = { folder: 'Mail', name: 'Mail', files };
+  const room = fullDisk(t, (file) => path.basename(file) === 'routine.yaml');
+  await assert.rejects(addRoutine(root, routine), { code: 'ENOSPC' });
+  room();
+  assert.equal(await routineHere(root, 'Mail'), false);
+  await addRoutine(root, routine);
+  for (const { path: file, text } of files)
+    assert.equal(await readFile(path.join(root, 'routines/Mail', file), 'utf8'), text);
 });
