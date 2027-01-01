@@ -92,6 +92,8 @@ before(async () => {
   });
   const you = await remote(base, 'you', { 'AGENTS.md': '# irori agent\n' });
   process.env.GIT_CONFIG_GLOBAL = path.join(base, 'gitconfig');
+  // Git reads `\` in its configuration as an escape, and takes `/` on every system.
+  const slashed = (p: string) => p.replaceAll('\\', '/');
   // irori looks into a repository without any GIT_ variable, so Git then reads the home
   // folder's configuration: held up on a network share, the look runs out of its eight
   // seconds and the repository counts as none.
@@ -99,7 +101,8 @@ before(async () => {
   await writeFile(
     process.env.GIT_CONFIG_GLOBAL,
     `[user]\n\tname = Git fixture\n\temail = fixture@example.invalid\n[commit]\n\tgpgsign = false\n` +
-      `[url "${kb.bare}"]\n\tinsteadOf = ${kb.url}\n[url "${you.bare}"]\n\tinsteadOf = ${you.url}\n`,
+      `[url "${slashed(kb.bare)}"]\n\tinsteadOf = ${kb.url}\n` +
+      `[url "${slashed(you.bare)}"]\n\tinsteadOf = ${you.url}\n`,
   );
   github = { base, kb: kb.url, you: you.url };
 });

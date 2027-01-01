@@ -20,6 +20,10 @@ function git(root: string, ...args: string[]) {
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trimEnd();
 }
+/** A path as Git writes it into its files, where it reads `\` as an escape. */
+const escaped = (p: string) => p.replaceAll('\\', '\\\\');
+/** The folder Git takes a repository's files to be in, as this system writes a path. */
+const top = (folder: string) => path.resolve(git(folder, 'rev-parse', '--show-toplevel'));
 
 /** Bare repositories directly in `base` stand in for GitHub, fetched over `file`. */
 async function device(t: any, base: string, name: string, process?: GitProcess) {
@@ -490,10 +494,7 @@ test('a branch without a submodule is switched to and back: its folder goes away
   assert.deepEqual(await readdir(path.join(root, '.git/irori-set-aside')), []);
   // Each repository and its folder lead to each other as before, and it can be worked in.
   for (const folder of ['projects/lib', 'projects/lib/nested', 'other'])
-    assert.equal(
-      git(path.join(root, folder), 'rev-parse', '--show-toplevel'),
-      path.join(root, folder),
-    );
+    assert.equal(top(path.join(root, folder)), path.join(root, folder));
   assert.equal(git(lib, 'rev-parse', 'HEAD'), head);
   assert.equal(git(lib, 'branch', '--show-current'), 'main');
   git(root, 'submodule', 'foreach', '--recursive', 'git fsck');
@@ -580,7 +581,7 @@ test('a branch with something else at the place of a submodule gets its own, and
     ['replaced', 'place'],
   ]) {
     git(root, 'checkout', '-q', '-b', branch, 'main');
-    const modules = `[submodule "${name}"]\n\tpath = place\n\turl = ${second}\n`;
+    const modules = `[submodule "${name}"]\n\tpath = place\n\turl = ${escaped(second)}\n`;
     await writeFile(path.join(root, '.gitmodules'), modules);
     git(root, 'update-index', '--add', '--cacheinfo', `160000,${commit},place`);
     git(root, 'add', '.gitmodules');
@@ -651,7 +652,7 @@ test('a submodule another branch keeps at another place is taken there with what
     const folder = path.join(root, at);
     assert.equal(await readFile(path.join(folder, 'local.md'), 'utf8'), 'Only on this computer\n');
     for (const inside of [folder, path.join(folder, 'nested')]) {
-      assert.equal(git(inside, 'rev-parse', '--show-toplevel'), inside, branch);
+      assert.equal(top(inside), inside, branch);
       assert.equal(git(inside, 'status', '--porcelain'), '', branch);
     }
     await assert.rejects(stat(path.join(root, gone)), { code: 'ENOENT' }, branch);
@@ -740,6 +741,8 @@ test('where a submodule cannot be moved out of the way the switch is refused and
   await writeFile(path.join(root, '.git'), `gitdir: ${apart}\n`);
   for (const folder of ['a', 'b']) {
     const repository = path.join(apart, 'modules/projects', folder);
+    // Made anew: Git hides the file on Windows, where a hidden one cannot be written over.
+    await rm(path.join(root, 'projects', folder, '.git'));
     await writeFile(path.join(root, 'projects', folder, '.git'), `gitdir: ${repository}\n`);
     const tree = path.join(root, 'projects', folder);
     git(base, 'config', '--file', path.join(repository, 'config'), 'core.worktree', tree);
