@@ -2,7 +2,7 @@ import './fixtures/own-git-config';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, rm, readdir, chmod } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -366,5 +366,88 @@ else { process.stdout.write('local'); process.exit(0); }
     assert.equal(started(await readdir(base)), 2);
     await network.close();
     await settled;
+  },
+);
+
+test(
+  'A Git that hangs, or prints more than irori takes in, is ended with its reason',
+  { skip: process.platform === 'win32' && 'the stand-in for Git is a script', timeout: 60_000 },
+  async (t) => {
+    const base = await mkdtemp(path.join(tmpdir(), 'irori-git-bounds-'));
+    const command = path.join(base, 'git-fixture');
+    await writeFile(
+      command,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const [label, count] = process.argv.at(-1).split('=');
+fs.writeFileSync('pid-' + label + '.part', String(process.pid));
+fs.renameSync('pid-' + label + '.part', 'pid-' + label);
+if (label.startsWith('print')) {
+  let left = Number(count);
+  const print = () => {
+    while (left > 0) {
+      const size = Math.min(left, 65536);
+      left -= size;
+      if (!process.stdout.write(Buffer.alloc(size, 'x'))) return process.stdout.once('drain', print);
+    }
+  };
+  print();
+} else setInterval(() => {
+  if (label.startsWith('slow') && fs.existsSync('answer')) {
+    process.stdout.write('done');
+    process.exit(0);
+  }
+}, 10);
+`,
+    );
+    await chmod(command, 0o700);
+    const fixture = new GitProcess(command);
+    t.after(async () => {
+      await fixture.close();
+      await rm(base, { recursive: true, force: true });
+    });
+    /** The stand-in has ended, and not only irori's wait for it. */
+    const ended = async (label: string) => {
+      const pid = Number(await readFile(path.join(base, `pid-${label}`), 'utf8'));
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, label);
+    };
+    const MiB = 1024 * 1024;
+    for (const { says, options, time, most } of [
+      { says: 'here', options: {}, time: 30_000, most: 4 * MiB },
+      { says: 'network', options: { network: true }, time: 90_000, most: 4 * MiB },
+      { says: 'inspection', options: { inspection: true }, time: 8_000, most: MiB },
+    ]) {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const slow = fixture.run(base, [`slow-${says}`], options);
+      const hung = assert.rejects(fixture.run(base, [`hang-${says}`], options), /時間切れ/, says);
+      await waitFor(
+        base,
+        (names) => names.includes(`pid-slow-${says}`) && names.includes(`pid-hang-${says}`),
+      );
+      // One that answers at the last moment is not cut off.
+      t.mock.timers.tick(time - 1);
+      await writeFile(path.join(base, 'answer'), '');
+      assert.equal(await slow, 'done', says);
+      t.mock.timers.tick(1);
+      await hung;
+      await ended(`hang-${says}`);
+      t.mock.timers.reset();
+      await rm(path.join(base, 'answer'));
+
+      const all = await fixture.run(base, [`print-all-${says}=${most}`], options);
+      assert.equal(all.length, most, says);
+      for (const [much, count] of [
+        ['more', most + 1],
+        ['endless', Infinity],
+      ] as const) {
+        const label = `print-${much}-${says}`;
+        await assert.rejects(
+          fixture.run(base, [`${label}=${count}`], options),
+          /表示上限を超えました/,
+          label,
+        );
+        await ended(label);
+      }
+    }
   },
 );
