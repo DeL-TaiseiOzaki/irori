@@ -123,7 +123,7 @@
 .brain-section.contents .layer-icon {
   color: var(--cont);
 }
-.chrome .section-action {
+:is(.chrome, .on-stage) .section-action {
   width: 24px;
   height: 24px;
   flex: none;
@@ -136,7 +136,7 @@
   box-shadow: none;
   color: var(--tx-3);
 }
-.chrome .section-action:hover:not(:disabled) {
+:is(.chrome, .on-stage) .section-action:hover:not(:disabled) {
   background: var(--raised);
   color: var(--tx);
 }
@@ -216,8 +216,9 @@
   position: relative;
 }
 /* A row is Astryx's TreeList row (ADR 076 stage 4): its element radius and spacing, the
-   pointer's overlay, and the muted accent for the row on show. */
-.chrome .tree-row {
+   pointer's overlay, and the muted accent for the row on show. The Schema dialog has such
+   rows on paper. */
+:is(.chrome, .on-stage) .tree-row {
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
@@ -232,17 +233,17 @@
   font-weight: 400;
   text-align: left;
 }
-.chrome .tree-row:hover {
+:is(.chrome, .on-stage) .tree-row:hover {
   background: var(--color-overlay-hover);
   color: var(--tx);
 }
-.chrome .tree-row.selected {
+:is(.chrome, .on-stage) .tree-row.selected {
   background: var(--color-accent-muted);
   color: var(--tx);
   font-weight: 500;
 }
 /* Drawn inside the row: the arrow keys bring rows to the edge that clips the list. */
-.chrome .tree-row:focus-visible {
+:is(.chrome, .on-stage) .tree-row:focus-visible {
   outline-offset: calc(-1 * var(--focus-outline-width));
 }
 .tree-row.muted {

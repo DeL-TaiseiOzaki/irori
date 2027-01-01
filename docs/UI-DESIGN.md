@@ -72,7 +72,8 @@ is drawn on.
 | Content        |                                                    | `--hue-*` `--hue-*-ink` `--marker`                | What a person coloured in a note          |
 
 - Do not pair one side's ink with the other side's surface. `--ink-2` on `--raised` was
-  1.6:1.
+  1.6:1. A part that lies on both sides is written in the chrome's roles, and what holds it
+  on paper sets those to the stage's (`.schema-dialog-list`, a reply's diagram).
 - A status ink is read on its own wash: `--attn-ink` on `--attn-wash`, `--add-ink` on
   `--add-wash`, `--del-ink` on `--del-wash`. Those pairs are 4.5:1 or more; another
   pairing has to be measured.
@@ -202,7 +203,8 @@ What holds for one place, beyond the parts above.
   ([ADR 116](decisions/116-one-set-of-interface-rules.md), decision 9). The side lists
   groups, each entry with its current value; the entry chosen shows its part alone. A
   choice is tiles with the chosen one in the focus colour and a check, on/off is a switch,
-  and a setting kept elsewhere is **開く** with a chevron.
+  and a setting kept elsewhere is **開く** with a chevron. The Schema dialog opened from it
+  is on the same surface, its two side lists set apart by a hairline.
 - **The agent's column** (ADR 059 decision 9). The instruction box is the column's one
   lifted surface (`--composer`, `--composer-shadow`, `--radius-chat`), with a ring in the
   focus colour while it is written in. What sits on it is round and quiet: chips for

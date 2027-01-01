@@ -75,7 +75,9 @@ how to use them, and a check.
    graphite in Hearth, as ADR 055 had it, and this decision first left that open. The
    sheet now draws no surface of its own: it lies on the dialog's, in each theme, and
    what is on it takes the stage's roles. In Light and Dark it had the chrome's surface
-   where other dialogs have the stage's, so it follows them there too. The miniature of
+   where other dialogs have the stage's, so it follows them there too. The Schema dialog's
+   two side lists, graphite beside a paper form, follow the same rule (owner, the same
+   day). The miniature of
    the window in it keeps the window's own colours.
 
 ## What was not decided here
