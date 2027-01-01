@@ -25,6 +25,7 @@ import {
 import { draftFile, editableText, hash, readDocument } from '../host/files';
 import { destinationError, namedError } from '../host/file-errors';
 import { copyEntryInto, renameEntry, writeAgain, writeNewEntry } from '../host/entries';
+import { replaceFrom } from '../host/put-back';
 import { newNoteFilename } from '../domain/note-operations';
 import type { CloudStorage } from './storage';
 import type {
@@ -148,12 +149,17 @@ async function excludeFromGit(root: string, contentsRoot: string) {
   const git = (await ownGitFolders(root))?.folder;
   // A `.git` can name a repository of another device: nothing is made where it was.
   if (!git || !(await fs.stat(git).catch(() => undefined))?.isDirectory()) return;
-  const file = path.join(git, 'info', 'exclude');
+  const listed = path.join(git, 'info', 'exclude');
+  // One that is a link stays a link: what it leads to is written.
+  const file = (await ifPresent(fs.realpath(listed))) ?? listed;
   const line = `/${contentsRoot}/`;
-  const before = await fs.readFile(file, 'utf8').catch(() => '');
+  const was = await ifPresent(fs.readFile(file));
+  const before = was?.toString('utf8') ?? '';
   if (before.split(/\r?\n/).includes(line)) return;
+  const added = `${before && !before.endsWith('\n') ? '\n' : ''}${line}\n`;
+  if (was) return replaceFrom(file, was, Buffer.concat([was, Buffer.from(added)]));
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.appendFile(file, `${before && !before.endsWith('\n') ? '\n' : ''}${line}\n`);
+  await writeExclusive(file, added);
 }
 
 export class CloudService {

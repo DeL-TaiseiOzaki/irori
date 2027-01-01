@@ -16,6 +16,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { RepositoryGit } from '../src/cloud/repositories';
 import { CloudService, folderLabel, localLinkKind, type WaitTiming } from '../src/cloud/service';
 import { connectedFixture, connectionRoot, fixture } from './fixtures/cloud';
+import { fullDisk } from './fixtures/full-disk';
+import { symbolicLinks } from './fixtures/links';
 
 /** A vault with a folder outside it, standing for one a sync app keeps on this device. */
 async function local(t: any) {
@@ -706,6 +708,58 @@ test('Connecting keeps the contents folder of links out of Git on this device, o
   await cloud.connect(space.scopeId, mountId);
   assert.equal(await readFile(exclude, 'utf8'), '/contents/\n');
 });
+
+test('A list of what Git leaves out that the disk cannot finish stays as it was, and gets its line at the next try', async (t) => {
+  const { space, cloud, folder } = await local(t);
+  const info = path.join(space.root, '.git', 'info');
+  const exclude = path.join(info, 'exclude');
+  await mkdir(info, { recursive: true });
+  const { mountId } = await cloud.addLocal({
+    scopeId: space.scopeId,
+    path: folder,
+    contentsRoot: 'contents',
+    name: 'Research',
+  });
+  // Not UTF-8, and without an end to its last line.
+  const own = Buffer.from([0x23, 0x83, 0x81, 0x0a, 0x62, 0x75, 0x69, 0x6c, 0x64]);
+  for (const before of [undefined, own]) {
+    await rm(exclude, { force: true });
+    if (before) await writeFile(exclude, before);
+    const room = fullDisk(t, (file) => path.basename(path.dirname(file)) === 'info');
+    await assert.rejects(cloud.connect(space.scopeId, mountId), { code: 'ENOSPC' });
+    room();
+    assert.deepEqual(await readdir(info), before ? ['exclude'] : []);
+    if (before) assert.deepEqual(await readFile(exclude), before);
+    await cloud.connect(space.scopeId, mountId);
+    assert.deepEqual(
+      await readFile(exclude),
+      Buffer.concat([...(before ? [before, Buffer.from('\n')] : []), Buffer.from('/contents/\n')]),
+    );
+    await cloud.disconnect(space.scopeId, mountId);
+  }
+});
+
+test(
+  'A list of what Git leaves out that is a link to one kept elsewhere stays a link',
+  symbolicLinks,
+  async (t) => {
+    const { base, space, cloud, folder } = await local(t);
+    const info = path.join(space.root, '.git', 'info');
+    await mkdir(info, { recursive: true });
+    const shared = path.join(base, 'ignored');
+    await writeFile(shared, '/private/\n');
+    await symlink(shared, path.join(info, 'exclude'));
+    const { mountId } = await cloud.addLocal({
+      scopeId: space.scopeId,
+      path: folder,
+      contentsRoot: 'contents',
+      name: 'Research',
+    });
+    await cloud.connect(space.scopeId, mountId);
+    assert.equal(await readlink(path.join(info, 'exclude')), shared);
+    assert.equal(await readFile(shared, 'utf8'), '/private/\n/contents/\n');
+  },
+);
 
 test('removeStray falls back to permanent deletion only when trash fails and the user confirms', async (t) => {
   const { files, space } = await local(t);

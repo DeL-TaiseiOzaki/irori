@@ -6,8 +6,9 @@ type Call = (...input: unknown[]) => Promise<unknown>;
 
 /**
  * A disk with no room left for the files `at` names, until the returned function is called:
- * such a file is made and nothing of its bytes fits, as a full disk leaves a small one. What
- * is written through a temporary file beside its place is named by that file's own path.
+ * such a file is made and nothing of its bytes fits, as a full disk leaves a small one, and of
+ * what is added to one, a part fits. What is written through a temporary file beside its place
+ * is named by that file's own path.
  */
 export function fullDisk(t: TestContext, at: (file: string) => boolean) {
   const full = () =>
@@ -29,7 +30,8 @@ export function fullDisk(t: TestContext, at: (file: string) => boolean) {
       return t.mock.method(fs, name, async (...input: unknown[]) => {
         if (typeof input[0] !== 'string' || !at(input[0])) return write(...input);
         met++;
-        await write(input[0], '', input[2]);
+        const text = name === 'appendFile' ? String(input[1]) : '';
+        await write(input[0], text.slice(0, text.length / 2), input[2]);
         throw full();
       });
     }),
