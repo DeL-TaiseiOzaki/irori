@@ -160,10 +160,22 @@ irori's own watcher of the vault is closed while the folders move, since Windows
 moves no folder with a watched one inside. Only the vault's own submodules are
 handled, not those inside a submodule that is switched or pulled itself.
 
-A submodule registered as a vault of its own is outside all of this: the check of the
-paths a switch, a Pull or a merge would change refuses it first ("This file belongs to
-another space."), whether the other side lacks the submodule or records another commit
-of it, and nothing is moved.
+A submodule registered as a vault of its own is never moved, fetched or set aside by
+the outer vault's operations. The check of the paths a switch, a Pull or a merge would
+change lets one thing of it pass: another commit recorded for it (`innerRecords`). The
+outer vault then records that commit, and `follow` leaves the inner vault alone and
+names it, with the words of a submodule to Pull in, while its HEAD does not contain the
+commit. Everything else is refused before anything moves, naming the submodule ("The
+submodule … is also a registered vault"): a side that lacks the submodule or has files
+or another repository at its place, and a merge of two records of which neither comes
+after the other, which Git would leave as a conflict. A side that writes into a
+registered vault that is no submodule is refused too ("This file belongs to another
+space."). A registered vault that irori could not open (`closedInside`) is not in the
+list those checks read, so any change at its path is refused, another commit recorded
+for it too, while its folder holds anything; a submodule that has one inside is not set
+aside. The outer vault's changes
+never list the inner vault for being on another commit, and its commits do not take that
+commit in; only the record a merge brings is listed, until the merge is committed.
 
 To get a folder back by hand, move it from `.git/irori-set-aside` to the path its
 `.json` names; its link to the repository works again there.
@@ -261,7 +273,7 @@ vault: it would use the host's GitHub CLI account.
 - Native Git runs through typed, Zod-validated HostAPI calls. No raw renderer command/IPC interface is added. Arguments and literal pathspecs preserve spaces, Japanese, newlines and glob-like filenames without shell interpolation. Native credential helpers, SSH, hooks and signing remain effective; provider model calls are unnecessary.
 - Git mutations queue per working tree. The host prevents overlap with agent execution, file saves/registration and cloud attachment changes. Shutdown waits for Git operations to finish. Process output and runtime are bounded (4 MiB; 30 seconds locally, 90 seconds for transport); termination settles before releasing the mutation lock.
 - Review tokens detect observed HEAD/index/remote changes and changed selected file bytes before staging or resolving. An outdated commit or push review is rejected. Unsaved conflict text blocks navigation and remains in the sheet after a stale-resolution rejection so the user can review the new versions and retry.
-- Contents and nested registered scopes are excluded from working-tree scans and history diffs. A separate index inspection surfaces already staged foreign paths and blocks their commit; users can unstage them. Symlink/directory/submodule staging is refused. Incoming edits to contents or nested ownership are refused before merge. An incoming `.irori/scope.json` is taken when it keeps the `scopeId`, passes the checks a local layer rename applies and was not also changed on this side; it is then read again so renamed layers, names and the look apply without a restart. A removed declaration, another identity or one that fails those checks is refused before merge ([ADR 028](decisions/028-generated-indexes.md)).
+- Contents and nested registered scopes are excluded from working-tree scans and history diffs; a commit with nothing else still shows its author, date and message. A separate index inspection surfaces already staged foreign paths and blocks their commit; users can unstage them. The commit a merge records for a submodule that is a registered vault is not blocked. Symlink/directory/submodule staging is refused. Incoming edits to contents or nested ownership are refused before merge, except another commit recorded for such a submodule. An incoming `.irori/scope.json` is taken when it keeps the `scopeId`, passes the checks a local layer rename applies and was not also changed on this side; it is then read again so renamed layers, names and the look apply without a restart. A removed declaration, another identity or one that fails those checks is refused before merge ([ADR 028](decisions/028-generated-indexes.md)).
 - A status reports the index's lock file (`lock`, when it last changed) while one is there. `removeLock` deletes it only on request, after a confirmation that no Git program is running, only the lock the person saw, not one changed in the last 30 seconds, and not while irori's own Git or one of the vault's agents may be running (the files queue, like a pull). irori never removes a lock by itself.
 - No hard reset, worktree restore beyond the confirmed **破棄** of one file, implicit stash, forced push or automatic conflict choice is used. Index-only removal is explicit, including removing an initial staged file whose working bytes have changed. Existing hooks may reject an operation; their raw output and credential-bearing transport diagnostics are not returned to the renderer.
 - The authorship note is written after `git commit` returns, through `git fast-import` with the current `refs/notes/ai` tip as its parent, which git refuses to move unless the new tip contains that one; a note another process attached in between is kept and the commit result says the note was not written. An existing note on the commit is merged, never replaced; one irori cannot read is left alone.

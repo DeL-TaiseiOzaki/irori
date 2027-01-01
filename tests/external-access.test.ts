@@ -194,7 +194,7 @@ test('an explicitly created connection exposes only granted local metadata and p
   assert.equal((await request(descriptor, '/v1/execute')).status, 404);
   await assert.rejects(
     f.service.createConnection({ ...f.input, name: 'elsewhere', scopeIds: [f.outside] }),
-    /local vaults/,
+    /このパソコンの vault を選んでください/,
   );
 });
 
@@ -256,7 +256,7 @@ test('creation preserves legacy/foreign descriptor files and validates strict jo
   const f = await fixture(t);
   const legacy = path.join(f.connections, 'default.json');
   await writeFile(legacy, '{"version":1,"legacy":true}', { mode: 0o600 });
-  await assert.rejects(f.create(), /local connection file/);
+  await assert.rejects(f.create(), /接続ファイルがすでにあります/);
   assert.equal(await readFile(legacy, 'utf8'), '{"version":1,"legacy":true}');
   assert.deepEqual(f.service.connections(), []);
   const { descriptor } = await f.create({ name: 'desktop' });

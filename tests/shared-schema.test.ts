@@ -110,7 +110,7 @@ test('the shared Schema is files in the irori agent’s folder, which agents are
     '{"hooks":{"Stop":{}}}',
     current.hash,
   );
-  await assert.rejects(you.sharedHooks(), /not in Claude Code's shape/);
+  await assert.rejects(you.sharedHooks(), /フックが Claude Code の形になっていません/);
   // No alias leads out of the shared folder.
   const outside = path.join(base, 'outside');
   await mkdir(outside);

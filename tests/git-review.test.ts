@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePatch } from '../src/domain/git-patch';
+import { parsePatch, unchanged } from '../src/domain/git-patch';
 import { diffReviewNote, readReviewNotes, type DiffReviewNote } from '../src/domain/git-review';
 import { diffReviewFeedback, noteReviewFeedback } from '../prompts/review-feedback';
 
@@ -109,6 +109,19 @@ test('Deleted files retain the old path and binary or metadata-only diffs have n
     assert.equal(file.added, 0);
     assert.equal(file.removed, 0);
     assert.ok(file.rows.every((row) => row.old === undefined && row.new === undefined));
+  }
+});
+
+test('A commit without the diff of a file changed nothing, unless Git names a submodule that moved', () => {
+  const commit = (rest: string) =>
+    parsePatch(`commit 1234\nAuthor: A <a@b>\n\n    Submodule words\n${rest}`);
+  for (const [rest, nothing] of [
+    ['', true],
+    ['\nSubmodule parts 123..456:\n  > Later\n', false],
+  ] as const) {
+    const { header, files } = commit(rest);
+    assert.equal(files.length, 0);
+    assert.equal(unchanged(header), nothing, rest);
   }
 });
 

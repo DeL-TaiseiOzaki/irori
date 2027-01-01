@@ -9,6 +9,7 @@ import {
   issueSummary,
   jsonProblem,
   parseJsonText,
+  writeExclusive,
 } from './local-json';
 import type { GitService } from '../git/service';
 import { SerialQueue } from './serial-queue';
@@ -265,6 +266,7 @@ async function pruneFolders(root: string, directory: string) {
 /**
  * Carries a moved note's comments to its new path. A note without comments has
  * nothing to carry; a comments file already at the destination is left alone.
+ * Comments that cannot be written there whole stay where they were.
  */
 export async function moveNoteComments(
   files: FileService,
@@ -281,12 +283,10 @@ export async function moveNoteComments(
     const { note: _note, comments, ...rest } = raw;
     const text = readableText(to, comments, rest);
     const destination = await location(files, toScopeId, to, { create: true });
-    const created = await fs.open(destination, 'wx');
-    try {
-      await created.writeFile(text);
-    } finally {
-      await created.close();
-    }
+    await writeExclusive(destination, text).catch(async (error) => {
+      await pruneFolders(files.get(toScopeId).root, path.dirname(destination));
+      throw error;
+    });
     await fs.rm(source);
     await pruneFolders(files.get(scopeId).root, path.dirname(source));
   });

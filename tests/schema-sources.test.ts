@@ -117,7 +117,7 @@ test('the skills of every skill folder are the vault’s, a name in several of t
     );
   const folder = spaceFolder(v.files, space.scopeId);
   await assert.rejects(() => findSkill(folder, 'old'), /2026-12-01/);
-  await assert.rejects(() => findSkill(folder, 'broken'), /front matter/);
+  await assert.rejects(() => findSkill(folder, 'broken'), /frontmatter/);
   const { packages, taken } = await skillPackages(folder);
   const kept = (root: string, name: string) => [
     name,
@@ -193,9 +193,9 @@ test("a skill in .claude/skills is read as Claude Code reads it, the others by t
   // Claude Code runs a skill by its folder's name whatever its front matter calls it.
   const renamed = parseSkill('review', '---\nname: Code Review\n---\n\nRead.\n', '.claude/skills');
   assert.deepEqual([renamed.name, renamed.description], ['review', 'Read.']);
-  assert.throws(() => parseSkill('Review', bare, '.claude/skills'), /directory/);
+  assert.throws(() => parseSkill('Review', bare, '.claude/skills'), /フォルダ名/);
   for (const root of ['.agents/skills', '.codex/skills'] as const) {
-    assert.throws(() => parseSkill('review', bare, root), /front matter/, root);
+    assert.throws(() => parseSkill('review', bare, root), /frontmatter/, root);
     assert.equal(parseSkill('review', skill('review'), root).path, `${root}/review/SKILL.md`);
   }
 });

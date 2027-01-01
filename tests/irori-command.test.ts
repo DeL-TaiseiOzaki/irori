@@ -3,7 +3,6 @@ import type { Ontology } from '../src/domain/ontology';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { promises as fs } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -40,6 +39,7 @@ import { WorkFolders } from '../src/host/work-folders';
 import { GitService } from '../src/git/service';
 import { GitProcess } from '../src/git/process';
 import type { AgentEvent, WorkspaceProfile } from '../src/domain/types';
+import { fullDisk } from './fixtures/full-disk';
 
 const posixOnly = {
   skip: process.platform === 'win32' && 'POSIX launcher and executable fixtures',
@@ -401,7 +401,7 @@ test('a new irori agent folder has the standard skills; an older one gets the mi
   const outside = path.join(base, 'outside');
   await mkdir(outside);
   await symlink(outside, path.join(ready.root, '.agents'));
-  await assert.rejects(other.addStandardSkills(), /is not a folder inside/);
+  await assert.rejects(other.addStandardSkills(), /の中にあるフォルダではありません/);
   await assert.rejects(lstat(path.join(outside, 'skills')));
   // A folder not set up has nothing to add to.
   const fresh = new YourAiService(path.join(base, 'fresh-device'), path.join(base, 'fresh'));
@@ -409,6 +409,40 @@ test('a new irori agent folder has the standard skills; an older one gets the mi
     fresh.addStandardSkills(),
     /irori agent を用意してください|Set up the irori agent first/,
   );
+});
+
+test('a standard skill the disk cannot finish is among the missing ones, and one written over stays as it was', async (t) => {
+  const base = await temp(t);
+  const you = new YourAiService(path.join(base, 'device'), base);
+  const { root } = await you.load();
+  const names = Object.keys(iroriAgentSkills);
+  const skills = path.join(root, '.agents/skills');
+  const written = async () =>
+    Object.fromEntries(
+      await Promise.all(
+        (await readdir(skills)).map(async (name) => [
+          name,
+          await readFile(path.join(skills, name, 'SKILL.md'), 'utf8'),
+        ]),
+      ),
+    );
+  const fullAt = (name: string) =>
+    fullDisk(t, (file) => path.dirname(file) === path.join(skills, name));
+  let room = fullAt(names[1]);
+  await assert.rejects(you.create(), { code: 'ENOSPC' });
+  room();
+  assert.deepEqual((await you.status()).missingSkills, names.slice(1));
+  assert.deepEqual((await you.addStandardSkills()).missingSkills, []);
+  assert.deepEqual(await written(), iroriAgentSkills);
+
+  const edited = path.join(skills, names[0], 'SKILL.md');
+  await writeFile(edited, 'edited');
+  room = fullAt(names[0]);
+  await assert.rejects(you.replaceStandardSkills([names[0]]), { code: 'ENOSPC' });
+  room();
+  assert.equal(await readFile(edited, 'utf8'), 'edited');
+  await you.replaceStandardSkills([names[0]]);
+  assert.deepEqual(await written(), iroriAgentSkills);
 });
 
 /** A device whose Git clones `https://github.com/octo/kb.git` from here, once `seed` made it. */
@@ -539,14 +573,9 @@ test('clone, create and add register a vault once and join it to the request’s
 
 test('a new vault whose declaration the disk cannot finish leaves no folder, so the next try takes its name', async (t) => {
   const { base, files, setup, parent } = await device(t);
-  const write = fs.writeFile.bind(fs);
-  const full = t.mock.method(fs, 'writeFile', async (...args: Parameters<typeof fs.writeFile>) => {
-    if (path.basename(String(args[0])) !== 'scope.json') return write(...args);
-    await write(args[0], '', args[2]);
-    throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
-  });
+  const room = fullDisk(t, (file) => path.basename(file) === 'scope.json');
   await assert.rejects(setup.run(['create', 'Notes'], base), { code: 'ENOSPC' });
-  full.mock.restore();
+  room();
   assert.deepEqual(await readdir(parent), []);
   assert.match(await setup.run(['create', 'Notes'], base), /^Registered the vault "Notes" at /);
   assert.deepEqual(

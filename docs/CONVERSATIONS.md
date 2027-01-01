@@ -96,9 +96,9 @@ file.
   hand-offs reached, pin and archive, `forkedFrom` (null until stage 3), a
   routine step's `routine` or a hand-off's `handedBy`, the irori agent's
   `workspace` (the id of the workspace it began in), `access` (the access its
-  last run used, from 0.2.57) and `native`. Keys a later version adds are read
-  and kept. A change to it (a run's start and end, a rename, a pin) rewrites
-  the file once, atomically, the events byte for byte.
+  last run used, from 0.2.57) and `native`. Keys a later version adds, also
+  inside one of these, are read and kept. A change to it (a run's start and end,
+  a rename, a pin) rewrites the file once, atomically, the events byte for byte.
 - **Every later line** is an event (`storedEvent` in
   `src/agents/conversations.ts`): each line
   has an id, the run's id, a time, a role (`user` or `agent`), a type and the
@@ -127,7 +127,9 @@ file.
   person's message is appended and the CLI starts. An instruction sent now
   stays in the record while it is handed to the run in progress, with that
   run's id (`handing`), and does not wait: it is out of the queue, its count and
-  what starts next until the run took it or it is put back.
+  what starts next until the run took it or it is put back. What has come about
+  already (the run took it or refused it, or ended, also with an earlier irori) holds for
+  the conversation also when the disk refuses to note it; its next write says it.
 - Files are private (0600, folders 0700) and must be ordinary files; a file
   that is a link is listed as damaged and deleted as a link only.
 
@@ -205,6 +207,9 @@ conversationId?)` starts the named conversation's next, or the oldest among
   conversation with one at work is at work though it has no run: its row
   carries `subSessionsAtWork`, 停止 stays on show, and it is not rewound or
   deleted.
+- A turn that a background hook started ([HARNESSES](HARNESSES.md)) begins with a
+  user line marked `hook`, which is not the person's either: views and a phone
+  show it as a hook's message.
 
 ## Damage
 

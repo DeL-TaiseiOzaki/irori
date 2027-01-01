@@ -206,8 +206,9 @@ export function logItems(
     if (event.role === 'user') {
       labelled = '';
       // A sub-session's report begins a turn as a person's message does, and reads as
-      // the vault agent's words.
-      items.push({ kind: event.delegate ? 'report' : 'user', key, event });
+      // the vault agent's words; what a background hook said reads as any hook's line.
+      const kind = event.delegate ? 'report' : event.hook ? 'message' : 'user';
+      items.push({ kind, key, event });
       return;
     }
     // The agent names itself once at the start of each reply.

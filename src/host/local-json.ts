@@ -71,7 +71,10 @@ export async function writeLocalFile(filename: string, text: string | Buffer) {
   const existing = await fs.lstat(filename).catch((error) => {
     if (!isMissing(error)) throw error;
   });
-  if (existing && !existing.isFile()) throw Error('Local metadata must be a regular file');
+  if (existing && !existing.isFile())
+    throw Error(
+      t('irori の記録が通常のファイルではありません。', 'Local metadata must be a regular file'),
+    );
   await writeFileAtomic(filename, text, {
     mode: 0o600,
     fsync: true,
@@ -80,7 +83,8 @@ export async function writeLocalFile(filename: string, text: string | Buffer) {
 const recordLimit = 2 * 1024 * 1024;
 export async function readLocalJson(filename: string, fallback: unknown) {
   try {
-    if ((await fs.stat(filename)).size > recordLimit) throw Error('Local metadata is too large');
+    if ((await fs.stat(filename)).size > recordLimit)
+      throw Error(t('irori の記録が大きすぎます。', 'Local metadata is too large'));
     return JSON.parse(await fs.readFile(filename, 'utf8')) as unknown;
   } catch (error) {
     if (isMissing(error)) return fallback;

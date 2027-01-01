@@ -8,6 +8,7 @@ import { FileService } from '../src/host/files';
 import type { Space } from '../src/domain/types';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 /** A file event of another vault makes this one read nothing again. */
 async function checkUnrelatedFileEvent(
@@ -335,6 +336,7 @@ const launch = () =>
   electron.launch({
     args: [
       ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      ...holdingRequests,
       '.',
     ],
     env,
@@ -621,6 +623,7 @@ async function checkClosingWaits(app: ElectronApplication, page: Page, push: () 
   });
 }
 let app = await launch();
+const requests = windowRequests(() => app);
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
@@ -691,6 +694,19 @@ try {
   await writeFile(path.join(root, 'extra.md'), '# Extra after staging');
   await panel.getByRole('button', { name: '更新', exact: true }).click();
   await expect(panel.locator('.git-file').filter({ hasText: 'extra.md' })).toHaveCount(2);
+  const shown = page.getByLabel('Git の差分', { exact: true });
+  const loading = shown.getByText('差分を読み込み中…');
+  // A diff that could not be read is not said to be loading, and is read again with the rest.
+  await requests.refuse('gitDiff', 'extra.md', 'Diff fixture unavailable');
+  await panel.locator('.git-file').filter({ hasText: 'extra.md' }).last().click();
+  await expect(panel.getByRole('alert')).toContainText('Diff fixture unavailable');
+  await expect(shown).toBeVisible();
+  await expect(loading).toHaveCount(0);
+  await requests.allow('gitDiff');
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  await expect(panel.getByLabel('差分', { exact: true })).toContainText('Extra after staging');
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'ノートに戻る' }).click();
   // A burst of file events must refresh the open diff rather than restart it:
   // the view keeps its content and still ends on the newest bytes.
   await panel.locator('.git-file').filter({ hasText: 'extra.md' }).last().click();
@@ -740,6 +756,44 @@ try {
   await panel.getByRole('radio', { name: '履歴', exact: true }).click();
   await expect(panel.locator('.git-history-item')).toHaveCount(1);
   await expect(panel.locator('.git-history-item')).toContainText('チームKB initial');
+  // A commit of Contents alone, made outside irori, has no diff here: it says so, under who
+  // made it and why.
+  const team = spaces[1].root;
+  await mkdir(path.join(team, 'contents'), { recursive: true });
+  await writeFile(path.join(team, 'contents', 'table.csv'), 'a,b\n');
+  git(team, 'add', '--force', 'contents/table.csv');
+  git(team, 'commit', '-m', 'Contents alone');
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  await panel.locator('.git-history-item').filter({ hasText: 'Contents alone' }).click();
+  await expect(shown.locator('.git-commit-header')).toContainText(
+    /Author: +UI fixture[^]*Contents alone/,
+  );
+  await expect(shown.locator('.git-empty')).toHaveText('None');
+  await page.screenshot({ path: 'test-results/irori-git-history-nothing.png' });
+  // One whose diff could not be read is not said to be loading, and is read when chosen again.
+  await requests.refuseNext('gitCommitDiff', 'History fixture unavailable');
+  const earlier = panel.locator('.git-history-item').filter({ hasText: 'チームKB initial' });
+  await earlier.click();
+  await expect(panel.getByRole('alert')).toContainText('History fixture unavailable');
+  await expect(shown).toContainText('チームKB initial');
+  await expect(loading).toHaveCount(0);
+  await earlier.click();
+  await expect(shown).toContainText('Original 日本語');
+  // It is read again as well with the list, by a refresh or by coming back to the history.
+  for (const readAgain of [
+    () => panel.getByRole('button', { name: '更新', exact: true }).click(),
+    async () => {
+      await changesView.click();
+      await historyView.click();
+    },
+  ]) {
+    await requests.refuseNext('gitCommitDiff', 'History fixture unavailable');
+    await earlier.click();
+    await expect(panel.getByRole('alert')).toContainText('History fixture unavailable');
+    await readAgain();
+    await expect(shown).toContainText('Original 日本語');
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+  }
   await rail.getByRole('button', { name: /^個人KB・AI/ }).click();
   await panel.getByRole('button', { name: 'Push', exact: true }).click();
   const confirmation = panel.getByRole('region', { name: 'Git 操作の確認' });

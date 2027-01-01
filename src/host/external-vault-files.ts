@@ -90,7 +90,7 @@ export function externalVaultFiles(options: {
           409,
           'The person has an unsaved draft in irori. Ask them to save or discard it first.',
         );
-      if (code === 'ERR_ENCODING_INVALID_ENCODED_DATA' || /Binary files/.test(message))
+      if (code === 'ERR_ENCODING_INVALID_ENCODED_DATA')
         fail('UNSUPPORTED_FILE', 415, 'This operation supports UTF-8 text files only.');
       fail(
         'FILE_UNAVAILABLE',

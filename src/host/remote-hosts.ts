@@ -942,7 +942,8 @@ export class RemoteHosts implements RemoteVaults {
     }
   }
   async respond(requestId: string, allow: boolean, answers?: AgentAnswers) {
-    if (!this.asks(requestId)) throw Error('This request has already ended');
+    if (!this.asks(requestId))
+      throw Error(t('この確認はもう終わっています。', 'This request has already ended'));
     await this.request(
       this.asked.get(requestId)!,
       'respond',

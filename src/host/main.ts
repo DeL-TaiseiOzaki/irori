@@ -595,6 +595,7 @@ app
       (await workspaces.list()).some(
         (profile) => profile.id === workspaceId && profile.scopeIds.includes(scopeId),
       );
+    workspaces.removed = (id) => agents.stopHooks(undefined, undefined, id);
     cloud.workFolder = (scopeId) => work.folder(scopeId);
     agents.workFolder = async (scopeId) => {
       // Contents is not watched: the explorer is told when the first run makes the folder.
@@ -767,6 +768,8 @@ app
     /** Lets go of a vault's folder before it is removed, and says how to take it up again. */
     const releaseSpace = async (space: Space) => {
       await terminals.closeScope(space.scopeId);
+      // So does what a run's hooks left at work in its folder.
+      await agents.stopHooks(space.scopeId);
       const connected = await cloud.suspend(space.scopeId);
       await watchers.get(space.scopeId)?.close();
       watchers.delete(space.scopeId);
@@ -2406,6 +2409,7 @@ app
             // Sessions first: their sub-sessions stop with them, and report to nobody.
             ...conversations.map((id) => agents.cancel(yours, id)),
             ...only.scopeIds.map((scopeId) => agents.cancel(scopeId)),
+            ...only.workspaces.map((workspace) => agents.stopHooks(yours, undefined, workspace)),
             ...[...terminalOwners].flatMap(([id, owner]) =>
               owner === window ? [terminals.close(id)] : [],
             ),

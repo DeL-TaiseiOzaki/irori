@@ -55,7 +55,10 @@ function readFields(text: string) {
     throw Error(t('JSON の構文を修正してください。', 'Correct the JSON syntax.'));
   }
   const parsed = editableNotes.safeParse(value);
-  if (!parsed.success) throw Error(issueSummary(parsed.error.issues));
+  if (!parsed.success) {
+    const problem = issueSummary(parsed.error.issues);
+    throw Error(t(`${notesDeclarationFile} の項目が正しくありません: ${problem}`, problem));
+  }
   return parsed.data;
 }
 

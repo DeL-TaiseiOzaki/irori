@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
+import { t } from '../domain/i18n';
 
 /** A bounded, portable set of regular files from a session's temporary work. */
 export interface WorkFile {
@@ -10,8 +11,20 @@ export interface WorkFile {
 
 const maxBytes = 64 * 1024 * 1024;
 const maxEntries = 2048;
-const tooLarge = () => Error('Session work exceeds 64 MiB or 2048 entries.');
-const invalid = () => Error('Session work requires ordinary files with portable relative paths.');
+const tooLarge = () =>
+  Error(
+    t(
+      'セッションの作業が 64 MiB または 2048 件を超えています。',
+      'Session work exceeds 64 MiB or 2048 entries.',
+    ),
+  );
+const invalid = () =>
+  Error(
+    t(
+      'セッションの作業に、送れない名前か、通常ではないファイルがあります。',
+      'Session work requires ordinary files with portable relative paths.',
+    ),
+  );
 
 function partsOf(relative: string) {
   if (typeof relative !== 'string' || relative.length > 4096) throw invalid();
@@ -110,7 +123,12 @@ export async function writeWorkSnapshot(folder: string, files: WorkFile[], expec
   // Refuse to replace a tree that cannot itself be mirrored safely.
   const current = await readWorkSnapshot(folder);
   if (expected && workRevision(current) !== expected)
-    throw Error('Session work changed on the SSH host during this turn.');
+    throw Error(
+      t(
+        'このターンの間に、SSH ホスト側の作業が変わりました。',
+        'Session work changed on the SSH host during this turn.',
+      ),
+    );
   const original = (await fs.readdir(folder)).filter((name) => name !== '.gitignore');
   const stage = await fs.mkdtemp(path.join(folder, '.irori-transfer-'));
   const incoming = path.join(stage, 'new');

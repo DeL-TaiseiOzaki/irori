@@ -3,7 +3,8 @@ import path from 'node:path';
 import { FileService, hash } from './files';
 import { classify } from '../domain/scopes';
 import { SerialQueue } from './serial-queue';
-import { isMissing, writeLocalFile } from './local-json';
+import { isMissing, writeExclusive, writeLocalFile } from './local-json';
+import { newFolder, whole, type Undo } from './put-back';
 import { t } from '../domain/i18n';
 
 export const imageLimit = 20 * 1024 * 1024;
@@ -81,7 +82,7 @@ export class ImageService {
   ) {}
   /** Keeps a picture, or with `page` a web page's file, in the note's `_assets/`. */
   save(scopeId: string, note: string, bytes: Uint8Array, page?: 'html' | 'htm' | 'xhtml') {
-    return this.queue.run(() => this.saveBytes(scopeId, note, bytes, page));
+    return this.queue.run(() => whole((done) => this.saveBytes(scopeId, note, bytes, page, done)));
   }
   // Every scope is a registered KB; its `contents` layer holds the connected folders.
   private resolvePath(scopeId: string, rel: string) {
@@ -90,7 +91,13 @@ export class ImageService {
   private isDrive(scopeId: string, note: string) {
     return classify(this.files.get(scopeId), note) === 'contents';
   }
-  private async saveBytes(scopeId: string, note: string, bytes: Uint8Array, page?: string) {
+  private async saveBytes(
+    scopeId: string,
+    note: string,
+    bytes: Uint8Array,
+    page: string | undefined,
+    done: Undo[],
+  ) {
     if (page && bytes.length > imageLimit)
       throw Error(
         t('HTML は 20 MiB 以下にしてください。', 'HTML files must be 20 MiB or smaller.'),
@@ -124,7 +131,7 @@ export class ImageService {
     const relDir = path.posix.join(path.posix.dirname(note), '_assets');
     const directory = path.join(path.dirname(filename), '_assets');
     // Check existing aliases before any write; never create a disconnected cloud fallback.
-    await fs.mkdir(directory).catch((error: NodeJS.ErrnoException) => {
+    await newFolder(directory, done).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'EEXIST') throw error;
     });
     const actual = await this.resolvePath(scopeId, relDir);
@@ -149,7 +156,7 @@ export class ImageService {
       if (drive)
         // Drive has no atomic rename: replacing a file there deletes and re-creates it.
         // The file is new either way, so an exclusive direct write is enough.
-        await fs.writeFile(target, Buffer.from(bytes), { flag: 'wx' });
+        await writeExclusive(target, Buffer.from(bytes), undefined, false);
       else await writeLocalFile(target, Buffer.from(bytes));
     }
     return `_assets/${name}`;

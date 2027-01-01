@@ -288,6 +288,25 @@ Hook events irori runs for a CLI other than Claude Code:
 - **Handler fields:** `if`, `args`, `shell`, `async`, `asyncRewake`,
   `onFailure` and an `http` hook's `headers`/`allowedEnvVars` are read as Claude
   Code reads them; `prompt`, `agent` and `mcp_tool` hooks count as missing.
+- **Background hooks** (`src/agents/background-hooks.ts`, Claude Code's page read on
+  2027-01-01) go on past the run they began in, each within its timeout:
+  - What an `async` hook answers as `additionalContext` or `systemMessage` goes to
+    the agent with the next request and brings none of its own. The same words of an
+    `async` SessionStart hook go once a session.
+  - An `asyncRewake` hook that ends with exit 2 keeps the turn going, or starts a turn
+    in its conversation when none is in progress, with the CLI, account and access the
+    conversation last had. SessionStart and UserPromptSubmit hooks do not run for that
+    turn. With an instruction queued, the words go with that one. At most twelve turns
+    follow each other so, hand-offs' reports counted in, until a person writes.
+  - irori keeps what they said in memory, per conversation, until the agent has heard
+    it: it does not outlast irori.
+  - Stopping the conversation, deleting it, removing its vault or workspace and closing
+    irori stop them. So does the end of a routine's step or an external tool's job,
+    which is one turn, as `claude -p` does.
+  - Claude Code stops an `async` hook's timeout once it runs in the background; irori
+    keeps it, so that none runs on for good.
+  - On Claude Code irori adds nothing. It closes Claude Code's input at the turn's end,
+    and by its page a session ended so stops its `async` hooks; not tried with the CLI.
 
 Tool calls are named and shaped as Claude Code's tools for the hooks
 (`src/agents/tool-names.ts`): Antigravity's `run_command` and Codex's `Bash`

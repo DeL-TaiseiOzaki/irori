@@ -2,9 +2,11 @@ import { _electron as electron, type ElectronApplication, type Page } from '@pla
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { SettingsService } from '../src/host/settings';
+import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // Every name the fixture supplies is English, so any Japanese left on screen after
@@ -183,4 +185,110 @@ try {
   await quit(app);
   await rm(base, { recursive: true, force: true });
 }
+/** What irori itself says of files, skills, sub-agents and a CLI that ended, on a Japanese screen. */
+async function japaneseMessages() {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori Japanese messages UI '));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  await new SettingsService(files.dataDir).save({ vaultAgent: true });
+  const root = path.join(base, '資料');
+  await mkdir(root);
+  const write = async (file: string, text: string | Buffer) => {
+    await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+    await writeFile(path.join(root, file), text);
+  };
+  await write('note.md', '# はじめに\n');
+  await write('長い記録.txt', 'a'.repeat(2 * 1024 * 1024 + 1));
+  // 「売上」 in Shift_JIS, as Excel saves a CSV on a Japanese Windows.
+  await write('売上.csv', Buffer.from([0x94, 0x84, 0x8f, 0xe3, 0x2c, 0x31, 0x0d, 0x0a]));
+  await write('一覧.md', '---\n- a\n- b\n---\n\n本文\n');
+  await write('会議.md', '---\ntitle: 会議: 議事録\n---\n\n本文\n');
+  // 51 skills, the first of them named otherwise than its folder.
+  for (let n = 1; n <= 51; n++) {
+    const name = `skill-${String(n).padStart(2, '0')}`;
+    await write(
+      `.agents/skills/${name}/SKILL.md`,
+      `---\nname: ${n === 1 ? 'another' : name}\ndescription: 手順\n---\n\n書く。\n`,
+    );
+  }
+  await write('.claude/agents/reader.md', '---\nname: reader\n---\n\n読む。\n');
+  const { scopeId } = await files.register(root, '資料', 'personal');
+  await new WorkspaceService(files).save('Lab', [scopeId]);
+  await chooseJapanese(files.dataDir);
+  const home = path.join(base, 'home');
+  const bin = path.join(base, 'bin');
+  for (const folder of [home, bin]) await mkdir(folder);
+  await writeFile(
+    path.join(bin, 'codex'),
+    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
+    { mode: 0o755 },
+  );
+  const env = {
+    ...process.env,
+    HOME: home,
+    PATH: [bin, process.env.PATH].join(path.delimiter),
+    IRORI_DATA_DIR: files.dataDir,
+  } as Record<string, string>;
+  delete env.ELECTRON_RUN_AS_NODE;
+  const app = await electron.launch({
+    args: [
+      ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      '.',
+    ],
+    env,
+  });
+  const read: Record<string, string> = {};
+  try {
+    const page = await firstWindow(app);
+    await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
+    const open = (name: string) => page.getByRole('button', { name, exact: true }).first().click();
+    const alert = page.locator('#editor-main').getByRole('alert');
+    for (const [what, file, where] of [
+      ['a text file over 2 MiB', '長い記録.txt', page.getByRole('alert')],
+      ['a CSV in Shift_JIS', '売上.csv', page.getByRole('alert')],
+      ['frontmatter that is a list', '一覧', alert.filter({ hasText: 'frontmatter' })],
+      ['frontmatter with a second colon', '会議', alert.filter({ hasText: 'frontmatter' })],
+    ] as const) {
+      const before = (await where.allInnerTexts()).join('\n');
+      await open(file);
+      await expect.poll(async () => (await where.allInnerTexts()).join('\n')).not.toBe(before);
+      await expect(where.first()).toBeVisible();
+      read[what] = (await where.allInnerTexts()).join(' ');
+    }
+    await page.getByRole('button', { name: 'エージェント', exact: true }).click();
+    const skills = page.getByText('読み込めないスキル');
+    await expect(skills).toBeVisible();
+    read['skills'] = await skills.innerText();
+    const picker = page.getByRole('combobox', {
+      name: 'エージェント',
+      exact: true,
+    });
+    await picker.selectOption('codex');
+    await expect(picker).toBeEnabled();
+    await page.getByLabel('エージェントへの指示').fill('crash');
+    await page.getByRole('button', { name: '送信', exact: true }).click();
+    const problem = page.getByText('読めない sub-agent 定義').first();
+    await expect(problem).toBeVisible();
+    read['a sub-agent without a description'] = await problem.innerText();
+    const error = page.locator('.message.error').first();
+    await expect(error).toBeVisible();
+    read['a CLI that ends in its turn'] = await error.innerText();
+    await page.screenshot({ path: 'test-results/irori-japanese-messages.png' });
+    // The run ends after it said so; quitting before that would ask first.
+    await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  } finally {
+    await quit(app);
+    await rm(base, { recursive: true, force: true });
+  }
+  /** Three English words or more in a row: a sentence, not a name or a path. */
+  const english = /[A-Za-z]{2,}(?: [A-Za-z0-9"]+){2,}/g;
+  expect(
+    Object.entries(read)
+      .map(([what, text]) => [what, ...(text.match(english) ?? [])])
+      .filter((found) => found.length > 1),
+    'irori speaks Japanese on a Japanese screen',
+  ).toEqual([]);
+}
+// The stand-in CLI is a POSIX executable.
+if (process.platform !== 'win32') await japaneseMessages();
 console.log(`Language UI passed: English on ${visited.join(', ')}.`);

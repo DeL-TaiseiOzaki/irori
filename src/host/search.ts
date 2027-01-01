@@ -23,6 +23,7 @@ import type { Entry, Space } from '../domain/types';
 import { FileService, hash, textFilePattern, utf8Text } from './files';
 import { textFileByteLimit } from '../domain/viewers';
 import { foldsCase } from './links';
+import { isMissing } from './local-json';
 import { pageHead, titleIn } from './page-heads';
 import { SearchIndex, trigramQuery, type IndexedFile } from './search-index';
 import { referencesTo } from './note-references';
@@ -139,6 +140,20 @@ function searchable(space: Space, relative: string) {
     classify(space, relative) === 'Knowledge_Base' &&
     relative.split('/').every((part) => !part.startsWith('.') && part !== 'node_modules')
   );
+}
+
+/**
+ * Why a listed file was not read: it is no longer the file that was listed, as when a sync
+ * app, an agent or Git works meanwhile, or it is no text.
+ */
+async function unread(filename: string, listed?: Stats): Promise<SkippedFile['reason']> {
+  try {
+    const now = await lstat(filename);
+    const same = now.isFile() && now.size === listed?.size && now.mtimeMs === listed.mtimeMs;
+    return same ? 'unreadable' : 'changed';
+  } catch (error) {
+    return isMissing(error) ? 'changed' : 'unreadable';
+  }
 }
 
 /** Search saved local text through the same scope boundaries as the explorer. */
@@ -378,7 +393,7 @@ export class SearchService {
           }
           const stat = stats[slot];
           if (!stat) {
-            skip(entry.path, 'unreadable');
+            skip(entry.path, await unread(path.join(space.root, entry.path)));
             continue;
           }
           // A link or special file replaced after listing is not a text search target.
@@ -418,7 +433,12 @@ export class SearchService {
           retain(id);
           if (!current()) break scan;
           if (text === null)
-            skip(entry.path, stat.size > this.limits.fileBytes ? 'large' : 'unreadable');
+            skip(
+              entry.path,
+              stat.size > this.limits.fileBytes
+                ? 'large'
+                : await unread(path.join(space.root, entry.path), stat),
+            );
           else {
             result.scannedFiles++;
             const { size, mtimeMs: mtime } = stat;

@@ -338,7 +338,7 @@ try {
     hooks: { Stop: [{ hooks: [{ type: 'command', command: 'npm run theirs' }] }] },
   });
   for (const [changed, refusal] of [
-    ['{"hooks":{"Stop":{"command":"npm run guard"}}}', "not in Claude Code's shape"],
+    ['{"hooks":{"Stop":{"command":"npm run guard"}}}', 'フックが Claude Code の形になっていません'],
     [theirs, 'CONFLICT'],
   ]) {
     await writeFile(path.join(root, '.claude', 'settings.json'), changed);

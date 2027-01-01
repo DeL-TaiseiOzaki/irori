@@ -44,11 +44,7 @@ test('A copy of session work keeps the ownership mark and takes no unsafe path, 
     'dir//a',
     'a:b',
   ]) {
-    await assert.rejects(
-      writeWorkSnapshot(root, [{ path: file, bytes }]),
-      /portable relative paths/,
-      file,
-    );
+    await assert.rejects(writeWorkSnapshot(root, [{ path: file, bytes }]), /送れない名前/, file);
   }
   await assert.rejects(writeWorkSnapshot(root, [...data, ...data]));
   await assert.rejects(writeWorkSnapshot(root, Array(2049).fill(data[0])));
@@ -138,7 +134,7 @@ test("A host keeps each session's work apart and takes it back once, unless it c
   assert.deepEqual(reopened.files, data);
   assert.equal(reopened.protected, true);
   const unsafe = [{ path: '../escaped', bytes }];
-  await assert.rejects(work.close(scopeId, reopened.token, unsafe), /portable relative paths/);
+  await assert.rejects(work.close(scopeId, reopened.token, unsafe), /送れない名前/);
 
   // Opened again after a lost connection: what the device before it still sends is too late.
   const lost = await work.open(scopeId, session);
@@ -152,7 +148,7 @@ test("A host keeps each session's work apart and takes it back once, unless it c
   assert.equal(last.protected, false);
   const meanwhile = path.join(last.path, 'concurrent.txt');
   await writeFile(meanwhile, 'from a different process');
-  await assert.rejects(work.close(scopeId, last.token, []), /changed on the SSH host/);
+  await assert.rejects(work.close(scopeId, last.token, []), /SSH ホスト側の作業が変わりました/);
   assert.equal(await readFile(meanwhile, 'utf8'), 'from a different process');
 
   // A folder that took its place is someone else's, though it holds the same files.
@@ -161,6 +157,6 @@ test("A host keeps each session's work apart and takes it back once, unless it c
   await rename(replaced.path, path.join(base, 'moved away'));
   await mkdir(replaced.path);
   await writeWorkSnapshot(replaced.path, replaced.files);
-  await assert.rejects(work.close(scopeId, replaced.token, []), /Session work moved/);
+  await assert.rejects(work.close(scopeId, replaced.token, []), /作業フォルダが変わりました/);
   assert.deepEqual((await work.open(scopeId, session)).files, replaced.files);
 });

@@ -89,12 +89,13 @@ export function messageAbout(input: Pick<StartRun, 'scopeId' | 'notePath' | 'sou
 
 /**
  * One conversation's metadata (ADR 017 D2), beside its `events.jsonl`. Keys a later
- * version adds are kept, not refused, so an older irori still lists the conversation.
+ * version adds, also inside an entry, are kept, not refused, so an older irori still
+ * lists the conversation and rewrites the line whole.
  */
 export const conversationMeta = z.looseObject({
   schemaVersion: z.literal(1),
   id: z.uuid(),
-  owner: z.object({
+  owner: z.looseObject({
     kind: z.enum(['vault', 'irori-agent']),
     id: z.uuid(),
     /** The owner's name when the conversation began. */
@@ -125,16 +126,16 @@ export const conversationMeta = z.looseObject({
   linkedNote: z.string().max(4096).nullable(),
   /** Files its messages were about and its runs changed, to find it by (ADR 105). */
   notes: z
-    .array(z.object({ scopeId: z.string(), path: z.string().max(4096) }))
+    .array(z.looseObject({ scopeId: z.string(), path: z.string().max(4096) }))
     .max(200)
     .optional(),
   /** For the irori agent: the vaults its hand-offs reached. */
   vaults: z.array(z.uuid()).max(1000),
   pinned: z.boolean(),
   archived: z.boolean(),
-  forkedFrom: z.object({ conversationId: z.uuid(), eventId: z.uuid() }).nullable(),
+  forkedFrom: z.looseObject({ conversationId: z.uuid(), eventId: z.uuid() }).nullable(),
   /** A routine's agent step (ADR 016): the routine's run and the step's index. */
-  routine: z.object({ runId: z.uuid(), step: z.number().int().min(0) }).optional(),
+  routine: z.looseObject({ runId: z.uuid(), step: z.number().int().min(0) }).optional(),
   /**
    * For the irori agent: the workspace the conversation began in. Its history is
    * kept per workspace (ADR 017 D4); one begun in no workspace has none.
@@ -142,7 +143,7 @@ export const conversationMeta = z.looseObject({
   workspace: z.uuid().optional(),
   centerId: z.uuid().optional(),
   /** Work the irori agent handed to this vault from one of its conversations. */
-  handedBy: z.object({ conversationId: z.uuid() }).optional(),
+  handedBy: z.looseObject({ conversationId: z.uuid() }).optional(),
   /**
    * The task whose Sandbox the conversation works in, when it joined one: the id of
    * the conversation that began the task. Absent, it works in a folder of its own,
@@ -152,7 +153,7 @@ export const conversationMeta = z.looseObject({
   /** The native session per device: a handle, its access mode and the checkout's digest. */
   native: z.record(
     z.uuid(),
-    z.object({
+    z.looseObject({
       handle: z.string().min(1).max(4096),
       access: z.enum(agentAccessModes),
       root: z.string().regex(/^[0-9a-f]{64}$/),
@@ -191,7 +192,7 @@ export const conversationMeta = z.looseObject({
        * The next turn goes on from this point of the session as a new branch of it,
        * after a rewind or into a copy (ADR 017 D6): Claude Code's entry, Codex's turn.
        */
-      branch: z.object({ at: z.string().min(1).max(400) }).optional(),
+      branch: z.looseObject({ at: z.string().min(1).max(400) }).optional(),
     }),
   ),
 });

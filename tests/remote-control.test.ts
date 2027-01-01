@@ -106,6 +106,8 @@ test('a sub-session’s report reaches a client as an agent’s words, not the p
     text: 'The note is written.',
     delegate: { scopeId: 'vault', task: 'task', state: 'reported' },
   });
+  const hook: AgentEvent = { id: 'hook', runId: 'run', type: 'status', text: 'x', hook: true };
+  assert.deepEqual(remoteEventOf({ ...hook, role: 'user' }), hook, 'nor is what a hook said');
   // The person's own line is theirs.
   const own: AgentEvent = { id: 'own', runId: 'run', type: 'status', role: 'user', text: 'Go on.' };
   assert.deepEqual(remoteEventOf(own), own);

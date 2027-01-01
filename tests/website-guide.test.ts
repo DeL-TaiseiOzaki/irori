@@ -132,7 +132,7 @@ test('A # line inside a code example is no section of the page', () => {
   assert.match(text(html), /# a comment\n## and another/);
 });
 
-test('The guide is not built with a page that lacks its title or description, has other sections than its translation or leads nowhere', () => {
+test('The guide is not built with a page whose title or description is missing or empty, that has other sections than its translation or leads nowhere', () => {
   const sections = '\n## First\n\nText.\n\n## Second\n\nText.\n';
   const metadata = (fields: string) => `---\n${fields}\n---\n${sections}`;
   /** The guide with this text as its English page on notes. */
@@ -152,6 +152,10 @@ test('The guide is not built with a page that lacks its title or description, ha
       [metadata('description: A page'), /^Invalid title or description: en\/notes$/],
       [metadata('title: Notes'), /^Invalid title or description: en\/notes$/],
       [metadata('title:\ndescription: A page'), /^Invalid title or description: en\/notes$/],
+      [metadata("title: ''\ndescription: A page"), /^Invalid title or description: en\/notes$/],
+      [metadata("title: '  '\ndescription: A page"), /^Invalid title or description: en\/notes$/],
+      [metadata("title: Notes\ndescription: ''"), /^Invalid title or description: en\/notes$/],
+      [metadata("title: Notes\ndescription: '  '"), /^Invalid title or description: en\/notes$/],
       ['\nText without a section.\n', /^Use level-two sections: en\/notes$/],
       [`${sections}\n## Third\n`, /^Section parity failed: notes$/],
       [links('none.md'), /^Broken guide link: en\/notes -> none\.md$/],

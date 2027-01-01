@@ -172,22 +172,25 @@ test('A draft too large, of an unknown vault or path, or without its Git version
     }
   await assert.rejects(
     service.read({ kind: 'composer', scopeId: randomUUID(), agent: 'claude' }),
-    /Unknown space/,
+    /vault が見つかりません/,
   );
-  await assert.rejects(service.write(key, { text: 'あ'.repeat(800000) }, null), /too large/);
+  await assert.rejects(
+    service.write(key, { text: 'あ'.repeat(800000) }, null),
+    /2 MiB を超えています/,
+  );
   await assert.rejects(
     service.write(
       { kind: 'git-resolution', scopeId: space.scopeId, path: 'file.md' },
       { text: '' },
       null,
     ),
-    /base version/,
+    /元の Git の版/,
   );
   await service.write(key, { text: 'Recoverable' }, null);
   const dir = path.join(files.dataDir, 'drafts');
   const filename = path.join(dir, (await readdir(dir))[0]);
   await writeFile(filename, '{broken JSON');
-  await assert.rejects(service.read(key));
+  await assert.rejects(service.read(key), /下書きの記録が正しくありません/);
   await assert.rejects(service.write(key, { text: 'Must not erase corruption' }, null));
   assert.equal(await readFile(filename, 'utf8'), '{broken JSON');
 });
@@ -205,15 +208,15 @@ test(
     await mkdir(filename);
     await assert.rejects(
       service.write(key, { text: 'Cannot persist' }, first.revision),
-      /Invalid draft/,
+      /下書きの記録が正しくありません/,
     );
     assert.equal(JSON.parse(await readFile(saved, 'utf8')).text, 'Keep the durable original');
     await rm(filename, { recursive: true });
     await symlink(saved, filename);
-    await assert.rejects(service.read(key), /Invalid draft/);
+    await assert.rejects(service.read(key), /下書きの記録が正しくありません/);
     await assert.rejects(
       service.write(key, { text: 'Cannot follow alias' }, first.revision),
-      /Invalid draft/,
+      /下書きの記録が正しくありません/,
     );
     assert.equal(JSON.parse(await readFile(saved, 'utf8')).text, 'Keep the durable original');
   },

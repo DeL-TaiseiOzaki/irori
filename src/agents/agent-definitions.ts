@@ -4,6 +4,7 @@ import { parse as parseToml } from 'smol-toml';
 import { parse as parseYaml } from 'yaml';
 import { matchFrontMatter } from '../domain/schema-settings';
 import type { AgentId } from '../domain/types';
+import { t } from '../domain/i18n';
 
 /**
  * Sub-agent definitions a folder keeps in its Schema, in the two formats CLIs
@@ -44,26 +45,48 @@ const maxDefinitionBytes = 64 * 1024;
 
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : undefined);
 
+/** Parses a definition's text; the library's words follow irori's own. */
+function parsed(format: 'TOML' | 'YAML', parse: () => unknown) {
+  try {
+    return parse();
+  } catch (error) {
+    const words = error instanceof Error ? error.message : String(error);
+    throw Error(t(`${format} として正しくありません: ${words}`, words));
+  }
+}
+
 /** One file's definition; the file name gives the name when the file does not. */
 export function parseDefinition(format: DefinitionFormat, file: string, source: string) {
   const stem = path.basename(file, definitionFolders[format].ext);
   let fields: Record<string, unknown>;
   let body: string | undefined;
   if (format === 'codex') {
-    fields = parseToml(source) as Record<string, unknown>;
+    fields = parsed('TOML', () => parseToml(source)) as Record<string, unknown>;
     body = text(fields.developer_instructions);
   } else {
     const match = matchFrontMatter(source);
-    if (!match) throw Error('A definition must begin with --- front matter');
-    const parsed: unknown = parseYaml(match[1], { logLevel: 'error' });
-    fields = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    if (!match)
+      throw Error(
+        t(
+          '--- で囲んだ frontmatter で始めてください',
+          'A definition must begin with --- front matter',
+        ),
+      );
+    const front = parsed('YAML', () => parseYaml(match[1], { logLevel: 'error' }));
+    fields = front && typeof front === 'object' ? (front as Record<string, unknown>) : {};
     body = (match[2] ?? '').trim();
   }
   const name = text(fields.name) || stem;
-  if (!definitionName.test(name)) throw Error(`The name ${JSON.stringify(name)} is not usable`);
+  if (!definitionName.test(name))
+    throw Error(
+      t(
+        `名前 ${JSON.stringify(name)} は使えません`,
+        `The name ${JSON.stringify(name)} is not usable`,
+      ),
+    );
   const description = text(fields.description);
-  if (!description) throw Error('A definition needs a description');
-  if (!body) throw Error('A definition has no instructions');
+  if (!description) throw Error(t('description がありません', 'A definition needs a description'));
+  if (!body) throw Error(t('指示がありません', 'A definition has no instructions'));
   const model = text(fields.model);
   const definition: AgentDefinition = { name, format, file, description, instructions: body };
   if (model) definition.model = model;
@@ -86,17 +109,29 @@ export async function readAgentDefinitions(root: string) {
       if (!entry.name.endsWith(ext)) continue;
       const file = `${dir}/${entry.name}`;
       if (!entry.isFile()) {
-        if (entry.isSymbolicLink()) problems.push({ file, message: 'Links are not read' });
+        if (entry.isSymbolicLink())
+          problems.push({ file, message: t('リンクは読み込みません', 'Links are not read') });
         continue;
       }
       if (definitions.length >= maxDefinitions) {
-        problems.push({ file, message: `Only the first ${maxDefinitions} definitions are read` });
+        problems.push({
+          file,
+          message: t(
+            `読み込むのは先頭の ${maxDefinitions} 件の定義までです`,
+            `Only the first ${maxDefinitions} definitions are read`,
+          ),
+        });
         continue;
       }
       try {
         const stat = await fs.stat(path.join(root, file));
         if (stat.size > maxDefinitionBytes)
-          throw Error(`A definition is at most ${maxDefinitionBytes} bytes`);
+          throw Error(
+            t(
+              `定義は ${maxDefinitionBytes / 1024} KiB までです`,
+              `A definition is at most ${maxDefinitionBytes} bytes`,
+            ),
+          );
         const source = await fs.readFile(path.join(root, file), 'utf8');
         const found = parseDefinition(format, file, source);
         if (found) definitions.push(found);

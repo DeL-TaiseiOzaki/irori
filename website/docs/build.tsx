@@ -57,7 +57,9 @@ function readArticles(root: string): Article[] {
         !('title' in metadata) ||
         !('description' in metadata) ||
         typeof metadata.title !== 'string' ||
-        typeof metadata.description !== 'string'
+        typeof metadata.description !== 'string' ||
+        !metadata.title.trim() ||
+        !metadata.description.trim()
       )
         throw Error(`Invalid title or description: ${language}/${slug}`);
       const body = match[2];
