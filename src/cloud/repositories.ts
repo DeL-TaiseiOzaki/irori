@@ -118,8 +118,6 @@ export class RepositoryGit {
       timeout: longTimeout,
     });
     const target = `${branch}@{upstream}`;
-    const commits = Number(await git(['rev-list', '--count', `HEAD..${target}`]));
-    if (!commits) return { branch, commits: 0 };
     const ahead = Number(await git(['rev-list', '--count', `${target}..HEAD`]));
     if (ahead)
       throw Error(
@@ -128,6 +126,8 @@ export class RepositoryGit {
           `The branch ${branch} has commits the remote does not, so it was not updated.`,
         ),
       );
+    const commits = Number(await git(['rev-list', '--count', `HEAD..${target}`]));
+    if (!commits) return { branch, commits: 0 };
     await keepUntracked(
       (args, options) => this.process.run(folder, args, { ...options, timeout: longTimeout }),
       folder,

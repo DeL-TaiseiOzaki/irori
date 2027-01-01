@@ -197,6 +197,53 @@ test('A folder moved while one of its records cannot be written says which one, 
   ]);
 });
 
+test('A folder moved while the record of the person’s lines cannot follow it says so', async (t) => {
+  const { files, root, scopeId, authorship, edits } = await fixture(t);
+  const text = 'Mine.\n\nAn agent wrote this.\n';
+  const view = async (rel: string) =>
+    (await authorship.view({ scopeId, path: rel }, (await files.read(scopeId, rel)).text)).lines;
+  const mine = [true, false, false, false];
+  const none = [false, false, false, false];
+  for (const [name, refused, marks] of [
+    ['moved', 'wiki/moved/a.md', { a: none, b: mine, link: [true, false] }],
+    // A note outside the folder, whose link into it is the person's line.
+    ['linked', 'linked-link.md', { a: mine, b: mine, link: [false, false] }],
+  ] as const) {
+    await mkdir(path.join(root, name));
+    for (const note of [`${name}/a.md`, `${name}/b.md`]) {
+      await writeFile(path.join(root, note), text);
+      await authorship.observe({ scopeId, path: note }, text, text.replace('Mine.', ''));
+    }
+    const link = `${name}-link.md`;
+    const linking = `[A page](${name}/b.md)\n`;
+    await writeFile(path.join(root, link), linking);
+    await authorship.observe({ scopeId, path: link }, linking, '');
+    // The device's disk refuses one record, as a full or read-only one does, or another
+    // program on Windows that holds the file.
+    const record = path.join(authorship.directory, scopeId, `${hash(refused)}.json`);
+    await rm(record, { force: true });
+    await mkdir(record);
+    const moved = await edits.moveKnowledgeEntry(scopeId, name, `wiki/${name}`);
+    assert.equal(moved.notice, '人が書いた行の記録を引き継げませんでした。', name);
+    assert.equal(moved.links?.links, 1, name);
+    // Those of the other notes follow.
+    assert.deepEqual(
+      {
+        a: await view(`wiki/${name}/a.md`),
+        b: await view(`wiki/${name}/b.md`),
+        link: await view(link),
+      },
+      marks,
+      name,
+    );
+  }
+  // A note that never had a record has none to lose.
+  await mkdir(path.join(root, 'unmarked'));
+  await writeFile(path.join(root, 'unmarked', 'note.md'), text);
+  const { notice } = await edits.moveKnowledgeEntry(scopeId, 'unmarked', 'wiki/unmarked');
+  assert.equal(notice, undefined);
+});
+
 test('A deleted note is restored with its comments and the marks of the person’s lines, or says that others took their place', async (t) => {
   const { files, root, scopeId, authorship, edits, comment, comments } = await fixture(t);
   const text = 'Mine.\n\nAn agent wrote this.\n';

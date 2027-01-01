@@ -39,6 +39,9 @@ the irori agent, which takes hibachis rather than notes, would not see it at all
 6. **Any Markdown file of a local hibachi**: knowledge, Schema files such as
    `AGENTS.md`, and local contents. Drive files and the irori agent's own folder
    take none yet. A moved note's comments move with it.
+   *(Since [ADR 071](071-a-vaults-own-files-in-contents.md) a contents folder holds
+   only what is connected, and its files take no comment, whoever leaves it: the
+   comment would be committed with the hibachi, apart from the file it quotes.)*
 
 ## Consequences
 

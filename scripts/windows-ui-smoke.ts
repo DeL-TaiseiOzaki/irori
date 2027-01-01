@@ -107,16 +107,21 @@ const closeWindow = async (where: Page) =>
   (await app.browserWindow(where)).evaluate((window) => window.close());
 /** From now on irori's questions get this answer, and are kept. */
 const answer = (response: number) =>
-  app.evaluate(({ dialog }, response) => {
-    const state = globalThis as unknown as { questions: string[] };
+  app.evaluate(({ BrowserWindow, dialog }, response) => {
+    const state = globalThis as unknown as { questions: string[]; windowsAsked: number[] };
     state.questions = [];
+    state.windowsAsked = [];
     dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
       state.questions.push(options.message);
+      state.windowsAsked.push(BrowserWindow.getAllWindows().length);
       return { response, checkboxChecked: false };
     }) as never;
   }, response);
 const questions = () =>
   app.evaluate(() => (globalThis as unknown as { questions: string[] }).questions);
+/** How many windows were open at each question. */
+const windowsAsked = () =>
+  app.evaluate(() => (globalThis as unknown as { windowsAsked: number[] }).windowsAsked);
 const askToQuit = () => app.evaluate(({ app }) => app.quit());
 const quitQuestion = '実行中のエージェント・ルーティン・ターミナルを停止して閉じますか？';
 /** An agent's run in a vault, started from one window. */
@@ -699,6 +704,37 @@ try {
   expect(running(firstShell)).toBe(true);
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
 
+  // Two windows on a vault whose agent works, told to close at once as the taskbar's "Close all
+  // windows" does: one closes, and the last is asked as the last. Going back leaves it, with
+  // the agent (ADR 051 D5).
+  const [beside] = await Promise.all([
+    app.waitForEvent('window'),
+    app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById('new-window')!.click()),
+  ]);
+  beside.on('pageerror', (error) => errors.push(String(error)));
+  await widen(beside);
+  await beside.locator('.workspace-card').filter({ hasText: '最初の作業' }).click();
+  await start(page, first.scopeId);
+  for (const where of [page, beside]) await expect(working(where, '一つ目のKB')).toBeVisible();
+  await answer(0);
+  await app.evaluate(
+    ({ BrowserWindow }, [first, last]) => {
+      for (const id of [first, last]) BrowserWindow.fromId(id)!.close();
+    },
+    await Promise.all(
+      [beside, page].map(async (where) =>
+        (await app.browserWindow(where)).evaluate((window) => window.id),
+      ),
+    ),
+  );
+  await expect.poll(questions).toEqual([quitQuestion]);
+  expect(await windowsAsked()).toEqual([1]);
+  expect(await windowCount()).toBe(1);
+  expect(await works(page, first.scopeId)).toBe(true);
+  expect(running(firstShell)).toBe(true);
+  await page.evaluate((id) => window.irori.cancel(id), first.scopeId);
+  await expect.poll(() => works(page, first.scopeId)).toBe(false);
+
   // Quitting is refused while Git works. After that it saves what was typed in every window
   // and asks once (ADR 051 D5).
   const [last] = await Promise.all([
@@ -771,7 +807,7 @@ try {
   expect(await memo('二つ目のKB')).toBe('Saved. Typed. More. Last. At the end.\n');
   await expect.poll(() => running(firstShell)).toBe(false);
   console.log(
-    'Windows UI passed: new window from the menu, separate tabs, protection of what another window has open, terminal kept when another window closes, a tab dragged out to a window of its own, dropped on the tabs of another window to join them, and reordered along its strip; a tab closed or moved out, a window loaded again and a quit, each with agents, a routine or a terminal at work; one instruction typed in two windows; a terminal heard and driven by its own window alone; closing a window and quitting save what was typed and ask before stopping what runs, quitting keeps a setting still being written, and it is refused while Git works. No model inference.',
+    'Windows UI passed: new window from the menu, separate tabs, protection of what another window has open, terminal kept when another window closes, a tab dragged out to a window of its own, dropped on the tabs of another window to join them, and reordered along its strip; a tab closed or moved out, a window loaded again and a quit, each with agents, a routine or a terminal at work; one instruction typed in two windows; a terminal heard and driven by its own window alone; closing a window and quitting save what was typed and ask before stopping what runs, windows told to close at once ask it of the last one, quitting keeps a setting still being written, and it is refused while Git works. No model inference.',
   );
 } finally {
   if (!left) {

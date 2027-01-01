@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { readLocalJson, writeLocalJson } from '../host/local-json';
+import { ifPresent, readLocalJson, writeLocalJson } from '../host/local-json';
 import { SerialQueue } from '../host/serial-queue';
 import { hash, type FileService } from '../host/files';
 import { within } from '../domain/scopes';
@@ -205,14 +205,17 @@ export class AuthorshipStore {
   }
   /**
    * Keeps the records of a renamed layer folder's files under their new paths
-   * (ADR 024). The bytes did not change, so each record moves as it is.
+   * (ADR 024). The bytes did not change, so each record moves as it is. A file without
+   * one has nothing to carry; one that cannot move does not keep the others.
    */
   renameFiles(scopeId: string, moves: [from: string, to: string][]) {
     return this.queue.run(async () => {
+      const failed: unknown[] = [];
       for (const [from, to] of moves)
-        await fs
-          .rename(this.file({ scopeId, path: from }), this.file({ scopeId, path: to }))
-          .catch(() => {});
+        await ifPresent(
+          fs.rename(this.file({ scopeId, path: from }), this.file({ scopeId, path: to })),
+        ).catch((error) => failed.push(error));
+      if (failed.length) throw failed[0];
     });
   }
   /**

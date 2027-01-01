@@ -135,7 +135,7 @@ test('Update (最新にする) moves a clone forward, and changes nothing in one
   assert.equal(await readFile(path.join(clone, 'guide.md'), 'utf8'), '# Guide\n');
 });
 
-test('Update (最新にする) leaves a clone where it is, and says why, with no branch, one that tracks nothing or commits of its own', async (t) => {
+test('Update (最新にする) leaves a clone where it is, and says why, with no branch, one that tracks nothing or commits of its own, also when the remote has nothing new', async (t) => {
   const { space, cloud, clones, push, git } = await repositoryFixture(t);
   const { mountId } = await cloud.addRepository({
     scopeId: space.scopeId,
@@ -147,7 +147,6 @@ test('Update (最新にする) leaves a clone where it is, and says why, with no
   });
   const clone = path.join(clones, 'project');
   const head = async () => (await git(clone, 'rev-parse', 'HEAD')).stdout.trim();
-  await push('guide.md', '# Guide\n');
   const cases: { reason: RegExp; make: string[][]; back: string[][] }[] = [
     {
       reason: /No branch is checked out|ブランチを checkout していない/,
@@ -162,16 +161,20 @@ test('Update (最新にする) leaves a clone where it is, and says why, with no
     {
       reason: /main has commits the remote does not|main にリモートにないコミットがある/,
       make: [['commit', '--quiet', '--allow-empty', '-m', 'Mine']],
-      back: [],
+      back: [['reset', '--quiet', '--hard', 'HEAD~']],
     },
   ];
-  for (const { reason, make, back } of cases) {
-    for (const args of make) await git(clone, ...args);
-    const before = await head();
-    await assert.rejects(cloud.updateRepository(space.scopeId, mountId), reason);
-    assert.equal(await head(), before, String(reason));
-    assert.deepEqual(await readdir(clone), ['.git', 'README.md'], String(reason));
-    for (const args of back) await git(clone, ...args);
+  for (const news of [false, true]) {
+    if (news) await push('guide.md', '# Guide\n');
+    for (const { reason, make, back } of cases) {
+      const name = `${reason}, ${news ? 'with' : 'without'} news on the remote`;
+      for (const args of make) await git(clone, ...args);
+      const before = await head();
+      await assert.rejects(cloud.updateRepository(space.scopeId, mountId), reason, name);
+      assert.equal(await head(), before, name);
+      assert.deepEqual(await readdir(clone), ['.git', 'README.md'], name);
+      for (const args of back) await git(clone, ...args);
+    }
   }
 });
 

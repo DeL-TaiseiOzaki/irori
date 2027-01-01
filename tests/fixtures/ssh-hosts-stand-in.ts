@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { TestContext } from 'node:test';
-import { RemoteHosts } from '../../src/host/remote-hosts';
+import { RemoteHosts, type RemoteHostsOptions } from '../../src/host/remote-hosts';
 import type { RemoteLauncher } from '../../src/host/remote-link';
-import { attachedLine } from '../../src/remote/protocol';
+import { attachedLine, busyLine } from '../../src/remote/protocol';
 import { readFrames, writeFrame } from '../../src/remote/wire';
 import type { HostEvent } from '../../src/domain/types';
 
@@ -32,6 +32,8 @@ export function standIn(name: string, answers: Record<string, (...args: never[])
   const about = { user: 'me', hostname: name, platform: 'linux', arch: 'x64', home: '/home/me' };
   const calls: [method: string, ...args: unknown[]][] = [];
   const logins: { open: boolean; out: PassThrough }[] = [];
+  /** What a login finds: the vault host, one of another version at work, or no host at all. */
+  const found = { login: 'attached' as 'attached' | 'busy' | 'none' };
   let seq = 0;
   const answer = async (method: string, args: unknown[]) => {
     if (method === '$attach') return { version, about, seq, resumed: true, running: true };
@@ -55,6 +57,12 @@ export function standIn(name: string, answers: Record<string, (...args: never[])
       login.out.end();
       child.emit('close', 0, null);
     };
+    if (found.login !== 'attached') {
+      if (found.login === 'busy') login.out.write(`${busyLine}\n`);
+      // Once what it wrote has been read, and its starter listens.
+      setImmediate(end);
+      return child as unknown as ChildProcess;
+    }
     login.out.write(`${attachedLine}\n`);
     readFrames(
       stdin,
@@ -75,6 +83,7 @@ export function standIn(name: string, answers: Record<string, (...args: never[])
     vault,
     scopeId: vault.scopeId,
     run,
+    found,
     calls,
     /** The connections made to it, and how many are open. */
     logins,
@@ -90,9 +99,14 @@ export function standIn(name: string, answers: Record<string, (...args: never[])
 /**
  * The person's device with these hosts on its list, each with its vault. A host is reached by
  * its name as the destination, and as `<name>:<port>` when it has a port; `others` can be
- * reached without being listed.
+ * reached without being listed. `logins` is where the person is asked what `ssh` asks.
  */
-export async function deviceWith(t: TestContext, hosts: StandIn[], others: StandIn[] = []) {
+export async function deviceWith(
+  t: TestContext,
+  hosts: StandIn[],
+  others: StandIn[] = [],
+  logins?: RemoteHostsOptions['logins'],
+) {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'irori stand-in hosts '));
   const records = hosts.map((host) => ({
     id: randomUUID(),
@@ -108,6 +122,7 @@ export async function deviceWith(t: TestContext, hosts: StandIn[], others: Stand
   };
   const remote = new RemoteHosts({
     dataDir,
+    logins,
     launcher: ({ destination, port }) => {
       const at = port ? `${destination}:${port}` : destination;
       const host = [...hosts, ...others].find((item) => item.name === at);

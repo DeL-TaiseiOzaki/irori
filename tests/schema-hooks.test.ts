@@ -14,6 +14,7 @@ import {
   type HookOutcome,
   type SchemaHook,
 } from '../src/agents/schema-hooks';
+import { readHooks } from '../src/domain/schema-settings';
 import { cliToolInput, hookTool } from '../src/agents/tool-names';
 import { RunHooks } from '../src/agents/run-hooks';
 import { forwardDeadline, forwardTimeout, forwardedHookBridge } from '../src/agents/hook-bridge';
@@ -73,6 +74,12 @@ test('every field Claude Code reads of a hook reaches the runner, and hooks in a
     { event: 'PostToolUse', command: '', ...post, from: 'folder' },
   ]);
   assert.throws(() => schemaHooks({ PreToolUse: 'guard' }, 'shared'), /Claude Code's shape/);
+  // What the settings' reader refuses is refused for a run too.
+  for (const text of ['{"hooks": []}', '{"hooks": "guard"}', '{"hooks": null}', '[]']) {
+    await writeFile(path.join(base, '.claude', 'settings.json'), text);
+    assert.throws(() => readHooks(text), Error, `the reader: ${text}`);
+    await assert.rejects(folderHooks(base), Error, `a run: ${text}`);
+  }
 });
 
 async function runner(

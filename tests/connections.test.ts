@@ -26,6 +26,68 @@ import { FileService, readViewerBytes } from '../src/host/files';
 import { CloudService, localLinkKind } from '../src/cloud/service';
 import { connectedFixture, connectionRoot, fixture, syncedFolder } from './fixtures/cloud';
 
+test('Connecting a folder keeps its link, which names a path of this device, out of Git in a linked worktree and a submodule too', async (t) => {
+  const { base, files } = await fixture(t);
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        ...['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid'],
+        ...['-c', 'protocol.file.allow=always', ...args],
+      ],
+      { cwd, encoding: 'utf8', stdio: 'pipe' },
+    );
+  const target = await syncedFolder(base);
+  const main = path.join(base, 'main');
+  git(base, 'init', '-q', '-b', 'main', main);
+  git(main, 'commit', '-q', '--allow-empty', '-m', 'First');
+  const worktree = path.join(base, 'worktree');
+  git(main, 'worktree', 'add', '-q', '-b', 'side', worktree);
+  const parent = path.join(base, 'parent');
+  git(base, 'init', '-q', '-b', 'main', parent);
+  git(parent, 'submodule', '--quiet', 'add', '--', main, 'library');
+  // The repository's own `.git/info/exclude` holds in its worktrees too, so the worktree goes first.
+  for (const root of [worktree, main, path.join(parent, 'library')]) {
+    const space = await files.register(root, path.basename(root), 'personal');
+    // The exclusion holds whatever the vault's own `.gitignore` says.
+    await writeFile(path.join(root, '.gitignore'), '');
+    const cloud = new CloudService(files);
+    files.cloud = cloud;
+    t.after(() => cloud.close());
+    const { mountId } = await cloud.addLocal({
+      scopeId: space.scopeId,
+      path: target,
+      contentsRoot: 'contents',
+      name: 'Papers',
+    });
+    await cloud.connect(space.scopeId, mountId);
+    assert.equal(await readlink(path.join(root, 'contents', 'Papers')), target);
+    git(root, 'add', '--all');
+    const staged = git(root, 'diff', '--cached', '--name-only').split('\n');
+    assert.ok(staged.includes('.gitignore'), path.basename(root));
+    assert.ok(!staged.includes('contents/Papers'), `Git takes the link in ${path.basename(root)}`);
+  }
+});
+
+test('A folder connects in a vault whose `.git` names a repository this device does not have, and nothing is made there', async (t) => {
+  const { base, space, cloud } = await fixture(t);
+  const gone = path.join(base, 'other device');
+  await writeFile(
+    path.join(space.root, '.git'),
+    `gitdir: ${path.join(gone, '.git', 'worktrees', 'KB')}\n`,
+  );
+  const target = await syncedFolder(base);
+  const { mountId } = await cloud.addLocal({
+    scopeId: space.scopeId,
+    path: target,
+    contentsRoot: 'contents',
+    name: 'Papers',
+  });
+  await cloud.connect(space.scopeId, mountId);
+  assert.equal(await readlink(path.join(space.root, 'contents', 'Papers')), target);
+  await assert.rejects(lstat(gone), { code: 'ENOENT' });
+});
+
 test('A lost link is linked again when the connections are read, and reported until then', async (t) => {
   const { cloud, space, entry, target } = await connectedFixture(t);
   await unlink(entry);

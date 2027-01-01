@@ -256,13 +256,16 @@ export function ruleTakes(
 }
 
 /** The hooks of one Schema's `hooks` value, in file order. A malformed value is refused. */
-export function schemaHooks(hooks: unknown, from: SchemaHook['from']): SchemaHook[] {
-  if (hooks === undefined || hooks === null) return [];
+export const schemaHooks = (hooks: unknown, from: SchemaHook['from']) =>
+  settingsHooks(JSON.stringify({ hooks }), from);
+
+/** The hooks of a `.claude/settings.json`, refused where the Schema settings refuse them. */
+function settingsHooks(text: string | undefined, from: SchemaHook['from']): SchemaHook[] {
   const strings = (value: unknown) =>
     Array.isArray(value) && value.every((item) => typeof item === 'string')
       ? (value as string[])
       : undefined;
-  return readHooks(JSON.stringify({ hooks })).map(({ extra, ...entry }) => {
+  return readHooks(text).map(({ extra, ...entry }) => {
     const headers =
       extra.headers && typeof extra.headers === 'object' && !Array.isArray(extra.headers)
         ? Object.fromEntries(
@@ -299,8 +302,7 @@ export async function folderHooks(root: string): Promise<SchemaHook[]> {
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
       throw error;
     });
-  if (text === undefined || !text.trim()) return [];
-  return schemaHooks((JSON.parse(text) as { hooks?: unknown }).hooks, 'folder');
+  return settingsHooks(text, 'folder');
 }
 
 const isFile = (file: string | undefined) => {

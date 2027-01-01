@@ -1,6 +1,6 @@
 import './fixtures/own-git-config';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   mkdirSync,
@@ -202,5 +202,72 @@ test(
     assert.equal(plan('push', { PUSH_BEFORE: shipping }), 'mode=record-only');
     assert.equal(plan('push', { PUSH_BEFORE: record }), 'mode=full');
     assert.equal(plan('push', { PUSH_BEFORE: nextRecord }), 'mode=full');
+  },
+);
+
+test(
+  'a release is published only once GitHub holds every staged file, by its name',
+  {
+    skip:
+      bashFixtures.skip ||
+      (spawnSync('jq', ['--version']).error && 'jq, which stands in for the one in gh, is missing'),
+  },
+  (t) => {
+    const workflow = parse(
+      readFileSync(path.join(project, '.github/workflows/release.yml'), 'utf8'),
+    );
+    const step = workflow.jobs.publish.steps.find(
+      ({ name }: { name?: string }) => name === 'Publish the prerelease',
+    );
+    const staged = ['SHA256SUMS.txt', 'irori-1.2.3-macos-arm64.dmg'];
+    const uploaded = (name: string) => ({ name, state: 'uploaded' });
+    // The step's own shell runs, with stand-ins for `gh` and `sleep`: nothing is published.
+    for (const [name, assets, published] of [
+      ['every file uploaded', staged.map(uploaded), true],
+      ['listed in another order', [...staged].reverse().map(uploaded), true],
+      ['none uploaded', [], false],
+      ['a missing upload', [uploaded(staged[0])], false],
+      ['an unfinished upload', [uploaded(staged[0]), { name: staged[1], state: 'starter' }], false],
+      [
+        'another file in place of a staged one',
+        [uploaded(staged[0]), uploaded('irori-1.2.3-macos.dmg')],
+        false,
+      ],
+    ] as const) {
+      const cwd = mkdtempSync(path.join(tmpdir(), 'irori release '));
+      t.after(() => rmSync(cwd, { recursive: true, force: true }));
+      const bin = path.join(cwd, 'bin');
+      mkdirSync(bin);
+      mkdirSync(path.join(cwd, 'staged'));
+      for (const file of staged) writeFileSync(path.join(cwd, 'staged', file), file);
+      writeFileSync(path.join(cwd, 'assets.json'), JSON.stringify({ assets }));
+      writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\n', { mode: 0o755 });
+      writeFileSync(
+        path.join(bin, 'gh'),
+        `#!/bin/bash
+echo "$*" >> gh.log
+[ "$2" = view ] || exit 0
+while [ "$1" != --jq ]; do shift; done
+exec jq -r "$2" assets.json
+`,
+        { mode: 0o755 },
+      );
+      const run = spawnSync('bash', ['-e', '-c', step.run], {
+        cwd,
+        encoding: 'utf8',
+        env: {
+          PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+          TAG: 'v1.2.3-preview.1',
+          SHA: 'abc',
+          TITLE: 'irori',
+        },
+      });
+      const asked = readFileSync(path.join(cwd, 'gh.log'), 'utf8');
+      assert.deepEqual(
+        [run.status, asked.includes('--draft=false')],
+        published ? [0, true] : [1, false],
+        `${name}: ${run.stdout}${run.stderr}`,
+      );
+    }
   },
 );

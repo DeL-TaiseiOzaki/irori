@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import type { BrowserWindow, Session, WebPreferences } from 'electron';
+import type { BrowserWindow, Session, WebContents, WebPreferences } from 'electron';
 import { webPageText } from '../prompts';
 import { deviceSettingsPatchSchema, deviceSettingsSchema } from '../src/domain/settings';
 import {
@@ -286,4 +286,55 @@ test("A key that would act on irori's window acts on the page", () => {
     ),
     undefined,
   );
+});
+
+/** A page as far as `WebPages` uses one: it asks for windows, and each it gets is one too. */
+class OpeningPage extends EventEmitter {
+  private ask!: (details: { url: string; disposition: string }) => { action: 'allow' | 'deny' };
+  setWindowOpenHandler(ask: OpeningPage['ask']) {
+    this.ask = ask;
+  }
+  getURL = () => 'https://a.example/';
+  /** What `window.open` with a size does: the sign-in window, when irori allows one. */
+  open() {
+    if (this.ask({ url: 'https://a.example/', disposition: 'new-window' }).action === 'deny')
+      return undefined;
+    const popup = Object.assign(new EventEmitter(), {
+      webContents: new OpeningPage(),
+      removeMenu() {},
+      setTitle() {},
+      isDestroyed: () => false,
+    });
+    this.emit('did-create-window', popup);
+    return popup;
+  }
+}
+
+test("An irori window's pages have three sign-in windows at most between them, whichever opens them", () => {
+  const session = {
+    getUserAgent: () => '',
+    setUserAgent() {},
+    setPermissionRequestHandler() {},
+    setPermissionCheckHandler() {},
+  } as unknown as Session;
+  const pages = new WebPages(session, () => {});
+  const windowWithPages = () => {
+    const window = { webContents: new EventEmitter() };
+    pages.serve(window as unknown as BrowserWindow);
+    return [new OpeningPage(), new OpeningPage()].map((page) => {
+      window.webContents.emit('did-attach-webview', {}, page as unknown as WebContents);
+      return page;
+    });
+  };
+  const [one, two] = windowWithPages();
+  const open = [one.open(), one.open(), one.open()];
+  assert(open.every(Boolean));
+  assert.equal(one.open(), undefined, 'a fourth, asked for by the same page');
+  assert.equal(two.open(), undefined, 'a fourth, asked for by a second page');
+  assert.equal(open[0]!.webContents.open(), undefined, 'a fourth, asked for by a sign-in window');
+  // Another irori window has its own three.
+  assert(windowWithPages()[0].open());
+  open[0]!.emit('closed');
+  assert(two.open(), 'another, once one closes');
+  assert.equal(one.open(), undefined, 'a fourth again');
 });

@@ -109,6 +109,7 @@ export class WebPages implements AgentPages {
   serve(window: BrowserWindow) {
     const open = new Set<WebContents>();
     this.pages.set(window, open);
+    const popups = new Set<BrowserWindow>();
     window.webContents.on('will-attach-webview', (event, preferences, params) => {
       if (!admitPage(preferences, params)) event.preventDefault();
     });
@@ -123,7 +124,7 @@ export class WebPages implements AgentPages {
         const allowed = this.allowed.get(page);
         if (allowed && webSite(url) !== allowed.site) this.setReaders(page, window, []);
       });
-      this.contain(page, window);
+      this.contain(page, window, popups);
       page.on('before-input-event', (event, input) => {
         const key = webKey(input, this.mac);
         if (!key) return;
@@ -143,9 +144,11 @@ export class WebPages implements AgentPages {
     });
   }
 
-  /** A page, or a window a page opened, stays on the web and opens others only as irori does. */
-  private contain(page: WebContents, window: BrowserWindow) {
-    let popups = 0;
+  /**
+   * A page, or a window a page opened, stays on the web and opens others only as irori does.
+   * `popups` are the sign-in windows open from any page of the window.
+   */
+  private contain(page: WebContents, window: BrowserWindow, popups: Set<BrowserWindow>) {
     page.on('will-navigate', (event) => {
       if (!isWebPage(event.url)) event.preventDefault();
     });
@@ -153,7 +156,7 @@ export class WebPages implements AgentPages {
       if (!isWebPage(url)) return { action: 'deny' };
       // A sign-in opens a window of its own and answers the page that opened it.
       if (disposition === 'new-window') {
-        if (popups >= popupLimit) return { action: 'deny' };
+        if (popups.size >= popupLimit) return { action: 'deny' };
         return {
           action: 'allow',
           overrideBrowserWindowOptions: {
@@ -168,8 +171,8 @@ export class WebPages implements AgentPages {
       return { action: 'deny' };
     });
     page.on('did-create-window', (popup) => {
-      popups++;
-      popup.once('closed', () => popups--);
+      popups.add(popup);
+      popup.once('closed', () => popups.delete(popup));
       if (!this.mac) popup.removeMenu();
       // The window has no address field, so its title is the site it is on, never the page's words.
       const named = () => {
@@ -180,7 +183,7 @@ export class WebPages implements AgentPages {
       popup.on('page-title-updated', (event) => event.preventDefault());
       popup.webContents.on('did-navigate', named);
       named();
-      this.contain(popup.webContents, window);
+      this.contain(popup.webContents, window, popups);
     });
   }
 
