@@ -68,8 +68,9 @@ test('a task’s log is one Markdown file of entries, added to and never rewritt
     sandbox: ['draft.md', 'data/prices.csv'],
   });
   const second = run({ origin: 'hand-off', outcome: 'failed', more: { sandbox: 3 } });
-  await log.append(task, first);
-  await log.append(task.toUpperCase(), second);
+  // Headed with what its conversation is called, as the file is made and not again.
+  await log.append(task, first, 'Suppliers *2* #');
+  await log.append(task.toUpperCase(), second, 'Named since');
   await log.append(task, { type: 'deleted', at: '2027-01-08T00:00:00.000Z', files: ['draft.md'] });
   const file = path.join(log.folder, task + '.md');
   const text = await readFile(file, 'utf8');
@@ -77,7 +78,7 @@ test('a task’s log is one Markdown file of entries, added to and never rewritt
   assert.ok(
     text.startsWith(
       [
-        '# Suppliers',
+        '# Suppliers \\*2\\* \\#',
         '',
         '## 2027-01-01T00:00:00.000Z · run',
         '',
@@ -109,23 +110,25 @@ test('a task’s log is one Markdown file of entries, added to and never rewritt
   );
   const last = ['## 2027-01-08T00:00:00.000Z · deleted', '', '### Files', '', '- `draft.md`'];
   assert.ok(text.endsWith(['', ...last, '', '---', ''].join('\n')));
-  // The title is the first session's, written once as the file is made; a log that
-  // begins with no session's name has none.
-  assert.equal(text.split('# Suppliers').length, 2);
+  assert.ok(!text.includes('Named since'));
+  // A log begun with no name known has no title, whatever its sessions are called, and
+  // a title is one line.
   const bare = randomUUID();
-  await log.append(bare, { type: 'deleted', at: '2027-01-08T00:00:00.000Z', files: [] });
   await log.append(bare, run());
+  await log.append(bare, run(), 'Late');
   const untitled = await readFile(path.join(log.folder, bare + '.md'), 'utf8');
-  assert.ok(untitled.startsWith('\n## ') && !untitled.includes('# Suppliers'));
+  assert.ok(untitled.startsWith('\n## ') && !untitled.includes('Late'));
   assert.equal((await log.read(bare)).entries.length, 2);
+  assert.throws(() => log.append(randomUUID(), run(), 'Two\n## lines'));
   const { entries, damaged } = await new WorkLog(log.folder).read(task);
   assert.equal(damaged, 0);
   assert.deepEqual(entries.slice(0, 2), [first, second]);
   assert.equal(entries[2].type, 'deleted');
   // Another task's log is another file.
   assert.deepEqual(await log.read(randomUUID()), { entries: [], damaged: 0 });
-  // What a person writes after an entry's end is theirs, as the title is.
-  await appendFile(file, '\nChecked by hand.\n- `not-a-file.md`\n');
+  // What a person writes after an entry's end is theirs, as the title is: a rule of
+  // their own too.
+  await appendFile(file, '\nChecked by hand.\n- `not-a-file.md`\n\n---\n');
   assert.deepEqual(await log.read(task), { entries, damaged: 0 });
   // An entry that cannot be read is passed over, and the rest is still there: one of a
   // kind irori does not write, and ones cut short as they were written, wherever the
@@ -197,7 +200,7 @@ test('what an entry holds is read back as it was, whatever marks it has', async 
     run({
       session: {
         ...base.session,
-        title: 'Fix *this* _now_ · `id` \\ [link](x) <b> a|b ~~c~~ &amp; C:\\*temp \u2028 end',
+        title: 'Fix *this* _now_ · `id` \\ [link](x) <b> a|b ~~c~~ &amp; C:\\*temp \u2028 end #',
         model: 'gpt-5.1[1m]',
         owner: { kind: 'irori-agent', id: randomUUID(), name: ' · `x` · ' },
         workspace: randomUUID(),
@@ -238,7 +241,7 @@ test('what an entry holds is read back as it was, whatever marks it has', async 
   const text = await readFile(file, 'utf8');
   assert.ok(
     text.includes(
-      '- Session: Fix \\*this\\* \\_now\\_ · \\`id\\` \\\\ \\[link\\](x) \\<b\\> a\\|b \\~\\~c\\~\\~ \\&amp; C:\\\\\\*temp \u2028 end · `' +
+      '- Session: Fix \\*this\\* \\_now\\_ · \\`id\\` \\\\ \\[link\\](x) \\<b\\> a\\|b \\~\\~c\\~\\~ \\&amp; C:\\\\\\*temp \u2028 end \\# · `' +
         base.session.id,
     ),
   );
@@ -268,6 +271,7 @@ test(
     await writeFile(elsewhere, 'mine\n');
     await symlink(elsewhere, path.join(log.folder, task + '.md'));
     await assert.rejects(log.append(task, run()), /regular file/);
+    assert.equal(await readFile(elsewhere, 'utf8'), 'mine\n');
     // Nor is what it leads to read as a log.
     const theirs = '\n## 2027-01-08T00:00:00.000Z · deleted\n\n### Files\n\n---\n';
     await writeFile(elsewhere, theirs);

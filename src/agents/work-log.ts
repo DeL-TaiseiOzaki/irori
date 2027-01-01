@@ -47,7 +47,7 @@ import { SerialQueue } from '../host/serial-queue';
 // holds is taken for a part of the form; a name has its Markdown marks escaped,
 // so a viewer shows it as it is. An entry ends with a rule: one cut short as it
 // was written has none and is not taken for a whole one. A log begins with the
-// title of the session its first entry is of, for the person who opens the file.
+// title of the conversation it is named by, for the person who opens the file.
 
 /** The folder of work logs beside the irori agent's folder. */
 export const logsFolder = (iroriAgentFolder: string) =>
@@ -175,8 +175,8 @@ export async function listedFiles(folder: string, limit = loggedFileLimit, visit
 }
 
 /** A name as Markdown shows it as it is: its marks are escaped. */
-const plain = (text: string) => text.replace(/[\\`*_[\]<>~|&]/g, '\\$&');
-const unplain = (text: string) => text.replace(/\\([\\`*_[\]<>~|&])/g, '$1');
+const plain = (text: string) => text.replace(/[\\`*_[\]<>~|&#]/g, '\\$&');
+const unplain = (text: string) => text.replace(/\\([\\`*_[\]<>~|&#])/g, '$1');
 
 /**
  * A path or an id as a code span, which shows it as it is whatever marks it holds.
@@ -355,18 +355,20 @@ export class WorkLog {
   private file(taskId: string) {
     return path.join(this.folder, z.uuid().parse(taskId).toLowerCase() + '.md');
   }
-  /** Adds one fact to a task's log. */
-  append(taskId: string, entry: WorkLogEntry) {
+  /**
+   * Adds one fact to a task's log. `title` is what the conversation the log is named
+   * by is called, when that is known: a log that begins with this entry is headed with
+   * it, for the person who opens a file named by an id.
+   */
+  append(taskId: string, entry: WorkLogEntry, title?: string) {
     const target = this.file(taskId);
     // A blank line first: an entry begins on a line of its own, also after one cut short.
     const text = '\n' + written(workLogEntry.parse(entry)) + '\n';
-    // For the person who opens the file, which is named by an id: what the first
-    // session there was called.
-    const title = entry.type === 'run' && entry.session.title;
+    const heading = name.optional().parse(title);
     return this.queue.run(async () => {
       await fs.mkdir(this.folder, { recursive: true, mode: 0o700 });
       const begun = await this.regular(target);
-      await fs.appendFile(target, (begun || !title ? '' : `# ${plain(title)}\n`) + text, {
+      await fs.appendFile(target, (begun || !heading ? '' : `# ${plain(heading)}\n`) + text, {
         mode: 0o600,
       });
     });
@@ -387,7 +389,13 @@ export class WorkLog {
   read(taskId: string) {
     const target = this.file(taskId);
     return this.queue.run(async () => {
-      const text = (await this.regular(target)) ? await fs.readFile(target, 'utf8') : '';
+      // One that goes between the two is not there.
+      const text = (await this.regular(target))
+        ? await fs.readFile(target, 'utf8').catch((error) => {
+            if (!isMissing(error)) throw error;
+            return '';
+          })
+        : '';
       const entries: WorkLogEntry[] = [];
       let damaged = 0;
       // An editor may have saved the file with the line ends of its system.

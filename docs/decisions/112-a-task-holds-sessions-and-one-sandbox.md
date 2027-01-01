@@ -264,8 +264,9 @@ What follows was settled by whoever built it, where the decisions left it open.
   not taken for a whole one. An entry a person changed, or one cut short, is
   passed over when irori reads the log, and what stands before the first entry
   or after an entry's rule is the person's own. The file is named by an id, so
-  it begins with the title of the first session logged in it; a link in a
-  log's place is neither written to nor read.
+  it begins with the title of the conversation of that id, whichever session's
+  run begins the log, when that conversation is known as the file is made; a
+  link in a log's place is neither written to nor read.
 - **What goes with a Sandbox is named in the log first**: as a folder past its
   time is deleted, its files are listed in an entry of their own, in the log its
   runs are in, which for the folder of a handed task is that of the session

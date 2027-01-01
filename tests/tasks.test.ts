@@ -1148,14 +1148,17 @@ test(
     const turned = turns();
     await service.stopSubSession(sub.task);
     await until(() => service.reportsWaiting);
+    // Nothing of a turn is taken for the report meanwhile: read as the window reads it.
+    assert.deepEqual((await read()).queued, []);
+    assert.equal(service.reportsWaiting, true);
+    assert.equal(turns(), turned);
+    assert.ok(!events.slice(mark).some((event) => event.conversationId === joined));
     await service.queueMessage({
       ...centred,
       agent: 'codex',
       conversationId: joined,
       prompt: 'Read on\nrun: cat more.md',
     });
-    // Nothing of a turn was taken for the report meanwhile.
-    assert.equal(service.reportsWaiting, true);
     assert.equal(turns(), turned);
     assert.ok(!events.slice(mark).some((event) => event.conversationId === joined));
     await assert.rejects(service.startNextQueued(you.id, joined, undefined, workspace), lentWords);

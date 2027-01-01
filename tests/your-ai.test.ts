@@ -432,6 +432,12 @@ test(
     assert.ok(asking?.type === 'run');
     assert.equal(asking.request, 'Write a decision note. Ask first.');
     assert.deepEqual(asking.sandbox, ['next.md']);
+    // The vault agent's run ended first and began the log, which is headed with what the
+    // session it is named by is called.
+    assert.equal(logged.entries[0], handedOver);
+    assert.notEqual(handedOver.session.title, asking.session.title);
+    const text = await readFile(path.join(path.dirname(root), 'logs', sessionId + '.md'), 'utf8');
+    assert.ok(text.startsWith(`# ${asking.session.title}\n`));
   },
 );
 

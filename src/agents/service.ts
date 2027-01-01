@@ -17,6 +17,7 @@ import {
   loggedName,
   loggedRequest,
   logsFolder,
+  type RunLogEntry,
 } from './work-log';
 import { taskSummaries, type TaskSession, type TaskSummary } from '../domain/task';
 import { KnowledgeStore } from '../knowledge/store';
@@ -1600,7 +1601,12 @@ export class AgentService {
       ...(outside.length > loggedFileLimit && { changes: outside.length - loggedFileLimit }),
       ...(held.more && { sandbox: held.more }),
     };
-    await this.workLog.append(task, {
+    // A log is headed with what the conversation it is named by is called, whichever
+    // session's run begins it: a vault agent's run often ends before the session's own.
+    const named =
+      task === meta.id ? meta : await this.conversations.meta(task).catch(() => undefined);
+    const heading = (named && loggedName(named.title)) || undefined;
+    const entry: RunLogEntry = {
       type: 'run',
       at: new Date().toISOString(),
       runId: run.id,
@@ -1627,7 +1633,8 @@ export class AgentService {
       })),
       ...(held.files.length && { sandbox: held.files }),
       ...(Object.keys(more).length && { more }),
-    });
+    };
+    await this.workLog.append(task, entry, heading);
   }
   renameConversation(id: string, title: string) {
     return this.conversations.rename(id, title);
