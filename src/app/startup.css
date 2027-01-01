@@ -322,8 +322,14 @@
   border: 0;
   border-radius: var(--radius-inner);
   background: var(--field);
-  box-shadow: inset 0 0 0 var(--border-width) var(--hair-3);
+  box-shadow: inset 0 0 0 var(--border-width) var(--control-line);
   cursor: pointer;
+}
+/* On the fill of a chip under the pointer that line is 2.8:1 in Light, so it takes the tint
+   Astryx gives its own box under the pointer. */
+.start-chip:hover .start-check input:enabled:not(:checked) {
+  box-shadow: inset 0 0 0 var(--border-width)
+    color-mix(in srgb, var(--control-line), var(--color-tint-hover) 20%);
 }
 .start-check input:checked {
   background: var(--act);

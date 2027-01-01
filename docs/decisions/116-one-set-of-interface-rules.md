@@ -82,7 +82,12 @@ how to use them, and a check.
     unchosen tiles shared the hairlines' colours, which are 1.2 to 2.2:1, under decision
     4's floor. They take `--control-line`: Astryx's emphasized border mixed 71% (light)
     and 41% (dark) towards its secondary icon colour, which is as little as reaches 3:1
-    on the body and the surface (3.1 to 3.5:1). Hairlines keep their colours.
+    on the body and the surface (3.1 to 3.5:1). Hairlines keep their colours. The marks
+    of a choice take it too (owner, 2027-01-01): the box of an unchecked checkbox, in a
+    form, a menu or a chip of the start screen, and the circle of an unchosen choice, in a
+    menu or on a question's card. Where Astryx draws them, irori replaces its border
+    colour, which is 1.3 to 2.2:1. Still under 3:1 are a session's card at rest, an SSH
+    host's button and the chosen half of a routine step's choice of command or file.
 
 ## What was not decided here
 

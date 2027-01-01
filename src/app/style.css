@@ -301,6 +301,13 @@ body {
     background-color: var(--color-icon-secondary);
   }
 }
+/* The box of Astryx's checkbox and the circle of its radio, in a form or a menu, take the
+   control line for the border Astryx gives them. Unchosen, and under the pointer, its own
+   rules draw from that; chosen and disabled they use other colours, and keep them. */
+.astryx-checkbox-indicator,
+.astryx-radio-indicator {
+  --color-border-emphasized: var(--control-line);
+}
 .ui-icon {
   flex-shrink: 0;
 }
