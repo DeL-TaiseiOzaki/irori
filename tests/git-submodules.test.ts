@@ -714,6 +714,26 @@ test('where a submodule cannot be moved out of the way the switch is refused and
   await refused(/submodule projects\/a .*vault/, 'a registered vault');
   await files.unregister(registered.scopeId);
 
+  // The submodule is itself a registered vault, whose Contents are on this disk only.
+  const a = path.join(root, 'projects/a');
+  const own = await files.register(a, 'A', 'personal');
+  git(a, 'add', '.');
+  git(a, 'commit', '-m', 'A vault of its own');
+  git(root, 'commit', '-am', 'Record it');
+  git(root, 'branch', 'also-with');
+  await mkdir(path.join(a, 'contents'));
+  await writeFile(path.join(a, 'contents/local.md'), 'Only on this computer\n');
+  const { ino } = await stat(path.join(a, 'contents/local.md'));
+  await refused(/別のスペースが所有するファイルです/, 'a submodule that is a registered vault');
+  assert.equal((await stat(path.join(a, 'contents/local.md'))).ino, ino);
+  await assert.rejects(readdir(path.join(root, '.git/irori-set-aside')), { code: 'ENOENT' });
+  // The vault is not held on its branch by it: one that has the submodule too is switched to.
+  for (const branch of ['also-with', 'with']) {
+    const state = await service.switchBranch(id, branch, (await service.status(id)).version);
+    assert.deepEqual([state.branch, state.changes, state.notice], [branch, [], undefined]);
+  }
+  await files.unregister(own.scopeId);
+
   // The vault's `.git` is elsewhere, as in a linked worktree, where it goes with the worktree.
   const apart = path.join(base, 'apart.git');
   await rename(path.join(root, '.git'), apart);
