@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import { Readable } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
@@ -55,22 +56,37 @@ const script = (text: string) => `sh -c '${text}'`;
  * takes it from the same login: a line `archive|binary|bundle <bytes> [member]`,
  * then that many bytes, answered by a line each, and `go` to start. One login is
  * one sign-in, so a person asked for a password or a code is asked once.
+ *
+ * A login can be cut while a part is on its way, and `head` ends without an error at
+ * the end of its input. So a part is taken under a name of this `login` alone, since
+ * the starter of a cut one may still run beside the next, and is moved into its place
+ * only once it is whole. An earlier irori moved what there was: the vault host is known
+ * by its `size`, and a Node without the mark `node.whole` is run once to tell (cut, it
+ * says no version) and marked, so that later logins only look for the mark.
  */
-const starter = (version: string, node: string) => {
+const starter = (version: string, size: number, node: string, login: string) => {
   const at = places(version, node);
-  const failed = `{ echo ${failedLine}; exit 1; }`;
   return script(
-    `umask 077; n="${at.node}"; b="${at.bundle}"; ` +
-      `if [ ! -x "$n" ] || [ ! -f "$b" ]; then ` +
-      `echo ${needsLine} "$(uname -s)" "$(uname -m)" $([ -x "$n" ] && echo node) $([ -f "$b" ] && echo bundle); ` +
+    `umask 077; n="${at.node}"; b="${at.bundle}"; there=; ` +
+      `whole() { [ -f "$1" ] && [ $(wc -c < "$1") -eq "$2" ]; }; ` +
+      `{ [ -x "$n" ] && { [ -f "$n.whole" ] || ` +
+      `{ [ -n "$("$n" -v < /dev/null)" ] && { echo > "$n.whole"; true; }; }; } && there=node; } 2> /dev/null; ` +
+      `whole "$b" ${size} && there="$there bundle"; ` +
+      `if [ "$there" != "node bundle" ]; then ` +
+      `echo ${needsLine} "$(uname -s)" "$(uname -m)" $there; ` +
+      // What logins that were killed left behind, never what one is still writing.
+      `find "${base}/node" "${base}/bin" -name "*.new" -mtime +1 -prune -exec rm -rf {} + 2> /dev/null; ` +
       `go=; while read -r what size member; do case "$what" in ` +
-      `archive) d="\${n%/node}"; w="$d.new"; rm -rf "$w"; mkdir -p "$w" && head -c "$size" | tar -xzf - -C "$w" "$member" && ` +
-      `mkdir -p "$d" && mv "$w/$member" "$n" && chmod 700 "$n"; s=$?; rm -rf "$w"; [ $s -eq 0 ] || ${failed}; echo ${doneLine};; ` +
-      `binary) mkdir -p "\${n%/node}" && head -c "$size" > "$n.new" && chmod 700 "$n.new" && mv "$n.new" "$n" || ${failed}; echo ${doneLine};; ` +
-      `bundle) mkdir -p "\${b%/vault-host.cjs}" && head -c "$size" > "$b.new" && mv "$b.new" "$b" || ${failed}; echo ${doneLine};; ` +
+      `archive) w="$n.${login}.new"; mkdir -p "$w" && head -c "$size" | tar -xzf - -C "$w" "$member" && ` +
+      `chmod 700 "$w/$member" && mv "$w/$member" "$n" && echo > "$n.whole";; ` +
+      `binary) w="$n.${login}.new"; mkdir -p "\${n%/*}" && head -c "$size" > "$w" && whole "$w" "$size" && ` +
+      `chmod 700 "$w" && mv "$w" "$n" && echo > "$n.whole";; ` +
+      `bundle) w="$b.${login}.new"; mkdir -p "\${b%/*}" && head -c "$size" > "$w" && whole "$w" "$size" && ` +
+      `mv "$w" "$b";; ` +
       `go) go=1; break;; ` +
       `*) exit 1;; ` +
-      `esac; done; [ -n "$go" ] || exit 1; fi; ` +
+      `esac; s=$?; rm -rf "$w"; [ $s -eq 0 ] || { echo ${failedLine}; exit 1; }; echo ${doneLine}; ` +
+      `done; [ -n "$go" ] || exit 1; fi; ` +
       `exec "$n" "$b" attach --data "${at.data}"`,
   );
 };
@@ -123,7 +139,7 @@ export class RemoteLink {
    */
   private login(bundle: { version: string; bytes: Buffer }, node: string) {
     const { launcher, payload, onProgress } = this.options;
-    const child = launcher.run(starter(bundle.version, node));
+    const child = launcher.run(starter(bundle.version, bundle.bytes.length, node, randomUUID()));
     let err = '';
     child.stderr!.on('data', (chunk) => (err = (err + chunk).slice(-4000)));
     child.stdin!.on('error', () => {});

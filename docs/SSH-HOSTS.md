@@ -27,6 +27,7 @@ Everything is under `~/.irori-host`, mode 700:
 
 ```text
 node/v24.21.0/node            the Node the vault host runs on
+node/v24.21.0/node.whole      says that all of that Node arrived
 bin/<version>/vault-host.cjs  the vault host; <version> is the digest of this file
 data/                         its own device data: spaces.json, conversations, indexes
 data/host.sock                the socket a login attaches through (mode 600)
@@ -34,12 +35,20 @@ data/host.pid, data/host.log  the running vault host, and why one did not start
 ```
 
 `ssh <destination> 'sh -c "…"'` first checks for Node and the vault host. When
-both are there it runs `attach`, which prints `IRORI-HOST 1` and from then on
+both are there whole it runs `attach`, which prints `IRORI-HOST 1` and from then on
 relays lines between the login and the socket. Otherwise it prints
 `IRORI-NEEDS <system> <machine> [node] [bundle]` and takes what is missing from
 the same login: a line `archive|binary|bundle <bytes> [member]`, that many
 bytes, answered by `IRORI-DONE` or `IRORI-FAILED`, then `go`, and `attach` runs.
 Whatever a login shell prints before these lines is passed over.
+
+A login can be cut while a part is on its way. A part is written beside its
+place under a name of that login alone (`<part>.<id>.new`) and moved there only
+once all of it arrived; otherwise it is removed, and the next login sends it
+again. What a killed login could not remove goes after two days, when a login
+next has something to install. Up to 0.3.116 a cut part was moved into place, so
+each login compares the size of `vault-host.cjs` with what it would send, and
+runs a Node that has no `node.whole` once (`node -v`) before it is marked.
 
 A connection is one login whatever it has to do. `attach` finds a vault host of
 another version, asks it to end when nothing runs on it (`IRORI-REPLACING`) and
