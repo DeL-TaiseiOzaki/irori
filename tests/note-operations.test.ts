@@ -334,6 +334,29 @@ test('A restore, a move, a new note or a file brought in that the disk cannot fi
   }
 });
 
+test('A move the disk cannot finish after the note’s image was copied leaves the note and its image, and the next try takes the copy made before', async (t) => {
+  const { files, id, root } = await fixture(t);
+  const note = await files.createNote(id, 'Shown');
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6VEQAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const image = await new ImageService(files).save(id, note.path, png);
+  const shown = await files.save({ ...note, text: `![image](${image})\n` });
+  const folder = path.join(root, 'Knowledge_Base/Elsewhere');
+  await mkdir(folder);
+  const to = 'Knowledge_Base/Elsewhere/Shown.md';
+  const full = cutOff(t, path.join(root, to), 'writeFile');
+  await assert.rejects(files.moveNote(shown, to), { code: 'ENOSPC' });
+  full.restore();
+  assert.equal((await files.read(id, note.path)).text, shown.text);
+  assert.deepEqual(await readFile(path.join(root, 'Knowledge_Base/Notes', image)), png);
+  // The copied image may stay (docs/RECOVERY-AND-NOTE-TOOLS.md); no second one joins it.
+  assert.equal((await files.moveNote(shown, to)).text, shown.text);
+  assert.deepEqual((await readdir(folder)).sort(), ['Shown.md', '_assets']);
+  assert.deepEqual(await readdir(path.join(folder, '_assets')), [path.posix.basename(image)]);
+});
+
 test('A deleted note comes back only in its own vault folder, with the bytes it was deleted with', async (t) => {
   const { files, id, root, base } = await fixture(t);
   const note = await files.createNote(id, 'Retained');
