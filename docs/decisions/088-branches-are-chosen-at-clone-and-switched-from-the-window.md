@@ -96,7 +96,8 @@ repositories tied to its contents.
    have the recorded commit. One that takes it out, or has another repository or
    files at its place, is refused ("This file belongs to another space."), with
    nothing moved; so is a merge of two records of which neither comes after the
-   other. A branch with something else at the place of any other submodule gets
+   other, and any change of one that irori cannot open. A branch with something
+   else at the place of any other submodule gets
    its own, and the folder stays aside. When a folder cannot be put back, the result says
    where it is, and the submodule's **Fetch** tries again. A Pull and a merge that
    take a submodule out do the same, and say where the folder is, since no switch

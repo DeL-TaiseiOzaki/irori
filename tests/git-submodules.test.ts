@@ -718,6 +718,10 @@ test('where a submodule cannot be moved out of the way the switch is refused and
   await mkdir(inner);
   const registered = await files.register(inner, 'Inner', 'personal');
   await refused(/submodule projects\/a .*vault/, 'a registered vault');
+  // Nor one that irori, started again, cannot open.
+  await writeFile(path.join(inner, '.irori/scope.json'), '{');
+  const restarted = await device(t, base, 'device-a');
+  await refused(/submodule projects\/a .*vault/, 'one that cannot be opened', restarted.service);
   await files.unregister(registered.scopeId);
 
   // The submodule is itself a registered vault, whose Contents are on this disk only.
@@ -974,6 +978,82 @@ test('a switch, a Pull and a merge that would change anything else of a register
     await rm(place, { recursive: true, force: true });
     git(other, 'reset', '-q', '--hard');
   }
+});
+
+test('a submodule registered as a vault that irori cannot open is no ordinary submodule to a switch, a Pull or a merge', async (t) => {
+  const p = await innerVault(t);
+  const { base, id, root, a, other } = p;
+  // Its latest commit, which both computers have, holds a declaration that cannot be read.
+  const seed = path.join(base, 'seed');
+  const meta = path.join(a, '.irori/scope.json');
+  const declaration = await readFile(meta, 'utf8');
+  git(a, 'pull', '--ff-only', 'origin', 'main');
+  await writeFile(meta, '{');
+  git(a, 'commit', '-am', 'Cut off');
+  git(a, 'push', 'origin', 'HEAD:main');
+  git(root, 'commit', '-am', 'Record it');
+  git(root, 'push', 'origin', 'main');
+  git(seed, 'pull', 'origin', 'main');
+  git(seed, 'commit', '--allow-empty', '-m', 'After it');
+  git(seed, 'push', 'origin', 'HEAD:main');
+  const later = git(seed, 'rev-parse', 'HEAD');
+  git(other, 'fetch', 'origin');
+  await p.elsewhere('next', () => p.record(later));
+  await p.elsewhere('gone', () => git(other, 'rm', 'projects/a'));
+  const head = git(root, 'rev-parse', 'HEAD');
+  const before = await p.inside();
+
+  const { service, files } = await device(t, base, 'device-a');
+  assert.deepEqual(
+    files.unavailable().map((vault) => vault.scopeId),
+    [p.inner.scopeId],
+  );
+  for (const branch of ['next', 'gone'])
+    for (const act of ['switch', 'pull', 'merge'] as const) {
+      const name = `${branch}: ${act}`;
+      git(root, 'config', 'branch.main.merge', `refs/heads/${branch}`);
+      const { version } = await service.status(id);
+      await assert.rejects(
+        act === 'switch'
+          ? service.switchBranch(id, branch, version)
+          : service.sync(id, act, version),
+        /projects\/a にある登録済みの vault を開けないため/,
+        name,
+      );
+      const now = await service.status(id);
+      assert.deepEqual(
+        [now.branch, now.head, now.operation, now.changes],
+        ['main', head, 'none', []],
+        name,
+      );
+      assert.deepEqual(await p.inside(), before, name);
+    }
+
+  // One set aside where it was not registered comes back, and is not moved along either.
+  const elsewhere = await device(t, base, 'device-c');
+  await elsewhere.files.register(root, 'Main', 'personal');
+  const aside = elsewhere.service;
+  await aside.switchBranch(id, 'gone', (await aside.status(id)).version);
+  const back = await service.switchBranch(id, 'next', (await service.status(id)).version);
+  assert.match(back.notice ?? '', /submodule projects\/a .*Pull/);
+  assert.deepEqual(await p.inside(), before);
+  git(root, 'switch', '-q', '--no-recurse-submodules', 'main');
+
+  // Added again as the vault its folder now declares, it is open, whatever the list still has.
+  const scopeId = '7d2a4c1e-93b5-4f60-8a1d-2c5e6b7f8091';
+  await writeFile(meta, JSON.stringify({ ...JSON.parse(declaration), scopeId }));
+  await files.register(a, 'Inner', 'personal');
+  assert.equal(files.unavailable().length, 1);
+  const on = await service.switchBranch(id, 'next', (await service.status(id)).version);
+  assert.match(on.notice ?? '', /submodule projects\/a .*Pull/);
+  await service.switchBranch(id, 'main', on.version);
+
+  // Where its files are not here there is nothing to keep, and nothing is held up.
+  await rm(a, { recursive: true });
+  await mkdir(a);
+  const empty = await device(t, base, 'device-a');
+  const { version } = await empty.service.status(id);
+  assert.equal((await empty.service.switchBranch(id, 'gone', version)).branch, 'gone');
 });
 
 test('a switch that fails puts the submodule back, and one that cannot be put back is named with its place and comes with Fetch', async (t) => {

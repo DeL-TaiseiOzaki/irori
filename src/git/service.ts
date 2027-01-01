@@ -1216,6 +1216,23 @@ export class GitService {
         .map((other) => this.inVault(s, other.root)),
     );
   }
+  /**
+   * The registered vaults inside this repository's folder that irori could not open, by their
+   * paths in it: `files.list` does not have them. One whose folder is gone or empty has
+   * nothing to keep.
+   */
+  private async closedInside(s: Repo) {
+    const found = new Set<string>();
+    for (const { root } of this.files.unavailable()) {
+      if (!within(s.root, root)) continue;
+      const kept = await ifPresent(fs.readdir(root)).then(
+        (names) => !!names?.length,
+        () => true,
+      );
+      if (kept) found.add(this.inVault(s, root));
+    }
+    return found;
+  }
   /** The commit a commit's tree records for the submodule at this path, or ''. */
   private async recordedAt(s: Repo, commit: string, p: string) {
     const [mode, , oid] = (
@@ -1425,6 +1442,7 @@ export class GitService {
         this.files
           .list()
           .some((other) => other.scopeId !== s.scopeId && within(root, other.root)) ||
+        [...(await this.closedInside(s))].some((at) => within(root, path.join(s.root, at))) ||
         s.space.contents.some((folder) => within(root, path.join(s.root, folder)))
       )
         throw Error(
@@ -1546,7 +1564,7 @@ export class GitService {
   }
   private async checkIncoming(s: Repo, head: string, target: string) {
     const base = (await this.git(s, ['merge-base', head, target])).trim();
-    const declaration = await this.checkPaths(s, base, target, head);
+    const declaration = await this.checkPaths(s, base, target, 'sync', head);
     if (declaration) await this.checkIncomingDeclaration(s, base, head, target);
     await keepUntracked((args, options) => this.git(s, args, options), s.root, {
       base,
@@ -1560,7 +1578,13 @@ export class GitService {
    * and says whether the vault's `.irori/scope.json` is among them. `head` is the commit
    * that the difference comes into.
    */
-  private async checkPaths(s: Repo, from: string, to: string, head = from) {
+  private async checkPaths(
+    s: Repo,
+    from: string,
+    to: string,
+    refusal: keyof typeof refusals,
+    head = from,
+  ) {
     const names = (await this.git(s, ['diff', '--name-only', '-z', '--no-renames', from, to, '--']))
       .split('\0')
       .filter(Boolean);
@@ -1570,9 +1594,18 @@ export class GitService {
       ...(await this.movedSubmodules(s, from, to)).keys(),
     ]);
     const inner = await this.innerRecords(s, from, to, head);
+    const closed = await this.closedInside(s);
     let declaration = false;
     for (const p of names) {
       if (inner.has(p)) continue;
+      const shut = [...closed].find((at) => p === at || p.startsWith(at + '/'));
+      if (shut)
+        throw Error(
+          t(
+            `${s.prefix + shut} にある登録済みの vault を開けないため、${refusals[refusal]()}`,
+            `The registered vault at ${s.prefix + shut} cannot be opened, so ${refusals[refusal]()}`,
+          ),
+        );
       await this.safePath(s, p, gitlinks);
       if (!s.prefix && p === '.irori/scope.json') declaration = true;
     }
@@ -1712,7 +1745,7 @@ export class GitService {
         now.operation !== 'none'
       )
         throw stale();
-      const declaration = await this.checkPaths(s, state.head, target);
+      const declaration = await this.checkPaths(s, state.head, target, 'switch');
       if (declaration) await this.checkSwitchedDeclaration(s, target);
       const { back, stuck } = await this.exchange(s, leaving, 'switch', () =>
         this.git(
@@ -1769,7 +1802,7 @@ export class GitService {
     const left: string[] = [];
     const behind: string[] = [];
     const inTheWay: string[] = [];
-    const vaults = this.vaultsInside(s);
+    const vaults = new Set([...this.vaultsInside(s), ...(await this.closedInside(s))]);
     for (const [p, { was, oid }] of moved) {
       const root = path.join(s.root, p);
       if (!oidPattern.test(oid) || !(await this.initialized(root))) continue;
