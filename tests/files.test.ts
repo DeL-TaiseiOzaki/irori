@@ -282,7 +282,7 @@ test('A folder that could not be registered is as it was, and becomes a vault by
       // Nothing can be written where a folder is.
       await rename(list, `${list}.aside`);
       await mkdir(list);
-      await assert.rejects(register(), /regular file/);
+      await assert.rejects(register(), /通常のファイルではありません/);
       await rm(list, { recursive: true });
       await rename(`${list}.aside`, list);
     }
