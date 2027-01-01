@@ -4748,7 +4748,8 @@ export class AgentService {
           if (hook?.command === `${forwarded.launcher} codex ${event} ${forwarded.url}`)
             mine.set(event, hook);
     const missing = events.filter((event) => !mine.has(event));
-    if (missing.length) throw refused(`not listed: ${missing.join(', ')}`);
+    if (missing.length)
+      throw refused(t(`一覧にない: ${missing.join(', ')}`, `not listed: ${missing.join(', ')}`));
     const untrusted = events.filter((event) => {
       const hook = mine.get(event);
       return !hook.enabled || hook.trustStatus !== 'trusted';
@@ -4761,7 +4762,9 @@ export class AgentService {
       }),
     );
     if (run.codexTrust || [...reported.values()].some((trust) => !trust.key || !trust.hash))
-      throw refused(`untrusted: ${untrusted.join(', ')}`);
+      throw refused(
+        t(`信頼されていない: ${untrusted.join(', ')}`, `untrusted: ${untrusted.join(', ')}`),
+      );
     run.codexTrust = reported;
     throw new CodexHooksAgain();
   }
@@ -4825,7 +4828,10 @@ export class AgentService {
       // the hooks' trust) may close its pipes after that one has begun: its end is not
       // the end of the turn that went on without it.
       if (run.child !== child) return;
-      if (!finished && !run.cancelled) failure = Error(`Codex exited (${code}): ${stderr}`);
+      if (!finished && !run.cancelled)
+        failure = Error(
+          t(`Codex が終了しました（${code}）: ${stderr}`, `Codex exited (${code}): ${stderr}`),
+        );
       run.finish?.();
     });
     const rpc = new Rpc(
@@ -4892,7 +4898,9 @@ export class AgentService {
         }
         if (m.method === 'turn/completed') {
           if (p.turn?.status === 'failed')
-            failure = Error(p.turn.error?.message ?? 'Codex turn failed');
+            failure = Error(
+              p.turn.error?.message ?? t('Codex のターンが失敗しました。', 'Codex turn failed'),
+            );
           run.finish?.();
         }
       },
@@ -5593,10 +5601,20 @@ export class AgentService {
           run.steering.close();
           input.close();
           if (msg.is_error)
-            throw Error('errors' in msg ? msg.errors.join('\n') : 'Claude Code reported an error');
+            throw Error(
+              'errors' in msg
+                ? msg.errors.join('\n')
+                : t('Claude Code がエラーを返しました。', 'Claude Code reported an error'),
+            );
         }
       }
-      if (!sawResult && !run.cancelled) throw Error(`Claude Code ended before a result: ${stderr}`);
+      if (!sawResult && !run.cancelled)
+        throw Error(
+          t(
+            `Claude Code が結果を返さずに終了しました: ${stderr}`,
+            `Claude Code ended before a result: ${stderr}`,
+          ),
+        );
     } finally {
       run.steering.close();
       input.close();

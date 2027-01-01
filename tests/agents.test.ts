@@ -346,15 +346,15 @@ test("Codex's JSON lines are read whole however they are cut, and a record over 
     });
   `);
   assert.equal(await cut.rpc.request('probe', {}), '日本語');
-  const pending = assert.rejects(cut.rpc.request('wait', {}), /exited/);
+  const pending = assert.rejects(cut.rpc.request('wait', {}), /プロセスが終了しました/);
   await killTree(cut.child);
   await pending;
 
   const endless = connect(
     `process.stdin.once('data', () => process.stdout.write('x'.repeat(8 * 1024 * 1024 + 1)));`,
   );
-  await assert.rejects(endless.rpc.request('probe', {}), /exceeds limit/);
-  await assert.rejects(endless.rpc.request('again', {}), /stopped/);
+  await assert.rejects(endless.rpc.request('probe', {}), /上限（8 MiB）/);
+  await assert.rejects(endless.rpc.request('again', {}), /終了しています/);
 });
 
 test('A conversation takes one run at a time beside the others, and a run stopped before its CLI starts ends as stopped', async (t) => {

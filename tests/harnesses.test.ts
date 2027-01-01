@@ -877,7 +877,7 @@ setInterval(() => {}, 1000);
     const { events } = await execute('antigravity', 'Tidy the note');
     assert.equal(events.at(-1)?.outcome, 'failed', JSON.stringify(events.slice(-3)));
     assert.ok(
-      events.some((event) => event.type === 'error' && /exceeds limit/.test(event.text)),
+      events.some((event) => event.type === 'error' && /上限（8 MiB）/.test(event.text)),
       JSON.stringify(events),
     );
     const pid = Number(await readFile(path.join(root, 'pid'), 'utf8'));

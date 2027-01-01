@@ -1,7 +1,10 @@
 import type { ChildProcess } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
+import { t } from '../domain/i18n';
 
 const lineLimit = 8 * 1024 * 1024;
+const overLineLimit = () =>
+  Error(t('CLI の 1 件の出力が上限（8 MiB）を超えました。', 'Agent protocol record exceeds limit'));
 
 /**
  * Feeds `stdinText` to a one-shot JSONL CLI child process, delivers each JSON
@@ -43,7 +46,7 @@ export function runJsonLineProcess(
       }
       if (buffer.length > lineLimit) {
         buffer = '';
-        fail(Error('Agent protocol record exceeds limit'));
+        fail(overLineLimit());
       }
     });
     child.on('error', fail);
@@ -87,7 +90,7 @@ export class JsonLineConnection {
         const newline = chunk.indexOf(10, offset);
         const end = newline < 0 ? chunk.length : newline + 1;
         size += end - offset;
-        if (size > 8 * 1024 * 1024) return this.fail(Error('Agent protocol record exceeds limit'));
+        if (size > lineLimit) return this.fail(overLineLimit());
         buffer += decoder.write(chunk.subarray(offset, end));
         offset = end;
         if (newline < 0) continue;
@@ -100,17 +103,23 @@ export class JsonLineConnection {
           if (!message || typeof message !== 'object' || Array.isArray(message)) throw Error();
           incoming(message);
         } catch {
-          return this.fail(Error('Invalid agent protocol message'));
+          return this.fail(
+            Error(t('CLI の出力を読み取れません。', 'Invalid agent protocol message')),
+          );
         }
         if (this.dead) return;
       }
     };
-    const abort = () => this.fail(Error('Agent run cancelled'));
+    const abort = () => this.fail(Error(t('実行を停止しました。', 'Agent run cancelled')));
     child.stdout!.on('data', receive);
     child.stderr?.resume();
     child.stdin!.on('error', (error) => this.fail(error));
     child.on('error', (error) => this.fail(error));
-    child.on('close', (code) => this.fail(Error(`Agent process exited (${code})`)));
+    child.on('close', (code) =>
+      this.fail(
+        Error(t(`CLI のプロセスが終了しました（${code}）。`, `Agent process exited (${code})`)),
+      ),
+    );
     this.cleanup = () => {
       signal?.removeEventListener('abort', abort);
       child.stdout!.off('data', receive).resume();
@@ -128,7 +137,10 @@ export class JsonLineConnection {
     timeout: number | null = 45000,
     numericId = false,
   ): Promise<any> {
-    if (this.dead) return Promise.reject(Error('Agent process has stopped'));
+    if (this.dead)
+      return Promise.reject(
+        Error(t('CLI のプロセスは終了しています。', 'Agent process has stopped')),
+      );
     const id = String(++this.next);
     return new Promise((resolve, reject) => {
       const timer =
@@ -136,7 +148,14 @@ export class JsonLineConnection {
           ? undefined
           : setTimeout(() => {
               this.pending.delete(id);
-              reject(Error(`Agent request timed out: ${message.method ?? message.type}`));
+              reject(
+                Error(
+                  t(
+                    `CLI の応答が時間切れになりました: ${message.method ?? message.type}`,
+                    `Agent request timed out: ${message.method ?? message.type}`,
+                  ),
+                ),
+              );
             }, timeout);
       this.pending.set(id, { resolve, reject, timer });
       this.send({ ...message, id: numericId ? Number(id) : id });

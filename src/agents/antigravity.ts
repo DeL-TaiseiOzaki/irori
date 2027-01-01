@@ -75,7 +75,12 @@ export function antigravityArgs(
  */
 export async function runAntigravity(ctx: NativeContext) {
   if (ctx.session && !conversationId.test(ctx.session))
-    throw Error('Invalid saved Antigravity conversation');
+    throw Error(
+      t(
+        '保存した Antigravity の会話の ID が正しくありません。',
+        'Invalid saved Antigravity conversation',
+      ),
+    );
   ctx.signal.throwIfAborted();
   const child = launch('agy', antigravityArgs(ctx), ctx.cwd, ctx.env);
   ctx.child(child);
