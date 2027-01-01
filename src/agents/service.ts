@@ -3139,9 +3139,10 @@ export class AgentService {
       // As in Claude Code, the count starts again whenever the agent calls a tool.
       if (run.toolsUsed) stops = 0;
       run.toolsUsed = false;
-      const said = run.later.splice(0);
       const stop = await run.hooks!.stop(active, run.reply.toString());
       if (run.cancelled || run.halted) return;
+      // Read after the Stop hooks: one that ran on may have spoken while they ran.
+      const said = run.later.splice(0);
       const keep = !!stop.blocked || stop.context.length > 0;
       const words = [
         ...(said.length ? [hookToolFeedback('PostToolUse', said)] : []),

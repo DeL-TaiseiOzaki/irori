@@ -428,6 +428,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     // Codex compacts the session: by itself, or as it was asked to.
     if (text.includes('compact-hooks'))
       log({ type: 'pre-compact', stdout: run('PreCompact', { trigger: text.includes('by hand') ? 'manual' : 'auto', custom_instructions: '' }) });
+    // A tool's background hook goes on past the turn.
+    if (text.includes('one-background-hook'))
+      run('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'make' }, tool_response: 'ok', tool_use_id: 'c1' });
     // A tool's background hook ends while the turn goes on: the next hook answers after it.
     if (text.includes('background-hooks')) {
       run('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'make' }, tool_response: 'ok', tool_use_id: 'c1' });
@@ -1711,42 +1714,55 @@ test(
   },
 );
 
-test(
-  'what a background hook says to wake the agent goes with the next turn, once',
-  posix,
-  async (t) => {
-    const h = await harness(t);
-    await h.settings.write(
-      h.space.scopeId,
-      '.claude/settings.json',
-      hooksJson({
-        PreToolUse: [{ hooks: [{ type: 'command', command: 'exit 0' }] }],
-        PostToolUse: [
-          {
-            hooks: [
-              {
-                type: 'command',
-                command: 'printf %s $$ > background-pid; echo THE BUILD BROKE >&2; exit 2',
-                asyncRewake: true,
-              },
-            ],
-          },
-        ],
-      }),
-      null,
-    );
-    const events = await h.execute('codex', 'run background-hooks');
-    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
-    assert.equal((await h.execute('codex', 'go on')).at(-1)?.outcome, 'completed');
-    const sent = await codexTurns(h.lines, h.kb);
-    assert.equal(sent.length, 3, sent.join('\n---\n'));
-    assert.equal(sent[1], 'PostToolUse hook feedback from the Schema:\nTHE BUILD BROKE');
-    assert.deepEqual(
-      sent.map((text) => text.includes('THE BUILD BROKE')),
-      [false, true, false],
-    );
-  },
-);
+for (const [when, stop] of [
+  ['during the turn', undefined],
+  // The turn is over once Stop hooks run: this one lets the other end, and ends after it.
+  [
+    'while the Stop hooks run',
+    ': > turn-over; while kill -0 "$(cat background-pid)" 2>/dev/null; do sleep 0.02; done',
+  ],
+] as const)
+  test(
+    `a background hook that wakes the agent ${when} is heard with the next turn, once`,
+    posix,
+    async (t) => {
+      const h = await harness(t);
+      const wait = stop ? 'until [ -f turn-over ]; do sleep 0.02; done; ' : '';
+      await h.settings.write(
+        h.space.scopeId,
+        '.claude/settings.json',
+        hooksJson({
+          PreToolUse: [{ hooks: [{ type: 'command', command: 'exit 0' }] }],
+          PostToolUse: [
+            {
+              hooks: [
+                {
+                  type: 'command',
+                  command: `printf %s $$ > background-pid; ${wait}echo THE BUILD BROKE >&2; exit 2`,
+                  asyncRewake: true,
+                },
+              ],
+            },
+          ],
+          ...(stop && { Stop: [{ hooks: [{ type: 'command', command: stop }] }] }),
+        }),
+        null,
+      );
+      const events = await h.execute(
+        'codex',
+        stop ? 'run one-background-hook' : 'run background-hooks',
+      );
+      assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
+      assert.equal((await h.execute('codex', 'go on')).at(-1)?.outcome, 'completed');
+      const sent = await codexTurns(h.lines, h.kb);
+      assert.equal(sent.length, 3, sent.join('\n---\n'));
+      assert.equal(sent[1], 'PostToolUse hook feedback from the Schema:\nTHE BUILD BROKE');
+      assert.deepEqual(
+        sent.map((text) => text.includes('THE BUILD BROKE')),
+        [false, true, false],
+      );
+    },
+  );
 
 test(
   'a Notification hook hears that the person is asked, for what it matches, and a SessionEnd hook that the run ended, finished or stopped, on each CLI irori runs them for',
