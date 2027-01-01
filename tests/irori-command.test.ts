@@ -3,7 +3,6 @@ import type { Ontology } from '../src/domain/ontology';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { promises as fs } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -40,6 +39,7 @@ import { WorkFolders } from '../src/host/work-folders';
 import { GitService } from '../src/git/service';
 import { GitProcess } from '../src/git/process';
 import type { AgentEvent, WorkspaceProfile } from '../src/domain/types';
+import { fullDisk } from './fixtures/full-disk';
 
 const posixOnly = {
   skip: process.platform === 'win32' && 'POSIX launcher and executable fixtures',
@@ -539,14 +539,9 @@ test('clone, create and add register a vault once and join it to the request’s
 
 test('a new vault whose declaration the disk cannot finish leaves no folder, so the next try takes its name', async (t) => {
   const { base, files, setup, parent } = await device(t);
-  const write = fs.writeFile.bind(fs);
-  const full = t.mock.method(fs, 'writeFile', async (...args: Parameters<typeof fs.writeFile>) => {
-    if (path.basename(String(args[0])) !== 'scope.json') return write(...args);
-    await write(args[0], '', args[2]);
-    throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
-  });
+  const room = fullDisk(t, (file) => path.basename(file) === 'scope.json');
   await assert.rejects(setup.run(['create', 'Notes'], base), { code: 'ENOSPC' });
-  full.mock.restore();
+  room();
   assert.deepEqual(await readdir(parent), []);
   assert.match(await setup.run(['create', 'Notes'], base), /^Registered the vault "Notes" at /);
   assert.deepEqual(

@@ -60,8 +60,10 @@ import {
 import { eachFew, pageHead } from './page-heads';
 import {
   changeFields,
+  foldersTo,
   moveBack,
   moveNew,
+  newFile,
   replaceFrom,
   restoreFile,
   whole,
@@ -671,7 +673,8 @@ export class FileService {
     category?: Category,
     layers?: readonly NamedLayer[],
   ): Promise<Space> {
-    return this.queue.run(async () => {
+    // One that fails leaves the folder as it was, to be registered by the next try.
+    const work = async (done: Undo[]) => {
       if (layers && !layers.length) throw Error(noNamedLayer());
       root = await fs.realpath(root);
       if (!(await fs.stat(root)).isDirectory()) throw Error(missingValue('folder'));
@@ -698,29 +701,30 @@ export class FileService {
       await this.validateRoot(s);
       if (fresh) {
         // The declaration is written last: a folder that has one is taken as it is.
-        await this.ignoreContents(root);
+        await this.ignoreContents(root, done);
         const dir = path.join(root, '.irori');
-        await fs.mkdir(dir, { recursive: true });
+        await foldersTo(dir, done);
         if (!within(root, await fs.realpath(dir))) throw Error('Metadata alias escapes the KB');
         const { root: _, ...portable } = s;
-        await fs.writeFile(path.join(dir, 'scope.json'), JSON.stringify(portable, null, 2) + '\n', {
-          flag: 'wx',
-        });
+        const text = JSON.stringify(portable, null, 2) + '\n';
+        await newFile(path.join(dir, 'scope.json'), text, done);
       }
-      this.spaces.push(s);
-      // A vault whose folder moved comes back once its new place is chosen.
-      this.missing = this.missing.filter((item) => item.scopeId !== s.scopeId);
-      this.bindings = [
+      const bindings = [
         ...this.bindings.filter((b) => b.scopeId !== s.scopeId),
         { root: s.root, scopeId: s.scopeId },
       ];
-      await writeLocalJson(path.join(this.dataDir, 'spaces.json'), this.bindings);
+      await writeLocalJson(path.join(this.dataDir, 'spaces.json'), bindings);
+      this.bindings = bindings;
+      this.spaces.push(s);
+      // A vault whose folder moved comes back once its new place is chosen.
+      this.missing = this.missing.filter((item) => item.scopeId !== s.scopeId);
       this.registrationsChanged();
       return s;
-    });
+    };
+    return this.queue.run(() => whole(work));
   }
   /** Keeps a new vault's contents out of Git, with what its `.gitignore` already says. */
-  private async ignoreContents(root: string) {
+  private async ignoreContents(root: string, done: Undo[]) {
     const ignore = path.join(root, '.gitignore');
     // Do not follow a user-created ignore-file alias.
     if ((await ifPresent(fs.lstat(ignore)))?.isSymbolicLink())
@@ -729,8 +733,10 @@ export class FileService {
     const lines = was?.toString('utf8') ?? '';
     if (lines.split(/\r?\n/).includes('/contents/')) return;
     const line = `${lines && !lines.endsWith('\n') ? '\n' : ''}/contents/\n`;
-    if (was) await replaceFrom(ignore, was, Buffer.concat([was, Buffer.from(line)]));
-    else await writeExclusive(ignore, line);
+    if (!was) return newFile(ignore, line, done);
+    const wrote = Buffer.concat([was, Buffer.from(line)]);
+    await replaceFrom(ignore, was, wrote);
+    done.push({ name: '.gitignore', back: () => restoreFile(ignore, was, wrote) });
   }
   /**
    * Takes a vault off this device's list. Its folder and `.irori/scope.json`

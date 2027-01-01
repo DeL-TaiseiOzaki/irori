@@ -261,6 +261,40 @@ test('A vault whose .gitignore the disk cannot finish gets its contents line by 
   }
 });
 
+test('A folder that could not be registered is as it was, and becomes a vault by the next try', async (t) => {
+  const { base, files } = await fixture(t);
+  const list = path.join(files.dataDir, 'spaces.json');
+  const before = { 'note.md': '# Mine\n', '.gitignore': 'build/\n' };
+  for (const what of ['its declaration', 'the list of vaults']) {
+    await mkdir(path.join(base, what));
+    const root = await fs.realpath(path.join(base, what));
+    for (const [name, text] of Object.entries(before)) await writeFile(path.join(root, name), text);
+    const kept = files.list();
+    const register = () => files.register(root, what, 'personal');
+    if (what === 'its declaration') {
+      const room = fullDisk(t, (file) => path.basename(file) === 'scope.json');
+      await assert.rejects(register(), { code: 'ENOSPC' });
+      room();
+    } else {
+      // Nothing can be written where a folder is.
+      await rename(list, `${list}.aside`);
+      await mkdir(list);
+      await assert.rejects(register(), /regular file/);
+      await rm(list, { recursive: true });
+      await rename(`${list}.aside`, list);
+    }
+    assert.deepEqual(files.list(), kept, what);
+    assert.deepEqual((await readdir(root)).sort(), ['.gitignore', 'note.md'], what);
+    for (const [name, text] of Object.entries(before))
+      assert.equal(await readFile(path.join(root, name), 'utf8'), text, `${what}: ${name}`);
+    const made = await register();
+    assert.equal(made.name, what);
+    const restarted = new FileService(files.dataDir);
+    await restarted.init();
+    assert.deepEqual(restarted.list(), [...kept, made], what);
+  }
+});
+
 test('A note keeps every byte, saved unchanged or edited', async (t) => {
   const { base, files } = await fixture(t);
   const space = await add(base, files, 'bytes KB');
