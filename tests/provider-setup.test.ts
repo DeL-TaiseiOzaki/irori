@@ -470,6 +470,17 @@ test('a program’s last words are shown without colours or what may be a creden
       'log at ~/.npm/_logs/x.log',
     ].join('\n'),
   );
+  // A secret in quotes is hidden to its closing quote, spaces and all.
+  for (const [printed, shown] of [
+    ['password="two words"', 'password="***"'],
+    ["client_secret: 'two words' set", "client_secret: '***' set"],
+    ['{"token":"two words","user":"someone"}', '{"token":"***","user":"someone"}'],
+    [`password="it's two words" set`, 'password="***" set'],
+    [String.raw`{"token":"two \" words","user":"someone"}`, '{"token":"***","user":"someone"}'],
+    ['password="two words, cut off', 'password="***'],
+    ['password="" token=two words', 'password="" token=*** words'],
+  ])
+    assert.equal(lastWords(printed, ''), shown, printed);
   // The last twelve lines, and no more than a screen of them.
   const many = Array.from({ length: 40 }, (_, index) => `line ${index}`).join('\n');
   assert.equal(lastWords(many, '').split('\n').length, 12);

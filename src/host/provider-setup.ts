@@ -288,8 +288,9 @@ export function lastWords(text: string, home = homedir()) {
         // A header's value is its scheme and the credential after it: all of it goes.
         .replace(/\b(authorization)(["']?\s*[:=]\s*).*/gi, '$1$2***')
         // Whatever the name is part of, as `_password` and `client_secret` are, quoted or not.
+        // A value in quotes goes up to its closing quote, spaces and escaped quotes with it.
         .replace(
-          /([\w-]*(?:password|passwd|token|secret|api[_-]?key)[\w-]*)(["']?\s*[:=]\s*["']?)[^\s"']+/gi,
+          /([\w-]*(?:password|passwd|token|secret|api[_-]?key)[\w-]*["']?\s*[:=]\s*)(?:(["'])(?:(?!\2)\\?.)+|[^\s"']+)/gi,
           '$1$2***',
         ),
     );
