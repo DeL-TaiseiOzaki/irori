@@ -293,7 +293,9 @@ try {
   await asks.getByRole('button', { name: '接続', exact: true }).click();
   await expect(words).toHaveText('(you@asks) Password:');
   await page.keyboard.press('Escape');
-  await expect(asks.locator('.remote-state.error')).toContainText('入力を取り消した');
+  await expect(asks.getByRole('status')).toHaveText('エラー');
+  await expect(asks.getByRole('alert')).toContainText('入力を取り消した');
+  await expect(asks.getByText('入力を取り消した')).toHaveCount(1);
   await expect(question).toHaveCount(0);
   await asks.getByRole('button', { name: 'Asks を削除' }).click();
   await expect(asks).toHaveCount(0);

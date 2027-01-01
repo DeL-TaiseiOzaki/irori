@@ -18,12 +18,6 @@ export function TerminalShellSetting({ onError }: { onError: (error: unknown) =>
         <label className="settings-row-label" htmlFor={id}>
           {t(...terminalShellLabel)}
         </label>
-        <p className="settings-description" id={`${id}-description`}>
-          {t(
-            '次に開くローカルターミナルで使います。SSH 接続ではホストのログインシェルを使います。',
-            'Applies to new local terminals. SSH connections use the login shell on the host.',
-          )}
-        </p>
         {error && <ErrorMessage text={error} />}
         {shells && !shells.length && (
           <p className="settings-note attention">
@@ -41,7 +35,6 @@ export function TerminalShellSetting({ onError }: { onError: (error: unknown) =>
       </div>
       <select
         id={id}
-        aria-describedby={`${id}-description`}
         value={terminalShell}
         disabled={loading || !!error}
         style={{ maxWidth: '45%' }}

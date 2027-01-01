@@ -189,12 +189,15 @@ body {
     color: var(--ink-3);
   }
   /* The interface is not text to copy, as in other desktop apps: select all or a drag
-     leaves the chrome, the settings, the stage's bar and tabs, and every button's caption
-     unmarked. What people copy stays selectable: the paper stage, conversations and queued
-     instructions, code, paths and messages, and every field. */
+     leaves the chrome, the settings, the Schema dialog's lists, the stage's bar and tabs,
+     and every button's caption unmarked. What people copy stays selectable: the paper
+     stage, conversations and queued instructions, code, paths and messages, and every
+     field. */
   :where(
     .chrome,
     .settings-sheet,
+    .schema-owners,
+    .schema-dialog-list,
     .stage-bar,
     .stage-tabs,
     .skip-to-editor,
@@ -204,13 +207,13 @@ body {
   ) {
     user-select: none;
   }
-  :where(.chrome, .settings-sheet)
+  :where(.chrome, .settings-sheet, .schema-dialog-list)
     :where(.on-stage, .conversation, .message-queue, pre, code, .mono, [role='alert'], .error) {
     user-select: text;
   }
   /* The graphite chrome: the rail, the brain panel, the AI panel, the status bar
      and the menus that open from them. It keeps the chrome's scheme on paper too, as
-     in a sheet whose side is chrome, so Astryx's controls and scrollbars there match. */
+     the search palette does, so Astryx's controls and scrollbars there match. */
   :where(.chrome) {
     color-scheme: var(--chrome-scheme);
   }

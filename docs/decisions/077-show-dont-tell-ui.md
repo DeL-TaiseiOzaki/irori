@@ -4,6 +4,7 @@ Date: 2026-11-29
 Status: Accepted (implemented on desktop renderer for `0.3.14`)
 
 Since [ADR 107](107-settings-apply-and-adding-asks-less.md) the three layer samples are gone from a vault's settings.
+On 2027-01-01 the owner had the twenty-four explaining sentences that had come back to the app settings taken out; what they told is in the user guide.
 
 ## Context
 

@@ -144,18 +144,7 @@ function Pairing({
     <div className="settings-item remote-pairing" data-testid="remote-pairing">
       <QrCode text={pairing.url} label={t('ペアリング用の QR コード', 'QR code for pairing')} />
       <div className="remote-pairing-text">
-        <strong className="settings-row-label">
-          {t(
-            'irori アプリかスマートフォンのカメラで読み取ってください',
-            'Scan this with the irori app or the phone’s camera',
-          )}
-        </strong>
-        <p className="settings-description">
-          {t(
-            'アプリか開いたページでペアリングすると、そのデバイスがこの一覧に加わります。コードは一度だけ使えます。',
-            'Pair in the app or on the page that opens, and the device joins this list. The code works once.',
-          )}
-        </p>
+        <strong className="settings-row-label">{t('デバイスをペアリング', 'Pair a device')}</strong>
         <details className="remote-link">
           <summary>{t('カメラを使わずに開く', 'Open without a camera')}</summary>
           <p className="settings-description">
@@ -204,15 +193,26 @@ export function RemoteControlSettings() {
   const online = status.state === 'online';
   const full = status.devices.length >= remoteDeviceLimit;
   const switchDisabled = change.busy;
+  /** How the connection to the relay stands; nothing while it is off. */
+  const connection = online
+    ? t(`接続済み・${status.relay}`, `Connected via ${status.relay}`)
+    : status.state === 'connecting'
+      ? t(`${status.relay} に接続しています…`, `Connecting to ${status.relay}…`)
+      : status.state === 'failed'
+        ? t('リレーに接続できませんでした', 'Could not connect to the relay')
+        : '';
+  /** Why a device cannot be paired now. */
+  const unpairable = !online
+    ? t('要接続', 'Needs a connection')
+    : full
+      ? t(
+          `ペアリングできるのは ${remoteDeviceLimit} 台までです。使わないデバイスを解除してください。`,
+          `Up to ${remoteDeviceLimit} devices can be paired. Remove one you no longer use.`,
+        )
+      : '';
 
   return (
     <>
-      <p className="settings-description">
-        {t(
-          'irori アプリやスマートフォン・タブレットのブラウザから、このパソコンの vault agent の会話を見て、指示を送り、許可や質問に答え、実行を止められます。どこにいても、ペアリングしたデバイスだけがつながります。',
-          'From the irori app or a phone or tablet browser, follow this computer’s vault agent conversations, send instructions, answer permission requests and questions, and stop runs. Only paired devices connect, wherever they are.',
-        )}
-      </p>
       <Group>
         <div className="settings-item settings-row">
           <div className="settings-row-text">
@@ -225,18 +225,11 @@ export function RemoteControlSettings() {
             >
               {t('リモート操作を使う', 'Use remote control')}
             </span>
-            <p className="settings-description" id={`${switchId}-state`}>
-              {online
-                ? t(`接続済み・${status.relay}`, `Connected via ${status.relay}`)
-                : status.state === 'connecting'
-                  ? t(`${status.relay} に接続しています…`, `Connecting to ${status.relay}…`)
-                  : status.state === 'failed'
-                    ? t('リレーに接続できませんでした', 'Could not connect to the relay')
-                    : t(
-                        'オンにすると、このパソコンが irori のリレーに接続し、ペアリングしたデバイスからの操作を待ちます。',
-                        'When on, this computer connects to irori’s relay and waits for its paired devices.',
-                      )}
-            </p>
+            {connection && (
+              <p className="settings-description" id={`${switchId}-state`}>
+                {connection}
+              </p>
+            )}
           </div>
           <Switch
             className="settings-switch"
@@ -244,7 +237,7 @@ export function RemoteControlSettings() {
             label={t('リモート操作を使う', 'Use remote control')}
             isLabelHidden
             aria-labelledby={`${switchId}-label`}
-            aria-describedby={`${switchId}-state`}
+            aria-describedby={connection ? `${switchId}-state` : undefined}
             value={status.enabled}
             isDisabled={switchDisabled}
             onChange={(on) => configure({ enabled: on })}
@@ -284,27 +277,12 @@ export function RemoteControlSettings() {
               <span className="settings-row-label">
                 {t('デバイスをペアリング', 'Pair a device')}
               </span>
-              <p className="settings-description">
-                {!online
-                  ? t(
-                      '先にリモート操作をオンにして、接続されるのを待ってください。',
-                      'Turn remote control on first, and wait until it is connected.',
-                    )
-                  : full
-                    ? t(
-                        `ペアリングできるのは ${remoteDeviceLimit} 台までです。使わないデバイスを解除してください。`,
-                        `Up to ${remoteDeviceLimit} devices can be paired. Remove one you no longer use.`,
-                      )
-                    : t(
-                        'QR コードを表示します。読み取ったデバイスだけがこのパソコンを操作できます。',
-                        'Shows a QR code. Only the device that scans it can control this computer.',
-                      )}
-              </p>
+              {unpairable && <p className="settings-description">{unpairable}</p>}
             </div>
             <Button
               label={t('ペアリング', 'Pair')}
               variant="primary"
-              disabled={!online || full || pair.busy}
+              disabled={!!unpairable || pair.busy}
               onClick={() => void pair.run(async () => setPairing(await host.pairRemoteDevice()))}
             />
           </div>
@@ -357,12 +335,6 @@ export function RemoteControlSettings() {
         )}
         {!status.devices.length && <p className="settings-item settings-description">{NONE}</p>}
       </Group>
-      <p className="settings-note">
-        {t(
-          'やりとりはデバイスごとの鍵で暗号化され、中継するリレーには読めません。スマートフォンから始めた会話は標準のアクセスで動き、許可の要求はスマートフォンにも届きます。',
-          'Messages are encrypted with a key for each device, which the relay that carries them cannot read. A conversation started from the phone runs in the standard access, and its permission requests reach the phone.',
-        )}
-      </p>
     </>
   );
 }

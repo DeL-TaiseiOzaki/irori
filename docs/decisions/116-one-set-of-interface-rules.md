@@ -65,7 +65,9 @@ how to use them, and a check.
    buttons, so the pointer and every existing action work as before. No `tree` role is
    planned: the owner's view on 2026-12-31 was that reading aloud is probably not needed.
 7. **An empty list or value says "None", in both languages.** A pane that is empty as a
-   whole shows its icon and says nothing. No sentence explains an empty place.
+   whole shows its icon and says nothing. No sentence explains an empty place. Nor does one
+   explain a setting (owner, 2027-01-01): where a control did not say enough without it, a
+   label or a state of a few words does.
 8. **The rules live in the product's repository, and one check holds them.**
    `docs/UI-DESIGN.md` is the rules as they stand, with the earlier record moved to
    `docs/UI-DESIGN-HISTORY.md`. `npm run check:design` fails on a colour, a spacing, a
@@ -76,7 +78,9 @@ how to use them, and a check.
    graphite in Hearth, as ADR 055 had it, and this decision first left that open. The
    sheet now draws no surface of its own: it lies on the dialog's, in each theme, and
    what is on it takes the stage's roles. In Light and Dark it had the chrome's surface
-   where other dialogs have the stage's, so it follows them there too. The miniature of
+   where other dialogs have the stage's, so it follows them there too. The Schema dialog's
+   two side lists, graphite beside a paper form, follow the same rule (owner, the same
+   day). The miniature of
    the window in it keeps the window's own colours.
 10. **What outlines a control is not what divides** (owner, 2027-01-01). Fields and
     unchosen tiles shared the hairlines' colours, which are 1.2 to 2.2:1, under decision

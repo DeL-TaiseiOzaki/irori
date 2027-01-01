@@ -1,4 +1,5 @@
-/* Every Schema from the settings (ADR 027): owners, their Schema, the form. */
+/* Every Schema from the settings (ADR 027): owners, their Schema, the form, all on the
+   dialog's paper (ADR 116). */
 .schema-dialog {
   width: min(1180px, calc(100vw - 48px));
   height: min(760px, calc(100vh - 48px));
@@ -17,9 +18,7 @@
   min-height: 0;
   overflow: auto;
   padding: var(--spacing-2-5) var(--spacing-2);
-  border-right: 1px solid var(--hair);
-  background: var(--panel);
-  color: var(--tx);
+  border-right: 1px solid var(--rule);
 }
 .schema-owners {
   width: 220px;
@@ -29,8 +28,19 @@
   width: 240px;
   margin: 0;
 }
+/* The list is the vault panel's too, written in the chrome's roles: here they take the
+   stage's side. */
+.schema-dialog-list {
+  --tx: var(--ink);
+  --tx-2: var(--ink-2);
+  --tx-3: var(--ink-3);
+  --tx-on-fill: var(--ink-on-fill);
+  --raised: var(--color-overlay-hover);
+  --raised-2: var(--stage-3);
+  --danger-on-nav: var(--del-ink);
+}
 .schema-dialog-empty {
-  color: var(--tx-3);
+  color: var(--ink-3);
   font-size: var(--type-label);
 }
 .schema-owners header {
@@ -54,7 +64,7 @@
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
-  color: var(--tx);
+  color: var(--ink);
   font-weight: 400;
   text-align: left;
 }
@@ -65,14 +75,14 @@
   white-space: nowrap;
 }
 .schema-owners .schema-owner:hover {
-  background: var(--raised);
+  background: var(--color-overlay-hover);
 }
 .schema-owners .schema-owner[aria-pressed='true'] {
-  background: var(--raised-2);
+  background: var(--act-wash);
 }
 .schema-owner-icon {
   flex: none;
-  color: var(--tx-3);
+  color: var(--ink-3);
 }
 .schema-dialog-stage {
   flex: 1;

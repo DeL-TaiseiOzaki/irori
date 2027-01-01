@@ -23,7 +23,7 @@
 .schema-group-heading > span:first-child {
   flex: 1;
 }
-.chrome .schema-group .tree-row {
+:is(.chrome, .on-stage) .schema-group .tree-row {
   padding-left: var(--spacing-2-5);
 }
 
