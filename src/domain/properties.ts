@@ -233,11 +233,42 @@ function inFlowCollection(doc: YamlDocument.Parsed, path: string[]) {
   return false;
 }
 
+/** Where the top-level entry of a key stands, from its key to the end of its value. */
+function entryAt(yaml: string, key: string) {
+  const { contents, errors } = read(yaml);
+  if (errors.length || !isMap(contents) || contents.flow) return undefined;
+  const pair = contents.items.find((item) => isScalar(item.key) && String(item.key.value) === key);
+  if (!pair) return undefined;
+  const from = (pair.key as YamlNode).range![0];
+  const end = ((pair.value ?? pair.key) as YamlNode).range![1];
+  return { from, to: from + yaml.slice(from, end).trimEnd().length };
+}
+
+/**
+ * The document written again, its scalars on one line as `source` has them: `yaml`
+ * writes a number from its value, and `01234` would become `1234`.
+ */
+function reserialized(doc: YamlDocument.Parsed, source: string) {
+  doc.schema.tags = doc.schema.tags.map((tag) => {
+    const { stringify: write } = tag;
+    if (tag.collection || !write) return tag;
+    return {
+      ...tag,
+      stringify: (item, ...rest) => {
+        // A value the edit put in has no place in the source.
+        const text = item.range && source.slice(item.range[0], item.range[1]);
+        return text == null || text.includes('\n') ? write(item, ...rest) : text;
+      },
+    };
+  });
+  return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+}
+
 /**
  * Sets one value in `yaml`, rewriting only the text of that value so comments,
  * key order, quoting and the style of every other entry stay as written.
- * `undefined` removes a top-level key. Falls back to re-serializing the
- * document only when the change cannot be made in place.
+ * `undefined` removes a top-level key. A change that cannot be made in place
+ * re-serializes the entry it is in, and the document only when that cannot be done.
  */
 export function setProperty(yaml: string, path: string[], value: YamlValue | undefined): string {
   const source = yaml.replace(/\r\n/g, '\n');
@@ -282,14 +313,21 @@ export function setProperty(yaml: string, path: string[], value: YamlValue | und
     const body = source.replace(/\n*$/, '');
     next = `${body}${body ? '\n' : ''}${scalarText(path[0], 'PLAIN')}: ${flowText(value)}\n`;
   }
-  if (next !== undefined) {
-    const check = read(next);
-    if (!check.errors[0] && sameAfter(check, path, value)) return next;
-  }
-  // Re-serializing keeps comments and styles but may re-space lines elsewhere.
+  const holds = (text: string) => {
+    const check = read(text);
+    return !check.errors[0] && sameAfter(check, path, value);
+  };
+  if (next !== undefined && holds(next)) return next;
   if (value === undefined) doc.deleteIn(path);
   else doc.setIn(path, doc.createNode(value, { flow: Array.isArray(value) || isObject(value) }));
-  return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+  const whole = reserialized(doc, source);
+  const [entry, written] = [entryAt(source, path[0]), entryAt(whole, path[0])];
+  if (entry && written) {
+    next = splice(entry.from, entry.to, whole.slice(written.from, written.to));
+    if (holds(next)) return next;
+  }
+  // Re-serializing keeps comments and styles but may re-space lines elsewhere.
+  return whole;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

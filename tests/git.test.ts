@@ -420,7 +420,7 @@ test('a pull is refused over uncommitted work, and a merge that would write into
   assert.equal(git(root, 'rev-parse', 'HEAD'), before);
 });
 
-test('a pull or a switch that would replace a file Git ignores is refused, and nothing is stashed', async (t) => {
+test('a pull, a merge or a switch that would replace a file Git ignores is refused, and nothing is stashed', async (t) => {
   const { service, space, root, peer } = await remoteFixture(t);
   const id = space.scopeId;
   const secret = path.join(root, 'local.md');
@@ -434,13 +434,15 @@ test('a pull or a switch that would replace a file Git ignores is refused, and n
   const head = git(root, 'rev-parse', 'HEAD');
   for (const [name, change] of [
     ['pull', (version: string) => service.sync(id, 'pull', version)],
+    ['merge', (version: string) => service.sync(id, 'merge', version)],
     ['switch', (version: string) => service.switchBranch(id, 'here', version)],
     [
       'switch to a remote branch',
       (version: string) => service.switchBranch(id, 'only-there', version),
     ],
   ] as const) {
-    await assert.rejects(change((await service.status(id)).version), name);
+    // The refusal names the file.
+    await assert.rejects(change((await service.status(id)).version), /\blocal\.md/, name);
     assert.equal(await readFile(secret, 'utf8'), 'Only on this computer\n', name);
     assert.equal(git(root, 'rev-parse', 'HEAD'), head, name);
     assert.equal(git(root, 'branch', '--show-current'), 'main', name);
@@ -467,6 +469,80 @@ test('a pull or a switch that would replace a file Git ignores is refused, and n
   assert.equal(await readFile(material, 'utf8'), 'Changed here\n');
   // Git keeps the commit of a stash it made and gave back, reachable from nothing.
   assert.equal(git(root, 'fsck', '--no-reflogs', '--unreachable'), '');
+});
+
+test('a merge of diverged history replaces no file Git ignores, wherever it would put the incoming one', async (t) => {
+  const { service, space, root, peer } = await remoteFixture(t);
+  const id = space.scopeId;
+  const mine = 'Only on this computer\n';
+  const write = async (at: string, p: string, text: string) => {
+    await mkdir(path.dirname(path.join(at, p)), { recursive: true });
+    await writeFile(path.join(at, p), text);
+  };
+  for (const p of ['shared.md', 'old/one.md', 'old/two.md']) await write(root, p, `# ${p}\n`);
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'Start');
+  const start = git(root, 'rev-parse', 'HEAD');
+  await writeFile(path.join(root, '.git/info/exclude'), 'local.md\nshared.md\n');
+  for (const { name, here, there, file, stops } of [
+    {
+      name: 'added there',
+      here: () => write(root, 'here.md', 'Here\n'),
+      there: () => write(peer, 'local.md', 'From the peer\n'),
+      file: 'local.md',
+      stops: true,
+    },
+    {
+      name: 'no longer tracked here, changed there',
+      here: async () => void git(root, 'rm', '-q', '--cached', 'shared.md'),
+      there: () => write(peer, 'shared.md', 'From the peer\n'),
+      file: 'shared.md',
+      stops: true,
+    },
+    {
+      name: 'added there to a folder renamed here',
+      here: async () => void git(root, 'mv', 'old', 'new'),
+      there: () => write(peer, 'old/local.md', 'From the peer\n'),
+      file: 'new/local.md',
+      stops: true,
+    },
+    {
+      name: 'added here to a folder renamed there',
+      here: async () => {
+        await write(root, 'old/local.md', 'Here\n');
+        git(root, 'add', '-f', 'old/local.md');
+      },
+      there: async () => void git(peer, 'mv', 'old', 'new'),
+      file: 'new/local.md',
+      stops: true,
+    },
+    {
+      name: 'no longer tracked here, as it was there',
+      here: async () => void git(root, 'rm', '-q', '--cached', 'shared.md'),
+      there: () => write(peer, 'other.md', 'From the peer\n'),
+      file: 'shared.md',
+      stops: false,
+    },
+  ]) {
+    git(root, 'reset', '-q', '--hard', start);
+    git(root, 'push', '-q', '-f', 'origin', 'main');
+    git(peer, 'fetch', '-q', 'origin');
+    git(peer, 'reset', '-q', '--hard', 'origin/main');
+    await here();
+    git(root, 'add', '-A');
+    git(root, 'commit', '-m', 'Here');
+    await there();
+    git(peer, 'add', '-A');
+    git(peer, 'commit', '-m', 'There');
+    git(peer, 'push', '-q', 'origin', 'main');
+    await write(root, file, mine);
+    const merge = service.sync(id, 'merge', (await service.status(id)).version);
+    if (stops) await assert.rejects(merge, new RegExp(`${file}$`), name);
+    else assert.equal((await merge).operation, 'merge', name);
+    assert.equal(await readFile(path.join(root, file), 'utf8'), mine, name);
+    if (stops) assert.equal((await service.status(id)).operation, 'none', name);
+    await rm(path.join(root, file));
+  }
 });
 
 test('what is written or committed while a pull, a merge or a switch fetches stops it', async (t) => {

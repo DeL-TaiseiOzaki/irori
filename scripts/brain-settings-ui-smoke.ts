@@ -554,6 +554,28 @@ try {
   expect(existsSync(path.join(trash, 'Linked', '.irori', 'scope.json'))).toBe(true);
   expect((await readdir(papers)).sort()).toEqual(['paper.md', 'spare.md']);
 
+  // A vault registered around the folder a workspace chose for the irori agent does not go there.
+  const outer = path.join(base, 'Outer');
+  const agent = path.join(outer, 'Agent');
+  await mkdir(agent, { recursive: true });
+  await writeFile(path.join(agent, 'AGENTS.md'), '# My irori agent\n');
+  const refused = await page.evaluate(
+    async ({ workspace, agent, outer }) => {
+      const chosen = await window.irori.setIroriAgentFolder(workspace, agent);
+      if (!chosen.chosen) throw Error('The folder was not chosen');
+      const vault = await window.irori.register(outer, 'Outer', 'personal');
+      const said = await window.irori.removeSpace(vault.scopeId, true).then(
+        () => '',
+        (error: Error) => error.message,
+      );
+      if (said) await window.irori.removeSpace(vault.scopeId, false);
+      return said;
+    },
+    { workspace: lab, agent, outer },
+  );
+  expect(refused).toContain(await realpath(agent));
+  expect(existsSync(path.join(agent, 'AGENTS.md'))).toBe(true);
+
   // A vault just added is taken off from the start screen: its tab closes first, and the
   // workspace that adding it made goes with it (ADR 107).
   const extra = path.join(base, 'Extra');

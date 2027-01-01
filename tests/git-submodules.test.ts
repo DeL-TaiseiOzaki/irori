@@ -192,6 +192,7 @@ test('another device fetches the submodule on its branch; a pull moves it along,
     git(library, 'rev-parse', 'HEAD'),
     git(library, 'rev-parse', '--abbrev-ref', 'HEAD'),
     await readFile(path.join(library, 'doc.md'), 'utf8'),
+    await readFile(path.join(library, 'local.md'), 'utf8').catch(() => 'none'),
   ];
   const edit = () => writeFile(path.join(library, 'doc.md'), '# Library\n\nUnfinished on B\n');
   for (const [name, prepare, record] of [
@@ -212,6 +213,19 @@ test('another device fetches the submodule on its branch; a pull moves it along,
         git(f.root, 'push', 'origin', 'main');
       },
     ],
+    [
+      'the recorded commit adds a file it ignores',
+      async () => {
+        const info = git(library, 'rev-parse', '--path-format=absolute', '--git-path', 'info');
+        await writeFile(path.join(info, 'exclude'), 'local.md\n');
+        await writeFile(path.join(library, 'local.md'), 'Only on this computer\n');
+      },
+      async () => {
+        await writeFile(path.join(f.root, 'library/local.md'), 'From device A\n');
+        git(path.join(f.root, 'library'), 'add', 'local.md');
+        await move('With local.md');
+      },
+    ],
   ] as const) {
     await prepare();
     const before = await seen();
@@ -225,7 +239,17 @@ test('another device fetches the submodule on its branch; a pull moves it along,
       ['library'],
       name,
     );
+    if (name === 'the recorded commit adds a file it ignores') {
+      // The pull the notice advises names the file.
+      const sub = { scopeId: id, repository: 'library' };
+      await assert.rejects(
+        b.service.sync(sub, 'pull', (await b.service.status(sub)).version),
+        /\blocal\.md/,
+      );
+      assert.deepEqual(await seen(), before, name);
+    }
     // The person puts it there, for the next case.
+    await rm(path.join(library, 'local.md'), { force: true });
     git(library, 'fetch', '-q', 'origin');
     git(library, 'checkout', '-q', '-f', '-B', 'main', 'origin/main');
   }
@@ -242,23 +266,27 @@ test('another device fetches the submodule on its branch; a pull moves it along,
   assert.deepEqual(await seen(), before);
 });
 
-test("switching the vault's branch moves a clean submodule to the commit it records, and leaves one with edits and says so", async (t) => {
+test("switching the vault's branch moves a clean submodule to the commit it records, and leaves one with edits or an ignored file in the way and says so", async (t) => {
   const { service, space, root, library } = await fixture(t);
   const id = space.scopeId;
-  for (const name of ['clean', 'edited'])
-    git(root, 'submodule', 'add', '--', library, `projects/${name}`);
-  git(root, 'commit', '-m', 'Add two submodules');
+  const names = ['clean', 'edited', 'ignoring'];
+  for (const name of names) git(root, 'submodule', 'add', '--', library, `projects/${name}`);
+  git(root, 'commit', '-m', 'Add three submodules');
   const sub = (name: string, ...args: string[]) => git(path.join(root, 'projects', name), ...args);
   const start = sub('clean', 'rev-parse', 'HEAD');
   git(root, 'checkout', '-q', '-b', 'next');
-  for (const name of ['clean', 'edited'])
-    sub(name, 'commit', '--allow-empty', '-m', `Next of ${name}`);
+  const local = path.join(root, 'projects/ignoring/local.md');
+  await writeFile(local, 'Incoming\n');
+  sub('ignoring', 'add', 'local.md');
+  for (const name of names) sub(name, 'commit', '--allow-empty', '-m', `Next of ${name}`);
   git(root, 'commit', '-am', 'Record the next commits');
   const next = sub('clean', 'rev-parse', 'HEAD');
   git(root, 'checkout', '-q', 'main');
-  for (const name of ['clean', 'edited']) sub(name, 'reset', '-q', '--hard', start);
+  for (const name of names) sub(name, 'reset', '-q', '--hard', start);
   const note = path.join(root, 'projects/edited/doc.md');
   await writeFile(note, 'Unfinished\n');
+  await writeFile(path.join(root, '.git/modules/projects/ignoring/info/exclude'), 'local.md\n');
+  await writeFile(local, 'Only on this computer\n');
 
   const state = await service.switchBranch(id, 'next', (await service.status(id)).version);
   assert.equal(state.branch, 'next');
@@ -266,7 +294,10 @@ test("switching the vault's branch moves a clean submodule to the commit it reco
   assert.equal(sub('clean', 'branch', '--show-current'), 'main');
   assert.equal(sub('edited', 'rev-parse', 'HEAD'), start);
   assert.equal(await readFile(note, 'utf8'), 'Unfinished\n');
+  assert.equal(sub('ignoring', 'rev-parse', 'HEAD'), start);
+  assert.equal(await readFile(local, 'utf8'), 'Only on this computer\n');
   assert.match(state.notice ?? '', /projects\/edited/);
+  assert.match(state.notice ?? '', /projects\/ignoring/);
   assert.doesNotMatch(state.notice ?? '', /projects\/clean/);
 });
 

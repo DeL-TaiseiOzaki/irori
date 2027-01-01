@@ -486,6 +486,91 @@ test('A run a crash interrupted is never sent again, and its instruction is not 
   }
 });
 
+test('Words being handed to a run when irori stops are in the conversation once, marked unless the run had them', async (t) => {
+  const { open, store, placement, input, file } = await fixture(t);
+  const words = 'the words sent now';
+  type Left = { id: string; runId: string; item: string };
+  const end = { type: 'done', text: '', outcome: 'completed' } as const;
+  const said = ({ id, runId, item }: Left) =>
+    store.event(id, { id: item, runId, type: 'status', role: 'user', text: words });
+  const stops: [name: string, before: (left: Left) => Promise<unknown>, end: string[]][] = [
+    ['the run goes on', async () => {}, ['words, marked', 'error']],
+    [
+      'the run has just ended',
+      ({ id, runId }) => store.finish(id, { runId, ...end }),
+      ['done', 'words, marked'],
+    ],
+    [
+      'the run took them, and they were written',
+      (left) => {
+        said(left);
+        return store.flush();
+      },
+      ['words', 'error'],
+    ],
+    [
+      'they were written, and another run has begun since',
+      async (left) => {
+        said(left);
+        await store.finish(left.id, { runId: left.runId, ...end });
+        const [next] = await store.queuedItems(left.id);
+        const run = { runId: randomUUID(), eventId: randomUUID() };
+        await store.begin(left.id, placement, run, input(next.prompt), next.id);
+        await store.enqueue(left.id, placement, input('waits'));
+      },
+      ['words', 'done', 'status', 'error'],
+    ],
+    [
+      'the line that says so was cut short',
+      async (left) => {
+        said(left);
+        await store.flush();
+        const text = await readFile(file(left.id), 'utf8');
+        await writeFile(file(left.id), text.slice(0, text.indexOf(words) + 5));
+      },
+      ['words, marked', 'error'],
+    ],
+  ];
+  for (const [name, before, expected] of stops) {
+    const id = randomUUID();
+    const runId = randomUUID();
+    await store.begin(id, placement, { runId, eventId: randomUUID() }, input('first'));
+    const [{ id: item }] = await store.enqueue(id, placement, input(words));
+    await store.enqueue(id, placement, input('waits'));
+    const handed = await store.handOver(id, item, runId);
+    assert.deepEqual(
+      handed.map((entry) => entry.prompt),
+      ['waits'],
+      name,
+    );
+    await assert.rejects(store.removeQueued(id, item), /送信待ちにありません/, name);
+    await before({ id, runId, item });
+    for (const next of [open(), open()]) {
+      const { events, queued } = await next.read(id);
+      assert.deepEqual(
+        events
+          .slice(1)
+          .map((event) =>
+            event.text === words ? `words${event.unconfirmed ? ', marked' : ''}` : event.type,
+          ),
+        expected,
+        name,
+      );
+      assert.deepEqual(
+        queued.map((entry) => entry.prompt),
+        ['waits'],
+        name,
+      );
+      // A new session hears what was said, not what may never have been.
+      assert.equal(
+        (await next.said(id)).some((entry) => entry.text === words),
+        !expected.includes('words, marked'),
+        name,
+      );
+    }
+  }
+});
+
 test('The list tells a failed last run and a closed conversation after a restart, until its next run (ADR 106)', async (t) => {
   const { dataDir, open, store, owner, placement, input } = await fixture(t);
   const older = randomUUID();
@@ -541,6 +626,25 @@ test('Queue count and byte limits refuse additions without dropping accepted ins
   for (let i = 0; i < 5; i++) await store.enqueue(another, placement, input('\0'.repeat(32000)));
   await assert.rejects(store.enqueue(another, placement, input('\0'.repeat(32000))), /保存容量/);
   assert.equal((await open().read(another)).queued.length, 5);
+});
+
+test('An instruction a run did not take goes back to the front of its queue, whatever became of the queue meanwhile', async (t) => {
+  const { open, store, placement, input } = await fixture(t);
+  for (const [says, waiting, meanwhile] of [
+    ['nothing else waits and no run goes on', 0, 0],
+    ['others wait', 2, 0],
+    ['the queue was filled again', 19, 1],
+  ] as const) {
+    const id = randomUUID();
+    const [item] = await store.enqueue(id, placement, input('the one sent now'));
+    for (let i = 0; i < waiting; i++) await store.enqueue(id, placement, input(`waits ${i}`));
+    await store.handOver(id, item.id, randomUUID());
+    for (let i = 0; i < meanwhile; i++) await store.enqueue(id, placement, input(`new ${i}`));
+    const others = await store.queuedItems(id);
+    await store.returnQueued(id, item);
+    for (const of of [store, open()])
+      assert.deepEqual(await of.queuedItems(id), [item, ...others], says);
+  }
 });
 
 test('Rename, pin, archive and delete change only irori’s copy', async (t) => {

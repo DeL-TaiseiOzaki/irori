@@ -755,6 +755,21 @@ app
         await cloud.resume(space.scopeId, connected);
       };
     };
+    /** Removes a vault for the window and for the `irori` command, by the same rules. */
+    const removeVault = (scopeId: string, trash: boolean) =>
+      changeFiles(() =>
+        removeSpace(
+          {
+            files,
+            workspaces,
+            keep: async () => [...(await you.allFolders()), files.dataDir],
+            release: releaseSpace,
+            trash: (folder) => shell.trashItem(folder),
+          },
+          scopeId,
+          trash,
+        ),
+      );
     const setupWait = t(
       'Git 操作・接続・ルーティンが終わってからもう一度実行してください。',
       'Run it again after the Git operation, connection or routine finishes.',
@@ -812,19 +827,7 @@ app
       },
       remove: (scopeId, trash) => {
         if (cloud.busy || git.busy || routines.busy) throw Error(setupWait);
-        return changeFiles(() =>
-          removeSpace(
-            {
-              files,
-              workspaces,
-              keep: async () => [(await you.load()).root, files.dataDir],
-              release: releaseSpace,
-              trash: (folder) => shell.trashItem(folder),
-            },
-            scopeId,
-            trash,
-          ),
-        );
+        return removeVault(scopeId, trash);
       },
       routines: (workspaceId, only) => routines.list(workspaceId, only),
       stopRoutine: (ref) => routines.stop(ref),
@@ -1415,9 +1418,10 @@ app
           : readSkills(files, id),
       schemaSettings: (id) => schemaSettings.list(id),
       readSchemaFile: (...args) => schemaSettings.read(...args),
+      skillFiles: (...args) => schemaSettings.skillFiles(...args),
       writeSchemaFile: (id, rel, text, expected) =>
         changeSchema(id, () => schemaSettings.write(id, rel, text, expected)),
-      moveSkill: (id, name, to) => changeSchema(id, () => schemaSettings.moveSkill(id, name, to)),
+      moveSkill: (id, ...args) => changeSchema(id, () => schemaSettings.moveSkill(id, ...args)),
       cloudConnections: (id) => cloud.connections(id),
       connectCloud: (...args) => addCloud(args[0], () => cloud.connect(...args)),
       disconnectCloud: (...args) => takeCloud(args[0], args[1], () => cloud.disconnect(...args)),
@@ -1635,19 +1639,7 @@ app
               'Remove the vault after the run, Git operation and connection finish.',
             ),
           );
-        await changeFiles(() =>
-          removeSpace(
-            {
-              files,
-              workspaces,
-              keep: async () => [(await you.load()).root, files.dataDir],
-              release: releaseSpace,
-              trash: (folder) => shell.trashItem(folder),
-            },
-            scopeId,
-            trash,
-          ),
-        );
+        await removeVault(scopeId, trash);
       },
       saveImage: (...args) => changeFiles(() => images.save(...args)),
       save: (doc, waiting, known) =>
@@ -2389,6 +2381,7 @@ app
       await agents.cancel();
       try {
         await drafts.idle();
+        await settings.idle();
         await agents.flush();
       } catch {
         await startExternalAccess();

@@ -169,7 +169,35 @@ try {
   await expect(stage.getByRole('textbox', { name: '説明', exact: true })).toHaveValue(
     'Files yesterday.',
   );
-  await stage.getByRole('textbox', { name: '名前', exact: true }).fill('file-away');
+  // Renamed over a change from elsewhere, or with a write that fails, the skill keeps its folder
+  // and its form what is typed.
+  const distill = '.agents/skills/distill/SKILL.md';
+  const distilled = await read(distill);
+  const skill = stage.getByRole('textbox', { name: '名前', exact: true });
+  const steps = stage.getByRole('textbox', { name: '手順', exact: true });
+  await skill.fill('file-away');
+  await steps.fill('An hour of typing.');
+  for (const [held, refusal] of [
+    [distilled.replace('Only ever append.', 'Changed outside.'), 'CONFLICT'],
+    [distilled, 'Fixture disk is full'],
+  ]) {
+    await writeFile(path.join(root, distill), held);
+    if (held === distilled) await requests.refuseNext('writeSchemaFile', refusal);
+    await stage.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(stage.getByRole('alert')).toContainText(refusal);
+    expect((await readdir(path.join(root, '.agents', 'skills'))).sort()).toEqual([
+      'distill',
+      'weekly-review',
+    ]);
+    expect(await read(distill)).toBe(held);
+    await group('スキル')
+      .getByRole('button', { name: /^distill/ })
+      .click();
+    await expect(steps).toHaveValue('An hour of typing.');
+  }
+  await stage.getByRole('button', { name: '元に戻す', exact: true }).click();
+  await expect(steps).toHaveValue('Only ever append.');
+  await skill.fill('file-away');
   await stage
     .getByRole('textbox', { name: '説明', exact: true })
     .fill('Files yesterday into the library.');
@@ -188,7 +216,6 @@ try {
 
   // A skill's taken name is told under the name, and no longer than the name is taken.
   await schema.getByRole('button', { name: 'スキルを追加', exact: true }).click();
-  const skill = stage.getByRole('textbox', { name: '名前', exact: true });
   await stage.getByRole('button', { name: '作成', exact: true }).click();
   await expect(skill).toBeFocused();
   await expect(skill).toHaveAccessibleDescription('半角小文字・数字・ハイフンで入力してください。');
@@ -200,6 +227,37 @@ try {
   await skill.fill('file-again');
   await expect(skill).not.toHaveAttribute('aria-invalid', 'true');
   await expect(stage.getByRole('alert')).toHaveCount(0);
+
+  // A skill deleted with a file added from elsewhere since its form read it: refused, and the
+  // file stays. What the form itself attached is no such change.
+  await schema.getByRole('button', { name: 'スキルを追加', exact: true }).click();
+  await skill.fill('spare');
+  await stage.getByRole('textbox', { name: '説明', exact: true }).fill('To delete.');
+  await stage.getByRole('textbox', { name: '手順', exact: true }).fill('Nothing.');
+  await stage.getByRole('button', { name: '作成', exact: true }).click();
+  await stage.getByRole('button', { name: 'ファイルを追加', exact: true }).click();
+  await stage.getByRole('textbox', { name: 'ファイル名', exact: true }).fill('mine.md');
+  await stage.getByRole('textbox', { name: '内容', exact: true }).fill('Attached here.\n');
+  await stage.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(stage.getByRole('status')).toContainText('mine.md を追加しました。');
+  const spare = path.join(root, '.agents', 'skills', 'spare');
+  const late = path.join(spare, 'late.md');
+  await writeFile(late, 'An hour of work.\n');
+  await expect(stage.getByRole('button', { name: 'late.md' })).toBeVisible();
+  const deletingSkill = page.getByRole('dialog', { name: 'スキルを削除' });
+  const deleteSpare = async () => {
+    await stage.getByRole('button', { name: '削除', exact: true }).first().click();
+    await deletingSkill.getByRole('button', { name: '削除する', exact: true }).click();
+  };
+  await deleteSpare();
+  await expect(deletingSkill.getByRole('alert')).toContainText('CONFLICT');
+  expect((await readdir(spare)).sort()).toEqual(['SKILL.md', 'late.md', 'mine.md']);
+  await deletingSkill.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await rm(late);
+  await deleteSpare();
+  await expect(deletingSkill).toHaveCount(0);
+  await expect(group('スキル').getByRole('button', { name: 'spare' })).toHaveCount(0);
+  expect(existsSync(spare)).toBe(false);
 
   // A rule, created and then deleted after confirmation.
   await schema.getByRole('button', { name: 'ルールを追加', exact: true }).click();
@@ -497,12 +555,13 @@ try {
           'AGENTS.md edited through the form',
           'skill created with name, description, instructions and two attached files',
           'skill renamed with its folder; other front matter kept',
+          'skill deleted with what its form attached, never with a file added from elsewhere',
           'rule created and deleted after confirmation',
           'hook written into .claude/settings.json beside existing keys',
           'folder AGENTS.md created in a chosen knowledge folder',
           'a skill in .claude/skills listed and edited where it is kept',
           "another CLI's own hook file named with the CLI that runs it",
-          'a rule renamed and a hook added over a change from elsewhere: refused, nothing lost',
+          'a skill or a rule renamed and a hook added over a change from elsewhere: refused, nothing lost',
           'unsaved text kept and marked across items and a restart, never over a changed file',
           'settings open every Schema, the shared one first, with every kind of setting',
           'shared instructions written as a file in the irori agent folder',

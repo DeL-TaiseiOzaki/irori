@@ -221,7 +221,9 @@ agent sets up the person's vaults.
   first contents folder. A repository or folder already registered just joins
   the workspace. New vaults go beside the irori agent's folder unless
   `--parent` names another. No form deletes a file: `remove --trash` moves the
-  folder to the system trash, as the settings' removal does.
+  folder to the system trash, as the settings' removal does, and like it
+  refuses a folder that holds another vault, irori's data or an irori agent
+  folder, a workspace's chosen one included.
 - Clones, new vaults and their first commit go ahead while runs are in
   progress, since their folders are new. `connect`, `disconnect`, `set`,
   `layer` and `remove` wait only for the vault's own agent, not for the

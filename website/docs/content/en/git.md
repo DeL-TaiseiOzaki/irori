@@ -65,7 +65,7 @@ A vault's Contents can hold a GitHub repository, such as a project's code. In th
 
 The vault records only the repository's URL, in `.irori/repositories.json`; each computer keeps its own clone. On another computer, the connection's **Clone** clones it where you choose.
 
-A repository connection is read-only unless you turn on **Allow editing**. **Update** fetches and moves the checked-out branch forward. It changes nothing, and says why, when the clone has uncommitted changes or commits of its own. irori does not commit or push there; use a terminal or an agent. See [synced folders](sync-folders.md) for what all connections share.
+A repository connection is read-only unless you turn on **Allow editing**. **Update** fetches and moves the checked-out branch forward. It changes nothing, and says why, when the clone has uncommitted changes, commits of its own, or a file Git does not track that the update would overwrite. irori does not commit or push there; use a terminal or an agent. See [synced folders](sync-folders.md) for what all connections share.
 
 **Switch branch** moves the clone to one of its branches or to a branch only the remote has. It waits until nothing is uncommitted. The branch chosen is recorded in `.irori/repositories.json`, so another computer's **Clone** checks out that branch too.
 

@@ -176,22 +176,85 @@ test('A property edit rewrites only that property, and leaves the rest as writte
     assert.equal(withProperty(text, path, value), after, name);
 });
 
-test('A property edit that writes the YAML again keeps every other value and comment', () => {
-  // Spacing aside: the written YAML aligns no comments and pads no flow collections.
-  const words = (yaml: string) =>
-    yaml
-      .trim()
-      .replace(/\s+/g, ' ')
-      .replace(/(?<=[{[]) | (?=[}\]])/g, '');
-  const yaml = `# About this page\n${templateYaml}\n# Quoted\nx: 'one'\ny: "two"\nz: |\n  three\n  four`;
+test('A property edit that writes its entry again leaves every other one as written', () => {
+  const others = `# Quoted
+x: 'one'
+y: "tw\\u006f"   # an escape
+z: |
+  three
+  four
+
+long: >-
+  folded over
+  two lines
+plain: over
+  two lines
+map: { a: 1,b: 007 }
+list:
+- 1.50
+-   x
+empty:`;
+  const yaml = `# About this page\n${templateYaml}\n${others}`;
   for (const [name, path, value, entry, after] of [
     ['a block list emptied', ['relations'], [], /^relations:\n(?: {2}- .*\n)+/m, 'relations: []\n'],
     ['a longer one emptied', ['sources'], [], /^sources:.*\n(?: {2}- .*\n)+/m, 'sources: []\n'],
-    ['a mapping made a text', ['generated'], 'me', /^generated: .*\n/m, 'generated: me\n'],
+    ['a mapping made a text', ['generated'], 'me', /^generated: \{.*?\}/m, 'generated: me'],
     ['a list made a text', ['tags'], 'pricing', /^tags: .*\n/m, 'tags: pricing\n'],
     ['a text made a list', ['x-team'], ['me'], /^x-team: .*\n/m, 'x-team: [me]\n'],
+    ['the first tag of an empty key', ['empty'], ['a'], /^empty:/m, 'empty: [a]'],
+    ['a text for an empty key', ['empty'], 'a', /^empty:/m, 'empty: a'],
+    ['a key added to a mapping', ['map', 'c'], 1, /^map: .*/m, 'map: {a: 1, b: 007, c: 1}'],
   ] as [string, string[], Parameters<typeof setProperty>[2], RegExp, string][])
-    assert.equal(words(setProperty(yaml, path, value)), words(yaml.replace(entry, after)), name);
+    assert.equal(setProperty(yaml, path, value), yaml.replace(entry, after), name);
+  assert.equal(
+    setProperty('tags: # a list\nb: 1\n', ['tags'], ['a']),
+    'tags: [a] # a list\nb: 1\n',
+  );
+});
+
+const numbers = [
+  ...['01234', '+81312345678', '12345678901234567890', '9007199254740993'],
+  ...['1.50', '1E3', '0xFF', '.5'],
+];
+
+test('A property edit that writes its entry again leaves every other number as it is written', () => {
+  for (const number of numbers) {
+    // The last tag taken off a list written line by line, and the first one put on an empty key.
+    for (const [before, value, after] of [
+      ['tags:\n  - a\n', [], 'tags: []\n'],
+      ['tags:\n', ['a'], 'tags: [a]\n'],
+    ] as const)
+      assert.equal(
+        setProperty(`code: ${number}\n${before}`, ['tags'], [...value]),
+        `code: ${number}\n${after}`,
+      );
+    // Beside the value in its own entry, and where the whole frontmatter is one flow mapping.
+    assert.equal(
+      setProperty(`a:\n  code: ${number}\n`, ['a', 'b'], 'x'),
+      `a:\n  code: ${number}\n  b: x\n`,
+    );
+    assert.equal(
+      setProperty(`{code: ${number}, tags: x}`, ['tags'], ['a']),
+      `{code: ${number}, tags: [a]}\n`,
+    );
+  }
+});
+
+test('A save that fills an empty last change leaves every other number as it is written', () => {
+  const stamped = propertyDeclaration.parse({
+    schemaVersion: 1,
+    properties: { generated: { kind: 'actor-time', auto: 'last-change' } },
+  });
+  for (const number of numbers)
+    assert.match(
+      stampLastChange(
+        `---\ncode: ${number}\ngenerated:\n---\nbody\n`,
+        stamped,
+        'human:me',
+        new Date(),
+      ),
+      new RegExp(`^---\\ncode: ${number.replace(/[+.]/g, '\\$&')}\\ngenerated: `),
+    );
 });
 
 test('Frontmatter that does not parse is reported, and not edited', () => {

@@ -1,7 +1,7 @@
 // What waits for what in the vaults of an SSH host (ADR 083 D2, 084 D3, 085 D3, 086 D3,
-// 087 D1). The vault host keeps these guards by itself (src/remote/host.ts), so it runs here
-// in this process, with no login; the person's device is `ask`. That a run holds the moves
-// and deletions of a vault's files is in tests/organize-during-runs.test.ts.
+// 087 D1, 114). The vault host keeps these guards by itself (src/remote/host.ts), so it runs
+// here in this process, with no login; the person's device is `ask`. That a run holds the
+// moves and deletions of a vault's files is in tests/organize-during-runs.test.ts.
 import './fixtures/own-git-config';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -289,6 +289,57 @@ test(
     await call('saveVaultSettings', lab, { folders: { contents: 'materials' } });
     assert.ok(existsSync(path.join(base, 'lab/materials/unregistered/old.csv')));
     assert.equal(await readFile(path.join(base, 'far/paper.md'), 'utf8'), '# Paper\n');
+  },
+);
+
+test(
+  "no run starts in a host's vault while Git works there, its files are changed or a connection is set up (protocol fixture)",
+  posixOnly,
+  async (t) => {
+    const { base, host, call, vault, lab, mount } = await furnished(t);
+    const { scopeId } = await vault('runs', { 'contents/data.csv': 'a,b\n' });
+    const done = path.join(base, 'done');
+    const input = { scopeId, agent: 'antigravity', prompt: `run: touch ${done}` };
+    const conversationId = await call<string>('createConversation', scopeId, 'antigravity');
+    const [item] = await call<{ id: string }[]>('queueAgentMessage', { ...input, conversationId });
+    const cases: Case[] = [
+      ['a new instruction', 'start', input],
+      ['the next one waiting', 'startNextQueued', scopeId, conversationId],
+      ['one sent now', 'sendQueuedNow', scopeId, conversationId, item.id],
+    ];
+    const changes: Case[] = [
+      ['Git', 'gitInit', scopeId],
+      [
+        "a rename of a layer's folder",
+        'saveVaultSettings',
+        scopeId,
+        { folders: { contents: 'm' } },
+      ],
+      ['a connection', 'setCloudAccess', lab, mount, 'read-only'],
+    ];
+    for (const [change, method, ...args] of changes) {
+      // Asked in the turn that starts the change, so it is under way.
+      const changing = call(method, ...args);
+      const refused = await refusals(call, cases);
+      await changing;
+      for (const [at, [says]] of cases.entries())
+        assert.match(
+          refused[at],
+          /この SSH ホストで実行中の処理が終わってから/,
+          `${says} during ${change}`,
+        );
+      assert.equal(host.running, false, change);
+    }
+    assert.equal(existsSync(done), false);
+    // The changes over, what waited is still there and starts.
+    const sent = await call<{ runId: string | null }>(
+      'sendQueuedNow',
+      scopeId,
+      conversationId,
+      item.id,
+    );
+    assert.ok(sent.runId);
+    await until(() => existsSync(done) && !host.running);
   },
 );
 

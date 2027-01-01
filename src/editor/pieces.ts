@@ -18,9 +18,11 @@ export const wikiLink =
 /** `[!note]`, `[!tip]-`: what opens a callout, at the start of a quote. */
 const calloutMarker = /\[![\w-]+\][+-]?/;
 const inlinePieces = new RegExp(`${wikiLink.source}|${footnoteMark.source}`, 'g');
+/** An escaped `[` right before a wiki link, which is no part of the link. */
+const escapedBracket = /\[(?<=(?<!\\)(?:\\\\)*\\\[)(?=\[\[)/;
 /** Pieces as the source writes them: a callout marker only at a quote's start. */
 const writtenPieces = new RegExp(
-  `${inlinePieces.source}|(?<=^[ \\t]*(?:>[ \\t]?)+)${calloutMarker.source}`,
+  `(?!${escapedBracket.source})(?:${inlinePieces.source})|(?<=^[ \\t]*(?:>[ \\t]?)+)${calloutMarker.source}`,
   'gm',
 );
 /** What only literal text carries through unchanged; `<https://…>` is a link, not HTML. */

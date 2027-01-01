@@ -33,6 +33,10 @@ export class SettingsService {
   constructor(dataDir: string) {
     this.file = path.join(dataDir, 'device-settings.json');
   }
+  /** Once every save asked for so far has ended. */
+  idle() {
+    return this.queue.idle();
+  }
   async read(): Promise<DeviceSettings> {
     // A damaged file is set aside and what cannot be read becomes the defaults;
     // preferences are not worth refusing to start over. The person is told where

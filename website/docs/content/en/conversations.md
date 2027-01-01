@@ -35,6 +35,6 @@ Each conversation runs one instruction at a time, and several conversations can 
 
 When an instruction cannot wait, press **Send now** beside it in the queue. Claude Code and Codex take it at their next step without stopping the running work. An instruction with attached files, one whose skill, model or other choices differ from the run's, and any instruction on another CLI stop the run and are then sent.
 
-A failed or stopped run pauses the queue, and the list says so, as in **2 paused**. Sending another instruction in that conversation or choosing **Resume sending** continues it, oldest first. Instructions survive a restart and wait, paused. A run whose completion could not be confirmed is never automatically repeated.
+A failed or stopped run pauses the queue, and the list says so, as in **2 paused**. Sending another instruction in that conversation or choosing **Resume sending** continues it, oldest first. Instructions survive a restart and wait, paused. If irori stopped just as you used **Send now**, the instruction is in the conversation instead, marked **May not have arrived**; irori does not send it again by itself, and **Send again** under it puts it back in the message box. A run whose completion could not be confirmed is never automatically repeated.
 
 A native CLI session resumes only on the same computer, folder, and access mode. A change starts a new CLI session, which receives the conversation so far (your messages and the replies, without tool output). Older parts of a long conversation are left out.

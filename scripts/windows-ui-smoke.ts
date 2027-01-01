@@ -545,14 +545,30 @@ try {
   expect(running(firstShell)).toBe(true);
   expect(await windowCount()).toBe(2);
   expect(errors).toEqual([]);
+  // A setting chosen just before is still being written, on a disk that takes three seconds.
+  await app.evaluate(() => {
+    const fs = process.getBuiltinModule('node:fs');
+    const { rename } = fs;
+    fs.rename = ((from: string, to: string, done: (error: Error | null) => void) => {
+      if (!to.endsWith('device-settings.json')) return rename(from, to, done);
+      (globalThis as { settingsWriting?: boolean }).settingsWriting = true;
+      setTimeout(() => rename(from, to, done), 3000);
+    }) as typeof fs.rename;
+  });
+  await page.evaluate(() => void window.irori.saveDeviceSettings({ theme: 'dark' }));
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as { settingsWriting?: boolean }).settingsWriting))
+    .toBe(true);
+  expect((await settings.read()).theme).toBe('system');
   await answer(1);
   await quit(app);
   left = true;
+  expect((await settings.read()).theme).toBe('dark');
   expect(await memo('一つ目のKB')).toBe('Saved. Typed. At the end.\n');
   expect(await memo('二つ目のKB')).toBe('Saved. Typed. More. Last. At the end.\n');
   await expect.poll(() => running(firstShell)).toBe(false);
   console.log(
-    'Windows UI passed: new window from the menu, separate tabs, protection of what another window has open, terminal kept when another window closes, a tab dragged out to a window of its own, dropped on the tabs of another window to join them, and reordered along its strip; a terminal heard by its own window alone; closing a window and quitting save what was typed and ask before stopping what runs, and quitting is refused while Git works. No model inference.',
+    'Windows UI passed: new window from the menu, separate tabs, protection of what another window has open, terminal kept when another window closes, a tab dragged out to a window of its own, dropped on the tabs of another window to join them, and reordered along its strip; a terminal heard by its own window alone; closing a window and quitting save what was typed and ask before stopping what runs, quitting keeps a setting still being written, and it is refused while Git works. No model inference.',
   );
 } finally {
   if (!left) {

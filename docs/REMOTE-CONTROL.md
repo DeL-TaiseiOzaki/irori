@@ -89,7 +89,9 @@ that leaks reveals that device's recorded traffic (there is no forward
 secrecy). Remove a phone you lose or give away.
 
 This computer's room, its token and the paired devices are kept in
-`<dataDir>/remote-control/state.json`, readable by this user only. They are
+`<dataDir>/remote-control/state.json`, readable by this user only. So that
+nothing is done twice after a restart, it also holds the ids and sealed replies
+of each device's latest sends, answers and stops, not the words sent. They are
 not synced, restored or exported with the environment. If another irori
 connects with the same file, the first one stops and says so; turning remote
 control off and on gives it a new room, and its devices pair again.
@@ -164,8 +166,9 @@ A refusal of the operation itself is a sealed reply with `ok: false`.
   closes the pairing connection.
 - **Call.** Connect with the device key's relay token. `id` is a new UUID per
   call (send the same `id` again to retry: the same reply comes back and
-  nothing is done twice), `at` the client's time in milliseconds (refused
-  with `CLOCK` beyond five minutes).
+  nothing is done twice, also after irori restarted; `CONFLICT` when irori
+  stopped before it had a reply to keep), `at` the client's time in
+  milliseconds (refused with `CLOCK` beyond five minutes).
 - **Events.** An `events` frame is sealed like a call with `op: "events"` and
   a fresh `id`. `seq` counts from 0. The first event is `ready` with the
   current activity; a later `ready` asks the client to read what it shows again;
@@ -215,7 +218,9 @@ absent. With a vault's `scopeId` it is ignored. An older desktop reports neither
 
 `agent` events carry the window's `AgentEvent`, and `workspaceId` beside it for the irori agent's. A request's `text`, here, in a
 conversation and in the activity, ends with what it is about (the command, the
-files of a patch, what it grants), since a client shows the text alone. A client merges them into a
+files of a patch, what it grants), since a client shows the text alone. In a conversation, a message
+with `unconfirmed` (irori stopped while handing it to a run, ADR 056) is followed by a `status` line that says
+so. A client merges them into a
 conversation it loaded with `mergeHeldEvents` and `appendConversationEvents`
 from `src/domain/event-merge.ts`, as the page does.
 

@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AgentService } from '../src/agents/service';
@@ -11,7 +11,8 @@ import type { AgentEvent, AgentId, StartRun } from '../src/domain/types';
 import { conversationMetas, deviceId } from './fixtures/conversations';
 
 // Protocol stand-ins only: no model, no provider account. A turn whose words hold
-// "quick" ends at once; any other works until words reach it or it is stopped.
+// "quick" ends at once; any other works until words reach it or it is stopped, Codex's
+// also until a file "finish" is there.
 const codexFixture = `#!/usr/bin/env node
 const fs = require('node:fs');
 let turns = 0;
@@ -21,6 +22,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (!m.method || m.id === undefined) return;
   fs.appendFileSync('protocol.jsonl', JSON.stringify(m) + '\\n');
   if (m.method === 'turn/steer') {
+    if (fs.existsSync('ignore-steer')) return;
     if (fs.existsSync('refuse-steer')) {
       send({id:m.id,error:{code:-32600,message:'no active turn to steer'}});
       return;
@@ -38,8 +40,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   send({id:m.id,result});
   if (m.method !== 'turn/start') return;
   send({method:'item/agentMessage/delta',params:{delta:'working'}});
-  if (m.params.input.at(-1).text.includes('quick'))
-    send({method:'turn/completed',params:{turn:{status:'completed'}}});
+  const complete = () => send({method:'turn/completed',params:{turn:{status:'completed'}}});
+  if (m.params.input.at(-1).text.includes('quick')) return complete();
+  const poll = setInterval(() => {
+    if (!fs.existsSync('finish')) return;
+    clearInterval(poll);
+    complete();
+  }, 10);
+  poll.unref();
 });
 `;
 
@@ -146,14 +154,33 @@ async function setup(t: TestContext) {
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-  return { root, files, space, service, events, end, underWay, working, queue, lines };
+  /** The instructions the device keeps as being handed to a run in the conversation. */
+  const handing = async (conversationId: string) => {
+    const file = path.join(files.dataDir, 'conversation-state', `${conversationId}.json`);
+    const state = JSON.parse(await readFile(file, 'utf8').catch(() => '{"queued":[]}'));
+    return state.queued.filter((item: { handing?: string }) => item.handing);
+  };
+  return {
+    base,
+    root,
+    files,
+    space,
+    service,
+    events,
+    end,
+    underWay,
+    working,
+    queue,
+    lines,
+    handing,
+  };
 }
 
 test(
   'Codex: an instruction sent now joins the turn in progress with turn/steer, ahead of the queue',
   { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
   async (t) => {
-    const { space, service, events, end, working, queue, lines } = await setup(t);
+    const { space, service, events, end, working, queue, lines, handing } = await setup(t);
     const { runId, conversationId } = await working('codex');
     await queue('codex', conversationId, 'Waits its turn');
     const later = await queue('codex', conversationId, 'Also look at the other note', {
@@ -166,6 +193,8 @@ test(
       sent.queued.map((item) => item.prompt),
       ['Waits its turn'],
     );
+    // The run has it: nothing is left for the next start to doubt.
+    assert.deepEqual(await handing(conversationId), []);
     assert.equal((await end(runId)).outcome, 'completed');
     const protocol = await lines('protocol.jsonl');
     assert.equal(protocol.filter((m) => m.method === 'turn/start').length, 1);
@@ -228,7 +257,7 @@ test(
   'An instruction the run cannot take stops it and starts at once; a refused steer does too',
   { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
   async (t) => {
-    const { root, space, service, end, working, queue, lines } = await setup(t);
+    const { root, space, service, end, working, queue, lines, handing } = await setup(t);
     // Another model than the run's goes in a request of its own.
     const first = await working('codex');
     await queue('codex', first.conversationId, 'Waits its turn');
@@ -266,6 +295,7 @@ test(
     assert.equal((await end(second)).outcome, 'cancelled');
     assert.equal((await end(again.runId!)).outcome, 'completed');
     assert.deepEqual(again.queued, []);
+    assert.deepEqual(await handing(conversationId), []);
     assert.equal(
       (await lines('protocol.jsonl')).filter((m) => m.method === 'turn/steer').length,
       1,
@@ -275,6 +305,109 @@ test(
     assert.deepEqual(
       saved.events.filter((event) => event.role === 'user').map((event) => event.text),
       ['Back to work', 'quick follow-up'],
+    );
+  },
+);
+
+test(
+  'An instruction sent now as the run ends is still waiting or said, never gone',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const { root, files, space, service, end, working, queue } = await setup(t);
+    const { runId, conversationId } = await working('codex');
+    const prompt = 'quick, the words the person sent now';
+    const [item] = await queue('codex', conversationId, prompt, {
+      notePath: 'Knowledge_Base/other.md',
+    });
+    // The run ends while irori looks up the note named before the person's words.
+    const resolve = files.resolve.bind(files);
+    t.mock.method(
+      files,
+      'resolve',
+      async (...args: Parameters<typeof resolve>) => {
+        await writeFile(path.join(root, 'finish'), '');
+        await end(runId);
+        return resolve(...args);
+      },
+      { times: 1 },
+    );
+    const refused = await service.sendNow(space.scopeId, conversationId, item.id).then(
+      () => undefined,
+      (error) => String(error),
+    );
+    const { queued, events } = await service.conversation(space.scopeId, 'codex', conversationId);
+    assert.ok(
+      queued.some((entry) => entry.prompt === prompt) ||
+        events.some((event) => event.role === 'user' && event.text === prompt),
+      `in neither the queue nor the conversation; sending it said: ${refused}`,
+    );
+  },
+);
+
+test(
+  'An instruction being handed to a run when irori stops is in the conversation, not known to have arrived, and runs again only when the person sends it again',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const { base, root, files, space, service, working, queue, lines } = await setup(t);
+    await writeFile(path.join(root, 'ignore-steer'), '');
+    const { runId, conversationId } = await working('codex');
+    const prompt = 'quick, the words the person sent now';
+    await queue('codex', conversationId, 'quick, waits its turn');
+    const [, item] = await queue('codex', conversationId, prompt);
+    const sending = service.sendNow(space.scopeId, conversationId, item.id).catch(() => {});
+    while (!(await lines('protocol.jsonl')).some((m) => m.method === 'turn/steer'))
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    // What the disk holds if irori stops here, read by the next start and the one after it.
+    const left = path.join(base, 'left by the stop');
+    await cp(files.dataDir, left, { recursive: true });
+    // This irori did not stop: it starts them anew once its run ends, which ends here too.
+    await service.cancel();
+    await sending;
+    await service.cancel();
+    await rm(path.join(root, 'protocol.jsonl'));
+    let next!: AgentService;
+    for (const start of ['the next start', 'the start after it']) {
+      const again = new FileService(left);
+      await again.init();
+      next = new AgentService(again, () => {});
+      const shown = await next.conversation(space.scopeId, 'codex', conversationId);
+      assert.deepEqual(
+        shown.events
+          .filter((event) => event.role === 'user')
+          .map((event) => [event.text, event.runId, event.unconfirmed]),
+        [
+          ['First request', runId, undefined],
+          [prompt, runId, true],
+        ],
+        start,
+      );
+      assert.deepEqual(
+        shown.queued.map((entry) => entry.prompt),
+        ['quick, waits its turn'],
+        start,
+      );
+    }
+    t.after(() => next.cancel());
+    // What waited goes on; the words that may have arrived do not start with it.
+    const runNext = async () => {
+      const id = await next.startNextQueued(space.scopeId, conversationId);
+      while (id && next.running(space.scopeId))
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      return id;
+    };
+    assert.ok(await runNext());
+    assert.equal(await runNext(), null);
+    const asked = { scopeId: space.scopeId, agent: 'codex' as const, conversationId, prompt };
+    assert.deepEqual(
+      (await next.queueMessage(asked)).map((entry) => entry.prompt),
+      [prompt],
+    );
+    assert.ok(await runNext());
+    assert.equal(await runNext(), null);
+    const starts = (await lines('protocol.jsonl')).filter((m) => m.method === 'turn/start');
+    assert.deepEqual(
+      starts.map((m) => m.params.input.at(-1).text.split('\n').at(-1)),
+      ['quick, waits its turn', prompt],
     );
   },
 );

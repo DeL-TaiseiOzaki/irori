@@ -270,6 +270,11 @@ export interface AgentEvent {
   redone?: boolean;
   /** On the first message of such a run: the files it changed. */
   changed?: string[];
+  /**
+   * On the person's words irori was handing to a run in progress when it stopped: whether the
+   * CLI took them is not known, and irori does not send them again (ADR 056).
+   */
+  unconfirmed?: boolean;
 }
 export interface AgentInfo {
   id: AgentId;
@@ -1079,8 +1084,18 @@ export interface HostAPI {
     text: string | null,
     expected: string | null,
   ): Promise<Document | null>;
-  /** Renames a skill package's folder, or with `to` null removes the package and its files. */
-  moveSkill(scopeId: string, name: string, to: string | null): Promise<void>;
+  /** Every file of a skill package, as a deletion of the package expects them. */
+  skillFiles(scopeId: string, name: string): Promise<import('./schema-settings').SkillFiles>;
+  /**
+   * Renames a skill package's folder while each `expected` file is as it was read, or with
+   * `to` null removes the package while its files are exactly those, from `skillFiles`.
+   */
+  moveSkill(
+    scopeId: string,
+    name: string,
+    to: string | null,
+    expected?: import('./schema-settings').SkillFiles,
+  ): Promise<void>;
   /** Keeps a pasted picture, or with `page` a web page's file, beside the note. */
   saveImage(
     scopeId: string,

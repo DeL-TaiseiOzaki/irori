@@ -343,7 +343,9 @@ export function Tree({
     const row = tree.current?.querySelector<HTMLElement>(
       `button[data-entry="${CSS.escape(renamed.current)}"]`,
     );
-    if (!row) return;
+    // A note's new name can be listed before its old one is gone: the field is still there
+    // then, and its row takes the focus once the field has closed.
+    if (!row || document.activeElement?.closest('.tree-rename')) return;
     renamed.current = undefined;
     if (document.activeElement === document.body) row.focus();
   });

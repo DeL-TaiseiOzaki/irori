@@ -53,6 +53,11 @@ observed versions in private device-local `git-recovery/` files before replaceme
 Delete/modify conflicts offer an explicit deletion choice. Finishing the merge
 requires a reviewed commit.
 
+Before a Pull or a merge irori looks for files Git does not track, ignored ones
+among them, where the incoming content would go. If there are any it changes
+nothing and names them. Git's `--no-overwrite-ignore` alone does not do this: a
+merge that is not a fast-forward does not heed it.
+
 **Push** opens a confirmation naming the space, branch, remote and exact commit
 to push. Push uses one explicit source OID and destination branch; it disables
 force, recursive submodule publication and follow-tags, and refuses
@@ -105,10 +110,12 @@ The vault lists a submodule only when it is on a different commit from the one
 recorded, and committing that records the new commit (the diff lists the commits
 moved over). A pull of the vault moves a clean submodule to the newly recorded
 commit by fast-forward, fetching it if needed, and otherwise says to pull the
-submodule. Submodules not fetched yet show as 未取得 with **取得**; cloning a
-vault fetches them. A fetched submodule is put on its branch at the recorded
-commit when that commit is on it. Only GitHub HTTPS/SSH remotes are fetched,
-with every other Git transport turned off for the command.
+submodule. It also leaves a submodule where the new commit would overwrite a file
+Git does not track; pulling the submodule then names the file. Submodules not
+fetched yet show as 未取得 with **取得**; cloning a vault fetches them. A fetched
+submodule is put on its branch at the recorded commit when that commit is on it.
+Only GitHub HTTPS/SSH remotes are fetched, with every other Git transport turned
+off for the command.
 
 ### Switching branches
 

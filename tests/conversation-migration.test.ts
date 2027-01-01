@@ -194,6 +194,18 @@ test('A conversation moved by a start that stopped before removing its old folde
   const since = moved(interrupted) + '{"text":"said after the move"}\n';
   await mkdir(sessions);
   await writeFile(file(interrupted), since);
+  // The disk does not say for a moment that the file is there.
+  const { lstat } = fs;
+  let asked = 0;
+  t.mock.method(console, 'warn', () => {});
+  const failing = t.mock.method(fs, 'lstat', (async (...args: Parameters<typeof lstat>) => {
+    if (args[0] === file(interrupted) && !asked++)
+      throw Object.assign(Error('input/output error'), { code: 'EIO' });
+    return lstat(...args);
+  }) as typeof lstat);
+  assert.deepEqual(await moveConversationFolders(dataDir, sessions), [interrupted]);
+  failing.mock.restore();
+  assert.equal(await readFile(file(interrupted), 'utf8'), since);
   assert.deepEqual(await moveConversationFolders(dataDir, sessions), []);
   assert.equal(await readFile(file(interrupted), 'utf8'), since);
   assert.equal(await readFile(file(waiting), 'utf8'), moved(waiting));
@@ -201,20 +213,28 @@ test('A conversation moved by a start that stopped before removing its old folde
 });
 
 test('An old conversation folder that cannot be moved stays, is named, and moves at the next start', async (t) => {
-  const { dataDir, sessions, ids, folder, moved, file } = await oldFolders(t, 2);
-  const [stuck, other] = ids;
-  const { readFile: read } = fs;
   t.mock.method(console, 'warn', () => {});
-  const unreadable = t.mock.method(fs, 'readFile', (async (...args: Parameters<typeof read>) => {
-    if (args[0] === path.join(folder(stuck), 'events.jsonl'))
-      throw Object.assign(Error('input/output error'), { code: 'EIO' });
-    return read(...args);
-  }) as typeof read);
-  assert.deepEqual(await moveConversationFolders(dataDir, sessions), [stuck]);
-  unreadable.mock.restore();
-  assert.deepEqual(await readdir(sessions), [`${other}.jsonl`], 'nothing half moved');
-  assert.deepEqual((await readdir(folder(stuck))).sort(), ['events.jsonl', 'meta.json']);
-  assert.deepEqual(await moveConversationFolders(dataDir, sessions), []);
-  for (const id of ids) assert.equal(await readFile(file(id), 'utf8'), moved(id));
-  await assert.rejects(readdir(path.join(dataDir, 'conversations')), { code: 'ENOENT' });
+  for (const [call, refused] of [
+    ['readFile', 'events.jsonl'],
+    ['lstat', 'events.jsonl'],
+    ['lstat', 'meta.json'],
+  ] as const) {
+    const { dataDir, sessions, ids, folder, moved, file } = await oldFolders(t, 2);
+    const [stuck, other] = ids;
+    const says = `${call} of ${refused}`;
+    const given = fs[call] as (...args: unknown[]) => Promise<unknown>;
+    const failing = t.mock.method(fs, call, (async (...args: unknown[]) => {
+      if (args[0] === path.join(folder(stuck), refused))
+        throw Object.assign(Error('input/output error'), { code: 'EIO' });
+      return given(...args);
+    }) as never);
+    const failed = await moveConversationFolders(dataDir, sessions);
+    failing.mock.restore();
+    assert.deepEqual(failed, [stuck], says);
+    assert.deepEqual(await readdir(sessions), [`${other}.jsonl`], `nothing half moved: ${says}`);
+    assert.deepEqual((await readdir(folder(stuck))).sort(), ['events.jsonl', 'meta.json'], says);
+    assert.deepEqual(await moveConversationFolders(dataDir, sessions), [], says);
+    for (const id of ids) assert.equal(await readFile(file(id), 'utf8'), moved(id), says);
+    await assert.rejects(readdir(path.join(dataDir, 'conversations')), { code: 'ENOENT' }, says);
+  }
 });

@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { GitProcess } from '../git/process';
+import { keepUntracked } from '../git/untracked';
 import { githubRepository, isBranchName, type GitBranches } from '../domain/git';
 import type { RepositoryUpdate } from '../domain/types';
 import { t } from '../domain/i18n';
@@ -79,8 +80,9 @@ export class RepositoryGit {
   }
   /**
    * Fetches and moves the checked-out branch forward to its upstream. Nothing
-   * moves when a tracked file has changes, the branch has its own commits, or
-   * no branch is checked out; the error says which.
+   * moves when a tracked file has changes, the branch has its own commits, no
+   * branch is checked out, or a file Git does not track is in the way; the error
+   * says which.
    */
   async update(folder: string): Promise<RepositoryUpdate> {
     const git = (args: string[], options?: Parameters<GitProcess['run']>[2]) =>
@@ -126,11 +128,16 @@ export class RepositoryGit {
           `The branch ${branch} has commits the remote does not, so it was not updated.`,
         ),
       );
+    await keepUntracked(
+      (args, options) => this.process.run(folder, args, { ...options, timeout: longTimeout }),
+      folder,
+      { head: 'HEAD', target },
+    );
     // Moving forward fetches the files of the new versions, so it may use the network.
-    await git([...this.transports(), 'merge', '--ff-only', '--quiet', target], {
-      network: true,
-      timeout: longTimeout,
-    });
+    await git(
+      [...this.transports(), 'merge', '--ff-only', '--no-overwrite-ignore', '--quiet', target],
+      { network: true, timeout: longTimeout },
+    );
     return { branch, commits };
   }
   /**

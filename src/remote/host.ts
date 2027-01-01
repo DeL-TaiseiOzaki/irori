@@ -152,11 +152,12 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       !(tree && scopeId !== undefined && agents.working(scopeId)),
     authorship,
   );
-  // A task handed to a vault's agent here starts once Git, a save and a connection
-  // setup have ended (ADR 114).
-  agents.mayStart = () => {
+  // As on the desktop, no run starts while Git, a save or a connection setup is at work here:
+  // the person's own is refused, and a task handed to a vault's agent waits (ADR 114).
+  const canStartAgent = () => {
     if (git.busy || fileMutations || cloud.busy) throw Error(busy());
   };
+  agents.mayStart = canStartAgent;
   const work = new WorkFolders(files);
   const hostedWork = new HostedWork(dataDir, work);
   agents.startWorkCleanup();
@@ -227,6 +228,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     skills: (id) => readSkills(files, id),
     schemaSettings: (id) => schemaSettings.list(id),
     readSchemaFile: (...args) => schemaSettings.read(...args),
+    skillFiles: (...args) => schemaSettings.skillFiles(...args),
   } satisfies Pick<HostHandlers, ForwardedRead>;
   // A vault's own agent runs here, and its conversations are kept here (ADR 061,
   // amended 0.2.79). The person's device names a vault, or a conversation of one;
@@ -247,9 +249,10 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     queueAgentMessage: (input) => agents.queueMessage(input),
     removeQueuedMessage: (conversationId, queuedId) =>
       agents.removeQueued(conversationId, queuedId),
-    startNextQueued: (scopeId, conversationId) => agents.startNextQueued(scopeId, conversationId),
+    startNextQueued: (scopeId, conversationId) =>
+      agents.startNextQueued(scopeId, conversationId, canStartAgent),
     sendQueuedNow: (scopeId, conversationId, queuedId) =>
-      agents.sendNow(scopeId, conversationId, queuedId),
+      agents.sendNow(scopeId, conversationId, queuedId, canStartAgent),
     rewindConversation: (scopeId, conversationId, eventId) =>
       agents.rewind(scopeId, conversationId, eventId),
     forkConversation: (scopeId, conversationId, eventId) =>
@@ -260,7 +263,10 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         if (cloud.busy) throw Error(busy());
         await agents.putRunFiles(...args, (scopeId) => emit({ type: 'files', scopeId }));
       }),
-    start: (input) => agents.startAccepted(input),
+    start: (input) => {
+      canStartAgent();
+      return agents.startAccepted(input);
+    },
     // A vault's runs, or one conversation's; never every run here at once.
     cancel: async (scopeId, conversationId) => {
       if (scopeId) await agents.cancel(scopeId, conversationId);
@@ -462,7 +468,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
   const settings = {
     writeSchemaFile: (id, rel, text, expected) =>
       changeSchema(id, () => schemaSettings.write(id, rel, text, expected)),
-    moveSkill: (id, name, to) => changeSchema(id, () => schemaSettings.moveSkill(id, name, to)),
+    moveSkill: (id, ...args) => changeSchema(id, () => schemaSettings.moveSkill(id, ...args)),
     // A run keeps what it was told of the vault, but its folders stay until it ends.
     saveVaultSettings: (scopeId, change) => {
       const save = () =>
