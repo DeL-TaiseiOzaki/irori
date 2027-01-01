@@ -85,6 +85,8 @@ class DiskPaths {
    * none is.
    */
   async locate(query: AgentPathQuery): Promise<PathTarget[]> {
+    // An edit step names its file as the CLI wrote it, which on Windows is with `\`.
+    if (path.sep === '\\') query = { ...query, path: query.path.replace(/\\/g, '/') };
     const { roots, searched: starts } = await this.folders();
     for (const target of pathCandidates(query.path, roots, query.from))
       if (await this.exists(target)) return [target];

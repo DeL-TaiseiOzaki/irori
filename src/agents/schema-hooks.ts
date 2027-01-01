@@ -158,6 +158,14 @@ function canonicalPath(root: string, file: string) {
   }
 }
 
+/**
+ * A path as Claude Code compares it with a rule: on Windows `C:/etc` is `/c/etc`, so a rule
+ * on an absolute path names the drive there (`//c/etc/**`). Any other path stays as it is.
+ */
+function rulePath(file: string) {
+  return file.replace(/^([a-z]):(?=\/|$)/i, (_, drive: string) => `/${drive.toLowerCase()}`);
+}
+
 /** A glob as a regular expression: `**` any path, `*` within a name, `?` one character. */
 function globPattern(glob: string) {
   let out = '';
@@ -184,9 +192,10 @@ const ruleTools: Record<string, string[]> = {
  * Whether a call takes a hook's `if`, a permission rule as Claude Code writes
  * them: `Tool` or `Tool(spec)`. Bash's spec is a command pattern (`git *`, or
  * `npm run test:*` for a prefix); a file tool's is a path pattern, relative to
- * the folder unless it starts with `//` (absolute) or `~/` (home); WebFetch's
- * is `domain:host`. A spec irori cannot read lets the hook run: a guard that
- * runs too often is safer than one that does not.
+ * the folder unless it starts with `//` (absolute, with the drive as `//c/` on
+ * Windows) or `~/` (home); WebFetch's is `domain:host`. A spec irori cannot
+ * read lets the hook run: a guard that runs too often is safer than one that
+ * does not.
  */
 export function ruleTakes(
   rule: string,
@@ -231,15 +240,15 @@ export function ruleTakes(
   ];
   if (ruleTools[name] || candidates.length > 0) {
     if (!candidates.length) return true;
-    const realRoot = canonicalPath(root, '.');
+    const realRoot = rulePath(canonicalPath(root, '.'));
     const pattern = spec.startsWith('//')
       ? spec.slice(1)
       : spec.startsWith('~/')
-        ? `${home.split(path.sep).join('/')}/${spec.slice(2)}`
+        ? `${rulePath(home.split(path.sep).join('/'))}/${spec.slice(2)}`
         : `${realRoot}/${spec.replace(/^\.?\//, '')}`;
     const lexicalPattern =
       !spec.startsWith('//') && !spec.startsWith('~/')
-        ? `${root.split(path.sep).join('/')}/${spec.replace(/^\.?\//, '')}`
+        ? `${rulePath(root.split(path.sep).join('/'))}/${spec.replace(/^\.?\//, '')}`
         : pattern;
     // A pattern without a slash of its own matches a name at any depth, as in .gitignore.
     const loose = !spec.replace(/^\.?\//, '').includes('/') && !spec.startsWith('//');
@@ -247,8 +256,8 @@ export function ruleTakes(
     const reLex = lexicalPattern === pattern ? reReal : globPattern(lexicalPattern);
     const reLoose = loose ? globPattern(`**/${spec.replace(/^\.?\//, '')}`) : undefined;
     return candidates.some((file) => {
-      const lexical = path.resolve(root, file).split(path.sep).join('/');
-      const canonical = canonicalPath(root, file);
+      const lexical = rulePath(path.resolve(root, file).split(path.sep).join('/'));
+      const canonical = rulePath(canonicalPath(root, file));
       return (
         reReal.test(canonical) ||
         reLex.test(lexical) ||
