@@ -6,6 +6,7 @@ import {
   open,
   writeFile,
   readFile,
+  rename,
   rm,
   symlink,
   utimes,
@@ -129,7 +130,7 @@ test('Invalid and oversized text is reported as skipped while readable results s
     );
 });
 
-test('A file that changes while a search reads it is named as skipped, and is found as it is now by the next search', async (t) => {
+test('A file that changes while a search reads it is named as changed, and is found as it is now by the next search', async (t) => {
   const opened = await open(process.execPath);
   const handle = Object.getPrototypeOf(opened) as { read: FileHandle['read'] };
   await opened.close();
@@ -176,11 +177,63 @@ test('A file that changes while a search reads it is named as skipped, and is fo
       ['b.md'],
       says,
     );
-    assert.deepEqual(result.skipped, [{ path: 'a.md', reason: 'unreadable' }], says);
+    assert.deepEqual(result.skipped, [{ path: 'a.md', reason: 'changed' }], says);
     assert.equal(result.incomplete, true, says);
     const next = await search.search(space.scopeId, 'needle');
     assert.equal(next.incomplete, false, says);
     assert.equal(next.hits.find((hit) => hit.path === 'a.md')?.preview, text.trim(), says);
+  }
+});
+
+test('A file changed, removed or renamed while a search reads the folder is skipped as changed, not as one that is no text', async (t) => {
+  for (const when of ['before it is looked at', 'before it is read']) {
+    const { files, space, write } = await fixture(t);
+    const at = (name: string) => path.join(space.root, name);
+    for (const name of ['a', 'changed', 'deleted', 'renamed'])
+      await write(`${name}.md`, `needle ${name}\n`);
+    await write('binary.txt', Buffer.from([0xff, 0xfe]));
+    // The person's other tools go on, once.
+    let done = false;
+    const others = async () => {
+      if (done) return;
+      done = true;
+      await write('changed.md', 'needle changed, and more words\n');
+      await rm(at('deleted.md'));
+      await rename(at('renamed.md'), at('renamed to.md'));
+    };
+    const entries = files.entries.bind(files);
+    const resolve = files.resolve.bind(files);
+    files.entries = async (...input) => {
+      const listed = await entries(...input);
+      if (when === 'before it is looked at') await others();
+      return listed;
+    };
+    files.resolve = async (...input) => {
+      const found = await resolve(...input);
+      if (input[1] === 'a.md') await others();
+      return found;
+    };
+    const search = new SearchService(files);
+    const first = await search.search(space.scopeId, 'needle');
+    assert.equal(first.incomplete, true, when);
+    assert.deepEqual(
+      Object.fromEntries((first.skipped ?? []).map(({ path, reason }) => [path, reason])),
+      {
+        'binary.txt': 'unreadable',
+        'deleted.md': 'changed',
+        'renamed.md': 'changed',
+        // Changed before its size and time were taken, it is read as it is now.
+        ...(when === 'before it is read' && { 'changed.md': 'changed' }),
+      },
+      when,
+    );
+    const next = await search.search(space.scopeId, 'needle');
+    assert.deepEqual(next.skipped, [{ path: 'binary.txt', reason: 'unreadable' }], when);
+    assert.deepEqual(
+      next.hits.map((hit) => hit.path).sort(),
+      ['a.md', 'changed.md', 'renamed to.md'],
+      when,
+    );
   }
 });
 

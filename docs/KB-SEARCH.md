@@ -61,8 +61,10 @@ Supported extensions match the text editor: Markdown, TXT, CSV, JSON, YAML,
 TOML, TypeScript, JavaScript and CSS. Files must be regular UTF-8 text without
 NUL bytes and at most 2 MiB. When a file is read, the search reads at most the
 observed file size plus one byte, rechecks file size/modification time and
-scope resolution, and skips a file observed changing during the read. It does
-not claim a filesystem snapshot or atomicity against concurrent external writers.
+scope resolution, and skips a file observed changing during the read. A file
+changed or gone since it was listed is named as such, apart from one that is no
+text; the next search reads it as it is then. The search does not claim a
+filesystem snapshot or atomicity against concurrent external writers.
 
 A request stops at 1,000 matching lines, 50,000 checked files, 100,000 examined
 directory entries or 32 MiB read into the index. A five-second budget covers the

@@ -331,6 +331,18 @@ try {
   await expect(results).toContainText('最初の 1 件を表示しています。');
   await expect(results).not.toContainText('一部確認できていません');
   await expect(panel.getByRole('status')).toHaveText('検索結果 1 件（1 ファイルを検索）');
+  // A file that changed meanwhile is not said to be no text.
+  await query.fill('meanwhile');
+  await submit.click();
+  await requests.waiting(1);
+  await release(0, 'meanwhile', 'meanwhile result', {
+    incomplete: true,
+    skippedFiles: 1,
+    skipped: [{ path: 'notes/synced.md', reason: 'changed' }],
+  });
+  await results.getByText('1 件スキップ').click();
+  await expect(results).toContainText('notes/synced.md — 検索中に変更・削除されました');
+  await page.screenshot({ path: 'test-results/irori-search-changed.png' });
   await query.fill('first');
   await submit.click();
   await requests.waiting(1);
