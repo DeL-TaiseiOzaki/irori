@@ -10,6 +10,7 @@ import {
   nameKey,
   repositoryDeclaration,
 } from '../domain/connections';
+import { ownGitFolders } from '../git/config-approval';
 import { githubCloneURL, isBranchName, repositoryFolder, type GitBranches } from '../domain/git';
 import type { RepositoryGit } from './repositories';
 import { ownContents, ownLayer, owner, within } from '../domain/scopes';
@@ -142,8 +143,10 @@ export const localLinkKind = (target: string, platform = process.platform) =>
  * whatever its `.gitignore` says: a link records the folder's path on this device.
  */
 async function excludeFromGit(root: string, contentsRoot: string) {
-  const git = path.join(root, '.git');
-  if (!(await fs.lstat(git).catch(() => undefined))?.isDirectory()) return;
+  // A linked worktree shares its repository's, and a submodule's lies in its parent's `.git`.
+  const git = (await ownGitFolders(root))?.folder;
+  // A `.git` can name a repository of another device: nothing is made where it was.
+  if (!git || !(await fs.stat(git).catch(() => undefined))?.isDirectory()) return;
   const file = path.join(git, 'info', 'exclude');
   const line = `/${contentsRoot}/`;
   const before = await fs.readFile(file, 'utf8').catch(() => '');
