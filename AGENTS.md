@@ -66,11 +66,14 @@ For a change to a screen, a component or a style:
    `npm run check:design` (part of `npm test`) fails otherwise.
 3. Afterwards, open the changed screen in the real app and look at screenshots of it.
 
-For code changes, `npm run build` and `npm test` are required. For renderer
-changes, also run the UI smokes of the areas the change touches, by name
-(`npm run test:ui -- lanes git`, see [DEVELOPMENT](docs/DEVELOPMENT.md#verification));
-the pull request's CI runs every smoke. Run the whole `npm run test:ui` when a
-change reaches the shell, layout or styles every screen shares.
+Test as much as the change calls for, not everything each time. For code changes, run
+`npm run typecheck`, `npm run format:check` and the unit files near the change: those
+that import the changed file, or a file that imports it. For renderer
+changes, also run `npm run build` and the UI smokes of the areas the change touches, by name
+(`npm run test:ui -- lanes git`, see [DEVELOPMENT](docs/DEVELOPMENT.md#verification)).
+Run the whole `npm test` when a change reaches everything, such as a dependency, and the
+whole `npm run test:ui` when it reaches the shell, layout or styles every screen shares.
+The pull request's CI builds and runs every unit file and every smoke; merge only after it passes.
 Documentation-only changes need link and diff checks. Real provider tests use the user's existing CLI account and
 may consume its allowance; run them only when agent execution testing is
 authorized. Do not bypass provider permissions or modify authentication to
