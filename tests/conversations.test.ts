@@ -454,6 +454,65 @@ test('A conversation with instructions waiting is not done again from an earlier
   assert.equal((await store.rewind(id, first.eventId)).prompt, 'first');
 });
 
+test('A conversation where nothing waits is done again from an earlier message, also when the disk once refused to note that an instruction was taken or that a run ended', async (t) => {
+  const { open, store, placement, input } = await fixture(t);
+  const refused = Object.assign(Error('disk full'), { code: 'ENOSPC' });
+  /** The disk refuses what `step` writes of one kind, and takes every later write. */
+  const refuse = async (what: 'state' | 'lines' | 'details', step: () => Promise<unknown>) => {
+    const { rename } = diskFs;
+    const folder = { state: 'conversation-state', details: 'sessions' };
+    const refusal =
+      what === 'lines'
+        ? t.mock.method(fs, 'open', () => Promise.reject(refused))
+        : t.mock.method(diskFs, 'rename', ((from, to, done) =>
+            path.basename(path.dirname(String(to))) === folder[what]
+              ? done(refused)
+              : rename(from, to, done)) as typeof rename);
+    await assert.rejects(step(), { code: 'ENOSPC' });
+    refusal.mock.restore();
+  };
+  const cases = [
+    ['taken', 'state'],
+    ['taken', 'lines'],
+    ['ended', 'state'],
+    ['ended', 'lines'],
+    ['ended', 'details'],
+  ] as const;
+  for (const [came, what] of cases) {
+    const says = `the instruction or run has ${came}, the disk refused the ${what}`;
+    const id = randomUUID();
+    const first = { runId: randomUUID(), eventId: randomUUID() };
+    await store.begin(id, placement, first, input('first'));
+    const [item] = await store.enqueue(id, placement, input('sent now'));
+    const [other] = await store
+      .enqueue(id, placement, input('not after all'))
+      .then((queued) => queued.filter((entry) => entry.id !== item.id));
+    await store.handOver(id, item.id, first.runId);
+    const words = { id: item.id, runId: first.runId, type: 'status', role: 'user' } as const;
+    store.event(id, { ...words, text: 'sent now' });
+    const end = (runId: string) =>
+      store.finish(id, { runId, type: 'done', text: 'end', outcome: 'completed' });
+    const taken = () => store.taken(id, item.id);
+    const ended = () => end(first.runId);
+    if (came === 'taken') await refuse(what, taken).then(ended);
+    else await taken().then(() => refuse(what, ended));
+    await store.removeQueued(id, other.id);
+    const second = { runId: randomUUID(), eventId: randomUUID() };
+    await store.begin(id, placement, second, input('second'));
+    await end(second.runId);
+    for (const of of [store, open()]) {
+      const { queued, events, activeRunId } = await of.read(id);
+      assert.deepEqual([queued, activeRunId], [[], undefined], says);
+      assert.deepEqual(
+        events.map((event) => event.text),
+        ['first', 'sent now', 'end', 'second', 'end'],
+        says,
+      );
+    }
+    assert.equal((await store.rewind(id, second.eventId)).prompt, 'second', says);
+  }
+});
+
 test('Pending instructions stay on this device, come back paused and run oldest first across conversations', async (t) => {
   const { dataDir, open, store, owner, placement, input } = await fixture(t);
   const x = randomUUID();

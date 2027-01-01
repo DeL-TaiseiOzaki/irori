@@ -745,13 +745,20 @@ export class ConversationStore {
   private async writeState(state: DeviceState) {
     const file = path.join(this.stateDir, `${state.conversationId}.json`);
     const value = deviceState.parse(state);
-    if (!value.queued.length && !value.active) {
-      await fs.rm(file, { force: true });
-      this.states.delete(value.conversationId);
-      return;
-    }
-    await writeLocalJson(file, value);
-    this.states.set(value.conversationId, value);
+    if (value.queued.length || value.active) await writeLocalJson(file, value);
+    else await fs.rm(file, { force: true });
+    this.holdState(value);
+  }
+  private holdState(state: DeviceState) {
+    if (state.queued.length || state.active) this.states.set(state.conversationId, state);
+    else this.states.delete(state.conversationId);
+  }
+  /**
+   * Writes what has come about already, such as the end of a run. It holds here also when
+   * the disk refuses it, and the conversation's next write says it.
+   */
+  private async settleState(state: DeviceState) {
+    await this.writeState(state).finally(() => this.holdState(state));
   }
   private stateOf(meta: ConversationMeta): DeviceState {
     return (
@@ -1430,6 +1437,8 @@ export class ConversationStore {
           throw Error(t('送信待ちの順序が変わりました。', 'The queue order has changed.'));
       } else if (queued.length)
         throw Error(t('送信待ちがあります。', 'There are queued instructions.'));
+      // What the disk refused of the run before goes ahead of this one's message.
+      await this.drain(id);
       const meta = await this.ensure(id, placement, input);
       const state = this.stateOf(meta);
       const at = this.now();
@@ -1533,6 +1542,13 @@ export class ConversationStore {
       this.buffers.set(id, [...lines, ...(this.buffers.get(id) ?? [])]);
       throw error;
     }
+    // An instruction whose words are in the file now is handed over, whether or not the
+    // disk takes the write that says so (`taken`): the next one leaves it out as well.
+    const state = this.states.get(id);
+    const said = (item: DeviceState['queued'][number]) =>
+      !!item.handing && lines.some((line) => line.id === item.id);
+    if (state?.queued.some(said))
+      this.states.set(id, { ...state, queued: state.queued.filter((item) => !said(item)) });
   }
   flush() {
     clearTimeout(this.timer);
@@ -1549,10 +1565,12 @@ export class ConversationStore {
   finish(id: string, event: AgentEvent, vaults: string[] = [], native?: NativePoint) {
     return this.queued(id, async () => {
       let failure: LostHistory | undefined;
+      let end: StoredEvent | undefined = { ...storedLine(event), ...(native && { native }) };
       try {
         if (this.lost.has(id)) throw new LostHistory(noConversation());
         await this.drain(id);
-        await this.append(id, [{ ...storedLine(event), ...(native && { native }) }]);
+        await this.append(id, [end]);
+        end = undefined;
         const meta = await this.meta(id);
         await this.writeMeta({
           ...meta,
@@ -1564,13 +1582,20 @@ export class ConversationStore {
           ),
         });
       } catch (error) {
-        if (!(error instanceof LostHistory)) throw error;
+        if (!(error instanceof LostHistory)) {
+          // The run is over though the disk refused to note it: its end goes with the lines
+          // kept for the next attempt, and the conversation is not held as running.
+          if (end) this.buffers.set(id, [...(this.buffers.get(id) ?? []), end]);
+          const state = this.states.get(id);
+          if (state?.active) this.holdState({ ...state, active: undefined });
+          throw error;
+        }
         this.lost.delete(id);
         failure = error;
       }
       // Even when the history is gone, release the run and keep queued instructions.
       const state = this.states.get(id);
-      if (state?.active) await this.writeState({ ...state, active: undefined });
+      if (state?.active) await this.settleState({ ...state, active: undefined });
       if (failure) {
         // Do not select a vanished conversation for the next run. Its workspace
         // must still be known while the person has pending messages to cancel.

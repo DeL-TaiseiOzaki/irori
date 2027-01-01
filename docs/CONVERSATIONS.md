@@ -127,7 +127,9 @@ file.
   person's message is appended and the CLI starts. An instruction sent now
   stays in the record while it is handed to the run in progress, with that
   run's id (`handing`), and does not wait: it is out of the queue, its count and
-  what starts next until the run took it or it is put back.
+  what starts next until the run took it or it is put back. What has come about
+  already (the run took it, or ended) holds for the conversation also when the
+  disk refuses to note it; its next write says it.
 - Files are private (0600, folders 0700) and must be ordinary files; a file
   that is a link is listed as damaged and deleted as a link only.
 
