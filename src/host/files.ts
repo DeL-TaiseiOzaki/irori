@@ -2114,6 +2114,8 @@ export class FileService {
             throw error;
           }
         }
+        // The entry is in the other vault now: nothing is taken back from here on.
+        done.length = 0;
         // A kept draft follows its file.
         await this.carryDrafts(id, moved, { from, to }, toId);
         return {
