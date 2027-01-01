@@ -3,7 +3,7 @@ import path from 'node:path';
 import { FileService, hash } from './files';
 import { classify } from '../domain/scopes';
 import { SerialQueue } from './serial-queue';
-import { isMissing, writeLocalFile } from './local-json';
+import { isMissing, writeExclusive, writeLocalFile } from './local-json';
 import { t } from '../domain/i18n';
 
 export const imageLimit = 20 * 1024 * 1024;
@@ -149,7 +149,7 @@ export class ImageService {
       if (drive)
         // Drive has no atomic rename: replacing a file there deletes and re-creates it.
         // The file is new either way, so an exclusive direct write is enough.
-        await fs.writeFile(target, Buffer.from(bytes), { flag: 'wx' });
+        await writeExclusive(target, Buffer.from(bytes), undefined, false);
       else await writeLocalFile(target, Buffer.from(bytes));
     }
     return `_assets/${name}`;

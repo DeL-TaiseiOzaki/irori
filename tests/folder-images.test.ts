@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ImageService } from '../src/host/images';
 import { connectedFixture } from './fixtures/cloud';
+import { fullDisk } from './fixtures/full-disk';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6VEQAAAAASUVORK5CYII=',
@@ -36,6 +37,20 @@ test('An editable connected note accepts pasted images, dedupes identical bytes,
   await writeFile(collision, different);
   await assert.rejects(images.save(space.scopeId, notePath, png), /変更されています/);
   assert.deepEqual(await readFile(collision), different);
+});
+
+test('An image the disk cannot finish in a connected folder is not left there, so it can be pasted again', async (t) => {
+  const { files, cloud, space, connection, target } = await connectedFixture(t, {
+    writable: true,
+  });
+  await writeFile(path.join(target, 'note.md'), '# Note\n');
+  const images = new ImageService(files, cloud);
+  const paste = () => images.save(space.scopeId, `contents/${connection.name}/note.md`, png);
+  const room = fullDisk(t, (file) => file.endsWith('.png'));
+  await assert.rejects(paste(), { code: 'ENOSPC' });
+  room();
+  assert.deepEqual(await readdir(path.join(target, '_assets')), []);
+  assert.deepEqual(await readFile(path.join(target, await paste())), png);
 });
 
 test(
