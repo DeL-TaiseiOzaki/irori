@@ -19,7 +19,7 @@ import type { AgentSkill } from '../domain/skills';
 import { readTextDocument } from './files';
 import { systemFiles } from './environment-routines';
 import { ifPresent, isMissing, readLocalJson, writeLocalJson } from './local-json';
-import { foldersTo, newFile, whole } from './put-back';
+import { foldersTo, newFile, newFolder, replaceFrom, whole, type Undo } from './put-back';
 import type { SchemaFolder } from './schema-folder';
 import { findSkill } from './skills';
 import { fitParts, readSchemaParts } from './schema-parts';
@@ -355,26 +355,32 @@ export class YourAiService {
     for (const name of names) {
       if (!Object.hasOwn(iroriAgentSkills, name)) throw Error(`No standard skill "${name}".`);
       const rel = `${standardSkill(name)}/SKILL.md`;
-      await this.folders(root, rel);
-      const file = path.join(root, rel);
-      const found = await fs.lstat(file).catch(() => undefined);
-      if (found && !found.isFile()) throw Error(`${rel} is not a file.`);
-      await fs.writeFile(file, iroriAgentSkills[name]);
+      await whole(async (done) => {
+        await this.folders(root, rel, done);
+        const file = path.join(root, rel);
+        const found = await fs.lstat(file).catch(() => undefined);
+        if (found && !found.isFile()) throw Error(`${rel} is not a file.`);
+        if (found) await replaceFrom(file, await fs.readFile(file), iroriAgentSkills[name]);
+        else await newFile(file, iroriAgentSkills[name], done);
+      });
     }
   }
   private async writeSkills(root: string) {
     for (const [name, text] of Object.entries(iroriAgentSkills)) {
       const rel = standardSkill(name);
       if (await fs.lstat(path.join(root, rel)).catch(() => undefined)) continue;
-      await this.folders(root, `${rel}/SKILL.md`);
-      await fs.writeFile(path.join(root, rel, 'SKILL.md'), text, { flag: 'wx' });
+      // One that cannot be written whole leaves no folder, so it is still a missing one.
+      await whole(async (done) => {
+        await this.folders(root, `${rel}/SKILL.md`, done);
+        await newFile(path.join(root, rel, 'SKILL.md'), text, done);
+      });
     }
   }
   /**
    * Makes the folders on the way to `rel` inside an irori agent folder; a link
    * or a file in their place stops the write.
    */
-  private async folders(root: string, rel: string) {
+  private async folders(root: string, rel: string, done: Undo[] = []) {
     relative.parse(rel);
     let dir = root;
     for (const part of rel.split('/').slice(0, -1)) {
@@ -385,7 +391,7 @@ export class YourAiService {
       });
       if (!stat)
         try {
-          await fs.mkdir(dir);
+          await newFolder(dir, done);
           continue;
         } catch (error) {
           // Another run of the irori agent made it a moment ago.

@@ -411,6 +411,40 @@ test('a new irori agent folder has the standard skills; an older one gets the mi
   );
 });
 
+test('a standard skill the disk cannot finish is among the missing ones, and one written over stays as it was', async (t) => {
+  const base = await temp(t);
+  const you = new YourAiService(path.join(base, 'device'), base);
+  const { root } = await you.load();
+  const names = Object.keys(iroriAgentSkills);
+  const skills = path.join(root, '.agents/skills');
+  const written = async () =>
+    Object.fromEntries(
+      await Promise.all(
+        (await readdir(skills)).map(async (name) => [
+          name,
+          await readFile(path.join(skills, name, 'SKILL.md'), 'utf8'),
+        ]),
+      ),
+    );
+  const fullAt = (name: string) =>
+    fullDisk(t, (file) => path.dirname(file) === path.join(skills, name));
+  let room = fullAt(names[1]);
+  await assert.rejects(you.create(), { code: 'ENOSPC' });
+  room();
+  assert.deepEqual((await you.status()).missingSkills, names.slice(1));
+  assert.deepEqual((await you.addStandardSkills()).missingSkills, []);
+  assert.deepEqual(await written(), iroriAgentSkills);
+
+  const edited = path.join(skills, names[0], 'SKILL.md');
+  await writeFile(edited, 'edited');
+  room = fullAt(names[0]);
+  await assert.rejects(you.replaceStandardSkills([names[0]]), { code: 'ENOSPC' });
+  room();
+  assert.equal(await readFile(edited, 'utf8'), 'edited');
+  await you.replaceStandardSkills([names[0]]);
+  assert.deepEqual(await written(), iroriAgentSkills);
+});
+
 /** A device whose Git clones `https://github.com/octo/kb.git` from here, once `seed` made it. */
 async function device(t: TestContext) {
   // Removed last, after the connections that link into it are closed.
