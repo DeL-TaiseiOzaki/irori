@@ -288,6 +288,12 @@ Hook events irori runs for a CLI other than Claude Code:
 - **Handler fields:** `if`, `args`, `shell`, `async`, `asyncRewake`,
   `onFailure` and an `http` hook's `headers`/`allowedEnvVars` are read as Claude
   Code reads them; `prompt`, `agent` and `mcp_tool` hooks count as missing.
+- **Background hooks** (`src/agents/background-hooks.ts`): what an `async` hook
+  answers as `additionalContext` or `systemMessage` goes to the agent with the next
+  request and brings none of its own; what an `asyncRewake` hook says with exit 2
+  keeps the turn going. irori keeps both in memory, per conversation, until an
+  agent has heard them; the same words of an `async` SessionStart hook go once a
+  session.
 
 Tool calls are named and shaped as Claude Code's tools for the hooks
 (`src/agents/tool-names.ts`): Antigravity's `run_command` and Codex's `Bash`

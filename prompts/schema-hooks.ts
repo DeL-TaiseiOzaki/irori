@@ -9,7 +9,8 @@
  * the event to irori, gives for the call it stops; PostToolUse feedback goes with the tool's result
  * where the CLI lets irori add to it; SessionStart and UserPromptSubmit context
  * goes in the request text after the person's words; a Stop hook that keeps the
- * turn going sends the next request in the same session.
+ * turn going sends the next request in the same session; what a background hook
+ * said goes with the next request, after the person's words.
  */
 
 /** Why a call did not run when irori could not be asked about it: a hook may be a guard. */
@@ -26,7 +27,25 @@ export function hookDenied(reason: string) {
 
 /** What PostToolUse hooks said about a call that ran, as the agent reads it with the result. */
 export function hookToolFeedback(event: 'PostToolUse' | 'SubagentStop' | 'Stop', words: string[]) {
-  return `${event} hook feedback from the Schema:\n${words.join('\n')}`;
+  return hookFeedback(event, words);
+}
+const hookFeedback = (event: string, words: string[]) =>
+  `${event} hook feedback from the Schema:\n${words.join('\n')}`;
+
+/**
+ * What hooks that ran in the background (`async`, `asyncRewake`) said, as the agent reads
+ * it with the next request: each event's words together.
+ */
+export function backgroundHookFeedback(said: { event: string; words: string }[]) {
+  const events = [...new Set(said.map(({ event }) => event))];
+  return events
+    .map((event) =>
+      hookFeedback(
+        event,
+        said.filter((item) => item.event === event).map(({ words }) => words),
+      ),
+    )
+    .join('\n\n');
 }
 
 /** Context the SessionStart or UserPromptSubmit hooks gave, after the person's words. */

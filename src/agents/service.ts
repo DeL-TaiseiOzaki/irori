@@ -141,6 +141,7 @@ import {
   folderSchemaUnread,
   folderInstructionsMissing,
   hookContext,
+  backgroundHookFeedback,
   hookToolFeedback,
   stopHookContinue,
   type FolderSchemaPrompt,
@@ -155,6 +156,7 @@ import {
   type SchemaReach,
 } from '../domain/schema-reach';
 import { fitParts, readSchemaParts, schemaInline } from '../host/schema-parts';
+import { BackgroundHooks, type HookWords } from './background-hooks';
 import { folderHooks, schemaHooks, SchemaHookRunner, type SchemaHook } from './schema-hooks';
 import { RunHooks, stopHookCap } from './run-hooks';
 import {
@@ -478,8 +480,8 @@ type Run = {
   toolsUsed?: boolean;
   /** The agent's words since its last tool call: the last message a Stop hook hears. */
   reply: Tail;
-  /** What hooks said after the turn could take it, for its next turn. */
-  later: string[];
+  /** What background hooks said that this turn gives, until the agent shows it heard. */
+  passing?: HookWords[];
   /** What the CLI is started with besides the request, made on its first turn. */
   setup?: CliSetup;
   /** The session handle the CLI last named in this run. */
@@ -941,6 +943,8 @@ export class AgentService {
    */
   approveConfig?: (found: FoundConfig[]) => Promise<boolean>;
   private approvals?: ConfigApprovals;
+  /** What each conversation's background hooks said that its agent has yet to hear. */
+  private background = new Map<string, BackgroundHooks>();
   private configApprovals() {
     return (this.approvals ??= new ConfigApprovals(
       path.join(this.files.dataDir, 'agent-config-approvals.json'),
@@ -1658,6 +1662,7 @@ export class AgentService {
     await this.conversations.remove(id);
     await this.attachments.removeConversation(id);
     await this.copies.removeConversation(id);
+    this.background.delete(id);
   }
   runFiles(scopeId: string, runId: string) {
     return this.copies.list(scopeId, runId);
@@ -2099,7 +2104,6 @@ export class AgentService {
       heard: {},
       sent: {},
       reply: new Tail(reportLimit),
-      later: [],
       title,
       unattended: !!step,
       accepted,
@@ -2120,7 +2124,10 @@ export class AgentService {
     return run.id;
   }
   private event(run: Run, type: AgentEvent['type'], text: string, extra: Partial<AgentEvent> = {}) {
-    if (type === 'text' || type === 'tool') run.progressed = true;
+    if (type === 'text' || type === 'tool') {
+      run.progressed = true;
+      run.passing = undefined;
+    }
     // The agent's last message, for a Stop hook: its words since its last tool call.
     if (type === 'tool') {
       run.reply.clear();
@@ -2326,7 +2333,10 @@ export class AgentService {
   ): Promise<Reply> {
     if (run.cancelled || signal?.aborted) return Promise.resolve({ allow: false });
     // A question irori asks before the CLI starts is not the agent's doing.
-    if (run.sending) run.progressed = true;
+    if (run.sending) {
+      run.progressed = true;
+      run.passing = undefined;
+    }
     // Notification hooks hear that the person is asked, as in Claude Code (ADR 058).
     run.hooks?.notification(text, questions ? 'elicitation_dialog' : 'permission_prompt');
     const requestId = randomUUID();
@@ -2898,6 +2908,8 @@ export class AgentService {
     }
     if (!list.length) return undefined;
     const { IRORI_COMMAND: _hidden, ...hookEnv } = runEnv(run);
+    const background = this.background.get(run.conversationId!) ?? new BackgroundHooks();
+    this.background.set(run.conversationId!, background);
     const runner = new SchemaHookRunner(list, {
       cwd: root,
       env: hookEnv,
@@ -2909,8 +2921,7 @@ export class AgentService {
         permission_mode: run.access === 'full-access' ? 'bypassPermissions' : 'default',
       }),
       signal: run.abort.signal,
-      // What a background hook says to wake the agent goes with the next turn.
-      rewake: (words) => run.later.push(words),
+      background: (said) => background.say(said),
     });
     const hooks = new RunHooks(runner, input.agent, {
       status: (text) => this.event(run, 'status', text),
@@ -3124,12 +3135,13 @@ export class AgentService {
   /**
    * After a turn of a CLI irori runs hooks for (ADR 058): Stop hooks decide
    * whether the turn may end, as in Claude Code, and at most `stopHookCap` times
-   * in a row keep it going; what a hook that ran on said once the turn could no
-   * longer take it (`asyncRewake`) goes with the next. Each next turn is a
-   * request in the same session.
+   * in a row keep it going, and so does a background hook that wakes the agent
+   * (`asyncRewake`). What other background hooks said goes with such a next turn,
+   * and brings none. Each next turn is a request in the same session.
    */
   private async afterTurn(run: Run, input: StartRun, root: string, effort: string | undefined) {
     const cap = stopHookCap(runEnv(run));
+    const background = this.background.get(run.conversationId!);
     // Stop continuations in a row without a tool call, and turns that only pass
     // on what hooks said after the turn; each kind at most `cap`.
     let stops = 0;
@@ -3141,15 +3153,9 @@ export class AgentService {
       run.toolsUsed = false;
       const stop = await run.hooks!.stop(active, run.reply.toString());
       if (run.cancelled || run.halted) return;
-      // Read after the Stop hooks: one that ran on may have spoken while they ran.
-      const said = run.later.splice(0);
       const keep = !!stop.blocked || stop.context.length > 0;
-      const words = [
-        ...(said.length ? [hookToolFeedback('PostToolUse', said)] : []),
-        ...(stop.blocked ? [stopHookContinue(stop.blocked)] : []),
-        ...(stop.context.length ? [hookToolFeedback('Stop', stop.context)] : []),
-      ];
-      if (!words.length) return;
+      // Read after the Stop hooks: one that ran on may have spoken while they ran.
+      if (!keep && !background?.waking) return;
       if ((keep && stops >= cap) || (!keep && passed >= cap)) {
         this.event(
           run,
@@ -3185,7 +3191,15 @@ export class AgentService {
       else passed++;
       active = active || keep;
       run.reply.clear();
+      const said = background?.take() ?? [];
+      const words = [
+        ...(said.length ? [backgroundHookFeedback(said)] : []),
+        ...(stop.blocked ? [stopHookContinue(stop.blocked)] : []),
+        ...(stop.context.length ? [hookToolFeedback('Stop', stop.context)] : []),
+      ];
+      run.passing = said;
       await this.runCli(run, input, root, words.join('\n\n'), session, undefined, effort);
+      if (!run.cancelled) run.passing = undefined;
     }
   }
   /**
@@ -3928,6 +3942,7 @@ export class AgentService {
           return;
         }
         run.hooks = hooks.run;
+        if (run.source !== 'resume') this.background.get(run.conversationId!)?.forgetStarts();
         // SessionStart and UserPromptSubmit run before the request goes, as in
         // Claude Code; a CLI's own command takes nothing irori would add.
         const started = await run.hooks.sessionStart(run.source ?? 'startup');
@@ -3947,8 +3962,12 @@ export class AgentService {
       }
       if (run.cancelled) return;
       const effort = input.agent === 'antigravity' ? undefined : input.effort;
+      // What background hooks said since the last request goes with this one.
+      if (!command) run.passing = this.background.get(run.conversationId!)?.take();
+      if (run.passing?.length) prompt = `${prompt}\n\n${backgroundHookFeedback(run.passing)}`;
       run.sending = true;
       await this.runCli(run, input, space.root, prompt, saved, branch, effort);
+      if (!run.cancelled) run.passing = undefined;
       // Stop hooks, and what a hook said once the turn could not take it, go on in the same session.
       if (run.hooks && !command) await this.afterTurn(run, input, space.root, effort);
       await this.verifyReport(run, input, space.root, effort);
@@ -3987,6 +4006,8 @@ export class AgentService {
         await run.hooks.sessionEnd().catch(() => {});
         await run.hooks.runner.stop();
       }
+      // The turn that gave them never reached the agent: they go with the next.
+      if (run.passing?.length) this.background.get(run.conversationId!)?.putBack(run.passing);
       // An empty folder is kept for nobody, whoever held it: said before a host's copy hears.
       if (run.scratch?.protected && (await sandboxEmpty(run.scratch.path).catch(() => false)))
         await run.scratch.unprotect(true).catch(() => {});

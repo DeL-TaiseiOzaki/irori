@@ -5,6 +5,7 @@ import type { ChildProcess } from 'node:child_process';
 import { claudeSettingsFile, readHooks } from '../domain/schema-settings';
 import type { AgentId } from '../domain/types';
 import { t } from '../domain/i18n';
+import type { HookWords } from './background-hooks';
 import { gitBashPlaces, killTree, launch } from './process';
 
 /**
@@ -358,6 +359,30 @@ type Finished = { code: number | null; stdout: string; stderr: string; error?: S
 /** The same words where they go to an agent, whose words are not translated (ADR 011). */
 const said = (event: HookEvent, words: Said) => (toAgent.has(event) ? words[1] : t(...words));
 
+/**
+ * What a background hook's JSON answer says for the agent, as Claude Code reads it: its
+ * `additionalContext` and `systemMessage`, from an answer alone on the output or on one
+ * line of its own.
+ */
+function backgroundWords(stdout: string) {
+  const text = stdout.trim();
+  for (const part of [text, ...text.split('\n').reverse()]) {
+    if (!part.trimStart().startsWith('{')) continue;
+    let json: unknown;
+    try {
+      json = JSON.parse(part);
+    } catch {
+      continue;
+    }
+    if (!isObject(json)) continue;
+    const specific = isObject(json.hookSpecificOutput) ? json.hookSpecificOutput : {};
+    return [specific.additionalContext, json.systemMessage].flatMap((words) =>
+      typeof words === 'string' && words.trim() ? [cut(words)] : [],
+    );
+  }
+  return [];
+}
+
 /** Keeps the first `limit` characters of a stream. */
 function collect(stream: NodeJS.ReadableStream | null | undefined) {
   let text = '';
@@ -398,7 +423,7 @@ function isBlockedMetadataUrl(raw: string) {
  * Runs the hooks of a Schema for one CLI run. `fields` are the input every event
  * carries besides its own (session id, folder, permission mode); `env` is the
  * run's environment, to which `CLAUDE_PROJECT_DIR` is added as Claude Code adds it.
- * `rewake` hears what an `asyncRewake` hook said with exit 2, for the agent.
+ * `background` hears what a hook that ran in the background said for the agent.
  */
 export class SchemaHookRunner {
   private children = new Set<ChildProcess>();
@@ -410,7 +435,7 @@ export class SchemaHookRunner {
       agent: AgentId;
       fields: () => Record<string, unknown>;
       signal?: AbortSignal;
-      rewake?: (words: string) => void;
+      background?: (said: HookWords) => void;
       home?: string;
     },
   ) {}
@@ -471,11 +496,17 @@ export class SchemaHookRunner {
       hook_event_name: event,
       ...input,
     });
-    // Background hooks decide nothing; one that wakes the agent says so with exit 2.
+    // Background hooks decide nothing: one that wakes the agent says so with exit 2, and
+    // what any other answers waits for its next turn. After SessionEnd nobody hears it.
     for (const hook of unique.filter((item) => item.async || item.asyncRewake))
       void this.one(hook, event, body).then((finished) => {
+        if (finished.error || event === 'SessionEnd') return;
+        const say = (words: string, wake: boolean) =>
+          this.options.background?.({ event, words, wake });
         if (hook.asyncRewake && finished.code === 2)
-          this.options.rewake?.(cut(finished.stderr.trim() || finished.stdout.trim()));
+          say(cut(finished.stderr.trim() || finished.stdout.trim()), true);
+        else if (finished.code === 0)
+          for (const words of backgroundWords(finished.stdout)) say(words, false);
       });
     const waited = unique.filter((item) => !item.async && !item.asyncRewake);
     const budget = event === 'SessionEnd' ? this.sessionEndBudget(waited) : undefined;

@@ -685,6 +685,7 @@ test(
     t.after(() => server.close());
     const port = (server.address() as import('node:net').AddressInfo).port;
     const woken: string[] = [];
+    const waiting: string[] = [];
     const base = await realpath(await mkdtemp(path.join(tmpdir(), 'irori hook fields ')));
     t.after(() => rm(base, { recursive: true, force: true }));
     const hooks = new SchemaHookRunner(
@@ -720,6 +721,13 @@ test(
           event: 'PostToolUse',
           type: 'command',
           command: 'sleep 0.2; exit 2',
+          async: true,
+          from: 'folder',
+        },
+        {
+          event: 'PostToolUse',
+          type: 'command',
+          command: `echo testing; echo '{"hookSpecificOutput":{"additionalContext":"TESTS FAILED"},"systemMessage":"2 of 40","decision":"block"}'; echo done`,
           async: true,
           from: 'folder',
         },
@@ -771,7 +779,7 @@ test(
         },
         agent: 'codex',
         fields: () => ({}),
-        rewake: (words) => woken.push(words),
+        background: (said) => (said.wake ? woken : waiting).push(`${said.event} ${said.words}`),
       },
     );
     const rm1 = await hooks.run(
@@ -810,9 +818,14 @@ test(
       assert.equal(heard?.[own], '', `irori's own secret stays out, listed or not: ${own}`);
     assert.match((await hooks.run('Stop', {})).notices[0] ?? '', /メタデータ/);
     const started = Date.now();
-    while (!woken.length && Date.now() - started < 5000)
+    while ((!woken.length || waiting.length < 2) && Date.now() - started < 5000)
       await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepEqual(woken, ['WAKE-UP']);
+    assert.deepEqual(woken, ['PostToolUse WAKE-UP']);
+    assert.deepEqual(
+      waiting,
+      ['PostToolUse TESTS FAILED', 'PostToolUse 2 of 40'],
+      'what an async hook answers is for the agent',
+    );
   },
 );
 
