@@ -206,10 +206,12 @@ test('a host finds a written path in the vault asked about, by its folder or the
   }
   const vault = await files.register(path.join(base, 'Code'), 'Code');
   const located = (written: string) => locateInVault(files, vault.scopeId, written);
-  for (const written of ['notes/train.md', 'train.md', path.join(vault.root, 'notes/train.md')])
+  // A path comes here read as `writtenPath` reads it: with `/`, on Windows too.
+  const whole = (folder: string) => path.join(folder, 'notes/train.md').replaceAll('\\', '/');
+  for (const written of ['notes/train.md', 'train.md', whole(vault.root)])
     assert.deepEqual(await located(written), ['notes/train.md'], written);
   assert.deepEqual(await located('notes'), [], 'a folder');
-  assert.deepEqual(await located(path.join(base, 'Beside/notes/train.md')), [], 'outside');
+  assert.deepEqual(await located(whole(path.join(base, 'Beside'))), [], 'outside');
   assert.deepEqual(await located('../Beside/notes/train.md'), [], 'a way out');
   if (process.platform !== 'win32') {
     await symlink(path.join(base, 'Beside'), path.join(vault.root, 'escape'));
