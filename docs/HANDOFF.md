@@ -1,6 +1,6 @@
 # irori continuation handoff
 
-The threads still open, as of 2026-12-29 after 0.3.102. What changed is in the
+The threads still open, as of 2027-01-02 after 0.3.122. What changed is in the
 [release notes](releases/) and pull requests, not here; [STATUS](STATUS.md) says
 where each kind of record is kept, and [HANDOFF-HISTORY](HANDOFF-HISTORY.md)
 holds the handoff entries up to 0.3.45.
@@ -78,14 +78,19 @@ requests are on GitHub and are not listed here.
   and updating are out in 0.3.105 and signing in and out in 0.3.106, where no
   real sign-in was completed: the owner tries one in the preview. Several
   accounts of Claude Code and Codex, chosen per conversation, are out in
-  0.3.107, also with no real sign-in completed; step 1 is then built. Of step
+  0.3.107, also with no real sign-in completed; step 1 is then built, with the
+  owner's answers to it in 0.3.108 (a new conversation takes the account its vault
+  was last used with, and removing an account asks once). Of step
   3, the host part is out in 0.3.114: a work folder is its task's and shared by
   the task's sessions, and every run leaves an entry in the work log under
   `~/irori/logs`. What shows a task, its Sandbox and the log, the closing
   summary, the destination an agent states, the number of days and the reminder
   are not built. Decided for them on 2027-01-01: the agent declares a result's
   destination with a form of the `irori` command (ADR 112 decision 4), and the
-  words of the log's form stay English. Step 6
+  words of the log's form stay English. The owner gives the rest of step 3 to
+  another session. A proposal for what a session shows and what the Sandbox holds,
+  which overlaps with its screens, waits for the owner's answers; it is in the
+  dev-irori workspace (`_research/session-design-2027-01-01/`). Step 6
   has no decision record yet and needs one before it is built.
 
 ## Follow-ups to take up when asked
