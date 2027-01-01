@@ -779,6 +779,21 @@ try {
   await expect(loading).toHaveCount(0);
   await earlier.click();
   await expect(shown).toContainText('Original 日本語');
+  // It is read again as well with the list, by a refresh or by coming back to the history.
+  for (const readAgain of [
+    () => panel.getByRole('button', { name: '更新', exact: true }).click(),
+    async () => {
+      await changesView.click();
+      await historyView.click();
+    },
+  ]) {
+    await requests.refuseNext('gitCommitDiff', 'History fixture unavailable');
+    await earlier.click();
+    await expect(panel.getByRole('alert')).toContainText('History fixture unavailable');
+    await readAgain();
+    await expect(shown).toContainText('Original 日本語');
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+  }
   await rail.getByRole('button', { name: /^個人KB・AI/ }).click();
   await panel.getByRole('button', { name: 'Push', exact: true }).click();
   const confirmation = panel.getByRole('region', { name: 'Git 操作の確認' });

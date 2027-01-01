@@ -505,6 +505,11 @@ function RepositoryPanel({
       setMore(page.more);
     }
   }
+  /** The list again, and with it the chosen commit's diff where that could not be read. */
+  async function readHistory() {
+    if (commit && commitPatch === null) void showCommit(commit);
+    await loadHistory();
+  }
   async function showCommit(value: GitCommit) {
     const generation = ++commitReads.current;
     setCommit(value);
@@ -678,7 +683,7 @@ function RepositoryPanel({
           disabled={busy || conflictDirty || draftBlocked}
           onClick={() =>
             void perform(async () => {
-              if (tab === 'history') await loadHistory();
+              if (tab === 'history') await readHistory();
               return host.gitStatus(target);
             })
           }
@@ -844,7 +849,7 @@ function RepositoryPanel({
         value={tab}
         onValueChange={(selected) => {
           setTab(selected);
-          if (selected === 'history') void perform(() => loadHistory());
+          if (selected === 'history') void perform(readHistory);
         }}
         options={[
           {
