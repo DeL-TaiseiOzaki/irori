@@ -591,7 +591,7 @@ test(
   'a new conversation in a task works in the task’s Sandbox, and so does a copy of one',
   fixtureOptions,
   async (t) => {
-    const { space, service, serve, run, asked, sandbox } = await desk(t);
+    const { home, space, service, serve, run, asked, sandbox } = await desk(t);
     const first = service.createConversation(space.scopeId, 'codex');
     await run(first, `Draft the report\n${make('report.md')}`);
     const joined = await service.createTaskConversation(space.scopeId, 'codex', first);
@@ -651,6 +651,11 @@ test(
     const copy = await service.fork(space.scopeId, joined, (await asks(joined)).id!);
     await run(copy, 'Try another way');
     assert.equal((await asked()).at(-1)!.work, await sandbox(first));
+    // Its run is logged with the task, under no id of its own.
+    const logs = new WorkLog(path.join(home, 'irori', 'logs'));
+    const logged = (await logs.read(first)).entries.at(-1)!;
+    assert.ok(logged.type === 'run' && logged.session.id === copy);
+    assert.deepEqual(await readdir(logs.folder), [first + '.md']);
     const after = await service.taskList(space.scopeId);
     assert.deepEqual(
       after.map((task) => [task.id, task.partOf]),
@@ -668,6 +673,11 @@ test(
     assert.ok((await stat(path.join(await sandbox(plain), 'twin.md'))).isFile());
     const begun = (await service.taskList(space.scopeId)).find((task) => task.id === plain)!;
     assert.deepEqual(begun.sessions.map((session) => session.id).sort(), [plain, twin].sort());
+    assert.deepEqual(
+      (await logs.read(plain)).entries.map((entry) => entry.type === 'run' && entry.session.id),
+      [plain, twin],
+    );
+    assert.deepEqual((await readdir(logs.folder)).sort(), [first + '.md', plain + '.md'].sort());
     // Deleting the conversation that began a task leaves the task and its other sessions.
     await service.deleteConversation(first);
     const left = (await service.taskList(space.scopeId)).find((task) => task.id === first)!;
@@ -821,14 +831,19 @@ test(
     assert.deepEqual(full.sessions, [kept]);
     // A host names the session that handed a task over by its conversation: the task that
     // conversation is in is known here. One this device does not know stands as it is.
+    // So is the task of one that is about to join with its first instruction.
     const joined = await service.createTaskConversation(space.scopeId, 'codex', mine);
+    await run(joined, 'Join in');
+    const reserved = await service.createTaskConversation(space.scopeId, 'codex', mine);
     const elsewhere = randomUUID();
     const parts = await service.withOwnSessions(
-      [joined, mine, elsewhere].map((partOf) => listed(randomUUID(), { partOf, sessions: [kept] })),
+      [joined, reserved, mine, elsewhere].map((partOf) =>
+        listed(randomUUID(), { partOf, sessions: [kept] }),
+      ),
     );
     assert.deepEqual(
       parts.map((task) => task.partOf),
-      [mine, mine, elsewhere],
+      [mine, mine, mine, elsewhere],
     );
     // Named from the host's list, a task kept here is named here, and no other is.
     const far = randomUUID();
@@ -847,6 +862,38 @@ test(
       (await service.taskList(space.scopeId)).find((task) => task.id === unnamed)?.title,
       'Named from the list',
     );
+  },
+);
+
+test(
+  'a copy goes on in a folder from before, with the conversation it was copied from gone',
+  fixtureOptions,
+  async (t) => {
+    const { data, you, service, run, asked } = await desk(t);
+    const workspace = randomUUID();
+    const irori = { scopeId: you.id, workspace };
+    // An earlier version left the irori agent's folder in a workspace with no kind of
+    // work: only the conversation it began with says what it is.
+    const old = service.createConversation(you.id, 'codex', workspace);
+    assert.equal(
+      outcome(await run(old, 'Plan the week\nrun: echo plan > plan.md', irori)),
+      'completed',
+    );
+    await asBefore(data, old);
+    const asks = (await service.conversation(you.id, 'codex', old, workspace)).events
+      .filter((event) => event.role === 'user')
+      .at(-1)!;
+    const copy = await service.fork(you.id, old, asks.id!, workspace);
+    // Written down as the copy is made, it is known with that conversation deleted.
+    assert.deepEqual(
+      (await new SessionWork(data).find(old)).map((item) => item.place),
+      ['local'],
+    );
+    await service.deleteConversation(old);
+    assert.equal(outcome(await run(copy, 'Go on', irori)), 'completed');
+    const requests = await asked(you.root);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].work, requests[0].work);
   },
 );
 

@@ -44,7 +44,8 @@ export const taskSummary = z.object({
   /**
    * For the work folder of a task handed to a vault's agent: the task of the session
    * that handed it. The folder is that sub-session's and is shown as a part of that
-   * task, not as a task of the vault it is in.
+   * task, not as a task of the vault it is in. The task named may be in no list: a
+   * session that only hands work over has no used Sandbox of its own.
    */
   partOf: z.uuid().optional(),
   /** Newest first. Empty when every conversation that worked there was deleted. */

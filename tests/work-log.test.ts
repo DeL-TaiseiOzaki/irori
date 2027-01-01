@@ -77,6 +77,7 @@ test('a task’s log is one Markdown file of entries, added to and never rewritt
   assert.ok(
     text.startsWith(
       [
+        '# Suppliers',
         '',
         '## 2027-01-01T00:00:00.000Z · run',
         '',
@@ -100,30 +101,50 @@ test('a task’s log is one Markdown file of entries, added to and never rewritt
         '- `draft.md`',
         '- `data/prices.csv`',
         '',
+        '---',
+        '',
         '## 2027-01-01T00:00:00.000Z · run',
       ].join('\n'),
     ),
   );
-  assert.ok(
-    text.endsWith(
-      ['', '## 2027-01-08T00:00:00.000Z · deleted', '', '### Files', '', '- `draft.md`', ''].join(
-        '\n',
-      ),
-    ),
-  );
+  const last = ['## 2027-01-08T00:00:00.000Z · deleted', '', '### Files', '', '- `draft.md`'];
+  assert.ok(text.endsWith(['', ...last, '', '---', ''].join('\n')));
+  // The title is the first session's, written once as the file is made; a log that
+  // begins with no session's name has none.
+  assert.equal(text.split('# Suppliers').length, 2);
+  const bare = randomUUID();
+  await log.append(bare, { type: 'deleted', at: '2027-01-08T00:00:00.000Z', files: [] });
+  await log.append(bare, run());
+  const untitled = await readFile(path.join(log.folder, bare + '.md'), 'utf8');
+  assert.ok(untitled.startsWith('\n## ') && !untitled.includes('# Suppliers'));
+  assert.equal((await log.read(bare)).entries.length, 2);
   const { entries, damaged } = await new WorkLog(log.folder).read(task);
   assert.equal(damaged, 0);
   assert.deepEqual(entries.slice(0, 2), [first, second]);
   assert.equal(entries[2].type, 'deleted');
   // Another task's log is another file.
   assert.deepEqual(await log.read(randomUUID()), { entries: [], damaged: 0 });
-  // An entry that cannot be read is passed over, and the rest is still there: one cut
-  // short as it was written, and one of a kind irori does not write.
+  // What a person writes after an entry's end is theirs, as the title is.
+  await appendFile(file, '\nChecked by hand.\n- `not-a-file.md`\n');
+  assert.deepEqual(await log.read(task), { entries, damaged: 0 });
+  // An entry that cannot be read is passed over, and the rest is still there: one of a
+  // kind irori does not write, and ones cut short as they were written, wherever the
+  // cut fell. An entry without its end is not taken for a whole one.
   await appendFile(file, '\n## My own notes\n\nKept for later.\n');
-  await appendFile(file, '\n## 2027-01-09T00:00:00.000Z · run\n\n- Session: Cut sho');
+  const whole = text.slice(text.indexOf('\n## '), text.indexOf('\n---\n'));
+  const removed = ['', ...last, ''].join('\n');
+  for (const cut of [
+    whole,
+    whole.slice(0, whole.indexOf('### Request')),
+    whole.slice(0, whole.indexOf('- Agent')),
+    removed,
+    removed.slice(0, removed.indexOf('### Files')),
+    '\n## 2027-01-09T00:00:00.000Z · run\n\n- Session: Cut sho',
+  ])
+    await appendFile(file, cut);
   await log.append(task, run({ request: 'After the damage' }));
   const after = await log.read(task);
-  assert.equal(after.damaged, 2);
+  assert.equal(after.damaged, 7);
   assert.equal(after.entries.length, 4);
   assert.equal((after.entries[3] as RunLogEntry).request, 'After the damage');
   // Only what an entry may hold is written, and only under an id.
@@ -131,6 +152,16 @@ test('a task’s log is one Markdown file of entries, added to and never rewritt
   const named = run();
   assert.throws(() =>
     log.append(task, { ...named, session: { ...named.session, title: 'Two\nlines' } }),
+  );
+  // An id is an id: nothing shaped like the form stands where one goes.
+  assert.throws(() =>
+    log.append(task, run({ changes: [{ scopeId: 'x` · `y', path: 'a.md', kind: 'added' }] })),
+  );
+  assert.throws(() =>
+    log.append(task, {
+      ...named,
+      session: { ...named.session, owner: { ...named.session.owner, id: 'x` · `y' } },
+    }),
   );
   assert.throws(() => log.append('../x', run()));
   assert.throws(() => log.read('../x'));
@@ -166,7 +197,7 @@ test('what an entry holds is read back as it was, whatever marks it has', async 
     run({
       session: {
         ...base.session,
-        title: 'Fix *this* _now_ · `id` \\ [link](x) <b> a|b ~~c~~ &amp; C:\\*temp',
+        title: 'Fix *this* _now_ · `id` \\ [link](x) <b> a|b ~~c~~ &amp; C:\\*temp \u2028 end',
         model: 'gpt-5.1[1m]',
         owner: { kind: 'irori-agent', id: randomUUID(), name: ' · `x` · ' },
         workspace: randomUUID(),
@@ -184,7 +215,7 @@ test('what an entry holds is read back as it was, whatever marks it has', async 
         { scopeId: vault, vault: '', path: 'trail ', kind: 'added' },
         { scopeId: vault, vault: 'and 3 more', path: ' both ', kind: 'added' },
       ],
-      sandbox: ['`', 'a · `b`', '  ', '- and 2 more', 'dir/‘quoted’ 名前.md'],
+      sandbox: ['`', 'a · `b`', '  ', '- and 2 more', 'dir/‘quoted’ 名前.md', 'a\u2028b\u2029.md'],
       more: { changes: 12, sandbox: 7 },
     }),
     // Nothing named, and only a count.
@@ -206,7 +237,10 @@ test('what an entry holds is read back as it was, whatever marks it has', async 
   const file = path.join(log.folder, task + '.md');
   const text = await readFile(file, 'utf8');
   assert.ok(
-    text.includes('- Session: Fix \\*this\\* \\_now\\_ · \\`id\\` \\\\ \\[link\\](x) \\<b\\> '),
+    text.includes(
+      '- Session: Fix \\*this\\* \\_now\\_ · \\`id\\` \\\\ \\[link\\](x) \\<b\\> a\\|b \\~\\~c\\~\\~ \\&amp; C:\\\\\\*temp \u2028 end · `' +
+        base.session.id,
+    ),
   );
   assert.ok(text.includes(`- KB · \`${vault}\`\n  - added \`\`a\`b.md\`\`\n  - modified`));
   assert.ok(text.includes('\n- `` ` ``\n'));
@@ -231,7 +265,11 @@ test('a link where a log goes is refused', { skip: process.platform === 'win32' 
   await writeFile(elsewhere, 'mine\n');
   await symlink(elsewhere, path.join(log.folder, task + '.md'));
   await assert.rejects(log.append(task, run()), /regular file/);
-  assert.equal(await readFile(elsewhere, 'utf8'), 'mine\n');
+  // Nor is what it leads to read as a log.
+  const theirs = '\n## 2027-01-08T00:00:00.000Z · deleted\n\n### Files\n\n---\n';
+  await writeFile(elsewhere, theirs);
+  await assert.rejects(log.read(task), /regular file/);
+  assert.equal(await readFile(elsewhere, 'utf8'), theirs);
 });
 
 test('a long request is kept to its beginning, with its length', () => {

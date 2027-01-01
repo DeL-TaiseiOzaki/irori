@@ -182,7 +182,8 @@ test(
       await readFile(path.join(far.code, 'Knowledge_Base', 'from-your-ai.md'), 'utf8'),
       '# From your AI\n',
     );
-    // Its tasks are listed from there, and a session is added to one and the task named there.
+    // Its tasks are listed from there, and a session is added to one and the task named
+    // there. The copy is a session of the task of the conversation it was copied from.
     const working = await remote.agent<string>('start', [
       {
         scopeId: vault.scopeId,
@@ -194,19 +195,22 @@ test(
     assert.equal((await finished(working)).at(-1)?.outcome, 'completed');
     const task = async (from = remote) =>
       (await from.agent<TaskSummary[]>('agentTasks', [vault.scopeId])).find(
-        (item) => item.id === copy,
+        (item) => item.id === id,
       );
     assert.deepEqual(
-      (await task())?.sessions.map((session) => [session.id, session.owner]),
-      [[copy, 'vault']],
+      (await task())?.sessions.map((session) => [session.id, session.owner]).sort(),
+      [
+        [copy, 'vault'],
+        [id, 'vault'],
+      ].sort(),
     );
     const beside = await remote.agent<string>('createTaskConversation', [
       vault.scopeId,
       'antigravity',
-      copy,
+      id,
     ]);
     assert.ok(remote.keeps(beside));
-    await remote.agent('renameTask', [vault.scopeId, copy, 'Kept there']);
+    await remote.agent('renameTask', [vault.scopeId, id, 'Kept there']);
     assert.deepEqual([(await task())?.title, (await task())?.named], ['Kept there', true]);
     // Deleted there, the conversation is gone, and nothing here names it any more.
     await remote.agent('deleteConversation', [id]);

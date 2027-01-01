@@ -40,9 +40,14 @@ import { SerialQueue } from '../host/serial-queue';
 //     - `draft.md`
 //     - and 3 more
 //
-// A person reads it as it is, and irori reads back what it wrote: a request is
-// quoted line by line, a name has its Markdown marks escaped, and a path or an id
-// is a code span, so nothing an entry holds is taken for a part of the form.
+//     ---
+//
+// A person reads it as it is, and irori reads back what it wrote. A request is
+// quoted line by line and a path or an id is a code span, so nothing an entry
+// holds is taken for a part of the form; a name has its Markdown marks escaped,
+// so a viewer shows it as it is. An entry ends with a rule: one cut short as it
+// was written has none and is not taken for a whole one. A log begins with the
+// title of the session its first entry is of, for the person who opens the file.
 
 /** The folder of work logs beside the irori agent's folder. */
 export const logsFolder = (iroriAgentFolder: string) =>
@@ -65,7 +70,7 @@ const outcomes = ['completed', 'failed', 'cancelled'] as const;
 const owners = ['vault', 'irori-agent'] as const;
 const change = z.object({
   /** The vault the file is in, by its id and its name when the run ended. */
-  scopeId: z.string().min(1).max(200),
+  scopeId: z.uuid(),
   vault: name.optional(),
   path: file,
   kind: z.enum(kinds),
@@ -83,7 +88,7 @@ const runEntry = z.object({
     /** Whose conversation it is: a vault's agent's or the irori agent's, as it was named then. */
     owner: z.object({
       kind: z.enum(owners),
-      id: z.string().min(1).max(200),
+      id: z.uuid(),
       name,
     }),
     /** For the irori agent: the workspace the conversation was begun in, when in one. */
@@ -191,6 +196,9 @@ function unspan(text: string) {
   return inner.trim() && inner.startsWith(' ') && inner.endsWith(' ') ? inner.slice(1, -1) : inner;
 }
 
+/** The rule an entry ends with. Nothing an entry holds is a line of this alone. */
+const end = '---';
+
 const listed = (files: string[], more?: number) => [
   ...files.map((name) => `- ${span(name)}`),
   ...(more ? [`- and ${more} more`] : []),
@@ -201,7 +209,7 @@ function written(entry: WorkLogEntry) {
   const out = [`## ${entry.at} · ${entry.type}`, ''];
   if (entry.type === 'deleted') {
     if (entry.session) out.push(`- Session: ${span(entry.session)}`, '');
-    out.push('### Files', '', ...listed(entry.files, entry.more));
+    out.push('### Files', '', ...listed(entry.files, entry.more), '', end);
     return out.join('\n');
   }
   const { session } = entry;
@@ -236,6 +244,7 @@ function written(entry: WorkLogEntry) {
   }
   if (entry.sandbox?.length || entry.more?.sandbox)
     out.push('', '### Sandbox', '', ...listed(entry.sandbox ?? [], entry.more?.sandbox));
+  out.push('', end);
   return out.join('\n');
 }
 
@@ -249,17 +258,21 @@ function files(lines: string[]) {
     if (!line.trim()) continue;
     const count = more.exec(line);
     if (count) rest = Number(count[1]);
-    else named.push(unspan(/^- (`.*)$/.exec(line)![1]));
+    else named.push(unspan(/^- (`.*)$/s.exec(line)![1]));
   }
   return { named, rest };
 }
 
 /**
- * The entry a heading and the lines under it hold. What does not read as irori
- * writes it throws, and what reads is checked as what is written is.
+ * The entry a heading and the lines under it hold, as far as the rule it ends with:
+ * what follows that is the person's own. What does not read as irori writes it
+ * throws, one with no end too, and what reads is checked as what is written is.
  */
-function entryOf(heading: string, body: string[]): WorkLogEntry {
+function entryOf(heading: string, under: string[]): WorkLogEntry {
   const [, at, type] = /^## (\S+) · (\S+)$/.exec(heading)!;
+  const ended = under.indexOf(end);
+  if (ended < 0) throw Error('The entry has no end');
+  const body = under.slice(0, ended);
   // What is known of the entry comes first; each section begins with its own heading.
   const known = new Map<string, string>();
   const sections = new Map<string, string[]>();
@@ -269,7 +282,7 @@ function entryOf(heading: string, body: string[]): WorkLogEntry {
     if (title) sections.set(title, (section = []));
     else if (section) section.push(line);
     else {
-      const item = /^- ([A-Za-z ]+): (.*)$/.exec(line);
+      const item = /^- ([A-Za-z ]+): (.*)$/s.exec(line);
       if (item) known.set(item[1], item[2]);
     }
   }
@@ -284,9 +297,9 @@ function entryOf(heading: string, body: string[]): WorkLogEntry {
       ...(session !== undefined && { session: unspan(session) }),
     });
   }
-  const [, title, id] = /^(.*) · (`.*)$/.exec(known.get('Session')!)!;
+  const [, title, id] = /^(.*) · (`.*)$/s.exec(known.get('Session')!)!;
   const [, agent, model] = /^([a-z-]+)(?: · (`.*))?$/.exec(known.get('Agent')!)!;
-  const [, kind, ownerName, ownerId] = /^([a-z-]+) · (.*) · (`.*)$/.exec(known.get('Owner')!)!;
+  const [, kind, ownerName, ownerId] = /^([a-z-]+) · (.*) · (`.*)$/s.exec(known.get('Owner')!)!;
   const workspace = known.get('Workspace');
   const length = known.get('Request length');
   const request = (sections.get('Request') ?? [])
@@ -299,11 +312,11 @@ function entryOf(heading: string, body: string[]): WorkLogEntry {
   for (const line of sections.get('Changed') ?? []) {
     if (!line.trim()) continue;
     const count = more.exec(line);
-    const made = /^ {2}- ([a-z]+) (`.*)$/.exec(line);
+    const made = /^ {2}- ([a-z]+) (`.*)$/s.exec(line);
     if (count) moreChanges = Number(count[1]);
     else if (made) changes.push({ ...vault!, kind: made[1] as never, path: unspan(made[2]) });
     else {
-      const [, named, scope] = /^- (?:(.*) · )?(`.*)$/.exec(line)!;
+      const [, named, scope] = /^- (?:(.*) · )?(`.*)$/s.exec(line)!;
       vault = { scopeId: unspan(scope), ...(named !== undefined && { vault: unplain(named) }) };
     }
   }
@@ -342,32 +355,39 @@ export class WorkLog {
   private file(taskId: string) {
     return path.join(this.folder, z.uuid().parse(taskId).toLowerCase() + '.md');
   }
-  /** Adds one fact to a task's log. A log is an ordinary file: a link in its place is refused. */
+  /** Adds one fact to a task's log. */
   append(taskId: string, entry: WorkLogEntry) {
     const target = this.file(taskId);
     // A blank line first: an entry begins on a line of its own, also after one cut short.
     const text = '\n' + written(workLogEntry.parse(entry)) + '\n';
+    // For the person who opens the file, which is named by an id: what the first
+    // session there was called.
+    const title = entry.type === 'run' && entry.session.title;
     return this.queue.run(async () => {
       await fs.mkdir(this.folder, { recursive: true, mode: 0o700 });
-      const existing = await fs.lstat(target).catch((error) => {
-        if (!isMissing(error)) throw error;
+      const begun = await this.regular(target);
+      await fs.appendFile(target, (begun || !title ? '' : `# ${plain(title)}\n`) + text, {
+        mode: 0o600,
       });
-      if (existing && !existing.isFile()) throw Error('A work log must be a regular file');
-      await fs.appendFile(target, text, { mode: 0o600 });
     });
+  }
+  /** Whether the log is there. A log is an ordinary file: a link in its place is refused. */
+  private async regular(target: string) {
+    const existing = await fs.lstat(target).catch((error) => {
+      if (!isMissing(error)) throw error;
+    });
+    if (existing && !existing.isFile()) throw Error('A work log must be a regular file');
+    return !!existing;
   }
   /**
    * A task's log, oldest first. An entry that does not read as irori writes it, as
    * one a person changed or one cut short, is left out and counted; what stands
-   * before the first entry is the person's own.
+   * before the first entry or after an entry's end is the person's own.
    */
   read(taskId: string) {
     const target = this.file(taskId);
     return this.queue.run(async () => {
-      const text = await fs.readFile(target, 'utf8').catch((error) => {
-        if (!isMissing(error)) throw error;
-        return '';
-      });
+      const text = (await this.regular(target)) ? await fs.readFile(target, 'utf8') : '';
       const entries: WorkLogEntry[] = [];
       let damaged = 0;
       // An editor may have saved the file with the line ends of its system.

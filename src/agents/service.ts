@@ -1963,6 +1963,12 @@ export class AgentService {
     await this.conversations.fork(conversationId, eventId, id, (refs) =>
       this.attachments.copy(refs, id),
     );
+    // The copy works in its conversation's Sandbox. What a folder from before says nothing
+    // of is written down now, while the conversation that knows it is there to say.
+    const task = (await this.conversations.taskOf(id)) ?? conversationId;
+    await this.usedWork(task).catch((error) =>
+      console.warn('What a work folder is was not kept', String(error)),
+    );
     return id;
   }
   /** Refuses a conversation that is not the owner's, or not in the irori agent's workspace. */

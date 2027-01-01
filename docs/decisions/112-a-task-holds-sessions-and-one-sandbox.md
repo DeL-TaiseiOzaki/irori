@@ -192,14 +192,21 @@ What follows was settled by whoever built it, where the decisions left it open.
   Sandbox (the owner, 2027-01-01): of the task its conversation is in, or of
   the one that conversation begins when it has none yet, whose first file then
   begins the task for both. Until this part a copy had a folder of its own
-  (ADR 097); a copy made before keeps that folder.
+  (ADR 097); a copy made before keeps that folder. Both write to the one
+  folder, so a copy can change a file the original left. As a copy is made,
+  the kind of a folder from before is written down, since the copy goes on
+  there once the conversation that says it is deleted.
 - **The folder of a task handed to a vault's agent is a part of the task of the
   session that handed it** (the owner, 2027-01-01): it is that sub-session's,
   in the vault's work folder, and a list of the vault's tasks names the task it
   is part of instead of presenting it as a task of the vault. The folder's
   record says which task, as it says for the log; a vault's SSH host names the
   conversation that handed the task, and the person's device, where that
-  conversation is, names its task.
+  conversation is, names its task. The task named may be in no list: a session
+  that only hands work over has no used Sandbox of its own, and a screen that
+  groups by the part shows it under that session all the same. On an SSH host
+  the log of such a folder is in the host's data, under the id of the
+  conversation that handed the task.
 - **Deleting a conversation leaves its task**: the Sandbox, its name and its
   other sessions stay until the folder's time is over. Then the task's name
   goes with the last folder kept under its id, before any session can take a
@@ -252,14 +259,18 @@ What follows was settled by whoever built it, where the decisions left it open.
   reads it as it is, and irori reads back what it wrote: the request is quoted
   line by line, a name has its Markdown marks escaped, and a path or an id is a
   code span, so nothing an entry holds is taken for a part of the form. The
-  words of the form are English whatever language irori shows. An entry a
-  person changed, or one cut short, is passed over when irori reads the log,
-  and what stands before the first entry is the person's own.
+  words of the form are English whatever language irori shows. An entry ends
+  with a rule, so one cut short as it was written, wherever the cut fell, is
+  not taken for a whole one. An entry a person changed, or one cut short, is
+  passed over when irori reads the log, and what stands before the first entry
+  or after an entry's rule is the person's own. The file is named by an id, so
+  it begins with the title of the first session logged in it; a link in a
+  log's place is neither written to nor read.
 - **What goes with a Sandbox is named in the log first**: as a folder past its
   time is deleted, its files are listed in an entry of their own, in the log its
   runs are in, which for the folder of a handed task is that of the session
   that handed it; the folder's record says which, so it holds once the vault
-  agent's conversation is deleted, and the line then says whose folder it was.
+  agent's conversation is deleted, and the entry then says whose folder it was.
   The record is written from the conversation the folder began with, and
   every run in the folder is logged where the record says: a session that
   joins the task, and an instruction the person gives the vault agent's
