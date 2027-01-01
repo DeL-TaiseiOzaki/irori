@@ -388,8 +388,14 @@ Linux is `xdg-open`, which waits for the browser it started.
   sign-in or sign-out gives the CLI's command with the vendor's variable set to
   the account's folder, as the shell of a terminal reads it
   (`CODEX_HOME="$HOME/…" codex login`; on Windows PowerShell's
-  `$env:CODEX_HOME = "$HOME\…"; codex login`, where the variable stays set for
-  that terminal). The button of a further account has no hint.
+  `& { $env:CODEX_HOME = "${env:USERPROFILE}\…"; codex login }`, where the
+  variable stays set for that terminal). The terminal of irori opens PowerShell
+  on Windows unless the person chose another shell, so the line begins in a way
+  that Command Prompt and Git Bash refuse whole: read piece by piece there, it
+  would run the command with no folder named, which is the fault this corrects.
+  The home folder is `USERPROFILE`, which Node reads it from, since Windows
+  PowerShell's `$HOME` is the home drive's. The button of a further account has
+  no hint.
 - **The CLI is given the folder by its vendor's variable**, `CLAUDE_CONFIG_DIR`
   or `CODEX_HOME`, in everything irori starts for the account: a conversation's
   run and what a run starts (`runEnv` in `src/agents/service.ts`), the status

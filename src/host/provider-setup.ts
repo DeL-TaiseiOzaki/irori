@@ -985,8 +985,10 @@ const toldToRun = (words: string, command: string) => Error(`${words}\n\n${comma
  * The command for a further account as a person would type it in a terminal: the
  * CLI's own, told the account's folder by its vendor's variable. The bare command
  * is the CLI's own account's, so a terminal would sign in to or out of that one. The
- * home folder is the shell's own word for it; on Windows the line is PowerShell's,
- * where the variable stays set for that terminal.
+ * home folder is the shell's own word for it. On Windows the line is PowerShell's,
+ * where the variable stays set for that terminal, and it begins so that Command Prompt
+ * and Git Bash refuse the whole of it: read piece by piece there, the command would run
+ * with no folder named.
  */
 export function furtherAccountCommandLine(
   id: AccountAgent,
@@ -999,9 +1001,11 @@ export function furtherAccountCommandLine(
   const rest = inHome ? folder.slice(home.length) : folder;
   const line = accountCommandLine(id, what);
   const name = accountFolderVariables[id];
-  // Inside double quotes, where the shell still reads its word for the home folder.
+  // Inside double quotes, where the shell still reads its word for the home folder: the
+  // variable Node reads it from, since Windows PowerShell's `$HOME` is the home drive's.
+  // PowerShell ends such a string at a curly quote too.
   if (platform === 'win32')
-    return `$env:${name} = "${inHome ? '$HOME' : ''}${rest.replace(/[`$"]/g, '`$&')}"; ${line}`;
+    return `& { $env:${name} = "${inHome ? '${env:USERPROFILE}' : ''}${rest.replace(/[`$"“”„]/g, '`$&')}"; ${line} }`;
   // What a shell would read inside double quotes stands in single ones, which read nothing.
   const value = /[\\"$`!]/.test(rest)
     ? `${inHome ? '"$HOME"' : ''}'${rest.replaceAll("'", `'\\''`)}'`
