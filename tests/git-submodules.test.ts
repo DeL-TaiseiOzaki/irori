@@ -17,6 +17,7 @@ import {
   type GitTarget,
 } from '../src/domain/git';
 import { hostArguments } from '../src/domain/host-requests';
+import { setLanguage } from '../src/domain/i18n';
 
 function git(root: string, ...args: string[]) {
   return execFileSync('git', ['-c', 'protocol.file.allow=always', ...args], {
@@ -734,7 +735,10 @@ test('where a submodule cannot be moved out of the way the switch is refused and
   await mkdir(path.join(a, 'contents'));
   await writeFile(path.join(a, 'contents/local.md'), 'Only on this computer\n');
   const { ino } = await stat(path.join(a, 'contents/local.md'));
-  await refused(/別のスペースが所有するファイルです/, 'a submodule that is a registered vault');
+  await refused(
+    /^submodule projects\/a は登録済みの vault/,
+    'a submodule that is a registered vault',
+  );
   assert.equal((await stat(path.join(a, 'contents/local.md'))).ino, ino);
   await assert.rejects(readdir(path.join(root, '.git/irori-set-aside')), { code: 'ENOENT' });
   // The vault is not held on its branch by it: one that has the submodule too is switched to.
@@ -885,6 +889,7 @@ test('a merge where both sides moved a submodule that is a registered vault take
   const later = git(a, 'rev-parse', 'HEAD');
   const apart = git(a, 'commit-tree', `${p.start}^{tree}`, '-p', p.start, '-m', 'On another line');
   const before = await p.inside();
+  t.after(() => setLanguage('ja'));
   for (const [branch, oid] of [
     ['later', later],
     ['apart', apart],
@@ -897,7 +902,13 @@ test('a merge where both sides moved a submodule that is a registered vault take
     const head = git(root, 'rev-parse', 'HEAD');
     const merge = async () => service.sync(id, 'merge', (await service.status(id)).version);
     if (branch === 'apart') {
-      await assert.rejects(merge(), /別のスペースが所有するファイルです/);
+      for (const [language, message] of [
+        ['en', 'The submodule projects/a is also a registered vault, so nothing was brought in.'],
+        ['ja', 'submodule projects/a は登録済みの vault でもあるため、取り込めません。'],
+      ] as const) {
+        setLanguage(language);
+        await assert.rejects(merge(), { message });
+      }
       const now = await service.status(id);
       assert.deepEqual([now.head, now.operation, now.changes], [head, 'none', []]);
     } else {
@@ -963,7 +974,13 @@ test('a switch, a Pull and a merge that would change anything else of a register
         act === 'switch'
           ? service.switchBranch(id, branch, version)
           : service.sync(id, act, version),
-        /別のスペースが所有するファイルです/,
+        {
+          // A vault beside them that is no submodule has nothing to be named as one.
+          message:
+            branch === 'beside'
+              ? '別のスペースが所有するファイルです。'
+              : `submodule ${branch === 'beside-recorded' ? 'apart' : 'projects/a'} は登録済みの vault でもあるため、${act === 'switch' ? 'ブランチを切り替えられません。' : '取り込めません。'}`,
+        },
         `${branch}: ${act}`,
       );
       const now = await service.status(id);

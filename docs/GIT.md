@@ -165,13 +165,15 @@ the outer vault's operations. The check of the paths a switch, a Pull or a merge
 change lets one thing of it pass: another commit recorded for it (`innerRecords`). The
 outer vault then records that commit, and `follow` leaves the inner vault alone and
 names it, with the words of a submodule to Pull in, while its HEAD does not contain the
-commit. Everything else is refused before anything moves ("This file belongs to another
-space."): a side that lacks the submodule, has files or another repository at its place,
-or writes into another registered vault, and a merge of two records of which neither
-comes after the other, which Git would leave as a conflict. A registered vault that irori
-could not open (`closedInside`) is not in the list those checks read, so any change at its
-path is refused, another commit recorded for it too, while its folder holds anything; a
-submodule that has one inside is not set aside. The outer vault's changes
+commit. Everything else is refused before anything moves, naming the submodule ("The
+submodule … is also a registered vault"): a side that lacks the submodule or has files
+or another repository at its place, and a merge of two records of which neither comes
+after the other, which Git would leave as a conflict. A side that writes into a
+registered vault that is no submodule is refused too ("This file belongs to another
+space."). A registered vault that irori could not open (`closedInside`) is not in the
+list those checks read, so any change at its path is refused, another commit recorded
+for it too, while its folder holds anything; a submodule that has one inside is not set
+aside. The outer vault's changes
 never list the inner vault for being on another commit, and its commits do not take that
 commit in; only the record a merge brings is listed, until the merge is committed.
 

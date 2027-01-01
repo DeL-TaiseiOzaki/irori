@@ -1588,17 +1588,27 @@ export class GitService {
     const names = (await this.git(s, ['diff', '--name-only', '-z', '--no-renames', from, to, '--']))
       .split('\0')
       .filter(Boolean);
+    const here = await this.submodulePaths(s);
+    const changes = await this.submoduleChanges(s, from, to);
     // A submodule the other side records is named as a whole, like one already here.
-    const gitlinks = new Set([
-      ...(await this.submodulePaths(s)),
-      ...(await this.movedSubmodules(s, from, to)).keys(),
-    ]);
+    const gitlinks = new Set([...here, ...changes.filter((c) => c.now).map((c) => c.path)]);
+    const submodules = new Set([...here, ...changes.map((c) => c.path)]);
     const inner = await this.innerRecords(s, from, to, head);
-    const closed = await this.closedInside(s);
+    const open = [...this.vaultsInside(s)].filter((at) => submodules.has(at));
+    const closed = [...(await this.closedInside(s))];
     let declaration = false;
     for (const p of names) {
       if (inner.has(p)) continue;
-      const shut = [...closed].find((at) => p === at || p.startsWith(at + '/'));
+      const holds = (at: string) => p === at || p.startsWith(at + '/');
+      const own = open.find(holds);
+      if (own)
+        throw Error(
+          t(
+            `submodule ${s.prefix + own} は登録済みの vault でもあるため、${refusals[refusal]()}`,
+            `The submodule ${s.prefix + own} is also a registered vault, so ${refusals[refusal]()}`,
+          ),
+        );
+      const shut = closed.find(holds);
       if (shut)
         throw Error(
           t(
