@@ -25,6 +25,7 @@ import { SettingsService } from '../src/host/settings';
 import { GitService } from '../src/git/service';
 import { AgentService } from '../src/agents/service';
 import { conversationMetas } from './fixtures/conversations';
+import { fullDisk } from './fixtures/full-disk';
 import {
   failedReport,
   nothingToDo,
@@ -1392,6 +1393,54 @@ test(
     assert.deepEqual(await readdir(path.join(chosen, 'routines')), ['elsewhere']);
   },
 );
+
+/** A vault and its routines, where none is run. */
+async function unrun(t: TestContext) {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori routines unrun '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const root = path.join(base, 'KB');
+  await mkdir(root);
+  const { scopeId } = await files.register(root, 'KB', 'personal');
+  const settings = new SettingsService(files.dataDir);
+  const routines = new RoutineService({
+    dataDir: files.dataDir,
+    files,
+    you: new YourAiService(files.dataDir, path.join(base, 'home')),
+    settings: () => settings.read(),
+  } as RoutineHost);
+  const folder = (name: string) => path.join(files.get(scopeId).root, '.irori/routines', name);
+  return { scopeId, routines, folder };
+}
+
+test('a routine whose change the disk cannot finish is still as it was, and is changed by the next try', async (t) => {
+  const { scopeId, routines, folder } = await unrun(t);
+  const ref = await routines.create(scopeId, 'Daily');
+  const before = await routines.source(ref);
+  const text = `${before.text}# more\n`;
+  const room = fullDisk(t, (file) => path.dirname(file) === folder('Daily'));
+  await assert.rejects(routines.saveSource(ref, text, before.version), { code: 'ENOSPC' });
+  room();
+  assert.deepEqual(await routines.source(ref), before);
+  await routines.saveSource(ref, text, before.version);
+  assert.equal((await routines.source(ref)).text, text);
+
+  // So is one written while vaults were hibachis, when irori gives it today's keys (ADR 033).
+  const old = 'name: Old\nsteps:\n  - agent: hibachi\n    access: default\n    prompt: Sort.\n';
+  await mkdir(folder('Old'));
+  await writeFile(path.join(folder('Old'), 'routine.yaml'), old);
+  const again = fullDisk(t, (file) => path.dirname(file) === folder('Old'));
+  await routines.list(undefined, scopeId);
+  again();
+  assert.deepEqual(await readdir(folder('Old')), ['routine.yaml']);
+  assert.equal(await readFile(path.join(folder('Old'), 'routine.yaml'), 'utf8'), old);
+  await routines.list(undefined, scopeId);
+  assert.equal(
+    await readFile(path.join(folder('Old'), 'routine.yaml'), 'utf8'),
+    old.replace('hibachi', 'vault'),
+  );
+});
 
 test('a routine made where the irori agent has a chosen folder leaves its default folder to be set up', async (t) => {
   for (const before of ['absent', 'empty']) {

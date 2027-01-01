@@ -30,9 +30,10 @@ import {
 } from '../domain/routines';
 import type { AgentService, StepEnd } from '../agents/service';
 import { agentEnv, killTree, launch } from '../agents/process';
-import { readLocalJson, writeLocalJson } from './local-json';
+import { readLocalJson, replaceChecked, writeLocalJson } from './local-json';
 import { findExecutable } from './executables';
 import { ancestorWithin } from './path-guard';
+import { replaceFrom } from './put-back';
 import { readWriteBack, Redactor, unavailableText, type SecretStore } from './keystore';
 // Imported as sha256: several locals here are named `hash`.
 import { hash as sha256, utf8Text, type FileService } from './files';
@@ -427,7 +428,8 @@ export class RoutineService {
       if (renamed !== text) {
         const ref = { owner: owner.id, folder };
         const confirmed = (await this.readReview(routineKey(ref)))?.digest === digest;
-        await fs.writeFile(yaml.file, renamed);
+        const { mode } = await fs.stat(yaml.file);
+        await replaceChecked(yaml.file, renamed, mode, async () => {});
         text = renamed;
         ({ files, digest } = await this.read(dir));
         if (confirmed) await this.confirm(ref, files, digest);
@@ -658,7 +660,8 @@ export class RoutineService {
     if (this.active.has(key) || this.starting.has(key))
       throw Error(t('このルーティンは実行中です。', 'This routine is already running.'));
     const file = await this.yamlFile(ref);
-    if (sha256(await fs.readFile(file, 'utf8')) !== version)
+    const was = await fs.readFile(file, 'utf8');
+    if (sha256(was) !== version)
       throw Error(
         t(
           'routine.yaml がほかで変更されました。開き直してください。',
@@ -669,7 +672,7 @@ export class RoutineService {
     // A folder that cannot be read has no review to carry over.
     const before = await this.read(dir).catch(() => undefined);
     const reviewed = before && (await this.readReview(key))?.digest === before.digest;
-    await fs.writeFile(file, text);
+    await replaceFrom(file, was, text);
     if (reviewed) {
       const after = await this.read(dir);
       const saved = before.files.map((item) =>
