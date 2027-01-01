@@ -674,7 +674,7 @@ export class RemoteHosts implements RemoteVaults {
   }
   /**
    * Takes a vault on a host off this device's list. Its folder stays as it is;
-   * the host forgets it too when it can be reached.
+   * the host forgets it too when it can be reached, and its refusal is thrown.
    */
   async unregister(scopeId: string) {
     const host = this.hostOf(scopeId);
@@ -687,7 +687,12 @@ export class RemoteHosts implements RemoteVaults {
         ),
       );
     const link = await this.link(host.id).catch(() => undefined);
-    await link?.request('unregisterVault', [scopeId]).catch(() => {});
+    await link?.request('unregisterVault', [scopeId]).catch(async (error: unknown) => {
+      // One whose connection ends now is one that cannot be reached.
+      if (error instanceof ConnectionEnded) return;
+      // It stays listed while the host keeps it: a run there is seen and answered from here.
+      if ((await this.registeredThere(link)).has(scopeId)) throw error;
+    });
     await this.queue.run(async () => {
       const record = this.record(host.id);
       record.vaults = record.vaults.filter((vault) => vault.scopeId !== scopeId);

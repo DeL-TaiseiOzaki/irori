@@ -87,6 +87,28 @@ test('a host whose destination or port is edited is reached there from then on, 
   await until(() => open().join() === '0,0,1');
 });
 
+test('a vault its SSH host does not let go of stays on the list, and one the host no longer has goes off', async (t) => {
+  const why = 'Do this after what is running on this SSH host finishes.';
+  let gone = false;
+  const host = standIn('box', {
+    unregisterVault: () => {
+      throw Error(gone ? 'The vault was not found.' : why);
+    },
+    spaces: () => (gone ? [] : [host.vault]),
+  });
+  const { remote, file } = await deviceWith(t, [host]);
+  const { scopeId } = host;
+  const kept = async () =>
+    (JSON.parse(await readFile(file, 'utf8')) as { vaults: unknown[] }[])[0].vaults.length;
+
+  await assert.rejects(remote.unregister(scopeId), { message: why });
+  assert.deepEqual([remote.has(scopeId), await kept()], [true, 1]);
+  // Another device of the person's took it off there.
+  gone = true;
+  await remote.unregister(scopeId);
+  assert.deepEqual([remote.has(scopeId), await kept()], [false, 0]);
+});
+
 test('what a host says of a request or a conversation of another host changes where neither is answered', async (t) => {
   const owner = standIn('owner');
   const other = standIn('other');
