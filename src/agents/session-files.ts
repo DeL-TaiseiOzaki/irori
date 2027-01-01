@@ -159,7 +159,7 @@ export async function readSession(folder: string, id: string, scope: SessionScop
       at: event.at,
       role: event.role,
       text: event.text,
-      ...(event.role === 'user' && event.delegate && { irori: true as const }),
+      ...(event.role === 'user' && (event.delegate || event.hook) && { irori: true as const }),
     });
   }
   return { header: header(meta), lines };

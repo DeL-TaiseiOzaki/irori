@@ -638,6 +638,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     },
     unregisterVault: async (scopeId) => {
       if (agents.busy(scopeId) || git.busy || cloud.busy) throw Error(busy());
+      await agents.stopHooks(scopeId);
       await unwatch(scopeId);
       // Its connected folders' links leave the folder, which stays on the host.
       await cloud.suspend(scopeId);
@@ -732,9 +733,9 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
 
   return {
     about,
-    /** Whether an agent run is in progress here. */
+    /** Whether an agent run, or a hook one left in the background, is in progress here. */
     get running() {
-      return agents.anyBusy;
+      return agents.anyBusy || agents.hooksRunning;
     },
     /**
      * Whether a hand-off's report still waits for the device that handed the task:

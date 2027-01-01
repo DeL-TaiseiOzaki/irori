@@ -7,7 +7,7 @@ import { setLanguage } from '../src/domain/i18n';
 setLanguage('en');
 
 type Save = 'first window' | 'second window' | 'drafts' | 'settings' | 'conversations' | 'jobs';
-type Work = 'git' | 'agents' | 'terminals' | 'routines' | 'providers';
+type Work = 'git' | 'agents' | 'hooks' | 'terminals' | 'routines' | 'providers';
 /** What an update that did not happen leaves as it was. */
 const connections = [
   'terminals',
@@ -56,6 +56,7 @@ function iroriWith({
     git: { busy: at('git'), close: () => close('Git') },
     agents: {
       anyBusy: at('agents'),
+      hooksRunning: at('hooks'),
       cancel: async () => {},
       flush: () => save('conversations'),
     },
@@ -93,6 +94,7 @@ test('an update restarts irori only once every draft is saved and the person agr
     ['Git at work', { busy: ['git'] }, [git]],
     ['the draft of a window is not saved', { unsaved: 'second window' }, []],
     ['going back with an agent at work', { busy: ['agents'], answer: 0 }, [agents]],
+    ['going back with a hook still at work', { busy: ['hooks'], answer: 0 }, [agents]],
     ['going back with a terminal at work', { busy: ['terminals'], answer: 0 }, [agents]],
     ['going back with a routine at work', { busy: ['routines'], answer: 0 }, [agents]],
     ['going back while a CLI is installed', { busy: ['providers'], answer: 0 }, [clis]],

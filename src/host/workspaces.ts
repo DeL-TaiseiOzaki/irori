@@ -29,6 +29,8 @@ export class WorkspaceService {
   private queue = new SerialQueue();
   /** Whether a vault that is not on this device is one on an SSH host (ADR 061). */
   elsewhere: (scopeId: string) => boolean = () => false;
+  /** Told of a workspace that is gone, so that nothing of it goes on by itself. */
+  removed?: (id: string) => Promise<void>;
   constructor(private files: FileService) {}
   async list(): Promise<WorkspaceProfile[]> {
     // A workspace this version cannot read is left out and the file set aside with it;
@@ -197,6 +199,7 @@ export class WorkspaceService {
         path.join(this.files.dataDir, 'workspaces.json'),
         current.filter((item) => item.id !== id),
       );
+      await this.removed?.(id);
     });
   }
 }

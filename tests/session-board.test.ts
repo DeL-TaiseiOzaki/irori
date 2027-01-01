@@ -240,6 +240,13 @@ test('A card follows its run: the request, what it asks, its sub-agents, the end
   // A permission's ask carries what it would do; a question's, what it asks.
   assert.equal(live.ask, 'Allow Bash?\nls -la');
   assert.equal(live.changedAt, 2);
+  // A hook in the background starts a turn; the card keeps what the person asked.
+  const woken = foldSession(
+    live,
+    event({ runId: 'woken', role: 'user', text: 'Stop hook: TESTS', hook: true }),
+    3,
+  );
+  assert.deepEqual([woken.runId, woken.prompt], ['woken', live.prompt]);
   // "Send now" adds words to this same run while its permission is still open.
   assert.deepEqual(foldSession(live, event({ role: 'user', text: 'Also check links' }), 3), live);
   assert.equal(

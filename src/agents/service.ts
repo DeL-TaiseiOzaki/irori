@@ -142,6 +142,7 @@ import {
   folderInstructionsMissing,
   hookContext,
   backgroundHookFeedback,
+  backgroundHookParts,
   hookToolFeedback,
   stopHookContinue,
   type FolderSchemaPrompt,
@@ -482,6 +483,8 @@ type Run = {
   reply: Tail;
   /** What background hooks said that this turn gives, until the agent shows it heard. */
   passing?: HookWords[];
+  /** A background hook that outlasted its run started this turn: what it said, and no person sent. */
+  woken?: HookWords[];
   /** What the CLI is started with besides the request, made on its first turn. */
   setup?: CliSetup;
   /** The session handle the CLI last named in this run. */
@@ -674,9 +677,15 @@ function readable(event: AgentEvent): AgentEvent {
     const report = reportParts(event.text);
     return report ? { ...event, text: report.report, preamble: report.preamble } : event;
   }
+  if (event.hook) return { ...event, text: shownHooks(event.text) };
   const parts = handedParts(event.text);
   return parts ? { ...event, text: parts.task, preamble: parts.preamble } : event;
 }
+/** What background hooks said as the screen shows a hook's message. */
+const shownHooks = (message: string) =>
+  backgroundHookParts(message)
+    .map(({ event, words }) => t(`${event} フック: ${words}`, `${event} hook: ${words}`))
+    .join('\n');
 const noTask = () => t('このタスクはありません。', 'This task no longer exists.');
 const taskOfDevice = () =>
   t(
@@ -943,8 +952,9 @@ export class AgentService {
    */
   approveConfig?: (found: FoundConfig[]) => Promise<boolean>;
   private approvals?: ConfigApprovals;
-  /** What each conversation's background hooks said that its agent has yet to hear. */
+  /** Each conversation's background hooks, which go on past its runs (ADR 058). */
   private background = new Map<string, BackgroundHooks>();
+  private waking?: NodeJS.Timeout;
   private configApprovals() {
     return (this.approvals ??= new ConfigApprovals(
       path.join(this.files.dataDir, 'agent-config-approvals.json'),
@@ -1181,6 +1191,25 @@ export class AgentService {
     } catch {
       return undefined;
     }
+  }
+  /** Whether a hook of an ended or a running turn still runs in the background (ADR 058). */
+  get hooksRunning() {
+    return [...this.background.values()].some((hooks) => hooks.running);
+  }
+  /**
+   * Stops the background hooks of an owner's conversations, of one of them, or of the irori
+   * agent's in one workspace; with no owner, all. What they said starts no turn any more.
+   */
+  async stopHooks(scopeId?: string, conversationId?: string, workspace?: string) {
+    await Promise.all(
+      [...this.background].map(([id, hooks]) =>
+        (scopeId === undefined || hooks.input.scopeId === scopeId) &&
+        (conversationId === undefined || id === conversationId) &&
+        (workspace === undefined || hooks.input.workspace === workspace)
+          ? hooks.stop()
+          : undefined,
+      ),
+    );
   }
   /** Whether a sub-session's report waits to be given to its session. */
   get reportsWaiting() {
@@ -1428,7 +1457,7 @@ export class AgentService {
    */
   private async readWork(run: Run, input: StartRun) {
     run.workUsed = await sandboxUsed(run.scratch!.path);
-    if (!run.workUsed && !run.reported)
+    if (!run.workUsed && !run.reported && !run.woken)
       run.taskAsked = handedParts(input.prompt)?.task ?? run.step?.notice ?? input.prompt;
   }
   /** Begins the task of a run that found its folder empty, named from what the run was asked. */
@@ -1597,9 +1626,11 @@ export class AgentService {
       ? ('routine' as const)
       : run.reported
         ? ('report' as const)
-        : handed(run)
-          ? ('hand-off' as const)
-          : undefined;
+        : run.woken
+          ? ('hook' as const)
+          : handed(run)
+            ? ('hand-off' as const)
+            : undefined;
     const names = new Map(this.files.list().map((space) => [space.scopeId, space.name]));
     const more = {
       ...(outside.length > loggedFileLimit && { changes: outside.length - loggedFileLimit }),
@@ -1659,6 +1690,7 @@ export class AgentService {
   async deleteConversation(id: string) {
     if ([...this.runs.values()].some((run) => run.conversationId === id) || this.handing(id))
       throw Error(stopBeforeDeleting());
+    await this.background.get(id)?.stop();
     await this.conversations.remove(id);
     await this.attachments.removeConversation(id);
     await this.copies.removeConversation(id);
@@ -1967,7 +1999,10 @@ export class AgentService {
     if (this.conversationRun(conversationId)) throw Error(alreadyRunning());
     // Its report would come to a conversation that no longer has the turn that handed it.
     if (this.handing(conversationId)) throw Error(subSessionsAtWork());
-    return this.conversations.rewind(conversationId, eventId);
+    const message = await this.conversations.rewind(conversationId, eventId);
+    // Hooks of the turns set aside start none while the person writes that one again.
+    await this.background.get(conversationId)?.stop();
+    return message;
   }
   /**
    * Copies a conversation through the end of the run `eventId` belongs to into a
@@ -2059,6 +2094,7 @@ export class AgentService {
     step?: StepRun,
     title?: string,
     reported?: Delegate,
+    woken?: HookWords[],
   ): string {
     input = startInput.parse(input);
     const access = this.accessOf(input.scopeId, input.agent, input.access);
@@ -2099,6 +2135,7 @@ export class AgentService {
       holder,
       step,
       ...(reported && { reported }),
+      ...(woken && { woken }),
       queuedId,
       reached: new Set(),
       heard: {},
@@ -2447,6 +2484,8 @@ export class AgentService {
     this.reports = this.reports.filter((sub) => !sub.silent);
     for (const id of new Set(stopping.map((sub) => sub.parent))) this.told(id);
     await Promise.all([
+      // Those of a turn that ended before, too: nothing goes on by itself.
+      this.stopHooks(scopeId, conversationId),
       ...runs.map((run) => this.stop(run)),
       ...stopped.map((sub) => sub.cancel().catch(() => {})),
     ]);
@@ -2461,6 +2500,9 @@ export class AgentService {
     run.steering.close();
     run.abort.abort();
     this.denyRequests(run);
+    // A run that only makes way for the person's next instruction leaves its background hooks.
+    const id = run.conversationId;
+    const hooks = id && !this.sendingNow.has(id) ? this.background.get(id)?.stop() : undefined;
     await this.cancelHeld(run);
     if (run.rpc && run.threadId && run.turnId)
       run.rpc.send({
@@ -2470,6 +2512,7 @@ export class AgentService {
       });
     if (run.child) await killTree(run.child);
     run.finish?.();
+    await hooks;
     await run.closed;
   }
   /** Stops one run by its id while it is still running. */
@@ -2908,7 +2951,7 @@ export class AgentService {
     }
     if (!list.length) return undefined;
     const { IRORI_COMMAND: _hidden, ...hookEnv } = runEnv(run);
-    const background = this.background.get(run.conversationId!) ?? new BackgroundHooks();
+    const background = this.background.get(run.conversationId!) ?? new BackgroundHooks(input);
     this.background.set(run.conversationId!, background);
     const runner = new SchemaHookRunner(list, {
       cwd: root,
@@ -2921,8 +2964,12 @@ export class AgentService {
         permission_mode: run.access === 'full-access' ? 'bypassPermissions' : 'default',
       }),
       signal: run.abort.signal,
-      background: (said) => background.say(said),
+      background: (said) => {
+        background.say(said);
+        if (said.wake) this.wake();
+      },
     });
+    background.add(runner);
     const hooks = new RunHooks(runner, input.agent, {
       status: (text) => this.event(run, 'status', text),
       ask: async (text, details) => (await this.ask(run, text, details)).allow,
@@ -3165,6 +3212,7 @@ export class AgentService {
             `Hooks kept the turn going ${cap} times in a row, so it ends here, as in Claude Code.`,
           ),
         );
+        background?.rest();
         return;
       }
       const { entry } = await this.conversations.native(run.conversationId!);
@@ -3178,6 +3226,7 @@ export class AgentService {
             'The session cannot go on, so what the hooks said could not be passed on.',
           ),
         );
+        background?.rest();
         return;
       }
       this.event(
@@ -3342,28 +3391,38 @@ export class AgentService {
       await this.conversations.begin(
         placed.id,
         placed.placement,
-        { runId: run.id, eventId, ...(run.account && { account: run.account }) },
+        {
+          runId: run.id,
+          eventId,
+          ...(run.account && { account: run.account }),
+          ...(run.woken && { hook: true as const }),
+        },
         input,
         run.queuedId,
         run.reported,
       );
       run.recorded = true;
+      run.passing = run.woken;
+      const background = this.background.get(placed.id);
+      if (background) background.input = input;
       // What a person's own request takes is what the next conversation there starts
-      // with: not a routine's step, work handed over, or a report irori gives.
-      if (!run.step && !handed(run) && !run.reported)
+      // with: not a routine's step, work handed over, a report or a hook's words irori gives.
+      if (!run.step && !handed(run) && !run.reported && !run.woken)
         await this.accounts
           .usedIn(accountPlace(kept.owner, kept.workspace), input.agent, run.account)
           .catch((error) => console.warn('The last account could not be kept', String(error)));
       run.accept();
       // A person wrote here: the turns its agent takes by itself are counted anew.
-      if (!run.reported) this.ownTurns.delete(placed.id);
+      if (!run.reported && !run.woken) this.ownTurns.delete(placed.id);
       // The conversation keeps the whole message the CLI heard; views read the task,
       // or a sub-session's report as the vault agent's words.
       const report = run.reported ? reportParts(input.prompt) : undefined;
       const handedOver = report ? undefined : handedParts(input.prompt);
-      this.publish(run, 'status', report?.report ?? handedOver?.task ?? input.prompt, {
+      const hooked = run.woken && shownHooks(input.prompt);
+      this.publish(run, 'status', hooked ?? report?.report ?? handedOver?.task ?? input.prompt, {
         role: 'user',
         id: eventId,
+        ...(run.woken && { hook: true }),
         ...(run.reported && { delegate: run.reported }),
         ...(report && { preamble: report.preamble }),
         ...(handedOver && { preamble: handedOver.preamble }),
@@ -3652,11 +3711,14 @@ export class AgentService {
         );
       // Without it the end lists nothing; the run goes on either way.
       await this.watch(run).catch(() => {});
-      // A hand-off's and a routine's prompts carry irori's words: their task names them.
+      // A hand-off's and a routine's prompts carry irori's words: their task names them. So
+      // does a hook's: it is named as the conversation shows it.
       record = await this.knowledge.begin(
         run.id,
         input,
-        run.step?.notice ?? run.title ?? conversationTitle(input.prompt),
+        run.step?.notice ??
+          run.title ??
+          conversationTitle(run.woken ? shownHooks(input.prompt) : input.prompt),
       );
       if (record.sources.length)
         promptParts.push(
@@ -3944,11 +4006,17 @@ export class AgentService {
         run.hooks = hooks.run;
         if (run.source !== 'resume') this.background.get(run.conversationId!)?.forgetStarts();
         // SessionStart and UserPromptSubmit run before the request goes, as in
-        // Claude Code; a CLI's own command takes nothing irori would add.
-        const started = await run.hooks.sessionStart(run.source ?? 'startup');
+        // Claude Code; a CLI's own command takes nothing irori would add. A hook that wakes
+        // the session neither begins one nor submits a prompt.
+        const started =
+          run.woken && run.source === 'resume'
+            ? []
+            : await run.hooks.sessionStart(run.source ?? 'startup');
         if (started.length && !command)
           prompt = `${hookContext('SessionStart', started)}\n\n${prompt}`;
-        const submitted = await run.hooks.userPromptSubmit(prompt);
+        const submitted = run.woken
+          ? { blocked: undefined, context: [] }
+          : await run.hooks.userPromptSubmit(prompt);
         if (submitted.blocked)
           throw new NotSent(
             t(
@@ -3963,8 +4031,9 @@ export class AgentService {
       if (run.cancelled) return;
       const effort = input.agent === 'antigravity' ? undefined : input.effort;
       // What background hooks said since the last request goes with this one.
-      if (!command) run.passing = this.background.get(run.conversationId!)?.take();
-      if (run.passing?.length) prompt = `${prompt}\n\n${backgroundHookFeedback(run.passing)}`;
+      const said = command ? [] : (this.background.get(run.conversationId!)?.take() ?? []);
+      if (said.length) prompt = `${prompt}\n\n${backgroundHookFeedback(said)}`;
+      run.passing = [...(run.woken ?? []), ...said];
       run.sending = true;
       await this.runCli(run, input, space.root, prompt, saved, branch, effort);
       if (!run.cancelled) run.passing = undefined;
@@ -4000,11 +4069,13 @@ export class AgentService {
       if (run.child) await killTree(run.child).catch(() => {});
       run.commands?.();
       // Hooks that decide nothing finish, unless the run was stopped; SessionEnd
-      // hooks hear the run end; hooks still running stop with it.
+      // hooks hear the run end; hooks still running stop with it. Those in the background
+      // go on, but for a run that is one turn: nobody goes on from what they would say.
       if (run.hooks) {
         if (!run.cancelled) await run.hooks.settled();
         await run.hooks.sessionEnd().catch(() => {});
         await run.hooks.runner.stop();
+        if (waitsForReports(run)) await this.background.get(run.conversationId!)?.stop();
       }
       // The turn that gave them never reached the agent: they go with the next.
       if (run.passing?.length) this.background.get(run.conversationId!)?.putBack(run.passing);
@@ -4147,6 +4218,8 @@ export class AgentService {
       run.close();
       // A report that waited for this conversation's turn to end is read now.
       if (this.reports.length) this.deliver();
+      // So is what a background hook said meanwhile.
+      this.wake();
     }
   }
   /** Stops the vault agents' runs your AI's run handed work to. */
@@ -4286,7 +4359,7 @@ export class AgentService {
     )
       throw Error(subSessionWorking(brain.name));
     // A report that brings a hand-off that brings a report could go on with nobody there.
-    if (holder.reported && (this.ownTurns.get(parent) ?? 0) >= ownTurnLimit)
+    if ((holder.reported || holder.woken) && (this.ownTurns.get(parent) ?? 0) >= ownTurnLimit)
       throw Error(ownTurnsReached(ownTurnLimit));
   }
   /**
@@ -4542,6 +4615,87 @@ export class AgentService {
       }
     } finally {
       sub.giving = undefined;
+    }
+  }
+  /**
+   * Starts a turn for what a background hook said to wake the agent, in each conversation
+   * with no turn in progress (ADR 058): one in progress takes the words itself, or its
+   * end comes here again. Like a report, it waits for what keeps an agent from starting,
+   * and for the person's own instructions, whose turn takes the words along.
+   */
+  private wake() {
+    clearTimeout(this.waking);
+    this.waking = undefined;
+    let waits = false;
+    for (const [id, hooks] of this.background) {
+      if (!hooks.waking || this.conversationRun(id)) continue;
+      waits = true;
+      if (!hooks.starting && this.startable()) void this.wakeWith(id, hooks);
+    }
+    if (!waits) return;
+    this.waking = setTimeout(() => this.wake(), 500);
+    this.waking.unref();
+  }
+  private async wakeWith(id: string, hooks: BackgroundHooks) {
+    hooks.starting = true;
+    const queued = async () => (await this.conversations.queuedItems(id)).length > 0;
+    // The conversation's own account, whatever its last instruction named.
+    const { scopeId, agent, access, model, effort, workspace, centerId, brains } = hooks.input;
+    let said: HookWords[] = [];
+    let run: Run | undefined;
+    try {
+      if (await queued()) return;
+      if (await this.held({ agent }, id)) return;
+      const task = (await this.conversations.taskOf(id).catch(() => undefined)) ?? id;
+      if (this.lent.has(task.toLowerCase())) return;
+      // Asked again after the waits above. A report's turn takes the words along.
+      if (!hooks.waking || this.conversationRun(id) || !this.startable()) return;
+      if (this.sendingNow.has(id) || this.reports.some((sub) => sub.parent === id)) return;
+      // Hooks and the turns they start could go on with nobody there: the words then wait
+      // for the person's next request.
+      if ((this.ownTurns.get(id) ?? 0) >= ownTurnLimit) return hooks.rest();
+      // A vault that left since is handed no more.
+      const here = brains?.filter(
+        (brain) =>
+          this.remoteVault(brain) || this.files.list().some((space) => space.scopeId === brain),
+      );
+      said = hooks.take();
+      const runId = this.start(
+        {
+          scopeId,
+          agent,
+          access,
+          model,
+          effort,
+          workspace,
+          ...(here && { brains: here }),
+          ...(centerId && here?.includes(centerId) && { centerId }),
+          conversationId: id,
+          prompt: backgroundHookFeedback(said),
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        said,
+      );
+      run = this.runs.get(runId)!;
+      await run.accepted;
+      this.ownTurns.set(id, (this.ownTurns.get(id) ?? 0) + 1);
+    } catch (error) {
+      // No turn began. What only waits its turn is tried again; for a conversation that
+      // cannot take one, the words wait for its next request.
+      await run?.closed;
+      hooks.putBack(
+        said,
+        error instanceof AccountHeld ||
+          error instanceof WorkLent ||
+          !!this.conversationRun(id) ||
+          (await queued().catch(() => false)),
+      );
+    } finally {
+      hooks.starting = false;
     }
   }
   /** Runs one hand-off that `mayHandOff` allowed, and answers with its report. */

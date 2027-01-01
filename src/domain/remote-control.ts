@@ -370,5 +370,7 @@ export function remoteEventOf(event: AgentEvent, textLimit = Infinity): AgentEve
     delete shown.preamble;
     shown.type = 'text';
   }
+  // So is what a background hook said (ADR 058): a line of the run, as any hook's.
+  if (shown.hook) delete shown.role;
   return shown;
 }

@@ -88,6 +88,8 @@ export const storedEvent = z.object({
   cut: z.number().int().positive().optional(),
   outcome: z.enum(runOutcomes).optional(),
   delegate: delegate.optional(),
+  /** The message is a background hook's, which began the turn (ADR 058). */
+  hook: z.literal(true).optional(),
   call: z.string().max(400).optional(),
   result: z.literal(true).optional(),
   /** Files the person attached to the message. */
@@ -154,6 +156,8 @@ export const deviceState = z
         input: messageInput,
         /** The message is a sub-session's report, which irori gave the agent (ADR 114). */
         reported: delegate.optional(),
+        /** The message is a background hook's (ADR 058). */
+        hook: z.literal(true).optional(),
       })
       .optional(),
   })
@@ -309,6 +313,7 @@ export function storedLine(event: AgentEvent, at = new Date().toISOString()): St
     cut: details?.cut ?? event.cut,
     outcome: event.outcome,
     delegate: event.delegate,
+    hook: event.hook || undefined,
     call: event.call,
     result: event.result || undefined,
     attachments: event.attachments?.length ? event.attachments : undefined,
@@ -631,6 +636,7 @@ export class ConversationStore {
             attachments: active.input.attachments,
             about: messageAbout({ ...active.input, scopeId: state.owner }),
             ...(active.reported && { delegate: active.reported }),
+            hook: active.hook,
           },
           active.at,
         ),
@@ -1421,8 +1427,11 @@ export class ConversationStore {
   begin(
     id: string,
     placement: Placement,
-    /** With the further account of the CLI the run takes on this device, none for the CLI's own. */
-    run: { runId: string; eventId: string; account?: string },
+    /**
+     * With the further account of the CLI the run takes on this device, none for the CLI's
+     * own. `hook`: the message is a background hook's (ADR 058), not the person's.
+     */
+    run: { runId: string; eventId: string; account?: string; hook?: true },
     input: StartRun,
     queuedId?: string,
     /** The message is a sub-session's report that irori gives the agent (ADR 114), not the person's. */
@@ -1455,6 +1464,7 @@ export class ConversationStore {
           at,
           input: message,
           ...(reported && { reported }),
+          ...(run.hook && { hook: run.hook }),
         },
       });
       try {
@@ -1469,6 +1479,7 @@ export class ConversationStore {
               attachments: input.attachments,
               about: messageAbout(input),
               ...(reported && { delegate: reported }),
+              hook: run.hook,
             },
             at,
           ),
@@ -1487,8 +1498,8 @@ export class ConversationStore {
           updatedAt: at,
           archived: false,
           ...noted(meta, messageAbout(input)),
-          // What the person last asked stays: a report is not a request of theirs.
-          ...(!reported && { request: input.prompt.trim().slice(0, 400) }),
+          // What the person last asked stays: a report or a hook's words are no request of theirs.
+          ...(!reported && !run.hook && { request: input.prompt.trim().slice(0, 400) }),
           model: input.model ?? null,
           ...(input.effort && { effort: input.effort }),
           access: input.access ?? 'default',
@@ -1670,8 +1681,9 @@ export class ConversationStore {
       if (
         !message ||
         message.role !== 'user' ||
-        // A sub-session's report is not the person's to write again.
+        // A sub-session's report or a hook's words are not the person's to write again.
         message.delegate ||
+        message.hook ||
         before.some((line) => line.runId === message.runId)
       )
         throw Error(
@@ -1799,6 +1811,7 @@ export class ConversationStore {
         // Words that may not have arrived reach a CLI only when the person sends them again.
         if (!line || line.aside || line.runId === except || line.delegate || line.unconfirmed)
           continue;
+        if (line.hook) continue;
         if (line.type === 'text' && line.role === 'agent') {
           const last = said.at(-1);
           if (reply === line.id && last) last.text += line.text;

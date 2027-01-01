@@ -200,6 +200,12 @@ test('a hand-off is listed once and stays at work past its turn, until its sub-s
   const shown = items[3];
   assert.ok(shown.kind === 'report');
   assert.equal(shown.event, report);
+  // So does a turn that a hook in the background started (ADR 058): a line, as any hook's.
+  const hook = event({ runId: 'woken', role: 'user', text: 'Stop hook: TESTS', hook: true });
+  assert.deepEqual(
+    logItems([asked, done, hook]).map((item) => item.kind),
+    ['user', 'message', 'message'],
+  );
   const tasks = items[1];
   assert.ok(tasks.kind === 'tasks');
   assert.equal(tasks.tasks[0].state, 'reported');

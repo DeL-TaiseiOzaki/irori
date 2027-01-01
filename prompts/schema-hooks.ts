@@ -10,7 +10,8 @@
  * where the CLI lets irori add to it; SessionStart and UserPromptSubmit context
  * goes in the request text after the person's words; a Stop hook that keeps the
  * turn going sends the next request in the same session; what a background hook
- * said goes with the next request, after the person's words.
+ * said goes with the next request, after the person's words, or alone in the
+ * request irori sends when such a hook wakes the agent after its turn.
  */
 
 /** Why a call did not run when irori could not be asked about it: a hook may be a guard. */
@@ -46,6 +47,12 @@ export function backgroundHookFeedback(said: { event: string; words: string }[])
       ),
     )
     .join('\n\n');
+}
+
+/** That message in the parts a person reads: each event with its hooks' words. */
+export function backgroundHookParts(message: string) {
+  const [, ...parts] = message.split(/(?:^|\n\n)(\w+) hook feedback from the Schema:\n/);
+  return parts.flatMap((event, at) => (at % 2 ? [] : [{ event, words: parts[at + 1] }]));
 }
 
 /** Context the SessionStart or UserPromptSubmit hooks gave, after the person's words. */

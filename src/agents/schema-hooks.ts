@@ -427,6 +427,9 @@ function isBlockedMetadataUrl(raw: string) {
  */
 export class SchemaHookRunner {
   private children = new Set<ChildProcess>();
+  /** Background hooks go on past the run: processes and answers of their own, and one stop. */
+  private behind = { children: new Set<ChildProcess>(), jobs: new Set<Promise<void>>() };
+  private behindStopped = new AbortController();
   constructor(
     readonly hooks: SchemaHook[],
     private options: {
@@ -453,9 +456,18 @@ export class SchemaHookRunner {
       (hook) => !(hook.type === 'command' && hook.command) && hook.type !== 'http',
     );
   }
-  /** Stops every hook still running. */
+  /** Stops every hook still running but those in the background. */
   async stop() {
     await Promise.all([...this.children].map((child) => killTree(child).catch(() => {})));
+  }
+  /** Whether a hook still runs in the background. */
+  get running() {
+    return this.behind.jobs.size > 0;
+  }
+  /** Stops the hooks in the background, and keeps any more from starting. */
+  async stopBackground() {
+    this.behindStopped.abort();
+    await Promise.all([...this.behind.children].map((child) => killTree(child).catch(() => {})));
   }
   /**
    * Runs the hooks of `event` whose matcher takes `match` (the tool's name, the
@@ -498,16 +510,23 @@ export class SchemaHookRunner {
     });
     // Background hooks decide nothing: one that wakes the agent says so with exit 2, and
     // what any other answers waits for its next turn. After SessionEnd nobody hears it.
-    for (const hook of unique.filter((item) => item.async || item.asyncRewake))
-      void this.one(hook, event, body).then((finished) => {
+    for (const hook of unique.filter((item) => item.async || item.asyncRewake)) {
+      const job = this.one(hook, event, body, undefined, true).then((finished) => {
         if (finished.error || event === 'SessionEnd') return;
         const say = (words: string, wake: boolean) =>
-          this.options.background?.({ event, words, wake });
+          this.options.background?.({
+            event,
+            words,
+            wake: wake && !this.behindStopped.signal.aborted,
+          });
         if (hook.asyncRewake && finished.code === 2)
           say(cut(finished.stderr.trim() || finished.stdout.trim()), true);
         else if (finished.code === 0)
           for (const words of backgroundWords(finished.stdout)) say(words, false);
       });
+      this.behind.jobs.add(job);
+      void job.finally(() => this.behind.jobs.delete(job));
+    }
     const waited = unique.filter((item) => !item.async && !item.asyncRewake);
     const budget = event === 'SessionEnd' ? this.sessionEndBudget(waited) : undefined;
     const results = await Promise.all(
@@ -647,6 +666,7 @@ export class SchemaHookRunner {
     event: HookEvent,
     body: string,
     budget?: AbortSignal,
+    background = false,
   ): Promise<Finished> {
     const set = Number(this.options.env.CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS);
     const seconds =
@@ -656,11 +676,16 @@ export class SchemaHookRunner {
         : event === 'SessionEnd'
           ? (Number.isFinite(set) && set > 0 ? set : sessionEndDefault) / 1000
           : defaultTimeout);
-    // A run that is stopping still ends its session: SessionEnd keeps its own budget.
+    // A run that is stopping still ends its session: SessionEnd keeps its own budget. A hook
+    // in the background does not stop with its run.
     const signals = [
       AbortSignal.timeout(seconds * 1000),
       budget,
-      event === 'SessionEnd' ? undefined : this.options.signal,
+      background
+        ? this.behindStopped.signal
+        : event === 'SessionEnd'
+          ? undefined
+          : this.options.signal,
     ].filter((signal): signal is AbortSignal => !!signal);
     const signal = AbortSignal.any(signals);
     if (signal.aborted)
@@ -701,7 +726,8 @@ export class SchemaHookRunner {
         error: [`起動できませんでした: ${String(error)}`, `could not start: ${String(error)}`],
       };
     }
-    this.children.add(child);
+    const children = background ? this.behind.children : this.children;
+    children.add(child);
     const stdout = collect(child.stdout);
     const stderr = collect(child.stderr);
     child.stdin?.on('error', () => {}); // A hook that does not read its input may exit first.
@@ -734,7 +760,7 @@ export class SchemaHookRunner {
       };
     } finally {
       signal.removeEventListener('abort', stop);
-      this.children.delete(child);
+      children.delete(child);
     }
   }
   /** An `http` hook: the input as a POST, the answer read as a command's output. */

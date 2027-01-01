@@ -207,6 +207,9 @@ conversationId?)` starts the named conversation's next, or the oldest among
   conversation with one at work is at work though it has no run: its row
   carries `subSessionsAtWork`, 停止 stays on show, and it is not rewound or
   deleted.
+- A turn that a background hook started ([HARNESSES](HARNESSES.md)) begins with a
+  user line marked `hook`, which is not the person's either: views and a phone
+  show it as a hook's message.
 
 ## Damage
 
