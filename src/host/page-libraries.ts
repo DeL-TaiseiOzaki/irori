@@ -16,6 +16,7 @@ export const libraryHosts: readonly string[] = [
   'fonts.gstatic.com',
 ];
 
+/** How many addresses one page's libraries may have, where a redirect leads among them. */
 const addressLimit = 400;
 /**
  * How much of one file is read for the libraries it names, and how many are looked at there.
@@ -31,7 +32,10 @@ const tagLimit = 8 * 1024;
 const mapLimit = 256 * 1024;
 const fileLimit = 16 * 1024 * 1024;
 const cacheLimit = 64 * 1024 * 1024;
-/** What one page's libraries may come to; what is asked for after that is not fetched. */
+/**
+ * What one page's libraries may come to; what is asked for after that is not fetched, and what
+ * was on its way then is not served. What is fetched and refused may come to as much.
+ */
 const pageLimit = 64 * 1024 * 1024;
 const redirectLimit = 5;
 const atOnce = 8;
@@ -415,7 +419,11 @@ export class PageLibraries {
   private asked = new Map<string, Promise<Library | undefined>>();
   /** The parts of Google's fonts not asked for yet. */
   private parts = new Set<string>();
+  /** What the page was given: its bytes, and the addresses it has them at. */
   private size = 0;
+  private given = 0;
+  /** The bytes that came and would have passed a limit. */
+  private refused = 0;
   constructor(private store: LibraryStore) {}
 
   /** Asks for what the files of one drawing name, and for what those need in turn. */
@@ -459,12 +467,23 @@ export class PageLibraries {
   }
 
   private async fetch(address: string) {
-    const library = await this.store.get(address, () => this.size < pageLimit);
+    const library = await this.store.get(
+      address,
+      () => this.size < pageLimit && this.refused < pageLimit,
+    );
     if (!library) return undefined;
-    this.size += library.bytes.length;
+    const size = library.bytes.length;
     // A redirect's target is served where the frame is sent on to.
-    if (library.address !== address && !this.asked.has(library.address))
-      this.asked.set(library.address, Promise.resolve(library));
+    const onward = library.address !== address && !this.asked.has(library.address);
+    const addresses = onward ? 2 : 1;
+    // Looked at again now that it is here: others may have come while it was on its way.
+    if (this.size + size > pageLimit || this.given + addresses > addressLimit) {
+      this.refused += size;
+      return undefined;
+    }
+    this.size += size;
+    this.given += addresses;
+    if (onward) this.asked.set(library.address, Promise.resolve(library));
     // What a module imports and a style sheet names, written in what the CDN served.
     const style = /^text\/css/i.test(library.type);
     if (style || /script/i.test(library.type)) {
