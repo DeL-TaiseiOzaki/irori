@@ -1,6 +1,7 @@
 import { _electron as electron, type Locator, type Page } from '@playwright/test';
 import { mkdtemp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -29,6 +30,11 @@ await new SettingsService(files.dataDir).save({ vaultAgent: true });
 const root = path.join(base, 'KB');
 await mkdir(root);
 await writeFile(path.join(root, 'note.md'), '# Conversation fixture\n');
+// Two notes of one name, told apart by their folders.
+for (const folder of ['a', 'b']) {
+  await mkdir(path.join(root, folder));
+  await writeFile(path.join(root, folder, 'plan.md'), `# Plan ${folder}\n`);
+}
 const space = await files.register(root, '会話検証', 'personal');
 // Conversations kept as folders, as before 0.3.29: the start moves them to ~/irori/sessions
 // (ADR 081), so opening one shows that it did.
@@ -358,11 +364,12 @@ try {
   // One more is left as by a stop while an instruction sent now was on its way to the CLI.
   const handed = randomUUID();
   const handedTo = randomUUID();
+  const sessions = path.join(home, 'irori', 'sessions');
   const store = new ConversationStore(
     files.dataDir,
     new DeviceIdentity(files.dataDir),
     undefined,
-    path.join(home, 'irori', 'sessions'),
+    sessions,
   );
   const placement = {
     owner: { kind: 'vault' as const, id: space.scopeId, name: '会話検証' },
@@ -378,6 +385,37 @@ try {
   );
   const [sentNow] = await store.enqueue(handed, placement, words('今すぐ送った指示'));
   await store.handOver(handed, sentNow.id, handedTo);
+  // Others are about a note: begun on it, asked about it later, or changing it in a run.
+  const talk = async (title: string, turns: { notePath?: string; changed?: string }[]) => {
+    const id = randomUUID();
+    for (const { notePath, changed } of turns) {
+      const ran = randomUUID();
+      const input = { ...words(title), ...(notePath && { notePath }) };
+      await store.begin(id, placement, { runId: ran, eventId: randomUUID() }, input);
+      await store.finish(id, {
+        runId: ran,
+        type: 'done',
+        text: '完了',
+        outcome: 'completed',
+        ...(changed && {
+          changes: [{ scopeId: space.scopeId, path: changed, kind: 'modified' as const }],
+        }),
+      });
+    }
+    return path.join(sessions, `${id}.jsonl`);
+  };
+  const begun = await talk('a で始めた', [{ notePath: 'a/plan.md' }]);
+  await talk('b で始めた', [{ notePath: 'b/plan.md' }]);
+  await talk('あとで a について', [{}, { notePath: 'a/plan.md' }]);
+  await talk('a を変えた', [{ changed: 'a/plan.md' }]);
+  // An irori from before a conversation named every note it was about kept only the one it was
+  // begun on. A line of it cannot be read; of another file, not even whose conversation it is.
+  const [details, ...lines] = (await readFile(begun, 'utf8')).split('\n');
+  const { notes, ...older } = JSON.parse(details);
+  expect(notes).toHaveLength(1);
+  await writeFile(begun, [JSON.stringify(older), '{broken', ...lines].join('\n'));
+  const unreadable = path.join(sessions, `${randomUUID()}.jsonl`);
+  await writeFile(unreadable, '{broken\n');
   app = await launch();
   page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -385,13 +423,79 @@ try {
   await page.locator('.workspace-card').filter({ hasText: '会話検証' }).click();
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
-  await expect(history(page).locator('.history-title')).toHaveText([
+  const titles = history(page).locator('.history-title');
+  const everyTitle = [
+    'a を変えた',
+    'あとで a について',
+    'b で始めた',
+    'a で始めた',
     '止まる前の仕事',
     '長い会話',
     '名前を変えた話題',
+    '読み込めない会話',
     '以前の会話',
-  ]);
+  ];
+  await expect(titles).toHaveText(everyTitle);
   await expect(history(page).locator('details summary')).toHaveText('アーカイブ 1');
+
+  // Grouped by note, each stands under the note it was begun on, and two notes of one name
+  // are told apart; the rest stand together.
+  const byNote = history(page).getByRole('button', { name: 'ノート別', exact: true });
+  await byNote.click();
+  await expect
+    .poll(() =>
+      history(page)
+        .locator('h3')
+        .evaluateAll((heads) =>
+          heads.map((head) => [
+            head.textContent,
+            ...[...head.parentElement!.querySelectorAll('.history-title')].map(
+              (title) => title.textContent,
+            ),
+          ]),
+        ),
+    )
+    .toEqual([
+      [
+        'ノートなし',
+        'a を変えた',
+        'あとで a について',
+        '止まる前の仕事',
+        '長い会話',
+        '読み込めない会話',
+      ],
+      ['b/plan.md', 'b で始めた'],
+      ['a/plan.md', 'a で始めた'],
+      ['note.md', '名前を変えた話題'],
+    ]);
+  await page.screenshot({ path: 'test-results/irori-conversation-history-by-note.png' });
+  await byNote.click();
+  // The open note's are those begun on it, asked about it or whose runs changed it.
+  await page.locator('[data-entry="a"]').click();
+  await page.locator('[data-entry="a/plan.md"]').click();
+  await expect(page.locator('.document-editor')).toContainText('Plan a');
+  const ofNote = history(page).getByRole('button', { name: 'このノート', exact: true });
+  await ofNote.click();
+  await expect(titles).toHaveText(['a を変えた', 'あとで a について', 'a で始めた']);
+  await ofNote.click();
+  await expect(titles).toHaveText(everyTitle);
+
+  // One whose first line cannot be read says so and can only be deleted; its file goes.
+  const broken = history(page).locator('.history-row').filter({ hasText: '読み込めない会話' });
+  await expect(broken).toContainText('会話の情報（ファイルの 1 行目）を読み込めません。');
+  await expect(broken.getByRole('button')).toHaveText(['削除']);
+  await broken.getByRole('button', { name: '削除', exact: true }).click();
+  expect(existsSync(unreadable)).toBe(true);
+  await broken.getByRole('button', { name: '削除する', exact: true }).click();
+  await expect(broken).toHaveCount(0);
+  await expect.poll(() => existsSync(unreadable)).toBe(false);
+  // One that can be read but for a line opens, and says how many lines are missing.
+  await row(page, 'a で始めた').locator('.history-open').click();
+  await expect(panel(page).locator('.message.user')).toHaveText(['a で始めた']);
+  await expect(panel(page).getByRole('alert').filter({ hasText: '読み込めない行' })).toHaveText(
+    '読み込めない行 1',
+  );
+  await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
 
   await row(page, '長い会話').locator('.history-open').click();
   await expect(history(page)).toHaveCount(0);
@@ -538,7 +642,6 @@ try {
     dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
   });
   await quit(app);
-  const sessions = path.join(home, 'irori', 'sessions');
   const kept = await Promise.all(
     (await readdir(sessions)).map((name) => readFile(path.join(sessions, name), 'utf8')),
   );
@@ -550,7 +653,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Conversations UI passed: a paste that fits or leaves the draft, a conversation opened from the history, two running side by side in tabs, one renamed, pinned, archived and deleted by pointer and keyboard, kept over a restart, a long log that keeps its nodes, its opened step and its end, the model a new one starts with, a draft for each CLI, a run that changed a file kept closed and read only once done again, words that may not have arrived sent again from where they were said, and one stopped by quitting written to its end. Protocol fixtures only.',
+    'Conversations UI passed: a paste that fits or leaves the draft, a conversation opened from the history, two running side by side in tabs, one renamed, pinned, archived and deleted by pointer and keyboard, kept over a restart, found by the note they are about, one that cannot be read deleted and one with an unreadable line opened, a long log that keeps its nodes, its opened step and its end, the model a new one starts with, a draft for each CLI, a run that changed a file kept closed and read only once done again, words that may not have arrived sent again from where they were said, and one stopped by quitting written to its end. Protocol fixtures only.',
   );
 } catch (error) {
   // Said here: a run left under way can keep irori from quitting below, which fails in its place.
