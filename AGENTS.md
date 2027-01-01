@@ -4,9 +4,9 @@ irori is the independent Electron / React / TypeScript desktop IDE/ADE. It owns
 note editing, knowledge and Drive connections, and execution of local CLI
 agents. `irori-extention` ended development on 2026-09-18 and remains a readable
 design reference; new VS Code compatibility work belongs in irori.
-`irori-templete` is the recommended main-KB repository template under development. Keep each
+`irori-template` is the recommended main-KB repository template under development. Keep each
 repository's changes and Git history separate. What ships, as `scripts/release-policy.ts`
-decides, does not name irori-templete or restate its rules: it cites irori's own decisions,
+decides, does not name irori-template or restate its rules: it cites irori's own decisions,
 and how irori relates to the template is written in `docs/`, so a template change never
 needs a release.
 
