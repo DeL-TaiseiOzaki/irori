@@ -294,6 +294,8 @@ export interface Conversation {
   requests?: AgentEvent[];
   /** The irori agent's sub-sessions at work for this conversation, or ended and not yet reported. */
   subSessions?: SubSession[];
+  /** A hook runs in the background (ADR 058), which goes on past the run it began in. */
+  hooksRunning?: true;
   /** This device's native session for the conversation. */
   session: AgentSession;
   /**

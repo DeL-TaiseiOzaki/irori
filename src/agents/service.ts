@@ -871,6 +871,8 @@ export class AgentService {
   private ownTurns = new Map<string, number>();
   /** Tells the windows that a session's sub-sessions changed. */
   subSessionsChanged?: (conversationId: string, subSessions: SubSessionState[]) => void;
+  /** Tells the windows that a conversation's background hooks began to run, or that the last ended. */
+  hooksChanged?: (scopeId: string, conversationId: string, running: boolean) => void;
   /**
    * Throws while Git, a save or a connection keeps any agent from starting, as it
    * does before a person's own run. A hand-off waits for it and then starts (ADR 114).
@@ -1792,6 +1794,7 @@ export class AgentService {
       access: value.meta.access ?? native?.entry?.access,
       ...(account && { account }),
       ...(this.isYou(scopeId) && { subSessions: this.subSessionsOf(id) }),
+      ...(this.background.get(id)?.running && { hooksRunning: true as const }),
     };
   }
   /** Where an instruction that names no conversation goes: the owner's latest with this CLI, or a new one. */
@@ -2953,6 +2956,7 @@ export class AgentService {
     const { IRORI_COMMAND: _hidden, ...hookEnv } = runEnv(run);
     const background = this.background.get(run.conversationId!) ?? new BackgroundHooks(input);
     this.background.set(run.conversationId!, background);
+    const id = run.conversationId!;
     const runner = new SchemaHookRunner(list, {
       cwd: root,
       env: hookEnv,
@@ -2967,6 +2971,12 @@ export class AgentService {
       background: (said) => {
         background.say(said);
         if (said.wake) this.wake();
+      },
+      backgroundChanged: () => {
+        const { running } = background;
+        if (running === background.told) return;
+        background.told = running;
+        this.hooksChanged?.(input.scopeId, id, running);
       },
     });
     background.add(runner);

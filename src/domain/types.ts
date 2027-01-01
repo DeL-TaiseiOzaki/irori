@@ -505,6 +505,8 @@ export type HostEvent =
       conversationId: string;
       subSessions: import('./conversation').SubSession[];
     }
+  /** A conversation's first hook in the background began, or its last one ended (ADR 058). */
+  | { type: 'hooks'; scopeId: string; conversationId: string; running: boolean }
   /** The irori agent registered a vault; `workspace` is the one it joined, as saved. */
   | { type: 'vaults'; workspace?: WorkspaceProfile }
   /** Another window opened or closed a workspace tab, or closed (ADR 051). */

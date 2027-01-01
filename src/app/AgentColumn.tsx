@@ -374,6 +374,8 @@ export function AgentColumn({
   const reading = readingOf(latest, of);
   // The conversation's sub-sessions at work, as the host last told them (ADR 114).
   const [subSessions, setSubSessions] = useState<{ of: string; list: SubSession[] }>();
+  // The conversation a hook runs on in the background of, with or without a run (ADR 058).
+  const [hooksOf, setHooksOf] = useState<string>();
   const change = (of: string, update: ReadingChange) =>
     setReading((all) => changeReading(all, of, update));
   const { events, queued, omitted, access: savedAccess, run: savedRun } = reading;
@@ -686,6 +688,8 @@ export function AgentColumn({
     let awaited = true;
     // What the host told of the sub-sessions while it was read, which is newer than it.
     let told: SubSession[] | undefined;
+    // So for whether a hook runs in the background.
+    let hooks: boolean | undefined;
     let frame: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
@@ -762,6 +766,7 @@ export function AgentColumn({
               !shared.board.flowing().has(target.id),
         });
         setSubSessions({ of, list: told ?? value.subSessions ?? [] });
+        setHooksOf((hooks ?? value.hooksRunning) ? of : undefined);
         // One not begun keeps what it starts with now, whatever is chosen elsewhere later.
         if (!value.summary) {
           onUnbegun(target.id);
@@ -788,6 +793,11 @@ export function AgentColumn({
       if (event.type === 'subSessions' && event.conversationId === id) {
         told = event.subSessions;
         if (!awaited) setSubSessions({ of, list: told });
+        return;
+      }
+      if (event.type === 'hooks' && event.scopeId === scopeId && event.conversationId === id) {
+        hooks = event.running;
+        if (!awaited) setHooksOf(hooks ? of : undefined);
         return;
       }
       if (event.type !== 'agent' || event.event.conversationId !== id) return;
@@ -1790,8 +1800,9 @@ export function AgentColumn({
                 onAccess={onAccess}
                 onAccount={(next) => chooseAccount(accountKey, next)}
               />
-              {/* A session stops with its sub-sessions, also after its own turn has ended (ADR 114). */}
-              {(shownRunning || (subSessionsAtWork && !!target)) && (
+              {/* A session stops with its sub-sessions (ADR 114) and its hooks in the background
+                  (ADR 058), also after its own turn has ended. */}
+              {(shownRunning || ((subSessionsAtWork || hooksOf === of) && !!target)) && (
                 <IconButton
                   className="stop"
                   variant="secondary"

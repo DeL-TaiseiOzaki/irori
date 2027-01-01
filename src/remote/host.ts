@@ -128,6 +128,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     knowledge,
     authorship,
   );
+  agents.hooksChanged = (scopeId, conversationId, running) =>
+    emit({ type: 'hooks', scopeId, conversationId, running });
   // As on the person's device, Git and the CLIs run configuration that runs
   // programs only once the person has seen it; the question goes to that device.
   approveGitConfig(
