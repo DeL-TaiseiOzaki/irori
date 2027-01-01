@@ -154,3 +154,101 @@ test('what a host says of a request or a conversation of another host changes wh
     [],
   );
 });
+
+// A request of a run on `owner` waits for the person. `other` names the same request id.
+for (const { says, way } of [
+  { says: 'a run handed to it', way: 'hand-off' },
+  { says: 'a conversation it is asked for', way: 'conversation' },
+] as const)
+  test(`the answer to a request goes to the host whose run asked it, though another names it in ${says}`, async (t) => {
+    const requestId = randomUUID();
+    const runId = randomUUID();
+    const request = { runId, type: 'permission', text: '', requestId } as AgentEvent;
+    const owner = standIn('owner');
+    const other = standIn('other', {
+      handOff: () => ({ runId }),
+      awaitHandOff: () => new Promise(() => {}),
+      agentConversation: (_scopeId, _agent, id) => ({ id, events: [], requests: [request] }),
+    });
+    const { remote } = await deviceWith(t, [owner, other]);
+    await Promise.all([owner, other].map(({ scopeId }) => remote.read(scopeId, 'a.md')));
+    owner.emit({
+      type: 'agent',
+      event: { ...request, runId: randomUUID(), scopeId: owner.scopeId },
+    });
+    await until(() => remote.asks(requestId));
+    if (way === 'hand-off') {
+      const heard: AgentEvent[] = [];
+      await remote.handOff(
+        { scopeId: other.scopeId, agent: 'codex', access: 'default', task: 'Look.' },
+        undefined,
+        (event) => heard.push(event),
+      );
+      // It also says the request is over, which is not its to say.
+      other.emit({ type: 'agent', event: request });
+      other.emit({
+        type: 'agent',
+        event: { runId, type: 'status', text: '', resolved: requestId },
+      });
+      await until(() => heard.length === 2);
+    } else await remote.agent('agentConversation', [other.scopeId, 'codex', randomUUID()]);
+    await remote.respond(requestId, true);
+    const answered = [owner, other].map(
+      ({ calls }) => calls.filter(([method]) => method === 'respond').length,
+    );
+    assert.deepEqual(answered, [1, 0]);
+  });
+
+test('a conversation stays its host’s though another lists its id, and goes with its vault to another host', async (t) => {
+  const id = randomUUID();
+  const owner = standIn('owner', { agentConversations: () => [{ id }] });
+  const other = standIn('other', {
+    agentConversations: () => [{ id }],
+    registerVault: () => owner.vault,
+  });
+  const device = await deviceWith(t, [owner, other]);
+  const { remote } = device;
+  const asked = (method: string) =>
+    [owner, other].map(({ calls }) => calls.filter(([name]) => name === method).length);
+  for (const { scopeId } of [owner, other]) await remote.agent('agentConversations', [scopeId]);
+  await remote.agent('renameConversation', [id, 'Mine']);
+  assert.deepEqual(asked('renameConversation'), [1, 0]);
+
+  // The same folder, served by another host from then on.
+  await remote.unregister(owner.scopeId);
+  await remote.register(device.id(other), owner.vault.root, 'Moved');
+  await remote.agent('agentConversations', [owner.scopeId]);
+  await remote.agent('deleteConversation', [id]);
+  assert.deepEqual(asked('deleteConversation'), [0, 1]);
+});
+
+test('what a host says of a vault on another host is not heard', async (t) => {
+  const owner = standIn('owner');
+  const other = standIn('other');
+  const { remote, events } = await deviceWith(t, [owner, other]);
+  await Promise.all([owner, other].map(({ scopeId }) => remote.read(scopeId, 'a.md')));
+  const says = (scopeId: string, requestId: string) => {
+    other.emit({ type: 'files', scopeId });
+    other.emit({
+      type: 'agent',
+      event: { scopeId, runId: randomUUID(), type: 'permission', text: '', requestId },
+    });
+  };
+  const foreign = randomUUID();
+  says(owner.scopeId, foreign);
+  // Its own vault's are, which tells that all of it has arrived.
+  const own = randomUUID();
+  says(other.scopeId, own);
+  await until(() => remote.asks(own));
+  assert.equal(remote.asks(foreign), false);
+  assert.deepEqual(
+    events.flatMap((event) =>
+      event.type === 'files'
+        ? [event.scopeId]
+        : event.type === 'agent'
+          ? [event.event.scopeId]
+          : [],
+    ),
+    [other.scopeId, other.scopeId],
+  );
+});
