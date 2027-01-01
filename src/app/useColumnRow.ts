@@ -62,6 +62,8 @@ export function useColumnRow({
   const chosen = useRef<Record<ColumnKey, number>>({});
   const filesFolded = useRef<{ alone?: boolean; beside?: boolean }>({});
   const pageFolded = useRef(false);
+  // The folds asked for whose frame has not come.
+  const asked = useRef<Partial<Record<FoldedColumn, boolean>>>({});
   const loaded = useRef(new Set<string>());
   const state = () => (latest.current.beside ? 'beside' : 'alone');
   const record = () => `${storage}:brain:stage${latest.current.beside ? ':assistant' : ''}`;
@@ -86,30 +88,40 @@ export function useColumnRow({
     key === 'page'
       ? pageFolded.current
       : key === 'files' && (latest.current.compact || !!filesFolded.current[state()]);
+  /** The row as it is laid out, which the panes report to the window only later. */
+  function laidOut(): Layout {
+    try {
+      return groupRef.current?.getLayout() ?? {};
+    } catch {
+      return {}; // The group is on the page but not registered yet.
+    }
+  }
   /** Whether the columns with any room are those the person did not fold away. */
   function asChosen() {
-    try {
-      const layout = groupRef.current?.getLayout() ?? {};
-      return latest.current.columns.every(
-        ({ key, id }) => layout[id] === undefined || layout[id] < 0.01 === folded(key),
-      );
-    } catch {
-      return true;
-    }
+    const layout = laidOut();
+    return latest.current.columns.every(
+      ({ key, id }) => layout[id] === undefined || layout[id] < 0.01 === folded(key),
+    );
+  }
+  /**
+   * Whether the files or the page are out of the row, for a press that turns this round: as
+   * was last asked, before the row or the window has followed. A column that found no room
+   * is out of it too, though nobody folded it.
+   */
+  function away(key: FoldedColumn) {
+    const ask = asked.current[key];
+    if (ask !== undefined) return ask;
+    const column = latest.current.columns.find((item) => item.key === key);
+    const share = column && laidOut()[column.id];
+    return share === undefined || waiting.current !== undefined ? folded(key) : share < 0.01;
   }
   /** Lays the row out from what was chosen; false while its panes are not in place yet. */
   function settle() {
     const group = groupRef.current;
     const element = elementRef.current;
     const { columns, compact } = latest.current;
-    let placed: string[];
-    try {
-      placed = Object.keys(group?.getLayout() ?? {});
-    } catch {
-      return false;
-    }
     if (!group || !element?.clientWidth) return false;
-    if (placed.join() !== columns.map((column) => column.id).join()) return false;
+    if (Object.keys(laidOut()).join() !== columns.map((column) => column.id).join()) return false;
     load();
     // A row never empties: the page comes back when nothing else is left to read.
     if (columns.every(({ key }) => ['files', 'page', 'sessions'].includes(key)))
@@ -180,10 +192,13 @@ export function useColumnRow({
   });
 
   /** Folds the files or the page away, or brings them back, once this render's changes are in. */
-  function fold({ files, page }: Partial<Record<FoldedColumn, boolean>>) {
-    let changed = page !== undefined && pageFolded.current !== page;
-    if (page !== undefined) pageFolded.current = page;
+  function fold(ask: Partial<Record<FoldedColumn, boolean>>) {
+    let changed = ask.page !== undefined && pageFolded.current !== ask.page;
+    if (ask.page !== undefined) pageFolded.current = ask.page;
+    Object.assign(asked.current, ask);
     requestAnimationFrame(() => {
+      const { files, page } = asked.current;
+      asked.current = {};
       if (page !== undefined) pageFolded.current = page;
       load();
       if (files !== undefined && !!filesFolded.current[state()] !== files) {
@@ -221,5 +236,5 @@ export function useColumnRow({
     }
     keep();
   }
-  return { fold, group: { groupRef, elementRef, onLayoutChanged } };
+  return { fold, away, group: { groupRef, elementRef, onLayoutChanged } };
 }
