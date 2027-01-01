@@ -91,10 +91,11 @@ secrecy). Remove a phone you lose or give away.
 This computer's room, its token and the paired devices are kept in
 `<dataDir>/remote-control/state.json`, readable by this user only. So that
 nothing is done twice after a restart, it also holds the ids and sealed replies
-of each device's latest sends, answers and stops, not the words sent. They are
-not synced, restored or exported with the environment. If another irori
-connects with the same file, the first one stops and says so; turning remote
-control off and on gives it a new room, and its devices pair again.
+of each device's sends, answers and stops, however many, for the ten minutes in
+which one could still be valid, not the words sent. They are not synced,
+restored or exported with the environment. If another irori connects with the
+same file, the first one stops and says so; turning remote control off and on
+gives it a new room, and its devices pair again.
 
 ## Protocol
 

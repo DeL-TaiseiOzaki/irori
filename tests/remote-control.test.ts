@@ -449,24 +449,79 @@ test('a call sent again after irori restarted acts no further, answered before o
   }
 });
 
-test('a call sent again after five hundred others still acts once', async (t) => {
+// A sealed call is good for five minutes, whatever number of others follows it.
+for (const { says, acts, reads, restart } of [
+  { says: 'five hundred that only read', acts: 0, reads: 500, restart: false },
+  { says: 'a hundred that act and four hundred more', acts: 100, reads: 400, restart: false },
+  { says: 'a hundred that act, and a restart', acts: 100, reads: 0, restart: true },
+])
+  test(`a call sent again within its five minutes acts once, after ${says}`, async (t) => {
+    const lab = await fixture(t);
+    await lab.enable();
+    let client = await lab.paired();
+    const began = lab.clock.get();
+    const call = client.sealCall('send', {
+      scopeId: lab.vault,
+      agent: 'codex',
+      prompt: 'Start from the phone',
+    });
+    const first = await client.send<'send'>(call);
+    const at = { scopeId: lab.vault, conversationId: lab.conversationId };
+    for (let sent = 0; sent < acts + reads; sent++) {
+      // As fast as the relay lets a device call: 20 a second.
+      lab.clock.set(lab.clock.get() + 50);
+      await (sent < acts
+        ? client.call('cancel', at)
+        : client.call('conversations', { scopeId: lab.vault }));
+    }
+    if (restart) {
+      const { base, credential } = client;
+      client.close();
+      await lab.service.close();
+      const again = await lab.start();
+      await until(() => again.status().state === 'online', 'the restart');
+      client = new RemoteClient(base, credential, lab.client);
+    }
+    assert.ok(lab.clock.get() - began < 5 * 60_000);
+    const repeated = await client.send<'send'>(call).catch((error: RemoteCallError) => error.code);
+    assert.equal(lab.calls.start.length, 1);
+    assert.deepEqual(repeated, first);
+    client.close();
+  });
+
+test('the calls a device made are kept until they can no longer be repeated, and however many leave it paired', async (t) => {
   const lab = await fixture(t);
   await lab.enable();
   const client = await lab.paired();
-  const call = client.sealCall('send', {
-    scopeId: lab.vault,
-    agent: 'codex',
-    prompt: 'Start from the phone',
-  });
-  const first = await client.send<'send'>(call);
-  for (let sent = 0; sent < 500; sent++) {
-    // As fast as the relay lets a device call.
-    lab.clock.set(lab.clock.get() + 50);
-    await client.call('conversations', { scopeId: lab.vault });
-  }
-  assert.deepEqual(await client.send<'send'>(call), first);
-  assert.equal(lab.calls.start.length, 1);
+  await lab.service.close();
+  const file = path.join(lab.data, 'remote-control', 'state.json');
+  type Saved = { devices: { answered?: { id: string; at: number; reply?: string }[] }[] };
+  const saved = async () => JSON.parse(await readFile(file, 'utf8')) as Saved;
+  // What ten minutes at the relay's 20 calls a second leave.
+  const state = await saved();
+  const at = lab.clock.get();
+  state.devices[0].answered = Array.from({ length: 12_000 }, () => ({
+    id: randomUUID(),
+    at,
+    reply: 'x'.repeat(200),
+  }));
+  await writeFile(file, JSON.stringify(state, null, 2));
+  const again = await lab.start();
+  assert.deepEqual([again.status().devices.length, again.status().notice], [1, undefined]);
+  await until(() => again.status().state === 'online', 'the restart');
+  const { base, credential } = client;
+  const phone = new RemoteClient(base, credential, lab.client);
+  const cancel = () =>
+    phone.call('cancel', { scopeId: lab.vault, conversationId: lab.conversationId });
+  // One written with its clock five minutes ahead is valid for ten.
+  lab.clock.set(at + 10 * 60_000);
+  await cancel();
+  assert.equal((await saved()).devices[0].answered?.length, 12_001);
+  lab.clock.set(at + 10 * 60_000 + 1);
+  await cancel();
+  assert.equal((await saved()).devices[0].answered?.length, 2);
   client.close();
+  phone.close();
 });
 
 test('a damaged record of the calls a device made leaves it paired', async (t) => {
@@ -1027,6 +1082,14 @@ test('a captured subscription to the events cannot be used again', async (t) => 
   assert.equal(first.type, 'event');
   assert.equal(first.stream, call.id);
   assert.equal(refusal.error.code, 'CONFLICT');
+  // Nor after five hundred other calls, while it is still valid.
+  for (let sent = 0; sent < 500; sent++) {
+    lab.clock.set(lab.clock.get() + 50);
+    await client.call('conversations', { scopeId: lab.vault });
+  }
+  socket.send(subscribe);
+  await until(() => socket.answers().length === 3, 'the last answer');
+  assert.equal(socket.answers()[2].type, 'error');
   socket.close();
   client.close();
 });
