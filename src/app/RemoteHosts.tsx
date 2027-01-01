@@ -117,15 +117,16 @@ export function hostStateText(remote: RemoteHost) {
   }
 }
 
+/** The connection as one line; why it failed is an error's message, shown where that is. */
 function HostStateLine({ remote }: { remote: RemoteHost }) {
   return (
-    <span className={`remote-state ${remote.state}`} role="status">
+    <span className="remote-state" data-state={remote.state} role="status">
       {remote.state === 'connecting' ? (
         <Spinner size="md" shade="inherit" aria-hidden className="remote-spin" />
       ) : (
         <i aria-hidden="true" />
       )}
-      <span>{hostStateText(remote)}</span>
+      <span>{remote.state === 'error' ? t('エラー', 'Error') : hostStateText(remote)}</span>
     </span>
   );
 }
@@ -642,6 +643,8 @@ function HostRow({
   const removal = useAction();
   const unlisting = useAction();
   const connecting = remote.state === 'connecting' || connection.busy;
+  // The host keeps why it failed, which the attempt made here was told as well.
+  const problem = (remote.state === 'error' && remote.detail) || connection.error;
   return (
     <section className="settings-item remote-host" aria-label={remote.name}>
       <div className="settings-row settings-row-flat">
@@ -683,7 +686,7 @@ function HostRow({
           />
         </span>
       </div>
-      {connection.error && <ErrorMessage text={connection.error} />}
+      {problem && <ErrorMessage text={problem} />}
       {removal.error && <ErrorMessage text={removal.error} />}
       {editing && (
         <HostForm

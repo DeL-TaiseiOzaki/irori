@@ -1,7 +1,7 @@
 /* SSH hosts and the vaults on them (ADR 061). */
 
 /* A host's connection: a dot that takes no colour while connected, as a normal
-   outcome; attention for an error, running while connecting. */
+   outcome; danger for an error, running while connecting. */
 .remote-state {
   display: inline-flex;
   align-items: center;
@@ -21,11 +21,11 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px currentColor;
 }
-.remote-state.connected > i {
+.remote-state[data-state='connected'] > i {
   background: currentColor;
 }
-.remote-state.error {
-  color: var(--attn-ink);
+.remote-state[data-state='error'] {
+  color: var(--del-ink);
 }
 .remote-spin {
   flex: none;
@@ -379,7 +379,7 @@
 .ssh-question-again {
   margin: 0 0 var(--spacing-2);
   font-size: var(--type-label);
-  color: var(--danger-tx);
+  color: var(--del-ink);
 }
 .ssh-question-answer {
   display: flex;
