@@ -37,6 +37,7 @@ import {
   hasUnseen,
   isDamaged,
   mergeHeldEvents,
+  notWhileQueued,
   promptLimit,
   steeringAgents,
   trimConversation,
@@ -1015,7 +1016,7 @@ export function AgentColumn({
   const blocked = shownRunning
     ? t('実行中は編集できません', 'Not while a run is going')
     : queued.length
-      ? t('送信待ちがあるときは編集できません', 'Not while instructions are queued')
+      ? notWhileQueued()
       : handed.length
         ? t('サブセッションの作業中は編集できません', 'Not while a sub-session is working')
         : undefined;

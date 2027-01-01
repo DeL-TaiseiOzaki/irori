@@ -21,6 +21,7 @@ import {
   conversationName,
   conversationTitle,
   messageInput,
+  notWhileQueued,
   queuedMessage,
   type ConversationMeta,
   type ConversationOwner,
@@ -1617,13 +1618,17 @@ export class ConversationStore {
    * This device's next turn goes on from where the session stood at the end of
    * the run before, when that run left a point here; otherwise it starts a new
    * session. Other devices' sessions, which hold the set-aside turns, are dropped.
+   * Refused while the conversation runs or has instructions waiting.
    * Answers the message, to be edited and sent again.
    */
   rewind(id: string, eventId: string) {
     return this.queued(id, async () => {
       await this.init();
       this.usable(id);
-      if (this.states.get(id)?.active) throw Error(runningNow());
+      const state = this.states.get(id);
+      if (state?.active) throw Error(runningNow());
+      // What waits follows what would be set aside; one being handed to a run may come back to wait.
+      if (state?.queued.length) throw Error(notWhileQueued());
       await this.drain(id);
       const lines = await this.rawLines(id);
       const index = lines.findIndex(({ line }) => line && !line.aside && line.id === eventId);

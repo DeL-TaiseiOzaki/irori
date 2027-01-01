@@ -322,6 +322,10 @@ export function refuseUnseen(waiting: readonly QueuedMessage[], shown: readonly 
   );
 }
 
+/** Why a message is not done again while instructions wait: they follow what it would set aside. */
+export const notWhileQueued = () =>
+  t('送信待ちがあるときは編集できません', 'Not while instructions are queued');
+
 /** The CLIs whose turn takes words sent while it works, at its next step (ADR 056). */
 export const steeringAgents: readonly AgentId[] = ['claude', 'codex'];
 /** The mark on words irori was handing to a run when it stopped (`AgentEvent.unconfirmed`). */

@@ -381,6 +381,29 @@ test('A conversation is neither done again from a message nor copied through a r
   assert.deepEqual(await readdir(path.join(dataDir, 'sessions')), [`${id}.jsonl`]);
 });
 
+test('A conversation with instructions waiting is not done again from an earlier message', async (t) => {
+  const { store, placement, input, file } = await fixture(t);
+  const id = randomUUID();
+  const first = { runId: randomUUID(), eventId: randomUUID() };
+  await store.begin(id, placement, first, input('first'));
+  const [item] = await store.enqueue(id, placement, input('goes on from the first'));
+  const end = { runId: first.runId, type: 'done', text: '', outcome: 'completed' } as const;
+  // Being handed to the run as it ends, the instruction may still come back to wait.
+  await store.handOver(id, item.id, first.runId);
+  await store.finish(id, end);
+  const before = await readFile(file(id), 'utf8');
+  const refused = async (what: string) => {
+    await assert.rejects(store.rewind(id, first.eventId), /送信待ちがあるとき/, what);
+    assert.equal(await readFile(file(id), 'utf8'), before, `${what}: nothing was set aside`);
+  };
+  await refused('on its way to a run that ended');
+  await store.returnQueued(id, item);
+  await refused('waiting');
+  assert.deepEqual(await store.queuedItems(id), [item], 'it waits as it did');
+  await store.removeQueued(id, item.id);
+  assert.equal((await store.rewind(id, first.eventId)).prompt, 'first');
+});
+
 test('Pending instructions stay on this device, come back paused and run oldest first across conversations', async (t) => {
   const { dataDir, open, store, owner, placement, input } = await fixture(t);
   const x = randomUUID();
