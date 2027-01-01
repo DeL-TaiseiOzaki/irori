@@ -164,6 +164,54 @@ test('your AI’s folder is one per device record, and the starter never overwri
     await readFile(path.join(base, 'other', 'irori', 'you', 'mine.txt'), 'utf8'),
     'keep',
   );
+  // Routines may stand in the default folder before it is set up; nothing else may.
+  const routine = { 'routines/mail/routine.yaml': 'name: Mail\n', 'routines/mail/mail.js': '' };
+  for (const [index, [held, free]] of (
+    [
+      [routine, true],
+      [{ ...routine, 'routines/.DS_Store': '' }, true],
+      [{ ...routine, 'mine.txt': 'keep' }, false],
+      [{ ...routine, 'routines/mine.txt': 'keep' }, false],
+      [{ ...routine, 'routines/mine/plan.md': 'keep' }, false],
+      [{ routines: 'keep' }, false],
+    ] as [Record<string, string>, boolean][]
+  ).entries()) {
+    const at = path.join(base, `held-${index}`);
+    const holding = new YourAiService(path.join(at, 'device'), path.join(at, 'home'));
+    const chosen = path.join(at, 'chosen');
+    const { root } = await holding.load();
+    for (const folder of [root, chosen])
+      for (const [file, text] of Object.entries(held)) {
+        await mkdir(path.dirname(path.join(folder, file)), { recursive: true });
+        await writeFile(path.join(folder, file), text);
+      }
+    const named = Object.keys(held).join(', ');
+    if (free) assert.equal((await holding.create()).state, 'ready', named);
+    else {
+      await assert.rejects(holding.create(), /already holds files|すでにファイル/, named);
+      assert.equal(existsSync(path.join(root, 'AGENTS.md')), false, named);
+    }
+    for (const [file, text] of Object.entries(held))
+      assert.equal(await readFile(path.join(root, file), 'utf8'), text, named);
+    // irori keeps no routines in a chosen folder: whatever that holds is the person's.
+    const workspace = '11111111-2222-4333-8444-555555555555';
+    await holding.choose(workspace, chosen, []);
+    await assert.rejects(
+      holding.inWorkspace(workspace, () => holding.create()),
+      /already holds files|すでにファイル/,
+      `chosen: ${named}`,
+    );
+  }
+  // A link in the place of the routines leads to what is the person's.
+  const linked = new YourAiService(path.join(base, 'linked-device'), path.join(base, 'linked'));
+  const { root } = await linked.load();
+  await mkdir(root, { recursive: true });
+  await symlink(
+    path.join(base, 'held-0', 'chosen', 'routines'),
+    path.join(root, 'routines'),
+    'junction',
+  );
+  await assert.rejects(linked.create(), /already holds files|すでにファイル/);
 });
 
 function existsNoClaudeMd(names: string[]) {

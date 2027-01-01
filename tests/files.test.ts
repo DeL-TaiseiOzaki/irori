@@ -16,6 +16,8 @@ import { FileService, draftFile, hash } from '../src/host/files';
 import { textFileByteLimit } from '../src/domain/viewers';
 import { owner } from '../src/domain/scopes';
 import type { Space } from '../src/domain/types';
+import { symbolicLinks } from './fixtures/links';
+
 async function fixture(t: any) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori test 日本語 '));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -76,34 +78,38 @@ test('A file belongs to the innermost vault, and no path of a vault reaches anot
   await mkdir(path.join(base, 'selected folder'));
   await assert.rejects(files.resolve(parent.scopeId, '../selected folder'), /Path|Invalid|パス/);
 });
-test('No vault lies in the Contents of another, added before it, after it or by a pulled declaration', async (t) => {
-  const { base, files } = await fixture(t);
-  const parent = await add(base, files, 'parent', 'personal');
-  // A folder linked in Contents is in it, and so is one reached by another name.
-  const cloud = path.join(base, 'selected folder');
-  await mkdir(path.join(cloud, 'nested'), { recursive: true });
-  await mkdir(path.join(parent.root, 'contents'));
-  await symlink(cloud, path.join(parent.root, 'contents', 'drive'), 'dir');
-  const alias = path.join(base, 'alias');
-  await symlink(path.join(parent.root, 'contents'), alias, 'dir');
-  for (const folder of [cloud, path.join(cloud, 'nested'), alias])
-    await assert.rejects(
-      files.register(folder, 'Inside', 'team'),
-      /Contents の中にあるフォルダは|inside another vault's Contents/,
-      folder,
-    );
-  // A vault that would take a listed one into its Contents is refused in the same words
-  // when it is added and when a pull moves its Contents there.
-  const message =
-    /^(このフォルダの Contents の中に別の vault があります。|Another vault is inside the Contents of this folder\.)$/;
-  const around = path.join(base, 'around');
-  await add(path.join(around, 'contents'), files, 'child');
-  await assert.rejects(files.register(around, 'Around', 'personal'), { message });
-  await add(path.join(parent.root, 'shared'), files, 'child');
-  const meta = JSON.parse(await readFile(path.join(parent.root, '.irori/scope.json'), 'utf8'));
-  const pulled = JSON.stringify({ ...meta, contents: ['shared'] });
-  assert.match((await files.incomingDeclarationProblem(parent.scopeId, pulled))!, message);
-});
+test(
+  'No vault lies in the Contents of another, added before it, after it or by a pulled declaration',
+  symbolicLinks,
+  async (t) => {
+    const { base, files } = await fixture(t);
+    const parent = await add(base, files, 'parent', 'personal');
+    // A folder linked in Contents is in it, and so is one reached by another name.
+    const cloud = path.join(base, 'selected folder');
+    await mkdir(path.join(cloud, 'nested'), { recursive: true });
+    await mkdir(path.join(parent.root, 'contents'));
+    await symlink(cloud, path.join(parent.root, 'contents', 'drive'), 'dir');
+    const alias = path.join(base, 'alias');
+    await symlink(path.join(parent.root, 'contents'), alias, 'dir');
+    for (const folder of [cloud, path.join(cloud, 'nested'), alias])
+      await assert.rejects(
+        files.register(folder, 'Inside', 'team'),
+        /Contents の中にあるフォルダは|inside another vault's Contents/,
+        folder,
+      );
+    // A vault that would take a listed one into its Contents is refused in the same words
+    // when it is added and when a pull moves its Contents there.
+    const message =
+      /^(このフォルダの Contents の中に別の vault があります。|Another vault is inside the Contents of this folder\.)$/;
+    const around = path.join(base, 'around');
+    await add(path.join(around, 'contents'), files, 'child');
+    await assert.rejects(files.register(around, 'Around', 'personal'), { message });
+    await add(path.join(parent.root, 'shared'), files, 'child');
+    const meta = JSON.parse(await readFile(path.join(parent.root, '.irori/scope.json'), 'utf8'));
+    const pulled = JSON.stringify({ ...meta, contents: ['shared'] });
+    assert.match((await files.incomingDeclarationProblem(parent.scopeId, pulled))!, message);
+  },
+);
 test('A save over a note changed on disk is refused and keeps both: the file, and the words as a draft, after a restart too', async (t) => {
   const { base, files } = await fixture(t);
   const s = await add(base, files, 'my KB');
@@ -119,7 +125,7 @@ test('A save over a note changed on disk is refused and keeps both: the file, an
   const merged = await files.save({ ...current, text: current.text + '\nMy merged draft\n' });
   assert.equal(merged.draft, undefined);
 });
-test('A link in a vault gives a drawn page no hidden file', async (t) => {
+test('A link in a vault gives a drawn page no hidden file', symbolicLinks, async (t) => {
   const { base, files } = await fixture(t);
   const { scopeId, root } = await add(base, files, 'Pages');
   await mkdir(path.join(root, '.git'), { recursive: true });
@@ -133,17 +139,21 @@ test('A link in a vault gives a drawn page no hidden file', async (t) => {
     await assert.rejects(files.resolveOpen(scopeId, file), /hidden/, file);
   for (const file of ['data.json', 'linked.json', '.env']) await files.resolveOpen(scopeId, file);
 });
-test('A save does not write through a link that took the place of the note', async (t) => {
-  const { base, files } = await fixture(t);
-  const s = await add(base, files, 'KB');
-  const d = await files.createNote(s.scopeId, 'safe');
-  const outside = path.join(base, 'outside.md');
-  await writeFile(outside, 'outside');
-  await rm(path.join(s.root, d.path));
-  await symlink(outside, path.join(s.root, d.path));
-  await assert.rejects(files.save({ ...d, text: 'changed' }), /alias/);
-  assert.equal(await readFile(outside, 'utf8'), 'outside');
-});
+test(
+  'A save does not write through a link that took the place of the note',
+  symbolicLinks,
+  async (t) => {
+    const { base, files } = await fixture(t);
+    const s = await add(base, files, 'KB');
+    const d = await files.createNote(s.scopeId, 'safe');
+    const outside = path.join(base, 'outside.md');
+    await writeFile(outside, 'outside');
+    await rm(path.join(s.root, d.path));
+    await symlink(outside, path.join(s.root, d.path));
+    await assert.rejects(files.save({ ...d, text: 'changed' }), /alias/);
+    assert.equal(await readFile(outside, 'utf8'), 'outside');
+  },
+);
 
 test('Text over 2 MiB in UTF-8 or holding NUL is refused with the file and its draft as they were; 2 MiB is saved', async (t) => {
   const { base, files } = await fixture(t);

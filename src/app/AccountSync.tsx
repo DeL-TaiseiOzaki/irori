@@ -10,6 +10,7 @@ import { useLanguage } from './useLanguage';
 import { displayLocale, t } from '../domain/i18n';
 import { unavailableText } from '../domain/routines';
 import {
+  droppedBySave,
   passphraseLength,
   type EnvironmentRestore,
   type EnvironmentState,
@@ -212,11 +213,11 @@ export function AccountSection({
   }
   const keys = state?.local.secretsAvailable ? state.local.secrets : [];
   const shortPassphrase = !!passphrase && passphrase.length < passphraseLength.min;
-  const droppedKeys = passphrase
-    ? (state?.saved?.secrets?.filter((item) => !item.here).length ?? 0)
-    : 0;
-  const dropped = state?.saved?.vaults.filter((item) => !item.here).length ?? 0;
-  const droppedRoutines = state?.saved?.routines.filter((item) => !item.here).length ?? 0;
+  const {
+    vaults: dropped,
+    routines: droppedRoutines,
+    secrets: droppedKeys,
+  } = droppedBySave(state?.saved, !!passphrase);
   const left = state?.local.routinesLeft ?? [];
   const filesLeft = state?.local.agentFilesLeft ?? [];
   return (

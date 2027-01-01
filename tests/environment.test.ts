@@ -27,6 +27,7 @@ import { GitService } from '../src/git/service';
 import { GitHubCli } from '../src/git/github';
 import { GitProcess } from '../src/git/process';
 import { setLanguage } from '../src/domain/i18n';
+import { droppedBySave, type EnvironmentState } from '../src/domain/environment';
 import type { DeviceSettings } from '../src/domain/types';
 import { fakeGh, git, remote } from './fixtures/github';
 import { hostArguments } from '../src/domain/host-requests';
@@ -91,6 +92,8 @@ before(async () => {
   });
   const you = await remote(base, 'you', { 'AGENTS.md': '# irori agent\n' });
   process.env.GIT_CONFIG_GLOBAL = path.join(base, 'gitconfig');
+  // Git reads `\` in its configuration as an escape, and takes `/` on every system.
+  const slashed = (p: string) => p.replaceAll('\\', '/');
   // irori looks into a repository without any GIT_ variable, so Git then reads the home
   // folder's configuration: held up on a network share, the look runs out of its eight
   // seconds and the repository counts as none.
@@ -98,7 +101,8 @@ before(async () => {
   await writeFile(
     process.env.GIT_CONFIG_GLOBAL,
     `[user]\n\tname = Git fixture\n\temail = fixture@example.invalid\n[commit]\n\tgpgsign = false\n` +
-      `[url "${kb.bare}"]\n\tinsteadOf = ${kb.url}\n[url "${you.bare}"]\n\tinsteadOf = ${you.url}\n`,
+      `[url "${slashed(kb.bare)}"]\n\tinsteadOf = ${kb.url}\n` +
+      `[url "${slashed(you.bare)}"]\n\tinsteadOf = ${you.url}\n`,
   );
   github = { base, kb: kb.url, you: you.url };
 });
@@ -692,6 +696,12 @@ test("the irori agent's files and the shared Schema travel without a repository"
   assert.equal(fresh.agentFiles.length, 9);
   assert.equal(await readFile(path.join(c.agentRoot, 'AGENTS.md'), 'utf8'), '# My irori agent\n');
 
+  // So does one that holds only routines, made where a workspace chose another folder.
+  const e = await f.device('e');
+  await put(e.agentRoot, { 'routines/Mail/routine.yaml': 'name: Mail\nsteps: []\n' });
+  const beside = await e.environment.restore({ scopeIds: [], agent: false, agentFiles: true });
+  assert.deepEqual([beside.failed, beside.agentFiles.length], [[], 9]);
+
   // A folder holding other files but no irori agent is not written into.
   const d = await f.device('d');
   await put(d.agentRoot, { 'mine.md': 'mine\n' });
@@ -803,6 +813,38 @@ test('a passphrase for the saved secrets has at least 12 characters, as it seals
       given,
     );
   }
+});
+
+test('before a save the account counts what of another device it drops, the secrets only when a passphrase would replace them', () => {
+  const vault = (name: string, here: boolean) => ({
+    scopeId: name,
+    name,
+    repository: `octo/${name}`,
+    here,
+  });
+  const saved: NonNullable<EnvironmentState['saved']> = {
+    savedAt: '2026-10-06T00:00:00.000Z',
+    vaults: [vault('here', true), vault('laptop', false), vault('office', false)],
+    workspaces: [],
+    routines: [
+      { folder: 'here', name: 'Here', here: true },
+      { folder: 'laptop', name: 'Laptop', here: false },
+    ],
+    secrets: [
+      { name: 'HERE', here: true },
+      { name: 'LAPTOP', here: false },
+      { name: 'OFFICE', here: false },
+      { name: 'PHONE', here: false },
+    ],
+  };
+  const { secrets: _unsaved, ...withoutSecrets } = saved;
+  for (const [what, held, withPassphrase, dropped] of [
+    ['no passphrase', saved, false, { vaults: 2, routines: 1, secrets: 0 }],
+    ['a passphrase', saved, true, { vaults: 2, routines: 1, secrets: 3 }],
+    ['no saved secrets', withoutSecrets, true, { vaults: 2, routines: 1, secrets: 0 }],
+    ['nothing saved yet', undefined, true, { vaults: 0, routines: 0, secrets: 0 }],
+  ] as const)
+    assert.deepEqual(droppedBySave(held, withPassphrase), dropped, what);
 });
 
 test('nothing is replaced in a settings repository that is public, by a save another device crossed, or where a file is damaged or of a newer irori', async (t) => {

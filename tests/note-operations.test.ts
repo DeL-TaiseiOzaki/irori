@@ -17,6 +17,7 @@ import { FileService } from '../src/host/files';
 import { ImageService } from '../src/host/images';
 import { newNoteFilename } from '../src/domain/note-operations';
 import { connectedFixture, connectionRoot } from './fixtures/cloud';
+import { symbolicLinks } from './fixtures/links';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-note-operations-'));
@@ -148,7 +149,7 @@ test('Changes or unresolved drafts block move and trash without deleting the not
 
 test(
   'Create, move, trash and restore reject aliases, whether they lead out of the vault or stay in it',
-  { skip: process.platform === 'win32' && 'POSIX symlinks; the Linux test job runs this' },
+  symbolicLinks,
   async (t) => {
     const { files, id, root, base } = await fixture(t);
     const note = await files.createNote(id, 'Safe');
@@ -333,6 +334,29 @@ test('A restore, a move, a new note or a file brought in that the disk cannot fi
   }
 });
 
+test('A move the disk cannot finish after the note’s image was copied leaves the note and its image, and the next try takes the copy made before', async (t) => {
+  const { files, id, root } = await fixture(t);
+  const note = await files.createNote(id, 'Shown');
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6VEQAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const image = await new ImageService(files).save(id, note.path, png);
+  const shown = await files.save({ ...note, text: `![image](${image})\n` });
+  const folder = path.join(root, 'Knowledge_Base/Elsewhere');
+  await mkdir(folder);
+  const to = 'Knowledge_Base/Elsewhere/Shown.md';
+  const full = cutOff(t, path.join(root, to), 'writeFile');
+  await assert.rejects(files.moveNote(shown, to), { code: 'ENOSPC' });
+  full.restore();
+  assert.equal((await files.read(id, note.path)).text, shown.text);
+  assert.deepEqual(await readFile(path.join(root, 'Knowledge_Base/Notes', image)), png);
+  // The copied image may stay (docs/RECOVERY-AND-NOTE-TOOLS.md); no second one joins it.
+  assert.equal((await files.moveNote(shown, to)).text, shown.text);
+  assert.deepEqual((await readdir(folder)).sort(), ['Shown.md', '_assets']);
+  assert.deepEqual(await readdir(path.join(folder, '_assets')), [path.posix.basename(image)]);
+});
+
 test('A deleted note comes back only in its own vault folder, with the bytes it was deleted with', async (t) => {
   const { files, id, root, base } = await fixture(t);
   const note = await files.createNote(id, 'Retained');
@@ -460,7 +484,9 @@ test('A move refuses a name taken in another case, on a disk that folds case', a
     .then(() => true)
     .catch(() => false);
   if (!aliases) {
-    t.skip('This disk tells the cases of a name apart; the Windows job of the workflow runs this');
+    t.skip(
+      'This disk tells the cases of a name apart; the package job runs this on Windows and macOS',
+    );
     return;
   }
   await assert.rejects(files.moveNote(note, variant));

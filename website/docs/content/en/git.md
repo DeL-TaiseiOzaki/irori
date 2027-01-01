@@ -39,6 +39,8 @@ Choose the branch name in the repository row of **Changes** to open **Switch bra
 
 A switch waits until nothing is uncommitted and no other Git operation is underway: commit your changes first. It is also refused when the branch has no definition of this vault (`.irori/scope.json`) or has another vault's. Because switching changes the vault's files, it waits, like **Pull**, until runs in that vault end. Switching the vault moves its submodules to the commits that branch records, older ones included. A submodule with uncommitted changes, or with a commit of its own that would be lost, stays where it is, and the result says so.
 
+A submodule the branch does not have leaves the vault's tree, and comes back with everything in its folder when you switch to a branch that has it. Until then the folder is kept whole in `.git/irori-set-aside` in the vault, the files Git ignores included, such as the Contents of a vault inside it. If the submodule has uncommitted changes or files Git does not track, or its folder cannot be moved, the vault stays on its branch and the message names the submodule.
+
 ## Review history and conflicts
 
 Open earlier commits and diffs in **History**. To integrate diverged history, choose **More Git actions → Merge history**.
@@ -57,7 +59,7 @@ A vault can hold other GitHub repositories as submodules. In **Changes**, choose
 
 Once a vault has submodules, the **Repository** picker in **Changes** chooses the vault or a submodule. Each commits, pushes, pulls and keeps its history and branches on its own, and the vault records which commit each submodule is on. A submodule's branch is [switched](#section-4) from its branch name too; that changes the submodule's commit, so commit it in the vault to record it.
 
-Pulling the vault moves a submodule along when it has nothing uncommitted. A submodule that cannot move stays where it is, and the result says so. Cloning a vault with **Clone from GitHub** on the start screen fetches its submodules too. A submodule not fetched yet shows as **Not fetched**, with **Fetch**.
+Pulling the vault moves a submodule along when it has nothing uncommitted. A submodule that cannot move stays where it is, and the result says so. When a **Pull** or **Merge history** takes a submodule out of the vault, its folder is kept in `.git/irori-set-aside` and the result says where. Cloning a vault with **Clone from GitHub** on the start screen fetches its submodules too. A submodule not fetched yet shows as **Not fetched**, with **Fetch**.
 
 ## GitHub repositories in Contents
 
