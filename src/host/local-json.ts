@@ -268,14 +268,26 @@ export async function replaceFile(
   }
 }
 
-/** Creates a file that must not exist yet and flushes its bytes before closing it. */
+/**
+ * Creates a file that must not exist yet and flushes its bytes before closing it. One that
+ * cannot be written whole is removed, so that its place is free for the next try.
+ */
 export async function writeExclusive(filename: string, data: string | Uint8Array, mode?: number) {
   const file = await fs.open(filename, 'wx', mode);
+  let made: number | undefined;
   try {
-    await file.writeFile(data);
-    await file.sync();
-  } finally {
-    await file.close();
+    try {
+      made = (await file.stat()).ino;
+      await file.writeFile(data);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    // A file that took the name meanwhile is another program's.
+    const there = await fs.lstat(filename).catch(() => undefined);
+    if (there && there.ino === made) await fs.unlink(filename).catch(() => {});
+    throw error;
   }
 }
 

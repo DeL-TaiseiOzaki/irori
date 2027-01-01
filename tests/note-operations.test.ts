@@ -198,19 +198,75 @@ test('A deleted note whose folders are gone comes back with them', async (t) => 
   assert.equal(await readFile(path.join(root, note.path), 'utf8'), note.text);
 });
 
-test('A restore the disk cannot finish keeps the deleted note to be restored', async (t) => {
+test('A restore, a move or a new note the disk cannot finish leaves nothing in its place, so the next try succeeds', async (t) => {
   const { files, id, root } = await fixture(t);
+  await mkdir(path.join(root, 'Knowledge_Base/Elsewhere'), { recursive: true });
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6VEQAAAAASUVORK5CYII=',
+    'base64',
+  );
   for (const at of ['writeFile', 'sync'] as const) {
-    const note = await files.createNote(id, `Kept ${at}`);
-    const deleted = await files.trashNote(note);
-    const filename = path.join(root, note.path);
-    const full = cutOff(t, filename, at);
-    await assert.rejects(files.restoreNote(id, deleted.id), { code: 'ENOSPC' }, at);
-    full.restore();
-    assert.deepEqual(await files.trashedNotes(id), [deleted], at);
-    // What the failed write left in its place, if anything, is not in the way of this check.
-    await rm(filename, { force: true });
-    assert.equal((await files.restoreNote(id, deleted.id)).text, note.text, at);
+    const gone = await files.createNote(id, `Kept ${at}`);
+    const deleted = await files.trashNote(gone);
+    const moving = await files.createNote(id, `Moved ${at}`);
+    const shown = await files.createNote(id, `Shown ${at}`);
+    const image = await new ImageService(files).save(
+      id,
+      shown.path,
+      Buffer.concat([png, Buffer.from(at)]),
+    );
+    const pictured = await files.save({ ...shown, text: `![image](${image})\n` });
+    const elsewhere = (note: { path: string }) =>
+      `Knowledge_Base/Elsewhere/${path.posix.basename(note.path)}`;
+    const placed = `Knowledge_Base/Notes/Placed ${at}.md`;
+    for (const [what, cut, place, text, act] of [
+      ['a restore', gone.path, gone.path, gone.text, () => files.restoreNote(id, deleted.id)],
+      [
+        'a move',
+        elsewhere(moving),
+        elsewhere(moving),
+        moving.text,
+        () => files.moveNote(moving, elsewhere(moving)),
+      ],
+      [
+        "a move, at the note's image",
+        `Knowledge_Base/Elsewhere/${image}`,
+        elsewhere(pictured),
+        pictured.text,
+        () => files.moveNote(pictured, elsewhere(pictured)),
+      ],
+      [
+        'a new note',
+        placed,
+        placed,
+        `# Placed ${at}\n\n`,
+        () => files.createNote(id, `Placed ${at}`),
+      ],
+      [
+        'a new note written from outside',
+        `Knowledge_Base/Notes/Sent ${at}.md`,
+        `Knowledge_Base/Notes/Sent ${at}.md`,
+        'Sent\n',
+        () =>
+          files.writeExternalNote(
+            id,
+            `Knowledge_Base/Notes/Sent ${at}.md`,
+            'Sent\n',
+            null,
+            async () => {},
+          ),
+      ],
+    ] as const) {
+      const message = `${what}, ${at}`;
+      const full = cutOff(t, path.join(root, cut), at);
+      await assert.rejects(act(), { code: 'ENOSPC' }, message);
+      full.restore();
+      await assert.rejects(readFile(path.join(root, cut)), { code: 'ENOENT' }, message);
+      // A note whose restore failed is still there to be restored.
+      if (what === 'a restore') assert.deepEqual(await files.trashedNotes(id), [deleted], message);
+      assert.equal((await act()).text, text, message);
+      assert.equal(await readFile(path.join(root, place), 'utf8'), text, message);
+    }
   }
 });
 

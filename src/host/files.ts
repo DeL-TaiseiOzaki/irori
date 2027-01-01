@@ -1740,7 +1740,7 @@ export class FileService {
       const directory = path.posix.dirname(rel);
       try {
         await this.noteDirectory(id, directory === '.' ? '' : directory, true);
-        await fs.writeFile(destination, text, { flag: 'wx' });
+        await writeExclusive(destination, text);
       } catch (error) {
         // A path longer than the file system takes is said in words, without the path (#917).
         throw namedError(error);
@@ -1772,7 +1772,7 @@ export class FileService {
         await this.noteDirectory(id, directory === '.' ? '' : directory, true);
         await authorize();
         await this.noteDirectory(id, directory === '.' ? '' : directory);
-        await fs.writeFile(filename, text, { flag: 'wx' });
+        await writeExclusive(filename, text);
       } else {
         const ref = { scopeId: id, path: rel, hash: expectedHash };
         const { doc, stat } = await this.existingNote(ref);
@@ -2131,7 +2131,7 @@ export class FileService {
       await this.noteDirectory(toId, assets, true);
       const copy = path.join(target, asset);
       try {
-        await fs.writeFile(copy, bytes, { flag: 'wx' });
+        await writeExclusive(copy, bytes);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
         // Managed images are named by their contents, so the one there is the same.
@@ -2409,7 +2409,7 @@ export class FileService {
         await this.noteDirectory(ref.scopeId, path.posix.dirname(newRel), true);
         const newFile = path.join(this.get(ref.scopeId).root, newRel);
         try {
-          await fs.writeFile(newFile, bytes, { flag: 'wx' });
+          await writeExclusive(newFile, bytes);
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
           const existing = await fs.lstat(newFile);
