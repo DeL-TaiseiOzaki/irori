@@ -104,8 +104,8 @@ test('A model or a thinking level is never an option of the CLI, nor shell synta
   );
 });
 
-// Codex's app server, played without a model: it lists two models with their
-// levels and records each turn it is asked to start.
+// Codex's app server, played without a model: it lists its models with their levels
+// on two pages, one of each hidden, and records each turn it is asked to start.
 const codexFixture = `#!/usr/bin/env node
 const fs = require('node:fs');
 if (process.argv.includes('--version')) { console.log('codex-cli 0.160.0'); process.exit(0); }
@@ -114,13 +114,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const m = JSON.parse(line);
   if (!m.method || m.id === undefined) return;
   const level = (reasoningEffort) => ({ reasoningEffort, description: reasoningEffort });
-  const result = m.method === 'model/list'
-    ? { data: [
+  const second = { data: [
+    { id: 'c', model: 'gpt-c', displayName: 'GPT C', hidden: false, isDefault: false },
+    { id: 'd', model: 'gpt-d', displayName: 'GPT D', hidden: true, isDefault: false },
+  ], nextCursor: null };
+  const result = m.method === 'model/list' && m.params.cursor === 'page-2' ? second
+    : m.method === 'model/list' ? { data: [
+        { id: 'h', model: 'gpt-hidden', displayName: 'GPT Hidden', hidden: true, isDefault: false },
         { id: 'a', model: 'gpt-a', displayName: 'GPT A', hidden: false, isDefault: true,
           supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'].map(level), defaultReasoningEffort: 'medium' },
         { id: 'b', model: 'gpt-b', displayName: 'GPT B', hidden: false, isDefault: false,
           supportedReasoningEfforts: [level('minimal'), level('--bad')], defaultReasoningEffort: 'none' },
-      ], nextCursor: null }
+      ], nextCursor: 'page-2' }
     : m.method.startsWith('thread/') ? { thread: { id: 'fixture-thread' } }
     : m.method === 'turn/start' ? { turn: { id: 'fixture-turn' } } : {};
   send({ id: m.id, result });
@@ -199,7 +204,7 @@ async function setup(t: any, cli: AgentId, script: string) {
 }
 
 test(
-  'Codex lists each model’s levels and takes the chosen one for the turn',
+  'Codex lists every model it does not hide, page after page, with its levels, and takes the chosen one for the turn',
   fixture,
   async (t) => {
     const { root, execute } = await setup(t, 'codex', codexFixture);
@@ -214,6 +219,7 @@ test(
       },
       // A level that could pass for an option is left out, and so is a default it does not list.
       { id: 'gpt-b', label: 'GPT B', efforts: ['minimal'] },
+      { id: 'gpt-c', label: 'GPT C', efforts: [] },
     ]);
 
     const events = await execute({ agent: 'codex', model: 'gpt-a', effort: 'xhigh' });
