@@ -55,6 +55,18 @@ requests are on GitHub and are not listed here.
   irori's notes lack, text colour, columns, a page cover, and table or board
   views of pages are not built. Waiting for the owner to say which.
 
+- **A hook's `if` rule on an absolute path does not match on Windows** (found
+  2027-01-02 while making the unit tests run there, reported and not fixed):
+  `ruleTakes` in `src/agents/schema-hooks.ts` reads `Read(//c/etc/**)` as
+  `/c/etc/**` and compares it with `C:/etc/hosts`, so the hook silently does
+  not run. The case "a rule on an absolute path" in
+  `tests/schema-hooks.test.ts` fails on Windows until it does; CI runs the unit
+  tests on Linux only. Read in the source and not tried: the phone's list of a
+  conversation's files looks up a path a CLI wrote with `\` as it stands
+  (`spokenFiles` in `src/domain/conversation-files.ts`), so a changed file may
+  be missing from that list when the computer runs Windows. Waiting for the
+  owner to say whether to fix them.
+
 ## Handed over unfinished
 
 - **Bug sweep issues** (filed 2026-12-17 and 18; each sweep's issues are listed
