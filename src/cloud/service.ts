@@ -140,6 +140,15 @@ export function folderLabel(target: string) {
 export const localLinkKind = (target: string, platform = process.platform) =>
   platform === 'win32' && /^[A-Za-z]:[\\/]/.test(target) ? 'junction' : 'dir';
 
+/** Where a file is written that may be a link, also one to a file that is not there yet. */
+async function linkedFile(file: string): Promise<string> {
+  const there = await ifPresent(fs.realpath(file));
+  if (there) return there;
+  if (!(await ifPresent(fs.lstat(file)))?.isSymbolicLink()) return file;
+  const folder = await fs.realpath(path.dirname(file));
+  return linkedFile(path.resolve(folder, await fs.readlink(file)));
+}
+
 /**
  * Keeps a contents folder of links out of the vault's Git history on this device,
  * whatever its `.gitignore` says: a link records the folder's path on this device.
@@ -151,14 +160,14 @@ async function excludeFromGit(root: string, contentsRoot: string) {
   if (!git || !(await fs.stat(git).catch(() => undefined))?.isDirectory()) return;
   const listed = path.join(git, 'info', 'exclude');
   // One that is a link stays a link: what it leads to is written.
-  const file = (await ifPresent(fs.realpath(listed))) ?? listed;
+  const file = await linkedFile(listed);
   const line = `/${contentsRoot}/`;
   const was = await ifPresent(fs.readFile(file));
   const before = was?.toString('utf8') ?? '';
   if (before.split(/\r?\n/).includes(line)) return;
   const added = `${before && !before.endsWith('\n') ? '\n' : ''}${line}\n`;
   if (was) return replaceFrom(file, was, Buffer.concat([was, Buffer.from(added)]));
-  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.mkdir(path.dirname(listed), { recursive: true });
   await writeExclusive(file, added);
 }
 

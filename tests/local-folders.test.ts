@@ -761,6 +761,30 @@ test(
   },
 );
 
+test(
+  'A list of what Git leaves out that is a link to one not made yet is made where the link leads',
+  symbolicLinks,
+  async (t) => {
+    const { base, space, cloud, folder } = await local(t);
+    const info = path.join(space.root, '.git', 'info');
+    await mkdir(info, { recursive: true });
+    const shared = path.join(base, 'ignored');
+    // By way of another link beside it, named from where the first one is.
+    await symlink('kept', path.join(info, 'exclude'));
+    await symlink(shared, path.join(info, 'kept'));
+    const { mountId } = await cloud.addLocal({
+      scopeId: space.scopeId,
+      path: folder,
+      contentsRoot: 'contents',
+      name: 'Research',
+    });
+    await cloud.connect(space.scopeId, mountId);
+    assert.equal(await readlink(path.join(info, 'exclude')), 'kept');
+    assert.equal(await readlink(path.join(info, 'kept')), shared);
+    assert.equal(await readFile(shared, 'utf8'), '/contents/\n');
+  },
+);
+
 test('removeStray falls back to permanent deletion only when trash fails and the user confirms', async (t) => {
   const { files, space } = await local(t);
   const stray = path.join(space.root, 'contents', 'Stuck');
