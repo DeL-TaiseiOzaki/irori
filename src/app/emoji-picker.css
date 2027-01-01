@@ -11,12 +11,12 @@
   align-items: center;
   gap: var(--spacing-1);
 }
-.emoji-picker-top input {
+.emoji-picker .emoji-picker-top input {
   flex: 1;
   min-width: 0;
   height: 28px;
   padding: 0 var(--spacing-2);
-  border: 1px solid var(--rule-2);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius-element);
   background: var(--card);
   color: var(--ink);

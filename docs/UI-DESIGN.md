@@ -58,7 +58,8 @@ is drawn on.
 | Role           | Chrome                                             | Stage                                             | Means                                     |
 | -------------- | -------------------------------------------------- | ------------------------------------------------- | ----------------------------------------- |
 | Surface        | `--bg` `--panel` `--raised` `--raised-2` `--field` | `--stage` `--stage-2` `--stage-3` `--card`        | What text lies on                         |
-| Line           | `--hair` `--hair-2` `--hair-3`                     | `--rule` `--rule-2`                               | Hairlines and outlines                    |
+| Line           | `--hair` `--hair-2` `--hair-3`                     | `--rule` `--rule-2`                               | Divides, or edges a panel                 |
+| Control line   | `--control-line`                                   | `--control-line`                                  | Outlines a field, a tile or a mark        |
 | Text           | `--tx` `--tx-2` `--tx-3`                           | `--ink` `--ink-2` `--ink-3`                       | Primary, secondary, faint                 |
 | Text on a fill | `--tx-on-fill`                                     | `--ink-on-fill`                                   | Secondary text on a chosen row or a track |
 | Brand          | `--brand`                                          |                                                   | The mark only                             |
@@ -80,6 +81,16 @@ is drawn on.
 - Secondary text on a chosen fill (`--act-soft`, Astryx's muted accent) or on a segmented
   track reads `--tx-on-fill` or `--ink-on-fill`. The list of chosen fills in `tokens.css`
   sets that for whatever lies on them; **a new chosen fill joins that list**.
+- `--control-line` is 3:1 on the body and the surface of either side and, as `--focus`
+  does, takes the side it is drawn on. A field, a tile or chip a person chooses from, and
+  the box or circle that marks an unchosen choice are outlined with it; a `--hair` or a
+  `--rule` is 1.2 to 2.2:1 and only divides. On a wash or a fill it has to be measured: a
+  request's card sets it to Astryx's secondary icon colour.
+- irori sets the outline of Astryx's checkbox and of its menus' checkboxes and radios to
+  `--control-line`, in one rule of `style.css`; Astryx's own is 1.3 to 2.2:1. Their
+  hovered, chosen and disabled looks stay Astryx's.
+- Still under 3:1: a session's card at rest and an SSH host's button, which their words
+  and fill tell, and the chosen half of a routine step's choice of command or file.
 - The agent has no colour of its own: the `agent` icon marks it. Only a request waiting
   for the person breathes.
 

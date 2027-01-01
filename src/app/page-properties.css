@@ -375,7 +375,7 @@
   box-sizing: border-box;
   font: var(--type-body)/1.7 var(--font-mono);
   background: var(--stage-2);
-  border: 1px solid var(--rule);
+  border: 1px solid var(--control-line);
   padding: var(--spacing-2-5) var(--spacing-3);
   resize: vertical;
 }
