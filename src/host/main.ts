@@ -166,6 +166,7 @@ import {
   windowChrome,
 } from '../domain/window-frame';
 import { startDictation } from './dictation';
+import { oneShutDown } from './shut-down';
 import { WindowClosings } from './window-closings';
 /** irori's windows (ADR 051): each keeps its own workspace tabs over the one host. */
 const windows = new Set<BrowserWindow>();
@@ -2333,136 +2334,28 @@ app
         return { ok: false, error: String(friendlyFsError(error, files.list())) };
       }
     });
-    // One shutdown at a time, whether the last window is closing or an update restarts irori.
-    let stopping: Promise<boolean> | undefined;
-    function stop(restart?: () => Promise<void>) {
-      stopping ??= shutDown(restart).finally(() => {
-        stopping = undefined;
-      });
-      return stopping;
-    }
-    // Stops what irori runs before its last window closes. `restart` switches to a prepared update
-    // once the person has agreed and every draft is safe; if it fails, the window stays open.
-    async function shutDown(restart?: () => Promise<void>) {
-      if (git.busy) {
-        await dialog.showMessageBox(front(), {
-          noLink: true,
-          message: restart
-            ? t(
-                'Git 操作の完了後に再起動してください。',
-                'Restart after the Git operation finishes.',
-              )
-            : t(
-                'Git 操作の完了後にウィンドウを閉じてください。',
-                'Close the window after the Git operation finishes.',
-              ),
-          buttons: [t('戻る', 'Back')],
-        });
-        return false;
-      }
-      for (const window of windows) if (!(await flushDraft(window))) return false;
-      const running = agents.anyBusy || terminals.busy || routines.busy;
-      // An installer or an update stopped halfway may leave a CLI that does not start.
-      if (running || providers.busy) {
-        const answer = await dialog.showMessageBox(front(), {
-          noLink: true,
-          message: !running
-            ? restart
-              ? t(
-                  'CLI のインストール・更新を中止して再起動しますか？',
-                  'Stop installing or updating the CLI and restart?',
-                )
-              : t(
-                  'CLI のインストール・更新を中止して閉じますか？',
-                  'Stop installing or updating the CLI and close?',
-                )
-            : restart
-              ? t(
-                  '実行中のエージェント・ルーティン・ターミナルを停止して再起動しますか？',
-                  'Stop the running agents, routines and terminals and restart?',
-                )
-              : t(
-                  '実行中のエージェント・ルーティン・ターミナルを停止して閉じますか？',
-                  'Stop the running agents, routines and terminals and close?',
-                ),
-          detail:
-            running && providers.busy
-              ? t(
-                  'CLI のインストール・更新も中止されます。',
-                  'Installing or updating the CLI stops too.',
-                )
-              : undefined,
-          buttons: [
-            t('戻る', 'Back'),
-            restart
-              ? t('停止して再起動', 'Stop and restart')
-              : t('停止して閉じる', 'Stop and close'),
-          ],
-          cancelId: 0,
-        });
-        if (answer.response !== 1) return false;
-      }
-      try {
-        await externalAccess?.close();
-      } catch {
-        await dialog.showMessageBox(front(), {
-          type: 'error',
-          message: t(
-            '外部ツールの仕事を保存できませんでした。保存先を確認して、もう一度お試しください。',
-            'Could not save external jobs. Check their local storage and try again.',
-          ),
-        });
-        return false;
-      }
-      await routines.stopAll();
-      await agents.cancel();
-      try {
-        await drafts.idle();
-        await settings.idle();
-        await agents.flush();
-      } catch {
-        await startExternalAccess();
-        await dialog.showMessageBox(front(), {
-          type: 'error',
-          message: t(
-            '会話履歴を保存できませんでした。',
-            'Could not save the conversation history.',
-          ),
-        });
-        return false;
-      }
-      try {
-        await restart?.();
-      } catch (error) {
-        await startExternalAccess();
-        throw error;
-      }
-      await terminals.closeAll();
-      await remoteControl?.close().catch(() => {});
-      // A vault host goes on by itself while an agent works there; only the connections end.
-      remote.close();
-      await askpass.close();
-      await githubSignIn.cancel();
-      await providers.close();
-      await author.close();
-      await git.close();
-      try {
-        await cloud.close();
-      } catch (error) {
-        await dialog.showMessageBox(front(), {
-          type: 'error',
-          message: t(
-            'クラウド接続を終了できませんでした。',
-            'Could not close the cloud connections.',
-          ),
-          detail: String(error),
-        });
-        return false;
-      }
-      stopWatchingRegistrations();
-      await Promise.all([...watchers.values()].map((w) => w.close()));
-      return true;
-    }
+    const stop = oneShutDown({
+      windows,
+      flushDraft,
+      ask: (message) => dialog.showMessageBox(front(), message),
+      git,
+      agents,
+      terminals,
+      routines,
+      providers,
+      drafts,
+      settings,
+      externalAccess,
+      startExternalAccess,
+      remoteControl,
+      remote,
+      askpass,
+      githubSignIn,
+      author,
+      cloud,
+      stopWatchingRegistrations,
+      closeWatchers: () => Promise.all([...watchers.values()].map((w) => w.close())),
+    });
     /** The renderer persists drafts continuously; this gives it an explicit final opportunity. */
     async function flushDraft(window: BrowserWindow) {
       try {

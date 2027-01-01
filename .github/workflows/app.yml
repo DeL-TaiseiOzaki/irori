@@ -160,9 +160,10 @@ jobs:
       - if: runner.os == 'Linux'
         name: Allow Chromium sandbox in the disposable runner
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - if: runner.os == 'Windows'
-        name: Exercise Windows SSH, filesystem and CLI installer behavior
-        run: node --import tsx --test tests/ssh-askpass.test.ts tests/note-operations.test.ts tests/provider-setup.test.ts
+      # What the system decides: a person's files and drafts on its disk, its shells and links.
+      - if: runner.os != 'Linux'
+        name: Exercise native SSH, filesystem and CLI installer behavior
+        run: node --import tsx --test tests/ssh-askpass.test.ts tests/note-operations.test.ts tests/drafts.test.ts tests/files.test.ts tests/folder-entries.test.ts tests/provider-setup.test.ts
       - run: npm run make -- --arch=${{ matrix.arch }}
       - if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:package
