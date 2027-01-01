@@ -697,6 +697,8 @@ export class FileService {
       }
       await this.validateRoot(s);
       if (fresh) {
+        // The declaration is written last: a folder that has one is taken as it is.
+        await this.ignoreContents(root);
         const dir = path.join(root, '.irori');
         await fs.mkdir(dir, { recursive: true });
         if (!within(root, await fs.realpath(dir))) throw Error('Metadata alias escapes the KB');
@@ -704,23 +706,6 @@ export class FileService {
         await fs.writeFile(path.join(dir, 'scope.json'), JSON.stringify(portable, null, 2) + '\n', {
           flag: 'wx',
         });
-        const ignore = path.join(root, '.gitignore');
-        // Do not follow a user-created ignore-file alias.
-        try {
-          if ((await fs.lstat(ignore)).isSymbolicLink())
-            throw Error('.gitignore must not be a symlink');
-        } catch (e) {
-          if (!isMissing(e)) throw e;
-        }
-        const before = await fs.readFile(ignore, 'utf8').catch((e) => {
-          if (isMissing(e)) return '';
-          throw e;
-        });
-        if (!before.split(/\r?\n/).includes('/contents/'))
-          await fs.appendFile(
-            ignore,
-            `${before && !before.endsWith('\n') ? '\n' : ''}/contents/\n`,
-          );
       }
       this.spaces.push(s);
       // A vault whose folder moved comes back once its new place is chosen.
@@ -733,6 +718,19 @@ export class FileService {
       this.registrationsChanged();
       return s;
     });
+  }
+  /** Keeps a new vault's contents out of Git, with what its `.gitignore` already says. */
+  private async ignoreContents(root: string) {
+    const ignore = path.join(root, '.gitignore');
+    // Do not follow a user-created ignore-file alias.
+    if ((await ifPresent(fs.lstat(ignore)))?.isSymbolicLink())
+      throw Error('.gitignore must not be a symlink');
+    const was = await ifPresent(fs.readFile(ignore));
+    const lines = was?.toString('utf8') ?? '';
+    if (lines.split(/\r?\n/).includes('/contents/')) return;
+    const line = `${lines && !lines.endsWith('\n') ? '\n' : ''}/contents/\n`;
+    if (was) await replaceFrom(ignore, was, Buffer.concat([was, Buffer.from(line)]));
+    else await writeExclusive(ignore, line);
   }
   /**
    * Takes a vault off this device's list. Its folder and `.irori/scope.json`

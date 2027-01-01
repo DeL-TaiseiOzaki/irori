@@ -16,6 +16,7 @@ import { FileService, draftFile, hash } from '../src/host/files';
 import { textFileByteLimit } from '../src/domain/viewers';
 import { owner } from '../src/domain/scopes';
 import type { Space } from '../src/domain/types';
+import { fullDisk } from './fixtures/full-disk';
 import { symbolicLinks } from './fixtures/links';
 
 async function fixture(t: any) {
@@ -231,6 +232,32 @@ test('A save the disk cannot finish leaves the old file whole and the words as a
     // Once there is room, the same words are saved.
     note = await files.save({ ...note, text });
     assert.equal(await readFile(filename, 'utf8'), text, step);
+  }
+});
+
+test('A vault whose .gitignore the disk cannot finish gets its contents line by the next try, after the lines already there', async (t) => {
+  const { base, files } = await fixture(t);
+  for (const [what, before] of [
+    ['none yet', undefined],
+    // Not UTF-8, and without an end to its last line.
+    ['lines of its own', Buffer.from([0x23, 0x83, 0x81, 0x0a, 0x62, 0x75, 0x69, 0x6c, 0x64])],
+  ] as const) {
+    await mkdir(path.join(base, `ignores ${what}`));
+    const root = await fs.realpath(path.join(base, `ignores ${what}`));
+    const ignore = path.join(root, '.gitignore');
+    if (before) await writeFile(ignore, before);
+    const entries = await readdir(root);
+    const room = fullDisk(t, (file) => path.dirname(file) === root);
+    await assert.rejects(files.register(root, 'KB', 'personal'), { code: 'ENOSPC' }, what);
+    room();
+    assert.deepEqual(await readdir(root), entries, what);
+    if (before) assert.deepEqual(await readFile(ignore), before, what);
+    await files.register(root, 'KB', 'personal');
+    assert.deepEqual(
+      await readFile(ignore),
+      Buffer.concat([...(before ? [before, Buffer.from('\n')] : []), Buffer.from('/contents/\n')]),
+      what,
+    );
   }
 });
 
