@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
+import { YourAiService } from '../src/host/you';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
 import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
@@ -51,11 +52,30 @@ await writeFile(
   path.join(root, '.agents', 'skills', 'old', 'RETIRED.md'),
   '---\nretired: 2026-09-21\nreason: Folded into distill.\nreplacement: distill\n---\n',
 );
-// Personal copies: one shadows a declared skill in Claude Code, one keeps a retired name alive.
+// Shared skills: two go by names this vault has, one of them retired, and one by its own.
+const { root: you } = await new YourAiService(files.dataDir, home).create();
+for (const name of ['distill', 'old', 'weekly'])
+  await skill(
+    name,
+    `---\nname: ${name}\ndescription: Shared ${name}.\n---\n\nFor every vault.\n`,
+    path.join(you, '.irori', 'shared', '.agents', 'skills'),
+  );
+// Personal copies, one of a declared skill where each CLI looks for its own, and one that keeps
+// a retired name alive.
 await skill(
   'distill',
   '---\nname: distill\ndescription: Personal copy.\n---\n\nMine.\n',
   path.join(home, '.claude', 'skills'),
+);
+await skill(
+  'promote',
+  '---\nname: promote\ndescription: Personal copy.\n---\n\nMine.\n',
+  path.join(home, '.codex', 'skills'),
+);
+await skill(
+  'review',
+  '---\nname: review\ndescription: Personal copy.\n---\n\nMine.\n',
+  path.join(home, '.gemini', 'config', 'skills'),
 );
 await skill(
   'old',
@@ -98,10 +118,25 @@ try {
   // The reach view names home-relative directories only, never the machine path.
   await page.getByRole('button', { name: '到達確認' }).click();
   const reach = page.getByRole('dialog', { name: 'スキルの到達' });
-  await expect(reach).toContainText('Claude Code');
-  await expect(reach).toContainText(
-    'irori が渡す。同名が ~/.claude/skills にあり、そちらが優先される',
-  );
+  // Each CLI settles a personal skill of the same name in its own way, and the view says which.
+  await expect(reach.getByRole('columnheader')).toHaveText([
+    'スキル',
+    'Codex',
+    'Claude Code',
+    'Antigravity CLI',
+  ]);
+  const given = 'irori が渡す';
+  for (const [name, cells] of [
+    ['distill', ['読む', `${given}。同名が ~/.claude/skills にあり、そちらが優先される`, '読む']],
+    ['promote', ['読む。同名が ~/.codex/skills にあり、両方が並ぶ', given, '読む']],
+    [
+      'review',
+      ['読む', given, '読む。同名が ~/.gemini/config/skills にあり、どちらが残るかは未定義'],
+    ],
+  ] as const)
+    await expect(
+      reach.getByRole('row', { name: new RegExp(`^${name}`) }).getByRole('cell'),
+    ).toHaveText([...cells]);
   await expect(reach).toContainText('退役した名前が ~/.agents/skills に残っている');
   expect(await reach.textContent()).not.toContain(home);
   await reach.getByRole('button', { name: '閉じる' }).click();
@@ -113,11 +148,13 @@ try {
     .selectOption('antigravity');
 
   const picker = page.getByLabel('スキル', { exact: true });
+  // The vault's own skill goes before a shared one of its name, and its retired one hides one.
   await expect(picker.locator('option')).toHaveText([
     'スキルなし',
     'distill — Files yesterday into the library.',
     'promote — Opens a promotion pull request.',
     'review — Reads a draft closely.',
+    'weekly (共通) — Shared weekly.',
   ]);
   await expect(picker).toHaveValue('');
   await expect(page.getByText('読み込めないスキル')).toContainText('.agents/skills/unreadable');
@@ -134,9 +171,10 @@ try {
     'スキルなし',
     'distill — Files yesterday into the library.',
     'review — Reads a draft closely.',
+    'weekly (共通) — Shared weekly.',
   ]);
   await role.selectOption('');
-  await expect(picker.locator('option')).toHaveCount(4);
+  await expect(picker.locator('option')).toHaveCount(5);
 
   await picker.selectOption('distill');
   // A run may add a package. Refreshing the list must keep the next request's choice.
@@ -190,10 +228,26 @@ try {
   await showSkill(true);
   await expect(picker).toBeVisible();
 
-  // Skills belong to the space that declares them; switching must not carry them over.
+  // A skill an agent makes is in the list when its run ends: this one comes once the CLI has
+  // its request, and the run ends after it.
+  await instruction.fill('run: until [ -e skill-made ]; do sleep 0.05; done');
+  await send.click();
+  await expect.poll(async () => (await prompts()).length).toBe(3);
+  await skill('minutes', '---\nname: minutes\ndescription: Made in a run.\n---\n\nWrite it up.\n');
+  await writeFile(path.join(root, 'skill-made'), '');
+  await expect(page.locator('.message.done')).toHaveCount(3);
+  await expect(picker.locator('option', { hasText: 'minutes — Made in a run.' })).toHaveCount(1);
+
+  // Skills belong to the space that declares them; switching must not carry them over. A vault
+  // without those names is offered the shared skills of them.
   const rail = page.getByRole('navigation', { name: 'vault' });
   await rail.getByRole('button', { name: /^素のKB・AI/ }).click();
-  await expect(page.getByLabel('スキル', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('スキル', { exact: true }).locator('option')).toHaveText([
+    'スキルなし',
+    'distill (共通) — Shared distill.',
+    'old (共通) — Shared old.',
+    'weekly (共通) — Shared weekly.',
+  ]);
   await expect(page.getByText('読み込めないスキル')).toHaveCount(0);
   await expect(page.getByText('退役しました')).toHaveCount(0);
   await rail.getByRole('button', { name: /^スキル検証・AI/ }).click();
