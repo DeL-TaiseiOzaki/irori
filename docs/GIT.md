@@ -160,6 +160,11 @@ irori's own watcher of the vault is closed while the folders move, since Windows
 moves no folder with a watched one inside. Only the vault's own submodules are
 handled, not those inside a submodule that is switched or pulled itself.
 
+A submodule registered as a vault of its own is outside all of this: the check of the
+paths a switch, a Pull or a merge would change refuses it first ("This file belongs to
+another space."), whether the other side lacks the submodule or records another commit
+of it, and nothing is moved.
+
 To get a folder back by hand, move it from `.git/irori-set-aside` to the path its
 `.json` names; its link to the repository works again there.
 

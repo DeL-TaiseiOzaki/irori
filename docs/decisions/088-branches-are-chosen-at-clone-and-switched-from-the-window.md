@@ -88,7 +88,11 @@ repositories tied to its contents.
    before anything changes, and nothing is copied or deleted instead. It is refused
    too, naming the submodule, over uncommitted changes, files Git does not track
    and does not ignore, and a registered vault or a Contents folder of the vault
-   inside the submodule. A branch with something else at the place gets its own,
+   inside the submodule. A submodule that is itself registered as a vault of its
+   own is not set aside: a switch, a Pull or a merge that takes it out, or that
+   records another commit of it, is refused as it was before this decision
+   ("This file belongs to another space."), with nothing moved. A branch with
+   something else at the place gets its own,
    and the folder stays aside. When a folder cannot be put back, the result says
    where it is, and the submodule's **Fetch** tries again. A Pull and a merge that
    take a submodule out do the same, and say where the folder is, since no switch
