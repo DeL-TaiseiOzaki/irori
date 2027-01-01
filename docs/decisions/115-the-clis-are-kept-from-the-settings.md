@@ -382,6 +382,21 @@ Linux is `xdg-open`, which waits for the browser it started.
   nothing in the folder. It reads one file there, Claude Code's
   `settings.json`, for whether hooks are turned off, as it does in the CLI's own
   folder.
+- **The command said for a further account names its folder** (0.3.115). The
+  bare `codex login` or `claude auth login` is the CLI's own account's, so run
+  in a terminal it signs in to that one. A failure of a further account's
+  sign-in or sign-out gives the CLI's command with the vendor's variable set to
+  the account's folder, as the shell of a terminal reads it
+  (`CODEX_HOME="$HOME/…" codex login`; on Windows PowerShell's
+  `& { $env:CODEX_HOME = "${env:USERPROFILE}\…"; codex login }`, where the
+  variable stays set for that terminal). The terminal of irori opens PowerShell
+  on Windows unless the person chose another shell, so the line begins in a way
+  that Git Bash refuses whole, as Command Prompt does: Git Bash would read the
+  line piece by piece and run the command with no folder named, which is the
+  fault this corrects. The home folder is `USERPROFILE` as irori's environment
+  has it, which is what its terminal is given, since Windows PowerShell's
+  `$HOME` is the home drive's; where the environment has none, the folder is
+  written out. The button of a further account has no hint.
 - **The CLI is given the folder by its vendor's variable**, `CLAUDE_CONFIG_DIR`
   or `CODEX_HOME`, in everything irori starts for the account: a conversation's
   run and what a run starts (`runEnv` in `src/agents/service.ts`), the status

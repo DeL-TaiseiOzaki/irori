@@ -594,9 +594,6 @@ export function CliSettings() {
                   does={its.signingIn ? 'stop' : (its.does ?? '')}
                   label={its.label}
                   aria-label={`${said}: ${its.label}`}
-                  title={
-                    its.signingIn || !its.does ? undefined : accountCommandLine(cli.id, its.does)
-                  }
                   disabled={!!busy && !its.signingIn}
                   onPress={() =>
                     its.signingIn ? stop(cli.id) : its.does && work(now, its.does, account.id)

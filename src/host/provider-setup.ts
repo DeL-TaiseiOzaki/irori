@@ -20,6 +20,9 @@ import { t } from '../domain/i18n';
 import {
   accountCommandLine,
   accountCommands,
+  accountFolderVariables,
+  takesAccounts,
+  type AccountAgent,
   type AccountNames,
   type Provider,
   type ProviderTask,
@@ -428,6 +431,24 @@ export class ProviderSetup {
       this.options.accountChanged?.(id, account);
     };
   }
+  /** The command to run in a terminal for what irori ran: a further account's names its folder. */
+  private commandLine(
+    id: AgentId,
+    what: 'signIn' | 'signOut',
+    env: NodeJS.ProcessEnv,
+    account: string | undefined,
+  ) {
+    const folder = account && takesAccounts(id) ? env[accountFolderVariables[id]] : undefined;
+    // PowerShell's line names the home folder by the variable a terminal is given as irori
+    // has it: where irori has none, the line has the folder written out.
+    const home =
+      this.platform === 'win32'
+        ? (Object.entries(env).find(([name]) => name.toUpperCase() === 'USERPROFILE')?.[1] ?? '')
+        : homedir();
+    return folder && takesAccounts(id)
+      ? furtherAccountCommandLine(id, what, folder, this.platform, home)
+      : accountCommandLine(id, what);
+  }
   /** The environment a CLI uses a further account in: irori's, with the account's folder named. */
   private async under(id: AgentId, account: string | undefined, env = this.env()) {
     if (!account) return env;
@@ -601,13 +622,13 @@ export class ProviderSetup {
           accountCommands[id].signIn,
           env,
           (code) =>
-            failed(
+            toldToRun(
               t(
                 `${agentNames[id]} にログインできませんでした${ended(code)}。`,
                 `Signing in to ${agentNames[id]} failed${ended(code)}.`,
               ),
               // What the CLI said was not read: the person sees it by running this.
-              accountCommandLine(id, 'signIn'),
+              this.commandLine(id, 'signIn', env, account),
             ),
           {
             unread: true,
@@ -628,12 +649,12 @@ export class ProviderSetup {
       if (state.stopped) return;
       // Only the CLI's own word that nobody is signed in says so.
       if ((await this.signedIn(id, file, env, account)) === false)
-        throw failed(
+        throw toldToRun(
           t(
             `${agentNames[id]} のログインが完了しませんでした。`,
             `Signing in to ${agentNames[id]} was not completed.`,
           ),
-          accountCommandLine(id, 'signIn'),
+          this.commandLine(id, 'signIn', env, account),
         );
     });
   }
@@ -680,12 +701,12 @@ export class ProviderSetup {
           accountCommands[id].signOut,
           env,
           (code) =>
-            failed(
+            toldToRun(
               t(
                 `${agentNames[id]} からログアウトできませんでした${ended(code)}。`,
                 `Signing out of ${agentNames[id]} failed${ended(code)}.`,
               ),
-              accountCommandLine(id, 'signOut'),
+              this.commandLine(id, 'signOut', env, account),
             ),
           { unread: true, timeout: signOutTimeout },
         );
@@ -963,6 +984,40 @@ const ended = (code: number | null) =>
 /** irori's words for a failure and, after a blank line, the program's own last words. */
 const failed = (words: string, said: string) =>
   Error([words, lastWords(said)].filter(Boolean).join('\n\n'));
+/** The same with the command to run in a terminal, which is irori's own and is not cut. */
+const toldToRun = (words: string, command: string) => Error(`${words}\n\n${command}`);
+
+/**
+ * The command for a further account as a person would type it in a terminal: the
+ * CLI's own, told the account's folder by its vendor's variable. The bare command
+ * is the CLI's own account's, so a terminal would sign in to or out of that one. The
+ * home folder is the shell's own word for it. On Windows the line is PowerShell's,
+ * where the variable stays set for that terminal, and it begins so that Git Bash refuses
+ * the whole of it, as Command Prompt does: Git Bash would read the line piece by piece
+ * and run the command with no folder named.
+ */
+export function furtherAccountCommandLine(
+  id: AccountAgent,
+  what: 'signIn' | 'signOut',
+  folder: string,
+  platform: NodeJS.Platform = process.platform,
+  home = homedir(),
+) {
+  const inHome = !!home && folder.startsWith(home) && /^[\\/]/.test(folder.slice(home.length));
+  const rest = inHome ? folder.slice(home.length) : folder;
+  const line = accountCommandLine(id, what);
+  const name = accountFolderVariables[id];
+  // Inside double quotes, where the shell still reads its word for the home folder: the
+  // variable Node reads it from, since Windows PowerShell's `$HOME` is the home drive's.
+  // PowerShell ends such a string at a curly quote too.
+  if (platform === 'win32')
+    return `& { $env:${name} = "${inHome ? '${env:USERPROFILE}' : ''}${rest.replace(/[`$"“”„]/g, '`$&')}"; ${line} }`;
+  // What a shell would read inside double quotes stands in single ones, which read nothing.
+  const value = /[\\"$`!]/.test(rest)
+    ? `${inHome ? '"$HOME"' : ''}'${rest.replaceAll("'", `'\\''`)}'`
+    : `"${inHome ? '$HOME' : ''}${rest}"`;
+  return `${name}=${value} ${line}`;
+}
 
 /** Where the fetched script is, for the command below: a path is never written into a command. */
 const fetchedScript = 'IRORI_CLI_INSTALLER';

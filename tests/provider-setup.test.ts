@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import {
@@ -14,11 +15,14 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import type { AddressInfo, Socket } from 'node:net';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import spawn from 'cross-spawn';
 import {
   agentCommand,
+  agentEnv,
+  gitBashPlaces,
   liveChildren,
   onSearchPath,
   parseCommands,
@@ -26,10 +30,17 @@ import {
   version,
 } from '../src/agents/process';
 import { hostArguments } from '../src/domain/host-requests';
-import { takesAccounts, updateOutcome, type Provider } from '../src/domain/providers';
+import {
+  takesAccounts,
+  updateOutcome,
+  type AccountAgent,
+  type Provider,
+} from '../src/domain/providers';
 import { CliAccounts } from '../src/host/cli-accounts';
+import { findExecutable } from '../src/host/executables';
 import { agentIds, type AgentId, type AgentInfo } from '../src/domain/types';
 import {
+  furtherAccountCommandLine,
   inSystemFolder,
   lastWords,
   ProviderSetup,
@@ -1244,9 +1255,10 @@ test(
   'a sign-in or a sign-out that fails says how it ended and the command to run, not what the CLI printed',
   posix,
   async (t) => {
-    const { env, agents, set } = await accounts(t);
+    const { base, env, agents, set } = await accounts(t);
     await set('refuse');
-    const setup = new ProviderSetup({ agents, env });
+    const store = new CliAccounts(path.join(base, 'data'));
+    const setup = new ProviderSetup({ agents, env, accounts: store });
     for (const id of agentIds)
       for (const what of ['signIn', 'signOut'] as const) {
         const command = `${agentCommand(id)} ${accountCommands[id][what]}`;
@@ -1258,6 +1270,302 @@ test(
           return true;
         });
       }
+    // A further account's command names its folder: the bare one is the CLI's own account's.
+    const work = one(await setup.addAccount('codex', 'Work'), 'codex').accounts![0].id;
+    for (const what of ['signIn', 'signOut'] as const)
+      await assert.rejects(setup[what]('codex', work), (error: Error) => {
+        const [advice, detail] = error.message.split('\n\n');
+        assert.match(advice!, /7/, what);
+        assert.equal(detail, furtherAccountCommandLine('codex', what, store.folder(work)));
+        assert.ok(
+          detail!.startsWith('CODEX_HOME=') &&
+            detail!.endsWith(` codex ${accountCommands.codex[what]}`),
+        );
+        // The folder's name is random: what the CLI printed is looked for in the words alone.
+        assert.doesNotMatch(advice!, /secret-code|1455/, what);
+        assert.equal(error.message.split('\n\n').length, 2, what);
+        return true;
+      });
+  },
+);
+
+test('the command for a further account names its folder by the CLI’s variable, in the words of a terminal’s shell', () => {
+  const cases: [AccountAgent, 'signIn' | 'signOut', NodeJS.Platform, string, string, string][] = [
+    [
+      'codex',
+      'signIn',
+      'linux',
+      '/home/me',
+      '/home/me/.config/irori/cli-accounts/x',
+      'CODEX_HOME="$HOME/.config/irori/cli-accounts/x" codex login',
+    ],
+    [
+      'claude',
+      'signOut',
+      'darwin',
+      '/Users/a b',
+      '/Users/a b/Library/Application Support/irori/cli-accounts/x',
+      'CLAUDE_CONFIG_DIR="$HOME/Library/Application Support/irori/cli-accounts/x" claude auth logout',
+    ],
+    // A folder that only begins as the home folder does is not in it.
+    ['codex', 'signIn', 'linux', '/home/me', '/home/me2/x', 'CODEX_HOME="/home/me2/x" codex login'],
+    // What a shell reads inside double quotes stands in single ones.
+    [
+      'codex',
+      'signIn',
+      'linux',
+      '/home/me',
+      '/home/me/it\'s "$5" `x` \\!',
+      "CODEX_HOME=\"$HOME\"'/it'\\''s \"$5\" `x` \\!' codex login",
+    ],
+    ['codex', 'signOut', 'linux', '', '/data/$x', "CODEX_HOME='/data/$x' codex logout"],
+    // A shell a person types in reads `!` inside double quotes as its history.
+    [
+      'codex',
+      'signIn',
+      'linux',
+      '/home/me',
+      '/home/me/a!b',
+      'CODEX_HOME="$HOME"\'/a!b\' codex login',
+    ],
+    [
+      'codex',
+      'signIn',
+      'win32',
+      'C:\\Users\\a b',
+      'C:\\Users\\a b\\AppData\\Roaming\\irori\\cli-accounts\\x',
+      '& { $env:CODEX_HOME = "${env:USERPROFILE}\\AppData\\Roaming\\irori\\cli-accounts\\x"; codex login }',
+    ],
+    [
+      'claude',
+      'signIn',
+      'win32',
+      'C:\\Users\\me',
+      'D:\\it`s $5 "x" “y” „z',
+      '& { $env:CLAUDE_CONFIG_DIR = "D:\\it``s `$5 `"x`" `“y`” `„z"; claude auth login }',
+    ],
+    // Where no home folder is known, the folder is written out.
+    [
+      'codex',
+      'signOut',
+      'win32',
+      '',
+      'C:\\Users\\me\\x',
+      '& { $env:CODEX_HOME = "C:\\Users\\me\\x"; codex logout }',
+    ],
+  ];
+  for (const [id, what, platform, home, folder, line] of cases)
+    assert.equal(furtherAccountCommandLine(id, what, folder, platform, home), line, folder);
+});
+
+/** PowerShell takes its lines encoded, so that nothing on the way reads their quotes. */
+const encoded = (line: string) => [
+  '-NoProfile',
+  '-NonInteractive',
+  '-EncodedCommand',
+  Buffer.from(line, 'utf16le').toString('base64'),
+];
+/** What PowerShell prints for `CODEX_HOME`, whatever the console's letters are: its bytes. */
+const printsFolder =
+  '[Console]::Out.Write([BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes($env:CODEX_HOME)))';
+const bytesOf = (text: string) =>
+  Buffer.from(text).toString('hex').toUpperCase().match(/../g)!.join('-');
+/** Folders a further account's could be, with what each shell reads in a name. */
+const accountFolders = (names: string[]) =>
+  [homedir(), process.platform === 'win32' ? 'C:\\irori test' : '/irori test'].flatMap((under) =>
+    names.map((name) => path.join(under, 'cli accounts', name)),
+  );
+const windowsNames = ['accounts', 'a b', "it's $5 `x` & (y) !", 'say “x” „y', 'a {b} c'];
+const posixNames = ['accounts', 'a b', 'it\'s "$5" `x` \\ & (y) !', 'a!b', '名前'];
+/** What a program printed. */
+const printed = async (file: string, args: string[], env = process.env): Promise<string> =>
+  (await promisify(execFile)(file, args, { env })).stdout;
+
+test('the shell of a terminal reads a further account’s folder from its command as it is', async () => {
+  const windows = process.platform === 'win32';
+  // Windows PowerShell's own word for the home folder is the home drive's, which can be
+  // another place than the profile folder.
+  const elsewhere = { ...process.env, HOMEDRIVE: 'H:', HOMEPATH: '\\' };
+  // Every shell of this computer that reads a line as `sh` does.
+  const shells = ['sh', 'bash', 'zsh'].filter((name) => onSearchPath(name, process.env));
+  for (const folder of accountFolders(windows ? windowsNames : posixNames)) {
+    const line = furtherAccountCommandLine('codex', 'signIn', folder);
+    // The line with a stand-in for its command: the variable as the shell then has it.
+    if (windows)
+      for (const env of [process.env, elsewhere])
+        assert.equal(
+          await printed('powershell.exe', encoded(line.replace('codex login', printsFolder)), env),
+          bytesOf(folder),
+          line,
+        );
+    else
+      for (const shell of shells)
+        assert.equal(
+          await printed(shell, ['-c', line.replace('codex login', 'printenv CODEX_HOME')]),
+          folder + '\n',
+          `${shell}: ${line}`,
+        );
+  }
+});
+
+test(
+  'a shell a person types in reads a further account’s folder from its command as it is, an exclamation mark too',
+  posix,
+  async (t) => {
+    const found = (
+      [
+        ['bash', ['--norc', '--noprofile', '-i']],
+        ['zsh', ['-f', '-i']],
+      ] as [string, string[]][]
+    ).filter(([name]) => onSearchPath(name, process.env));
+    if (!found.length) {
+      t.skip('Neither bash nor zsh is on this computer');
+      return;
+    }
+    // A home of its own, and no history kept: a shell that is typed in reads `!` as a line of
+    // its history, and writes what it was given there. The letters are a terminal's: without
+    // them, the bash of macOS drops what is not ASCII from a line it is given.
+    const home = await realpath(await mkdtemp(path.join(tmpdir(), 'irori typed ')));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const env = {
+      HOME: home,
+      PATH: process.env.PATH,
+      HISTFILE: '/dev/null',
+      LC_ALL: process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8',
+    };
+    const typed = (shell: string, args: string[], line: string) =>
+      new Promise<string>((resolve, reject) => {
+        const child = execFile(shell, args, { env, timeout: 30_000 }, (error, stdout) =>
+          error ? reject(error) : resolve(stdout),
+        );
+        child.stdin!.end(`${line}\n`);
+      });
+    for (const [shell, args] of found)
+      for (const name of posixNames) {
+        const folder = path.join(home, 'cli accounts', name);
+        const line = furtherAccountCommandLine('codex', 'signIn', folder, process.platform, home);
+        assert.equal(
+          await typed(shell, args, line.replace('codex login', 'printenv CODEX_HOME')),
+          folder + '\n',
+          `${shell}: ${line}`,
+        );
+      }
+  },
+);
+
+test(
+  'on Windows, PowerShell 7 reads a further account’s folder from its command as Windows PowerShell does',
+  windows,
+  async (t) => {
+    const newer = await findExecutable('pwsh.exe');
+    if (!newer) {
+      t.skip('PowerShell 7 is not on this computer');
+      return;
+    }
+    const file: string = newer;
+    for (const folder of accountFolders(windowsNames)) {
+      const line = furtherAccountCommandLine('codex', 'signIn', folder);
+      const shown: { stdout: string } = await promisify(execFile)(
+        file,
+        encoded(line.replace('codex login', printsFolder)),
+      );
+      assert.equal(shown.stdout, bytesOf(folder), line);
+    }
+  },
+);
+
+/** The line with a stand-in for its command that says it ran. */
+const saysItRan = (folder: string) =>
+  furtherAccountCommandLine('codex', 'signIn', folder).replace('codex login', 'echo irori-ran');
+/** A shell that refuses a line ends badly and runs none of it. */
+const refusedWhole = (running: Promise<unknown>, line: string) =>
+  assert.rejects(running, (error: Error & { stdout?: string }) => {
+    assert.doesNotMatch(String(error.stdout), /irori-ran/, line);
+    return true;
+  });
+
+test(
+  'Command Prompt refuses the whole command for a further account, and so runs nothing for the CLI’s own account',
+  windows,
+  async () => {
+    for (const folder of accountFolders(windowsNames)) {
+      const line = saysItRan(folder);
+      // As typed: cmd reads the line itself, with nothing on the way reading its quotes.
+      await refusedWhole(
+        promisify(execFile)('cmd.exe', ['/d', '/s', '/c', `"${line}"`], {
+          windowsVerbatimArguments: true,
+        }),
+        line,
+      );
+    }
+  },
+);
+
+test(
+  'Git Bash refuses the whole command for a further account, and so runs nothing for the CLI’s own account',
+  windows,
+  async (t) => {
+    const bash = gitBashPlaces(agentEnv()).find((file) => existsSync(file));
+    if (!bash) {
+      t.skip('Git Bash is not on this computer');
+      return;
+    }
+    for (const folder of accountFolders(windowsNames)) {
+      const line = saysItRan(folder);
+      await refusedWhole(promisify(execFile)(bash, ['-c', line]), line);
+    }
+  },
+);
+
+test(
+  'on Windows a further account’s sign-in that fails says PowerShell’s command, with its folder',
+  windows,
+  async (t) => {
+    const { home, env, agents } = await device(t);
+    await mkdir(path.join(home, '.local', 'bin'), { recursive: true });
+    await writeFile(
+      path.join(home, '.local', 'bin', 'codex.cmd'),
+      [
+        '@echo off',
+        'if "%~1"=="--version" (echo 1.0.0& exit /b 0)',
+        'if "%~1 %~2"=="login status" exit /b 1',
+        'exit /b 7',
+        '',
+      ].join('\r\n'),
+    );
+    // In the home folder that the environment names, which is what a terminal is given.
+    const store = new CliAccounts(path.join(home, 'irori data'));
+    const setup = new ProviderSetup({ agents, env, accounts: store });
+    const work = one(await setup.addAccount('codex', 'Work'), 'codex').accounts![0].id;
+    await assert.rejects(setup.signIn('codex', work), (error: Error) => {
+      const [advice, detail] = error.message.split('\n\n');
+      assert.match(advice!, /7/);
+      assert.equal(
+        detail,
+        furtherAccountCommandLine('codex', 'signIn', store.folder(work), 'win32', home),
+      );
+      assert.ok(
+        detail!.startsWith('& { $env:CODEX_HOME = "${env:USERPROFILE}\\irori data\\') &&
+          detail!.endsWith('"; codex login }'),
+      );
+      return true;
+    });
+    // Where the environment names no home folder, the terminal has none to read either.
+    const unnamed = new ProviderSetup({
+      agents,
+      env: () =>
+        Object.fromEntries(
+          Object.entries(env()).filter(([name]) => name.toUpperCase() !== 'USERPROFILE'),
+        ),
+      accounts: store,
+    });
+    await assert.rejects(unnamed.signIn('codex', work), (error: Error) => {
+      assert.equal(
+        error.message.split('\n\n')[1],
+        `& { $env:CODEX_HOME = "${store.folder(work)}"; codex login }`,
+      );
+      return true;
+    });
   },
 );
 
@@ -1265,10 +1573,25 @@ test(
   'a sign-in that ends well is said as not completed only when the CLI says nobody is signed in',
   posix,
   async (t) => {
-    const { env, agents, set } = await accounts(t);
+    const { base, env, agents, set } = await accounts(t);
     await set('forget', 'agy.unknown');
-    const setup = new ProviderSetup({ agents, env });
-    await assert.rejects(setup.signIn('claude'), /完了しませんでした|was not completed/);
+    const store = new CliAccounts(path.join(base, 'data'));
+    const setup = new ProviderSetup({ agents, env, accounts: store });
+    await assert.rejects(setup.signIn('claude'), (error: Error) => {
+      assert.match(error.message, /完了しませんでした|was not completed/);
+      assert.equal(error.message.split('\n\n')[1], 'claude auth login');
+      return true;
+    });
+    // A further account's command names its folder here too.
+    const work = one(await setup.addAccount('codex', 'Work'), 'codex').accounts![0].id;
+    await assert.rejects(setup.signIn('codex', work), (error: Error) => {
+      assert.match(error.message, /完了しませんでした|was not completed/);
+      assert.equal(
+        error.message.split('\n\n')[1],
+        furtherAccountCommandLine('codex', 'signIn', store.folder(work)),
+      );
+      return true;
+    });
     const after = one(await setup.list(), 'claude');
     assert.equal(after.signedIn, false);
     assert.equal(after.task, undefined);

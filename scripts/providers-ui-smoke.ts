@@ -270,6 +270,8 @@ try {
     sheet.getByRole('button', { name: `Codex（${name}）: ${label}`, exact: true });
   const own = row('Codex').locator('.settings-row').first().getByRole('status');
   await expect(account('仕事用').getByRole('status')).toHaveText('未ログイン');
+  // Its button has no hint: the bare command is the CLI's own account's.
+  await expect(accountButton('仕事用', 'ログイン')).not.toHaveAttribute('title');
   // It is signed in to on its own row, where that can be given up, and the CLI's own account
   // stays as it was.
   await rm(path.join(home, 'codex-refuse'));
