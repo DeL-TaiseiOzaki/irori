@@ -546,6 +546,66 @@ test('whether a file may run goes back with its content', async (t) => {
   assert.deepEqual(await v.all(), left);
 });
 
+test('a file whose leave to run the person changed after a run is not removed or written over as the run is taken back', async (t) => {
+  if (process.platform === 'win32') return t.skip('No such bit here');
+  const v = await vault(t);
+  for (const name of ['edited.sh', 'gone.sh']) await v.write(name, '#!/bin/sh\n');
+  v.commit();
+  const watch = await v.start();
+  for (const name of ['edited.sh', 'made.sh', 'left.sh']) {
+    await v.write(name, '#!/bin/sh\nrm -r build\n');
+    await fs.chmod(v.at(name), 0o755);
+  }
+  await fs.rm(v.at('gone.sh'));
+  const { runId } = await v.end(watch);
+  // The person takes away the leave to run, and leaves the words as they are.
+  for (const name of ['edited.sh', 'made.sh']) await fs.chmod(v.at(name), 0o644);
+  assert.deepEqual(await v.stands(runId), {
+    'edited.sh': 'changed',
+    'gone.sh': 'after',
+    'left.sh': 'after',
+    'made.sh': 'changed',
+  });
+  await v.copies.put(v.scopeId, runId, 'before');
+  const theirs = '#!/bin/sh\nrm -r build\n';
+  assert.deepEqual(await v.all(), {
+    '.gitignore': '/contents/\n',
+    'edited.sh': theirs,
+    'gone.sh': '#!/bin/sh\n',
+    'made.sh': theirs,
+  });
+  // The same holds for the way there again: the one that came back may run now.
+  await fs.chmod(v.at('gone.sh'), 0o755);
+  await v.copies.put(v.scopeId, runId, 'after');
+  assert.equal((await v.all())['gone.sh'], '#!/bin/sh\n x');
+});
+
+test('on a disk that does not keep whether a file may run, a run is taken back and comes again', async (t) => {
+  if (process.platform === 'win32') return t.skip('No such bit to set here');
+  const v = await vault(t);
+  // What Git sets for itself on such a disk, where every file looks as if it may run.
+  v.git('config', 'core.filemode', 'false');
+  for (const name of ['edited.sh', 'gone.sh']) {
+    await v.write(name, '#!/bin/sh\n');
+    await fs.chmod(v.at(name), 0o755);
+  }
+  v.commit();
+  const found = await v.all();
+  const watch = await v.start();
+  await v.write('edited.sh', '#!/bin/sh\necho run\n');
+  await fs.rm(v.at('gone.sh'));
+  const { runId } = await v.end(watch);
+  const left = await v.all();
+  const { chmod } = fs;
+  t.mock.method(fs, 'chmod', async () => {});
+  await v.copies.put(v.scopeId, runId, 'before');
+  await chmod(v.at('gone.sh'), 0o755);
+  assert.deepEqual(await v.all(), found);
+  assert.deepEqual(await v.stands(runId), { 'edited.sh': 'before', 'gone.sh': 'before' });
+  await v.copies.put(v.scopeId, runId, 'after');
+  assert.deepEqual(await v.all(), left);
+});
+
 test('copies do not outlast their time, and a half-written one goes', async (t) => {
   const v = await vault(t);
   await v.write('a.md', 'was\n');
