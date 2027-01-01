@@ -27,6 +27,7 @@ import { brainAgentNames } from '../src/domain/you';
 import { repairWorkReport, yourAiStarter } from '../prompts';
 import type { AgentEvent, Space } from '../src/domain/types';
 import { claudeUser } from './fixtures/claude-user';
+import { fullDisk } from './fixtures/full-disk';
 
 const fixtureOptions = {
   skip: process.platform === 'win32' && 'POSIX executable fixture',
@@ -231,6 +232,22 @@ test('the Your AI screen reads only inside the folder', async (t) => {
   assert.equal((await you.read('AGENTS.md')).text, yourAiStarter['AGENTS.md']);
   await assert.rejects(you.read('../secret.txt'));
   await assert.rejects(you.read('link.txt'), /leaves/);
+});
+
+test('an irori agent whose AGENTS.md the disk cannot finish is not set up, and is by the next try', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori agent full disk '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const you = new YourAiService(path.join(base, 'device'), path.join(base, 'home'));
+  const { root } = await you.load();
+  const room = fullDisk(t, (file) => path.basename(file) === 'AGENTS.md');
+  await assert.rejects(you.create(), { code: 'ENOSPC' });
+  room();
+  assert.equal((await you.status()).state, 'missing');
+  // Nor is there a folder that looks like another's.
+  assert.equal(existsSync(root), false);
+  const { state, missingSkills } = await you.create();
+  assert.deepEqual([state, missingSkills], ['ready', []]);
+  assert.equal(await readFile(path.join(root, 'AGENTS.md'), 'utf8'), yourAiStarter['AGENTS.md']);
 });
 
 test('the irori agent’s Schema settings stay in its folder: the root AGENTS.md alone is instructions and is never removed, and no link leads a write out', async (t) => {

@@ -19,6 +19,7 @@ import type { AgentSkill } from '../domain/skills';
 import { readTextDocument } from './files';
 import { systemFiles } from './environment-routines';
 import { ifPresent, isMissing, readLocalJson, writeLocalJson } from './local-json';
+import { foldersTo, newFile, whole } from './put-back';
 import type { SchemaFolder } from './schema-folder';
 import { findSkill } from './skills';
 import { fitParts, readSchemaParts } from './schema-parts';
@@ -301,11 +302,14 @@ export class YourAiService {
       throw Error(
         t(`${current.root} にはすでにファイルがあります。`, `${current.root} already holds files.`),
       );
-    for (const [rel, text] of Object.entries(yourAiStarter)) {
-      const file = path.join(current.root, rel);
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(file, text, { flag: 'wx' });
-    }
+    // A file that cannot be written whole would be taken for the irori agent's own.
+    await whole(async (done) => {
+      for (const [rel, text] of Object.entries(yourAiStarter)) {
+        const file = path.join(current.root, rel);
+        await foldersTo(path.dirname(file), done);
+        await newFile(file, text, done);
+      }
+    });
     await this.writeSkills(current.root);
     return this.status();
   }
