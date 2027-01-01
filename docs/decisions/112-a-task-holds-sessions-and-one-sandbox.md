@@ -247,8 +247,7 @@ What follows was settled by whoever built it, where the decisions left it open.
   as the run ends and asked of no CLI: the session, its CLI, whose it is and
   for the irori agent its workspace, the request as far as 2,000 characters,
   how the run ended, the files it is seen to have changed outside the Sandbox,
-  with their vaults, and the files the Sandbox holds then, each list as far as
-  200. A run that only answered leaves an entry too, since what a run changed
+  with their vaults, and the files the Sandbox holds then, each list as far as 200. A run that only answered leaves an entry too, since what a run changed
   is not always seen. The log of a task is one file,
   `~/irori/logs/<task id>.md`; a session with no task is logged by its own id,
   which is its task's once it has one, and a task handed to a vault's agent
@@ -285,6 +284,12 @@ What follows was settled by whoever built it, where the decisions left it open.
   said to have gone once: its record says that the entry is written, until a
   session uses the folder again. A session that comes for such a folder works
   in what is left of it.
+- **A folder that could not be made whole does not stand in its session's way.**
+  One whose marker or record the disk refuses is taken back, and the next
+  instruction makes it anew. One that irori left without a record, as when it was
+  quit in between, is taken as new while it holds nothing but irori's marker. A
+  folder without a record that holds anything else is not irori's to use or remove:
+  the instruction is refused, naming the folder.
 - **A run is told its own work folder or none.** irori may be started from
   inside a run of another irori, as a test or an agent starts it, and then has
   that run's `IRORI_SESSION_WORK`, `IRORI_SCHEMA_ROOT` and `IRORI_COMMAND` in

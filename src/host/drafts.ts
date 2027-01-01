@@ -69,7 +69,12 @@ export class DraftService {
     const directory = path.join(this.files.dataDir, 'drafts');
     await fs.mkdir(directory, { recursive: true, mode: 0o700 });
     if (!(await fs.lstat(directory)).isDirectory())
-      throw Error('Draft storage must be an ordinary directory');
+      throw Error(
+        t(
+          '下書きの保存先が通常のフォルダではありません。',
+          'Draft storage must be an ordinary directory',
+        ),
+      );
     return { key, identity, filename: path.join(directory, `${identity}.json`) };
   }
   private async readTarget(
@@ -77,13 +82,23 @@ export class DraftService {
   ): Promise<DraftRecord | null> {
     try {
       const stat = await fs.lstat(target.filename);
-      if (!stat.isFile() || stat.size > maxRecordBytes) throw Error('Invalid draft record');
-      const record = storedDraft.parse(JSON.parse(await fs.readFile(target.filename, 'utf8')));
-      if (record.identity !== target.identity) throw Error('Draft identity mismatch');
+      if (!stat.isFile() || stat.size > maxRecordBytes)
+        throw Error(t('下書きの記録が正しくありません。', 'Invalid draft record'));
+      const text = await fs.readFile(target.filename, 'utf8');
+      let record: z.infer<typeof storedDraft>;
+      try {
+        record = storedDraft.parse(JSON.parse(text));
+      } catch (cause) {
+        throw Error(t('下書きの記録が正しくありません。', 'Invalid draft record'), { cause });
+      }
+      if (record.identity !== target.identity)
+        throw Error(t('下書きの記録が別の下書きのものです。', 'Draft identity mismatch'));
       if (record.text !== null && Buffer.byteLength(record.text) > textFileByteLimit)
-        throw Error('Draft is too large');
+        throw Error(t('下書きが 2 MiB を超えています。', 'Draft is too large'));
       if (target.key.kind === 'git-resolution' && record.text !== null && !record.baseVersion)
-        throw Error('Conflict draft has no base version');
+        throw Error(
+          t('競合の下書きに、元の Git の版がありません。', 'Conflict draft has no base version'),
+        );
       return {
         text: record.text,
         baseVersion: record.baseVersion,
@@ -104,9 +119,14 @@ export class DraftService {
       const value = draftValue.parse(rawValue);
       draftRevision.parse(expectedRevision);
       if (value.text !== null && Buffer.byteLength(value.text) > textFileByteLimit)
-        throw Error('Draft is too large');
+        throw Error(t('下書きが 2 MiB を超えています。', 'Draft is too large'));
       if (target.key.kind === 'git-resolution' && value.text !== null && !value.baseVersion)
-        throw Error('Conflict draft requires its base version');
+        throw Error(
+          t(
+            '競合の下書きには、元の Git の版が必要です。',
+            'Conflict draft requires its base version',
+          ),
+        );
       const existing = await this.readTarget(target);
       if ((existing?.revision ?? null) !== expectedRevision)
         throw Error(

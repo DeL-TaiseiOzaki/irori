@@ -43,7 +43,8 @@ const listing = (command: string, args: string[]) =>
     keep: 1024 * 1024,
     timeout: deadline,
     timedOut,
-    failed: (code, stderr) => stderr.trim() || `${command} exited (${code})`,
+    failed: (code, stderr) =>
+      stderr.trim() || t(`${command} が終了しました（${code}）。`, `${command} exited (${code})`),
   });
 
 /** Codex's app server in `cwd`, asked by `read` and closed after it; nothing runs. */

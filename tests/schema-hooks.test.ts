@@ -73,7 +73,7 @@ test('every field Claude Code reads of a hook reaches the runner, and hooks in a
     { event: 'PostToolUse', ...wake, from: 'folder' },
     { event: 'PostToolUse', command: '', ...post, from: 'folder' },
   ]);
-  assert.throws(() => schemaHooks({ PreToolUse: 'guard' }, 'shared'), /Claude Code's shape/);
+  assert.throws(() => schemaHooks({ PreToolUse: 'guard' }, 'shared'), /Claude Code の形/);
   // What the settings' reader refuses is refused for a run too.
   for (const text of ['{"hooks": []}', '{"hooks": "guard"}', '{"hooks": null}', '[]']) {
     await writeFile(path.join(base, '.claude', 'settings.json'), text);
@@ -206,7 +206,7 @@ test('exit codes and JSON output decide as in Claude Code', posix, async (t) => 
         'SessionStart',
         'resume',
         'exit 3',
-        { notices: ['SessionStart (resume): failed with non-blocking status code 3'] },
+        { notices: ['SessionStart (resume): 終了コード 3 で失敗しました'] },
       ],
       [
         'Notification',
@@ -232,6 +232,83 @@ test('exit codes and JSON output decide as in Claude Code', posix, async (t) => 
     notices: [],
   });
 });
+
+test(
+  'what irori says of a hook is in Japanese where the person reads it, and in English where an agent does',
+  posix,
+  async (t) => {
+    const block = `printf '%s' '{"decision":"block"}'`;
+    const cases: [hook: Omit<SchemaHook, 'from'>, decided: Partial<HookOutcome>][] = [
+      // To the person.
+      [
+        { event: 'UserPromptSubmit', type: 'command', command: 'exit 2' },
+        { blocked: 'UserPromptSubmit フックが終了コード 2 で終わりました' },
+      ],
+      [
+        { event: 'UserPromptSubmit', type: 'command', command: block },
+        { blocked: 'UserPromptSubmit フックが止めました。' },
+      ],
+      [
+        {
+          event: 'UserPromptSubmit',
+          type: 'command',
+          command: 'echo no >&2; exit 1',
+          onFailure: 'block',
+        },
+        { blocked: '終了コード 1 で失敗しました: no' },
+      ],
+      [
+        { event: 'Stop', type: 'command', command: `echo '{'` },
+        { notices: ['Stop: 返した JSON を読み取れません'] },
+      ],
+      [
+        { event: 'Stop', type: 'command', command: `echo '{"continue":false}'` },
+        { halt: 'Stop フックが実行を止めました。' },
+      ],
+      [
+        { event: 'Stop', type: 'prompt', command: '' },
+        {
+          notices: [
+            'Stop: irori が実行するのは command と http のフックだけです。この prompt フックは実行していません',
+          ],
+        },
+      ],
+      [
+        { event: 'Stop', type: 'http', command: '', url: 'file:///hook' },
+        { notices: ['Stop: http フックには http(s) の url が必要です'] },
+      ],
+      [
+        {
+          event: 'PreToolUse',
+          type: 'command',
+          command: `printf '%s' '{"hookSpecificOutput":{"permissionDecision":"ask"}}'`,
+        },
+        { ask: 'PreToolUse フックが判断を求めています。' },
+      ],
+      // To the agent.
+      [
+        { event: 'PreToolUse', type: 'command', command: 'exit 2' },
+        { blocked: 'PreToolUse hook exited with 2' },
+      ],
+      [
+        { event: 'PreToolUse', type: 'command', command: 'exit 1', onFailure: 'block' },
+        { blocked: 'failed with non-blocking status code 1' },
+      ],
+      [
+        { event: 'Stop', type: 'command', command: block },
+        { blocked: 'A Stop hook blocked this.' },
+      ],
+    ];
+    for (const [hook, decided] of cases) {
+      const { runner: hooks } = await runner(t, [hook]);
+      assert.deepEqual(
+        await hooks.run(hook.event as HookEvent, {}, { value: 'Bash' }),
+        { context: [], notices: [], ...decided },
+        JSON.stringify(hook),
+      );
+    }
+  },
+);
 
 test(
   'of several hooks on one call, one that denies wins over those that allow or ask, in any order',
@@ -295,7 +372,7 @@ test(
       { event: 'Stop', command: 'sleep 20; echo late >> ran.txt', timeout: 1 },
     ]);
     const outcome = await hooks.run('Stop', { stop_hook_active: false });
-    assert.deepEqual(outcome.notices, ['Stop: timed out after 1 s']);
+    assert.deepEqual(outcome.notices, ['Stop: 1 秒で時間切れになりました']);
     const lines = (await readFile(path.join(base, 'ran.txt'), 'utf8')).trim().split('\n').sort();
     assert.deepEqual(lines, ['one', 'three', 'two']);
   },
@@ -608,6 +685,7 @@ test(
     t.after(() => server.close());
     const port = (server.address() as import('node:net').AddressInfo).port;
     const woken: string[] = [];
+    const waiting: string[] = [];
     const base = await realpath(await mkdtemp(path.join(tmpdir(), 'irori hook fields ')));
     t.after(() => rm(base, { recursive: true, force: true }));
     const hooks = new SchemaHookRunner(
@@ -643,6 +721,13 @@ test(
           event: 'PostToolUse',
           type: 'command',
           command: 'sleep 0.2; exit 2',
+          async: true,
+          from: 'folder',
+        },
+        {
+          event: 'PostToolUse',
+          type: 'command',
+          command: `echo testing; echo '{"hookSpecificOutput":{"additionalContext":"TESTS FAILED"},"systemMessage":"2 of 40","decision":"block"}'; echo done`,
           async: true,
           from: 'folder',
         },
@@ -694,7 +779,7 @@ test(
         },
         agent: 'codex',
         fields: () => ({}),
-        rewake: (words) => woken.push(words),
+        background: (said) => (said.wake ? woken : waiting).push(`${said.event} ${said.words}`),
       },
     );
     const rm1 = await hooks.run(
@@ -731,11 +816,16 @@ test(
     assert.equal(heard?.['x-other'], '', 'an unlisted variable stays out');
     for (const own of ['x-irori', 'x-askpass', 'x-askpass-session'])
       assert.equal(heard?.[own], '', `irori's own secret stays out, listed or not: ${own}`);
-    assert.match((await hooks.run('Stop', {})).notices[0] ?? '', /metadata/);
+    assert.match((await hooks.run('Stop', {})).notices[0] ?? '', /メタデータ/);
     const started = Date.now();
-    while (!woken.length && Date.now() - started < 5000)
+    while ((!woken.length || waiting.length < 2) && Date.now() - started < 5000)
       await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepEqual(woken, ['WAKE-UP']);
+    assert.deepEqual(woken, ['PostToolUse WAKE-UP']);
+    assert.deepEqual(
+      waiting,
+      ['PostToolUse TESTS FAILED', 'PostToolUse 2 of 40'],
+      'what an async hook answers is for the agent',
+    );
   },
 );
 
@@ -764,7 +854,7 @@ test(
     assert.equal((await readFile(path.join(base, 'raised.txt'), 'utf8')).trim(), 'done');
     for (const [name, outcome] of Object.entries({ set, standard })) {
       assert.equal(outcome.notices.length, 1, name);
-      assert.match(outcome.notices[0], /stopped before it finished|timed out/, name);
+      assert.match(outcome.notices[0], /終わる前に止めました|時間切れ/, name);
       assert.equal(existsSync(path.join(base, `${name}.txt`)), false, name);
     }
   },

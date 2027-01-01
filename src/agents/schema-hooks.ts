@@ -4,6 +4,8 @@ import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { claudeSettingsFile, readHooks } from '../domain/schema-settings';
 import type { AgentId } from '../domain/types';
+import { t } from '../domain/i18n';
+import type { HookWords } from './background-hooks';
 import { gitBashPlaces, killTree, launch } from './process';
 
 /**
@@ -110,6 +112,8 @@ const ruled = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Permi
 const blocking = new Set(['PreToolUse', 'UserPromptSubmit', 'Stop', 'SubagentStop', 'PreCompact']);
 /** Events whose exit-2 words go to the agent beside a call that ran or failed. */
 const feedback = new Set(['PostToolUse', 'PostToolUseFailure']);
+/** Events whose reason to stop or go on is the agent's to read. */
+const toAgent = new Set<string>(['PreToolUse', ...feedback, 'Stop', 'SubagentStop']);
 
 /**
  * Whether a matcher takes a value, as Claude Code reads one: all for `*`, empty
@@ -349,7 +353,35 @@ const cut = (text: string) =>
     : text;
 const firstLine = (text: string) => text.trim().split('\n')[0] ?? '';
 
-type Finished = { code: number | null; stdout: string; stderr: string; error?: string };
+/** What irori says of a hook, in Japanese and English: the person reads their language. */
+type Said = readonly [ja: string, en: string];
+type Finished = { code: number | null; stdout: string; stderr: string; error?: Said };
+/** The same words where they go to an agent, whose words are not translated (ADR 011). */
+const said = (event: HookEvent, words: Said) => (toAgent.has(event) ? words[1] : t(...words));
+
+/**
+ * What a background hook's JSON answer says for the agent, as Claude Code reads it: its
+ * `additionalContext` and `systemMessage`, from an answer alone on the output or on one
+ * line of its own.
+ */
+function backgroundWords(stdout: string) {
+  const text = stdout.trim();
+  for (const part of [text, ...text.split('\n').reverse()]) {
+    if (!part.trimStart().startsWith('{')) continue;
+    let json: unknown;
+    try {
+      json = JSON.parse(part);
+    } catch {
+      continue;
+    }
+    if (!isObject(json)) continue;
+    const specific = isObject(json.hookSpecificOutput) ? json.hookSpecificOutput : {};
+    return [specific.additionalContext, json.systemMessage].flatMap((words) =>
+      typeof words === 'string' && words.trim() ? [cut(words)] : [],
+    );
+  }
+  return [];
+}
 
 /** Keeps the first `limit` characters of a stream. */
 function collect(stream: NodeJS.ReadableStream | null | undefined) {
@@ -391,10 +423,13 @@ function isBlockedMetadataUrl(raw: string) {
  * Runs the hooks of a Schema for one CLI run. `fields` are the input every event
  * carries besides its own (session id, folder, permission mode); `env` is the
  * run's environment, to which `CLAUDE_PROJECT_DIR` is added as Claude Code adds it.
- * `rewake` hears what an `asyncRewake` hook said with exit 2, for the agent.
+ * `background` hears what a hook that ran in the background said for the agent.
  */
 export class SchemaHookRunner {
   private children = new Set<ChildProcess>();
+  /** Background hooks go on past the run: processes and answers of their own, and one stop. */
+  private behind = { children: new Set<ChildProcess>(), jobs: new Set<Promise<void>>() };
+  private behindStopped = new AbortController();
   constructor(
     readonly hooks: SchemaHook[],
     private options: {
@@ -403,7 +438,7 @@ export class SchemaHookRunner {
       agent: AgentId;
       fields: () => Record<string, unknown>;
       signal?: AbortSignal;
-      rewake?: (words: string) => void;
+      background?: (said: HookWords) => void;
       home?: string;
     },
   ) {}
@@ -421,9 +456,18 @@ export class SchemaHookRunner {
       (hook) => !(hook.type === 'command' && hook.command) && hook.type !== 'http',
     );
   }
-  /** Stops every hook still running. */
+  /** Stops every hook still running but those in the background. */
   async stop() {
     await Promise.all([...this.children].map((child) => killTree(child).catch(() => {})));
+  }
+  /** Whether a hook still runs in the background. */
+  get running() {
+    return this.behind.jobs.size > 0;
+  }
+  /** Stops the hooks in the background, and keeps any more from starting. */
+  async stopBackground() {
+    this.behindStopped.abort();
+    await Promise.all([...this.behind.children].map((child) => killTree(child).catch(() => {})));
   }
   /**
    * Runs the hooks of `event` whose matcher takes `match` (the tool's name, the
@@ -464,12 +508,25 @@ export class SchemaHookRunner {
       hook_event_name: event,
       ...input,
     });
-    // Background hooks decide nothing; one that wakes the agent says so with exit 2.
-    for (const hook of unique.filter((item) => item.async || item.asyncRewake))
-      void this.one(hook, event, body).then((finished) => {
+    // Background hooks decide nothing: one that wakes the agent says so with exit 2, and
+    // what any other answers waits for its next turn. After SessionEnd nobody hears it.
+    for (const hook of unique.filter((item) => item.async || item.asyncRewake)) {
+      const job = this.one(hook, event, body, undefined, true).then((finished) => {
+        if (finished.error || event === 'SessionEnd') return;
+        const say = (words: string, wake: boolean) =>
+          this.options.background?.({
+            event,
+            words,
+            wake: wake && !this.behindStopped.signal.aborted,
+          });
         if (hook.asyncRewake && finished.code === 2)
-          this.options.rewake?.(cut(finished.stderr.trim() || finished.stdout.trim()));
+          say(cut(finished.stderr.trim() || finished.stdout.trim()), true);
+        else if (finished.code === 0)
+          for (const words of backgroundWords(finished.stdout)) say(words, false);
       });
+      this.behind.jobs.add(job);
+      void job.finally(() => this.behind.jobs.delete(job));
+    }
     const waited = unique.filter((item) => !item.async && !item.asyncRewake);
     const budget = event === 'SessionEnd' ? this.sessionEndBudget(waited) : undefined;
     const results = await Promise.all(
@@ -489,14 +546,16 @@ export class SchemaHookRunner {
         } catch {
           invalid = true;
         }
-      const failure =
+      const stderr = firstLine(finished.stderr) ? `: ${firstLine(finished.stderr)}` : '';
+      const failure: Said | undefined =
         finished.error ??
         (finished.code !== 0 && finished.code !== 2
-          ? `failed with non-blocking status code ${finished.code}${
-              firstLine(finished.stderr) ? `: ${firstLine(finished.stderr)}` : ''
-            }`
+          ? [
+              `終了コード ${finished.code} で失敗しました${stderr}`,
+              `failed with non-blocking status code ${finished.code}${stderr}`,
+            ]
           : invalid
-            ? 'answered with JSON that could not be read'
+            ? ['返した JSON を読み取れません', 'answered with JSON that could not be read']
             : undefined);
       // A failure of a hook set to block acts as exit 2, as in Claude Code.
       const failed =
@@ -505,12 +564,16 @@ export class SchemaHookRunner {
         event !== 'Stop' &&
         event !== 'SubagentStop';
       if (failure !== undefined && !failed) {
-        outcome.notices.push(`${label}: ${failure}`);
+        outcome.notices.push(`${label}: ${t(...failure)}`);
         continue;
       }
       if (finished.code === 2 || failed) {
         const reason = cut(
-          (failed ? failure : finished.stderr.trim()) || `${label} hook exited with 2`,
+          (failed ? said(event, failure) : finished.stderr.trim()) ||
+            said(event, [
+              `${label} フックが終了コード 2 で終わりました`,
+              `${label} hook exited with 2`,
+            ]),
         );
         if (event === 'PermissionRequest') {
           if (failed) outcome.decision = { behavior: 'deny', message: reason };
@@ -531,7 +594,7 @@ export class SchemaHookRunner {
         outcome.halt ??=
           typeof json.stopReason === 'string' && json.stopReason
             ? json.stopReason
-            : `A ${event} hook stopped the run.`;
+            : t(`${event} フックが実行を止めました。`, `A ${event} hook stopped the run.`);
       const specific = isObject(json.hookSpecificOutput) ? json.hookSpecificOutput : {};
       if (typeof specific.additionalContext === 'string' && specific.additionalContext)
         outcome.context.push(cut(specific.additionalContext));
@@ -550,7 +613,13 @@ export class SchemaHookRunner {
             ? specific.permissionDecisionReason
             : reason;
         if (decision === 'deny') reasons.push(cut(why || `A ${label} hook denied this call.`));
-        if (decision === 'ask') asks.push(cut(why || `A ${label} hook asks you to decide.`));
+        if (decision === 'ask')
+          asks.push(
+            cut(
+              why ||
+                t(`${label} フックが判断を求めています。`, `A ${label} hook asks you to decide.`),
+            ),
+          );
         if (isObject(specific.updatedInput)) outcome.input = specific.updatedInput;
       } else if (feedback.has(event)) {
         if (json.decision === 'block')
@@ -569,7 +638,12 @@ export class SchemaHookRunner {
             ...(isObject(decision.updatedInput) && { input: decision.updatedInput }),
           };
       } else if (json.decision === 'block' && blocking.has(event)) {
-        reasons.push(cut(reason || `A ${label} hook blocked this.`));
+        reasons.push(
+          cut(
+            reason ||
+              said(event, [`${label} フックが止めました。`, `A ${label} hook blocked this.`]),
+          ),
+        );
       }
     }
     if (reasons.length) outcome.blocked = reasons.join('\n');
@@ -592,6 +666,7 @@ export class SchemaHookRunner {
     event: HookEvent,
     body: string,
     budget?: AbortSignal,
+    background = false,
   ): Promise<Finished> {
     const set = Number(this.options.env.CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS);
     const seconds =
@@ -601,22 +676,35 @@ export class SchemaHookRunner {
         : event === 'SessionEnd'
           ? (Number.isFinite(set) && set > 0 ? set : sessionEndDefault) / 1000
           : defaultTimeout);
-    // A run that is stopping still ends its session: SessionEnd keeps its own budget.
+    // A run that is stopping still ends its session: SessionEnd keeps its own budget. A hook
+    // in the background does not stop with its run.
     const signals = [
       AbortSignal.timeout(seconds * 1000),
       budget,
-      event === 'SessionEnd' ? undefined : this.options.signal,
+      background
+        ? this.behindStopped.signal
+        : event === 'SessionEnd'
+          ? undefined
+          : this.options.signal,
     ].filter((signal): signal is AbortSignal => !!signal);
     const signal = AbortSignal.any(signals);
     if (signal.aborted)
-      return { code: null, stdout: '', stderr: '', error: 'stopped before it ran' };
+      return {
+        code: null,
+        stdout: '',
+        stderr: '',
+        error: ['実行する前に止めました', 'stopped before it ran'],
+      };
     if (hook.type === 'http') return this.http(hook, body, signal, seconds);
     if (hook.type !== 'command' || !hook.command)
       return {
         code: null,
         stdout: '',
         stderr: '',
-        error: `irori runs command and http hooks only; this ${hook.type} hook did not run`,
+        error: [
+          `irori が実行するのは command と http のフックだけです。この ${hook.type} フックは実行していません`,
+          `irori runs command and http hooks only; this ${hook.type} hook did not run`,
+        ],
       };
     const env = {
       ...this.options.env,
@@ -631,9 +719,15 @@ export class SchemaHookRunner {
     try {
       child = launch(file, args, this.options.cwd, env);
     } catch (error) {
-      return { code: null, stdout: '', stderr: '', error: `could not start: ${String(error)}` };
+      return {
+        code: null,
+        stdout: '',
+        stderr: '',
+        error: [`起動できませんでした: ${String(error)}`, `could not start: ${String(error)}`],
+      };
     }
-    this.children.add(child);
+    const children = background ? this.behind.children : this.children;
+    children.add(child);
     const stdout = collect(child.stdout);
     const stderr = collect(child.stderr);
     child.stdin?.on('error', () => {}); // A hook that does not read its input may exit first.
@@ -653,15 +747,20 @@ export class SchemaHookRunner {
           stderr: stderr(),
           error:
             budget?.aborted || (event !== 'SessionEnd' && this.options.signal?.aborted)
-              ? 'stopped before it finished'
-              : `timed out after ${seconds} s`,
+              ? ['終わる前に止めました', 'stopped before it finished']
+              : [`${seconds} 秒で時間切れになりました`, `timed out after ${seconds} s`],
         };
       return { code, stdout: stdout(), stderr: stderr() };
     } catch (error) {
-      return { code: null, stdout: '', stderr: '', error: `could not start: ${String(error)}` };
+      return {
+        code: null,
+        stdout: '',
+        stderr: '',
+        error: [`起動できませんでした: ${String(error)}`, `could not start: ${String(error)}`],
+      };
     } finally {
       signal.removeEventListener('abort', stop);
-      this.children.delete(child);
+      children.delete(child);
     }
   }
   /** An `http` hook: the input as a POST, the answer read as a command's output. */
@@ -672,13 +771,21 @@ export class SchemaHookRunner {
     seconds: number,
   ): Promise<Finished> {
     if (!hook.url || !/^https?:\/\//i.test(hook.url))
-      return { code: null, stdout: '', stderr: '', error: 'an http hook needs an http(s) url' };
+      return {
+        code: null,
+        stdout: '',
+        stderr: '',
+        error: ['http フックには http(s) の url が必要です', 'an http hook needs an http(s) url'],
+      };
     if (isBlockedMetadataUrl(hook.url))
       return {
         code: null,
         stdout: '',
         stderr: '',
-        error: 'an http hook cannot target link-local or metadata addresses',
+        error: [
+          'http フックはリンクローカルやメタデータのアドレスに送れません',
+          'an http hook cannot target link-local or metadata addresses',
+        ],
       };
     const allowed = hook.allowedEnvVars ?? [];
     try {
@@ -700,13 +807,20 @@ export class SchemaHookRunner {
       const text = (await response.text()).slice(0, outputLimit);
       return response.ok
         ? { code: 0, stdout: text, stderr: '' }
-        : { code: null, stdout: '', stderr: '', error: `answered HTTP ${response.status}` };
+        : {
+            code: null,
+            stdout: '',
+            stderr: '',
+            error: [`HTTP ${response.status} が返りました`, `answered HTTP ${response.status}`],
+          };
     } catch (error) {
       return {
         code: null,
         stdout: '',
         stderr: '',
-        error: signal.aborted ? `timed out after ${seconds} s` : String(error),
+        error: signal.aborted
+          ? [`${seconds} 秒で時間切れになりました`, `timed out after ${seconds} s`]
+          : [`送信できませんでした: ${String(error)}`, String(error)],
       };
     }
   }

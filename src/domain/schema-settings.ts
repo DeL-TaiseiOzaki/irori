@@ -228,8 +228,20 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 function settingsObject(text: string | undefined) {
   if (text === undefined || !text.trim()) return {};
-  const value: unknown = JSON.parse(text);
-  if (!isObject(value)) throw Error(`${claudeSettingsFile} is not a JSON object`);
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    const words = error instanceof Error ? error.message : String(error);
+    throw Error(t(`${claudeSettingsFile} が JSON として正しくありません: ${words}`, words));
+  }
+  if (!isObject(value))
+    throw Error(
+      t(
+        `${claudeSettingsFile} が JSON オブジェクトではありません。`,
+        `${claudeSettingsFile} is not a JSON object`,
+      ),
+    );
   return value;
 }
 
@@ -237,7 +249,13 @@ function settingsObject(text: string | undefined) {
 export function readHooks(settingsText: string | undefined): HookEntry[] {
   const hooks = settingsObject(settingsText).hooks;
   if (hooks === undefined) return [];
-  const invalid = () => Error(`The hooks in ${claudeSettingsFile} are not in Claude Code's shape`);
+  const invalid = () =>
+    Error(
+      t(
+        `${claudeSettingsFile} のフックが Claude Code の形になっていません。`,
+        `The hooks in ${claudeSettingsFile} are not in Claude Code's shape`,
+      ),
+    );
   if (!isObject(hooks)) throw invalid();
   const out: HookEntry[] = [];
   for (const [event, groups] of Object.entries(hooks)) {

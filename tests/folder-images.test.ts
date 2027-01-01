@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ImageService } from '../src/host/images';
 import { connectedFixture } from './fixtures/cloud';
+import { fullDisk } from './fixtures/full-disk';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6VEQAAAAASUVORK5CYII=',
@@ -38,6 +39,24 @@ test('An editable connected note accepts pasted images, dedupes identical bytes,
   assert.deepEqual(await readFile(collision), different);
 });
 
+test('An image the disk cannot finish in a connected folder leaves nothing there, and can be pasted again', async (t) => {
+  const { files, cloud, space, connection, target } = await connectedFixture(t, {
+    writable: true,
+  });
+  await writeFile(path.join(target, 'note.md'), '# Note\n');
+  const images = new ImageService(files, cloud);
+  const paste = () => images.save(space.scopeId, `contents/${connection.name}/note.md`, png);
+  // A folder made for the image goes with it; one that was there stays.
+  for (const before of [['note.md'], ['_assets', 'note.md']]) {
+    if (before.includes('_assets')) await mkdir(path.join(target, '_assets'));
+    const room = fullDisk(t, (file) => file.endsWith('.png'));
+    await assert.rejects(paste(), { code: 'ENOSPC' });
+    room();
+    assert.deepEqual((await readdir(target, { recursive: true })).sort(), before);
+  }
+  assert.deepEqual(await readFile(path.join(target, await paste())), png);
+});
+
 test(
   'A symlinked _assets folder in a connected folder is refused',
   { skip: process.platform === 'win32' && 'POSIX symlink fixture' },
@@ -51,7 +70,10 @@ test(
     await mkdir(outside);
     await symlink(outside, path.join(target, '_assets'), 'dir');
     const images = new ImageService(files, cloud);
-    await assert.rejects(images.save(space.scopeId, notePath, png), /escapes its mount/);
+    await assert.rejects(
+      images.save(space.scopeId, notePath, png),
+      /接続したフォルダの中にありません/,
+    );
     assert.deepEqual(await readdir(outside), []);
   },
 );

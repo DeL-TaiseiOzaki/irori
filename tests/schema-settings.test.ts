@@ -200,7 +200,7 @@ test('Hooks are read from and written to .claude/settings.json without touching 
     '{"hooks": {"Stop": [{"hooks": [{"command": "echo"}]}]}}',
     '{"hooks": {"Stop": [{"matcher": 1, "hooks": []}]}}',
   ])
-    assert.throws(() => readHooks(text), Error, text);
+    assert.throws(() => readHooks(text), /Claude Code の形|JSON オブジェクトではありません/, text);
 });
 
 test('The host lists, writes and removes Schema settings only inside the brain', async () => {

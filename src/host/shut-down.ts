@@ -24,7 +24,7 @@ export interface RunningIrori<W> {
   /** Shows a message over the window in front and waits for the button. */
   ask(message: MessageBoxOptions): Promise<{ response: number }>;
   git: Pick<GitService, 'busy' | 'close'>;
-  agents: Pick<AgentService, 'anyBusy' | 'cancel' | 'flush'>;
+  agents: Pick<AgentService, 'anyBusy' | 'hooksRunning' | 'cancel' | 'flush'>;
   terminals: Pick<TerminalService, 'busy' | 'closeAll'>;
   routines: Pick<RoutineService, 'busy' | 'stopAll'>;
   providers: Pick<ProviderSetup, 'busy' | 'close'>;
@@ -75,7 +75,7 @@ async function shutDown<W>(irori: RunningIrori<W>, restart?: () => Promise<void>
     return false;
   }
   for (const window of irori.windows) if (!(await irori.flushDraft(window))) return false;
-  const running = agents.anyBusy || terminals.busy || routines.busy;
+  const running = agents.anyBusy || agents.hooksRunning || terminals.busy || routines.busy;
   // An installer or an update stopped halfway may leave a CLI that does not start.
   if (running || providers.busy) {
     const answer = await irori.ask({

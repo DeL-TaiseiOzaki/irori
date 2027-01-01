@@ -60,8 +60,10 @@ import {
 import { eachFew, pageHead } from './page-heads';
 import {
   changeFields,
+  foldersTo,
   moveBack,
   moveNew,
+  newFile,
   replaceFrom,
   restoreFile,
   whole,
@@ -165,7 +167,7 @@ class UnreadableDeclaration extends Error {}
 /** A vault's folder that now declares another vault. */
 class IdentityChanged extends Error {
   constructor() {
-    super('Scope identity changed');
+    super(t('宣言ファイルの vault の ID が変わっています。', 'Scope identity changed'));
   }
 }
 /** A vault's `.irori/scope.json` as JSON, or an error naming the file and what is wrong. */
@@ -243,11 +245,22 @@ export function utf8Text(bytes: Uint8Array, keepBOM = true) {
 /** Whether a resolved file is `relative` under `root` as written, with no alias on the way. */
 export const reachedAsWritten = (root: string, actual: string, relative: string) =>
   path.relative(root, actual).split(path.sep).join('/') === relative;
+export const overTextLimit = () =>
+  Error(
+    t('エディタで扱えるファイルは 2 MiB までです。', 'The text editor supports files up to 2 MiB'),
+  );
+/** Not text, by the code Node gives such bytes: who answers a program tells it by that. */
+const notText = (ja: string, en: string) =>
+  Object.assign(Error(t(ja, en)), { code: 'ERR_ENCODING_INVALID_ENCODED_DATA' });
+const binary = () =>
+  notText(
+    'バイナリファイルはテキストとして編集できません。',
+    'Binary files cannot be edited as text',
+  );
 /** Refuses text the editor would not write: over its limit, or holding NUL. */
 export function editableText(text: string) {
-  if (Buffer.byteLength(text, 'utf8') > textFileByteLimit)
-    throw Error('The text editor supports files up to 2 MiB');
-  if (text.includes('\0')) throw Error('Binary files cannot be edited as text');
+  if (Buffer.byteLength(text, 'utf8') > textFileByteLimit) throw overTextLimit();
+  if (text.includes('\0')) throw binary();
 }
 /**
  * A file's bytes. A file that opened but failed to read was there a moment ago: a
@@ -278,10 +291,18 @@ export async function readTextDocument(
   const stat = await fs.stat(filename);
   // Opening a named pipe waits for a writer and holds a thread of the pool meanwhile (#882).
   if (!stat.isFile()) throw notAFile();
-  if (stat.size > textFileByteLimit) throw Error('The text editor supports files up to 2 MiB');
+  if (stat.size > textFileByteLimit) throw overTextLimit();
   const bytes = await readSettled(filename);
-  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  if (text.includes('\0')) throw Error('Binary files cannot be edited as text');
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw notText(
+      'このファイルは UTF-8 のテキストではありません。',
+      'This file is not UTF-8 text.',
+    );
+  }
+  if (text.includes('\0')) throw binary();
   return { scopeId, path: rel, text, hash: hash(bytes) };
 }
 const notAFile = () => Error(t('ファイルではありません。', 'This is not a file.'));
@@ -592,13 +613,19 @@ export class FileService {
   }
   get(id: string) {
     const s = this.spaces.find((s) => s.scopeId === id);
-    if (!s) throw Error('Unknown space');
+    if (!s) throw Error(t('vault が見つかりません。', 'Unknown space'));
     return s;
   }
   private async inspect(root: string): Promise<Space> {
     root = await fs.realpath(root);
     const meta = path.join(root, '.irori', 'scope.json');
-    if (!within(root, await fs.realpath(meta))) throw Error('Metadata must stay inside the KB');
+    if (!within(root, await fs.realpath(meta)))
+      throw Error(
+        t(
+          'vault の宣言ファイル（.irori/scope.json）が vault の外を指しています。',
+          'Metadata must stay inside the KB',
+        ),
+      );
     const value = declarationJson(await fs.readFile(meta, 'utf8'));
     const parsed = declaration.safeParse(value);
     if (!parsed.success)
@@ -671,7 +698,8 @@ export class FileService {
     category?: Category,
     layers?: readonly NamedLayer[],
   ): Promise<Space> {
-    return this.queue.run(async () => {
+    // One that fails leaves the folder as it was, to be registered by the next try.
+    const work = async (done: Undo[]) => {
       if (layers && !layers.length) throw Error(noNamedLayer());
       root = await fs.realpath(root);
       if (!(await fs.stat(root)).isDirectory()) throw Error(missingValue('folder'));
@@ -697,42 +725,51 @@ export class FileService {
       }
       await this.validateRoot(s);
       if (fresh) {
+        // The declaration is written last: a folder that has one is taken as it is.
+        await this.ignoreContents(root, done);
         const dir = path.join(root, '.irori');
-        await fs.mkdir(dir, { recursive: true });
-        if (!within(root, await fs.realpath(dir))) throw Error('Metadata alias escapes the KB');
-        const { root: _, ...portable } = s;
-        await fs.writeFile(path.join(dir, 'scope.json'), JSON.stringify(portable, null, 2) + '\n', {
-          flag: 'wx',
-        });
-        const ignore = path.join(root, '.gitignore');
-        // Do not follow a user-created ignore-file alias.
-        try {
-          if ((await fs.lstat(ignore)).isSymbolicLink())
-            throw Error('.gitignore must not be a symlink');
-        } catch (e) {
-          if (!isMissing(e)) throw e;
-        }
-        const before = await fs.readFile(ignore, 'utf8').catch((e) => {
-          if (isMissing(e)) return '';
-          throw e;
-        });
-        if (!before.split(/\r?\n/).includes('/contents/'))
-          await fs.appendFile(
-            ignore,
-            `${before && !before.endsWith('\n') ? '\n' : ''}/contents/\n`,
+        await foldersTo(dir, done);
+        if (!within(root, await fs.realpath(dir)))
+          throw Error(
+            t('.irori フォルダが vault の外にあります。', 'Metadata alias escapes the KB'),
           );
+        const { root: _, ...portable } = s;
+        const text = JSON.stringify(portable, null, 2) + '\n';
+        await newFile(path.join(dir, 'scope.json'), text, done);
       }
-      this.spaces.push(s);
-      // A vault whose folder moved comes back once its new place is chosen.
-      this.missing = this.missing.filter((item) => item.scopeId !== s.scopeId);
-      this.bindings = [
+      const bindings = [
         ...this.bindings.filter((b) => b.scopeId !== s.scopeId),
         { root: s.root, scopeId: s.scopeId },
       ];
-      await writeLocalJson(path.join(this.dataDir, 'spaces.json'), this.bindings);
+      await writeLocalJson(path.join(this.dataDir, 'spaces.json'), bindings);
+      this.bindings = bindings;
+      this.spaces.push(s);
+      // A vault whose folder moved comes back once its new place is chosen.
+      this.missing = this.missing.filter((item) => item.scopeId !== s.scopeId);
       this.registrationsChanged();
       return s;
-    });
+    };
+    return this.queue.run(() => whole(work));
+  }
+  /** Keeps a new vault's contents out of Git, with what its `.gitignore` already says. */
+  private async ignoreContents(root: string, done: Undo[]) {
+    const ignore = path.join(root, '.gitignore');
+    // Do not follow a user-created ignore-file alias.
+    if ((await ifPresent(fs.lstat(ignore)))?.isSymbolicLink())
+      throw Error(
+        t(
+          '.gitignore に alias / シンボリックリンクは使えません。',
+          '.gitignore must not be a symlink',
+        ),
+      );
+    const was = await ifPresent(fs.readFile(ignore));
+    const lines = was?.toString('utf8') ?? '';
+    if (lines.split(/\r?\n/).includes('/contents/')) return;
+    const line = `${lines && !lines.endsWith('\n') ? '\n' : ''}/contents/\n`;
+    if (!was) return newFile(ignore, line, done);
+    const wrote = Buffer.concat([was, Buffer.from(line)]);
+    await replaceFrom(ignore, was, wrote);
+    done.push({ name: '.gitignore', back: () => restoreFile(ignore, was, wrote) });
   }
   /**
    * Takes a vault off this device's list. Its folder and `.irori/scope.json`
@@ -780,7 +817,8 @@ export class FileService {
   private async readDeclaration(s: Space) {
     const text = await fs.readFile(await this.metadata(s.root), 'utf8');
     const raw = declarationJson(text) as Record<string, unknown>;
-    if (raw.scopeId !== s.scopeId) throw Error('Scope identity changed');
+    if (raw.scopeId !== s.scopeId)
+      throw Error(t('宣言ファイルの vault の ID が変わっています。', 'Scope identity changed'));
     return { text, raw };
   }
   /** Writes what differs between two texts of a vault's declaration, and takes it in. */
@@ -905,7 +943,8 @@ export class FileService {
     return this.queue.run(async () => {
       const s = this.get(id);
       const next = await this.inspect(s.root);
-      if (next.scopeId !== s.scopeId) throw Error('Scope identity changed');
+      if (next.scopeId !== s.scopeId)
+        throw Error(t('宣言ファイルの vault の ID が変わっています。', 'Scope identity changed'));
       const others = this.spaces.filter((other) => other.scopeId !== id);
       const contents = await this.contentsPaths(next);
       if (others.some((other) => contents.some((c) => within(c, other.root))))
@@ -1108,7 +1147,10 @@ export class FileService {
     const cleared = new Map<string, Buffer>();
     const records =
       layer === 'contents' ? await this.contentsRecords(at('.irori'), previous, next) : [];
-    let ignored: Awaited<ReturnType<FileService['ignoring']>>;
+    // Written before anything moves, as a registration does: a disk with no room for it
+    // leaves the vault untouched, and a renamed folder is never without its line.
+    const ignored = layer === 'contents' ? await this.ignoring(s.root, previous, next) : undefined;
+    if (ignored) await replaceFrom(ignored.filename, ignored.was, ignored.wrote);
     type Attempt = (name: string, work: () => Promise<unknown>) => Promise<unknown>;
     const draftOf = (place: string) => t(`${place} の下書き`, `the unsaved draft of ${place}`);
     // What names the folder goes with it: refused at the first that cannot, or each by itself.
@@ -1179,8 +1221,10 @@ export class FileService {
         if (!place) continue;
         await attempt(draftOf(place), async () => void (await this.moveDraft(id, file, place)));
       }
-      const line = ignored;
-      if (line) await attempt('.gitignore', () => restoreFile(line.filename, line.was, line.wrote));
+      if (ignored)
+        await attempt('.gitignore', () =>
+          restoreFile(ignored.filename, ignored.was, ignored.wrote),
+        );
       return [...left, ...beside.map(([, name]) => name)];
     };
     done.push({ name: next || path.basename(s.root), back });
@@ -1201,10 +1245,6 @@ export class FileService {
     await this.declare(s, text, wrote);
     declared = true;
     await follow();
-    if (layer === 'contents') {
-      ignored = await this.ignoring(s.root, previous, next);
-      if (ignored) await fs.appendFile(ignored.filename, ignored.line);
-    }
   }
   /**
    * Declares a folder the vault already has as contents beside its contents
@@ -1252,7 +1292,8 @@ export class FileService {
         throw Error(t('そのフォルダは別の vault です。', "That folder is another vault's."));
       const meta = await this.metadata(s.root);
       const raw = declarationJson(await fs.readFile(meta, 'utf8')) as Record<string, unknown>;
-      if (raw.scopeId !== s.scopeId) throw Error('Scope identity changed');
+      if (raw.scopeId !== s.scopeId)
+        throw Error(t('宣言ファイルの vault の ID が変わっています。', 'Scope identity changed'));
       raw.contents = [...s.contents, next];
       const space: Space = { ...declaration.parse(raw), root: s.root };
       const contents = await this.contentsPaths(space);
@@ -1298,7 +1339,13 @@ export class FileService {
         if (!isMissing(error)) throw error;
       });
       if (!stat) continue;
-      if (stat.isSymbolicLink()) throw Error('Cloud metadata must not be a symlink');
+      if (stat.isSymbolicLink())
+        throw Error(
+          t(
+            'クラウド接続の記録に alias / シンボリックリンクは使えません。',
+            'Cloud metadata must not be a symlink',
+          ),
+        );
       const original = await fs.readFile(filename, 'utf8');
       const records = JSON.parse(original) as unknown;
       if (!Array.isArray(records)) continue;
@@ -1340,13 +1387,18 @@ export class FileService {
     const lines = before.split(/\r?\n/);
     if (!lines.includes(`/${previous}/`) || lines.includes(`/${next}/`)) return;
     const line = `${before && !before.endsWith('\n') ? '\n' : ''}/${next}/\n`;
-    return { filename, line, was, wrote: Buffer.concat([was, Buffer.from(line)]) };
+    return { filename, was, wrote: Buffer.concat([was, Buffer.from(line)]) };
   }
   /** The KB's own `.irori/scope.json`, refusing a link that leads out of it. */
   private async metadata(root: string) {
     const meta = path.join(root, '.irori', 'scope.json');
     if ((await fs.lstat(meta)).isSymbolicLink() || !within(root, await fs.realpath(meta)))
-      throw Error('Metadata must stay inside the KB');
+      throw Error(
+        t(
+          'vault の宣言ファイル（.irori/scope.json）が vault の外を指しています。',
+          'Metadata must stay inside the KB',
+        ),
+      );
     return meta;
   }
   async resolve(id: string, rel: string, allowRoot = false) {
@@ -1354,7 +1406,9 @@ export class FileService {
     if (!(allowRoot && rel === '')) pathInside(rel);
     const requested = path.resolve(s.root, rel);
     if (!within(s.root, requested) || owner(this.spaces, requested)?.scopeId !== id)
-      throw Error('Path belongs to another space');
+      throw Error(
+        t('この場所は vault の外か、別の vault の中です。', 'Path belongs to another space'),
+      );
     // A contents folder holds connections, which the cloud service verifies; the
     // vault's own files in Contents (ADR 071) are reached as any file of the vault.
     if (inContentsFolder(s, rel) && this.cloud) return this.cloud.resolve(id, rel);
@@ -1365,10 +1419,15 @@ export class FileService {
       throw error;
     });
     if (!within(s.root, actual) || owner(this.spaces, actual)?.scopeId !== id)
-      throw Error('Path alias crosses a space boundary');
+      throw Error(
+        t('リンク先がこの vault の中にありません。', 'Path alias crosses a space boundary'),
+      );
     if (inContentsFolder(s, rel) || inContentsFolder(s, path.relative(s.root, actual)))
       throw Error(
-        'Cloud connection is unverified; contents access is not enabled in this milestone',
+        t(
+          'クラウド接続を確認できないため、Contents を開けません。',
+          'Cloud connection is unverified; contents access is not enabled in this milestone',
+        ),
       );
     return actual;
   }
@@ -2321,7 +2380,12 @@ export class FileService {
       !reachedAsWritten(space.root, folder, '.irori') ||
       owner(this.spaces, filename)?.scopeId !== id
     )
-      throw Error('The declaration must be inside this vault’s .irori folder.');
+      throw Error(
+        t(
+          'この宣言は、vault の .irori フォルダの中にだけ置けます。',
+          'The declaration must be inside this vault’s .irori folder.',
+        ),
+      );
     const draft = await fs
       .lstat(draftFile(this.dataDir, id, notesDeclarationFile))
       .catch((error) => {

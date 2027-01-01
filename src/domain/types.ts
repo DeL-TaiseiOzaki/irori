@@ -239,6 +239,11 @@ export interface AgentEvent {
    * alone, as views show it; a message edited and sent again keeps these words.
    */
   preamble?: string;
+  /**
+   * On the message that begins a turn: a hook that ran on in the background woke the agent
+   * (ADR 058), and no person sent it. `text` is the hook's words, as views show them.
+   */
+  hook?: boolean;
   /** Files the person attached to this message. */
   attachments?: import('./attachments').AttachmentRef[];
   /** The note and references this message was sent about (ADR 105). */

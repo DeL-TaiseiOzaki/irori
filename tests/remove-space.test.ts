@@ -57,7 +57,7 @@ test('removing a vault takes it off the device and every workspace, and keeps it
     files.list().map((space) => space.scopeId),
     [product.scopeId],
   );
-  assert.throws(() => files.get(research.scopeId), /Unknown space/);
+  assert.throws(() => files.get(research.scopeId), /vault が見つかりません/);
   const profiles = await workspaces.list();
   const labNow = profiles.find((item) => item.id === lab.id)!;
   assert.deepEqual(labNow.scopeIds, [product.scopeId]);

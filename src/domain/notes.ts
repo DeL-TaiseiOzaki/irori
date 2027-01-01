@@ -20,16 +20,27 @@ export const kbPath = z
     (value) =>
       !/^[\\/]|[:\\\0]/.test(value) &&
       value.split('/').every((part) => part && part !== '.' && part !== '..'),
-    'Use a path relative to the owning KB',
+    {
+      error: () =>
+        t('vault からの相対パスで指定してください', 'Use a path relative to the owning KB'),
+    },
   );
 
 const tokenPattern = /\{\{(yyyy|MM|dd|date|datetime)\}\}/g;
-const notePath = kbPath.refine((value) => /\.md$/i.test(value), 'A Markdown note is required');
+const notePath = kbPath.refine((value) => /\.md$/i.test(value), {
+  error: () => t('.md ファイルを指定してください', 'A Markdown note is required'),
+});
 const dailyPath = notePath.refine(
   (value) =>
     /\{\{(yyyy|MM|dd|date)\}\}/.test(value) &&
     !/\{\{|\}\}/.test(value.replace(/\{\{(yyyy|MM|dd|date)\}\}/g, '')),
-  'Use {{date}}, {{yyyy}}, {{MM}} or {{dd}} in the daily path',
+  {
+    error: () =>
+      t(
+        '{{date}} または {{yyyy}}・{{MM}}・{{dd}} を使って指定してください',
+        'Use {{date}}, {{yyyy}}, {{MM}} or {{dd}} in the daily path',
+      ),
+  },
 );
 
 export const notesDeclaration = z.object({

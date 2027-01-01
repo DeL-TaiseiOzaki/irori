@@ -169,10 +169,14 @@ export function openRequest(ai: BrainAi) {
 
 /**
  * The person's latest instruction and how the work it started went: its own run, and the
- * turns irori started since to read a sub-session's report (ADR 114), which go on from it.
+ * turns irori started since to read a sub-session's report (ADR 114) or for what a hook
+ * said (ADR 058), which go on from it.
  */
 export function lastRun(ai: BrainAi) {
-  const at = lastIndex(ai.events, (event) => event.role === 'user' && !event.delegate);
+  const at = lastIndex(
+    ai.events,
+    (event) => event.role === 'user' && !event.delegate && !event.hook,
+  );
   const since = at < 0 ? [] : ai.events.slice(at);
   const last = since.at(-1);
   const said = since[lastIndex(since, (event) => event.type === 'text' && event.role !== 'user')];

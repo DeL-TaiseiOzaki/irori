@@ -59,6 +59,20 @@ async function lines(file: string) {
 async function header(file: string) {
   return JSON.parse((await readFile(file, 'utf8')).split('\n')[0]);
 }
+const diskFull = () => Object.assign(Error('disk full'), { code: 'ENOSPC' });
+/** The disk refuses what replaces a file of `folder`, after `taken` such writes, until restored. */
+function refuseFilesOf(t: TestContext, folder: string, taken = 0) {
+  const { rename } = diskFs;
+  let writes = 0;
+  const refusal = t.mock.method(diskFs, 'rename', ((from, to, done) =>
+    path.basename(path.dirname(String(to))) === folder && ++writes > taken
+      ? done(diskFull())
+      : rename(from, to, done)) as typeof rename);
+  return () => {
+    refusal.mock.restore();
+    assert.ok(writes > taken, `a write in ${folder} was refused`);
+  };
+}
 /** What follows a conversation file's first line. */
 const afterHeader = (text: string) => text.slice(text.indexOf('\n') + 1);
 
@@ -352,15 +366,64 @@ test('Rewriting a conversation’s file keeps every line irori cannot read, and 
   );
 });
 
-test('What a later version adds to the first line is kept when this one rewrites it', async (t) => {
-  const { open, store, placement, input, file } = await fixture(t);
+test('What a later version adds to the first line, or inside an entry of it, is kept when this one rewrites it', async (t) => {
+  const { dataDir, open, store, owner, placement, input, file } = await fixture(t);
   const id = randomUUID();
-  await store.enqueue(id, placement, input('from a later version'));
-  const added = { folder: '研究', later: { nested: [1, 2] } };
+  const about = { notePath: 'note.md' };
+  await store.enqueue(id, placement, input('from a later version', about));
+  const later = { nested: [1, 2] };
+  const device = randomUUID();
+  const added = {
+    folder: '研究',
+    later,
+    owner: { ...owner, later },
+    notes: [{ scopeId: owner.id, path: 'note.md', later }],
+    forkedFrom: { conversationId: randomUUID(), eventId: randomUUID(), later },
+    routine: { runId: randomUUID(), step: 0, later },
+    handedBy: { conversationId: randomUUID(), later },
+    // Another device's session.
+    native: {
+      [device]: {
+        handle: 'session',
+        access: 'default',
+        root: 'a'.repeat(64),
+        branch: { at: 'turn', later },
+        later,
+      },
+    },
+  };
   await writeFile(file(id), JSON.stringify({ ...(await header(file(id))), ...added }) + '\n');
-  await open().rename(id, 'renamed');
-  const { title, folder, later } = await header(file(id));
-  assert.deepEqual({ title, folder, later }, { title: 'renamed', ...added });
+  const kept = async () => {
+    const meta = await header(file(id));
+    return Object.fromEntries(Object.keys(added).map((key) => [key, meta[key]]));
+  };
+  const restarted = open();
+  await restarted.rename(id, 'renamed');
+  assert.equal((await header(file(id))).title, 'renamed');
+  assert.deepEqual(await kept(), added);
+  // A run about the same note, too.
+  const [item] = await restarted.queuedItems(id);
+  const run = { runId: randomUUID(), eventId: randomUUID() };
+  await restarted.begin(id, placement, run, input(item.prompt, about), item.id);
+  await restarted.finish(id, { runId: run.runId, type: 'done', text: '', outcome: 'completed' });
+  assert.deepEqual(await kept(), added);
+  // This device's own session, saved by a run: what this version knows of it is said anew.
+  const own = await new DeviceIdentity(dataDir).id();
+  const session = { handle: 'mine', access: 'default' as const, root: 'b'.repeat(64) };
+  const before = { ...session, compacted: true, branch: { at: 'turn' }, later };
+  const meta = await header(file(id));
+  await writeFile(
+    file(id),
+    JSON.stringify({ ...meta, native: { ...added.native, [own]: before } }) + '\n',
+  );
+  const saving = open();
+  for (const handle of ['mine', 'another']) {
+    await saving.saveNative(id, { ...session, handle });
+    assert.deepEqual(await kept(), {
+      ...added,
+      native: { ...added.native, [own]: { ...session, handle, later } },
+    });
+  }
 });
 
 test('What a later version adds to an event is kept when it is set aside, and in a copy', async (t) => {
@@ -452,6 +515,60 @@ test('A conversation with instructions waiting is not done again from an earlier
   assert.deepEqual(await store.queuedItems(id), [item], 'it waits as it did');
   await store.removeQueued(id, item.id);
   assert.equal((await store.rewind(id, first.eventId)).prompt, 'first');
+});
+
+test('A conversation where nothing waits is done again from an earlier message, also when the disk once refused to note that an instruction was taken or that a run ended', async (t) => {
+  const { open, store, placement, input } = await fixture(t);
+  /** The disk refuses what `step` writes of one kind, and takes every later write. */
+  const refuse = async (what: 'state' | 'lines' | 'details', step: () => Promise<unknown>) => {
+    const lines =
+      what === 'lines' && t.mock.method(fs, 'open', () => Promise.reject(diskFull())).mock;
+    const restore = lines
+      ? () => lines.restore()
+      : refuseFilesOf(t, what === 'state' ? 'conversation-state' : 'sessions');
+    await assert.rejects(step(), { code: 'ENOSPC' });
+    restore();
+  };
+  const cases = [
+    ['taken', 'state'],
+    ['taken', 'lines'],
+    ['ended', 'state'],
+    ['ended', 'lines'],
+    ['ended', 'details'],
+  ] as const;
+  for (const [came, what] of cases) {
+    const says = `the instruction or run has ${came}, the disk refused the ${what}`;
+    const id = randomUUID();
+    const first = { runId: randomUUID(), eventId: randomUUID() };
+    await store.begin(id, placement, first, input('first'));
+    const [item] = await store.enqueue(id, placement, input('sent now'));
+    const [other] = await store
+      .enqueue(id, placement, input('not after all'))
+      .then((queued) => queued.filter((entry) => entry.id !== item.id));
+    await store.handOver(id, item.id, first.runId);
+    const words = { id: item.id, runId: first.runId, type: 'status', role: 'user' } as const;
+    store.event(id, { ...words, text: 'sent now' });
+    const end = (runId: string) =>
+      store.finish(id, { runId, type: 'done', text: 'end', outcome: 'completed' });
+    const taken = () => store.taken(id, item.id);
+    const ended = () => end(first.runId);
+    if (came === 'taken') await refuse(what, taken).then(ended);
+    else await taken().then(() => refuse(what, ended));
+    await store.removeQueued(id, other.id);
+    const second = { runId: randomUUID(), eventId: randomUUID() };
+    await store.begin(id, placement, second, input('second'));
+    await end(second.runId);
+    for (const of of [store, open()]) {
+      const { queued, events, activeRunId } = await of.read(id);
+      assert.deepEqual([queued, activeRunId], [[], undefined], says);
+      assert.deepEqual(
+        events.map((event) => event.text),
+        ['first', 'sent now', 'end', 'second', 'end'],
+        says,
+      );
+    }
+    assert.equal((await store.rewind(id, second.eventId)).prompt, 'second', says);
+  }
 });
 
 test('Pending instructions stay on this device, come back paused and run oldest first across conversations', async (t) => {
@@ -557,6 +674,76 @@ test('A run a crash interrupted is never sent again, and its instruction is not 
     const state = path.join(dataDir, 'conversation-state', `${id}.json`);
     await assert.rejects(stat(state), { code: 'ENOENT' }, name);
   }
+});
+
+test('A run a crash interrupted leaves its conversation in use when the disk is full as irori starts, and the next write says what the disk refuses', async (t) => {
+  const { open, store, placement, input, file } = await fixture(t);
+  /** The disk refuses lines added to a conversation, or the record of what waits. */
+  const refuse = (what: 'lines' | 'state') => {
+    if (what === 'state') return refuseFilesOf(t, 'conversation-state');
+    const at = fs.open.bind(fs);
+    const refused = t.mock.method(fs, 'open', async (...of: Parameters<typeof at>) => {
+      const handle = await at(...of);
+      t.mock.method(handle, 'appendFile', () => Promise.reject(diskFull()));
+      return handle;
+    });
+    return () => refused.mock.restore();
+  };
+  const next = { runId: randomUUID(), eventId: randomUUID() };
+  const sent = ['the instruction that was sent', 'the words sent now'];
+  type Left = { id: string; of: ConversationStore; item: string };
+  const writes: [name: string, write: (left: Left) => Promise<unknown>, after: string[][]][] = [
+    [
+      'another is queued',
+      ({ id, of }) => of.enqueue(id, placement, input('third')),
+      [sent, ['second', 'third']],
+    ],
+    [
+      'the one that waits is cancelled',
+      ({ id, of, item }) => of.removeQueued(id, item),
+      [sent, []],
+    ],
+    [
+      'the one that waits is sent',
+      ({ id, of, item }) => of.begin(id, placement, next, input('second'), item),
+      [[...sent, 'second'], []],
+    ],
+  ];
+  for (const what of ['lines', 'state'] as const)
+    for (const [name, write, after] of writes) {
+      const says = `${what}: ${name}`;
+      const id = randomUUID();
+      const run = { runId: randomUUID(), eventId: randomUUID() };
+      await store.begin(id, placement, run, input(sent[0]));
+      const [now] = await store.enqueue(id, placement, input(sent[1]));
+      const item = (await store.enqueue(id, placement, input('second')))[1].id;
+      await store.handOver(id, now.id, run.runId);
+      // The host stopped before the message was written.
+      await writeFile(file(id), (await readFile(file(id), 'utf8')).split('\n')[0] + '\n');
+      const messages = async (of: ConversationStore) => {
+        const { events, queued, activeRunId } = await of.read(id);
+        const unconfirmed = events.filter((event) => event.type === 'error');
+        assert.equal(unconfirmed.length, 1, says);
+        assert.match(unconfirmed[0].text, /未確認.*再送していません/, says);
+        return [
+          events.filter((event) => event.role === 'user').map((event) => event.text),
+          queued.map((entry) => entry.prompt),
+          activeRunId,
+        ];
+      };
+      const room = refuse(what);
+      const of = open();
+      assert.deepEqual(await messages(of), [sent, ['second'], undefined], says);
+      const left = { id, of, item };
+      await assert.rejects(write(left), { code: 'ENOSPC' }, says);
+      assert.deepEqual(await messages(of), [sent, ['second'], undefined], says);
+      room();
+      await write(left);
+      const began = name === 'the one that waits is sent';
+      assert.deepEqual(await messages(of), [...after, began ? next.runId : undefined], says);
+      if (began) await of.finish(id, { runId: next.runId, type: 'done', text: '' });
+      assert.deepEqual(await messages(open()), [...after, undefined], says);
+    }
 });
 
 test('Words being handed to a run when irori stops are in the conversation once, marked unless the run had them', async (t) => {
@@ -703,10 +890,11 @@ test('Queue count and byte limits refuse additions without dropping accepted ins
 
 test('An instruction a run did not take goes back to the front of its queue, whatever became of the queue meanwhile', async (t) => {
   const { open, store, placement, input } = await fixture(t);
-  for (const [says, waiting, meanwhile] of [
+  for (const [says, waiting, meanwhile, refused] of [
     ['nothing else waits and no run goes on', 0, 0],
     ['others wait', 2, 0],
     ['the queue was filled again', 19, 1],
+    ['the disk once refuses to note it', 1, 0, true],
   ] as const) {
     const id = randomUUID();
     const [item] = await store.enqueue(id, placement, input('the one sent now'));
@@ -714,7 +902,14 @@ test('An instruction a run did not take goes back to the front of its queue, wha
     await store.handOver(id, item.id, randomUUID());
     for (let i = 0; i < meanwhile; i++) await store.enqueue(id, placement, input(`new ${i}`));
     const others = await store.queuedItems(id);
+    const restore = refused && refuseFilesOf(t, 'conversation-state');
     await store.returnQueued(id, item);
+    if (restore) {
+      restore();
+      assert.deepEqual(await store.queuedItems(id), [item, ...others], says);
+      // Sent at once, it is the next write.
+      await store.promoteQueued(id, item.id);
+    }
     for (const of of [store, open()])
       assert.deepEqual(await of.queuedItems(id), [item, ...others], says);
   }
@@ -886,6 +1081,27 @@ test('A failed claim leaves its queued instruction where it was', async (t) => {
   const restarted = open();
   assert.equal(await restarted.pending(placement.owner.id), 1);
   assert.equal((await restarted.nextQueued(placement.owner.id))?.item.id, queued.id);
+
+  // A disk that refuses the message refuses to note that nothing was claimed as well.
+  const other = randomUUID();
+  const [kept] = await store.enqueue(other, placement, input('Keep me too'));
+  const claim = () =>
+    store.begin(
+      other,
+      placement,
+      { runId: randomUUID(), eventId: randomUUID() },
+      input('Keep me too'),
+      kept.id,
+    );
+  const lines = t.mock.method(fs, 'open', () => Promise.reject(diskFull()));
+  const restore = refuseFilesOf(t, 'conversation-state', 1);
+  await assert.rejects(claim(), { code: 'ENOSPC' });
+  restore();
+  lines.mock.restore();
+  const { queued: waiting, activeRunId } = await store.read(other);
+  assert.deepEqual([waiting, activeRunId], [[kept], undefined]);
+  await claim();
+  assert.deepEqual(await store.queuedItems(other), []);
 });
 
 test('Line and paragraph separators and lone carriage returns stay inside their event', async (t) => {

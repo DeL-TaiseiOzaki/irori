@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { SerialQueue } from './serial-queue';
-import { editableText, hash, utf8Text, type FileService } from './files';
+import { editableText, hash, overTextLimit, utf8Text, type FileService } from './files';
 import type { SearchService } from './search';
 import { isMissing, ordinaryFolders, replaceChecked, writeExclusive } from './local-json';
 import { textFileByteLimit } from '../domain/viewers';
@@ -170,7 +170,7 @@ export class SchemaSettingsService {
     const stat = await fs.lstat(filename);
     if (!stat.isFile())
       throw Error(t('通常のファイルではありません。', 'This is not an ordinary file.'));
-    if (stat.size > textFileByteLimit) throw Error('The text editor supports files up to 2 MiB');
+    if (stat.size > textFileByteLimit) throw overTextLimit();
     const bytes = await fs.readFile(filename);
     const text = utf8Text(bytes);
     if (text === undefined)

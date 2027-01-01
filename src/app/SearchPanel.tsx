@@ -421,7 +421,12 @@ export function SearchPanel({
                             {' — '}
                             {file.reason === 'large'
                               ? t('大きすぎます（2 MiB 超）', 'Too large (over 2 MiB)')
-                              : t('テキストとして読めません', 'Cannot be read as text')}
+                              : file.reason === 'changed'
+                                ? t(
+                                    '検索中に変更・削除されました',
+                                    'Changed or removed during the search',
+                                  )
+                                : t('テキストとして読めません', 'Cannot be read as text')}
                           </li>
                         ))}
                         {skippedFiles > skipped.length && (

@@ -8,6 +8,7 @@ import { sharedSchemaFolder } from '../domain/you';
 import { iroriAgentSkills, yourAiStarter } from '../../prompts';
 import { utf8Text } from './files';
 import { isMissing } from './local-json';
+import { foldersTo, newFile, replaceFrom, restoreFile, whole, type Undo } from './put-back';
 import { storedFile, systemFiles } from './environment-routines';
 import { defaultFolderFree } from './you';
 
@@ -153,14 +154,17 @@ const bytesOf = (file: StoredAgentFile) =>
  * and a file irori set up and nobody changed since gives way to the saved one.
  * Any other file here is left as it is and named in `kept`. A folder that holds
  * more than routines but no irori agent is not written into, as setting it up
- * would refuse it.
+ * would refuse it. When one file cannot be written the others go back too, so
+ * that the next restore finds the folder as this one did.
  */
-export async function restoreAgentFiles(root: string, saved: StoredAgentFile[]) {
+export const restoreAgentFiles = (root: string, saved: StoredAgentFile[]) =>
+  whole((done) => addAgentFiles(root, saved, done));
+async function addAgentFiles(root: string, saved: StoredAgentFile[], done: Undo[]) {
   const added: string[] = [];
   const kept: string[] = [];
   if (!(await agentReady(root)) && !(await defaultFolderFree(root)))
     throw Error(t(`${root} にはすでにファイルがあります。`, `${root} already holds files.`));
-  await fs.mkdir(root, { recursive: true });
+  await foldersTo(root, done);
   const real = await fs.realpath(root);
   // AGENTS.md last: until it is written the folder is not the irori agent's.
   const order = [...saved].sort(
@@ -174,6 +178,7 @@ export async function restoreAgentFiles(root: string, saved: StoredAgentFile[]) 
       if (isMissing(error)) return undefined;
       throw error;
     });
+    let was: Buffer | undefined;
     if (here) {
       if (!here.isFile()) {
         kept.push(file.path);
@@ -181,6 +186,7 @@ export async function restoreAgentFiles(root: string, saved: StoredAgentFile[]) 
       }
       const current = await fs.readFile(destination);
       if (current.equals(bytes)) continue;
+      was = current;
       const starter = starterText(file.path);
       if (starter === undefined || !current.equals(Buffer.from(starter, 'utf8'))) {
         kept.push(file.path);
@@ -192,14 +198,17 @@ export async function restoreAgentFiles(root: string, saved: StoredAgentFile[]) 
       kept.push(file.path);
       continue;
     }
-    await fs.mkdir(path.dirname(destination), { recursive: true });
+    await foldersTo(path.dirname(destination), done);
     // A link on the way would lead the write out of the folder.
     if (!within(real, await fs.realpath(path.dirname(destination)))) {
       kept.push(file.path);
       continue;
     }
-    if (here) await fs.writeFile(destination, bytes, { mode });
-    else await fs.writeFile(destination, bytes, { flag: 'wx', mode });
+    if (was) {
+      const before = was;
+      await replaceFrom(destination, before, bytes);
+      done.push({ name: file.path, back: () => restoreFile(destination, before, bytes) });
+    } else await newFile(destination, bytes, done, mode);
     added.push(file.path);
   }
   return { added, kept: kept.sort() };

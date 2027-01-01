@@ -306,7 +306,7 @@ test(
       schemaVersion: 1,
       daily: { path: 'Knowledge_Base/{{date}}.md', template: 'linked.md' },
     });
-    await assert.rejects(openDailyNote(files, id), /alias/);
+    await assert.rejects(openDailyNote(files, id), /リンク先がこの vault の中にありません/);
     await declare({
       schemaVersion: 1,
       daily: { path: 'Knowledge_Base/{{date}}.md', template: 'missing.md' },

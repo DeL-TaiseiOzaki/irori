@@ -66,8 +66,9 @@ test('A file that could be text opens in the editor when it is UTF-8 text up to 
   // the window then hands the file to its application.
   await assert.rejects(read('blob.dat', Buffer.from([0xff, 0xfe, 0x00, 0x81])), {
     code: 'ERR_ENCODING_INVALID_ENCODED_DATA',
+    message: 'このファイルは UTF-8 のテキストではありません。',
   });
-  await assert.rejects(read('nul.txt2', 'a\0b'), /Binary/);
+  await assert.rejects(read('nul.txt2', 'a\0b'), /バイナリファイル/);
   await assert.rejects(read('archive.zip', 'PK'), /external application/);
 });
 
@@ -139,7 +140,7 @@ test('A viewer and a drawn page are given the bytes of their own vault’s files
     for (const outside of ['../outside/plan.pdf', 'link/plan.pdf', 'inner/plan.pdf'])
       await assert.rejects(
         read(scopeId, outside),
-        /扱えるパスではありません|another space|boundary/,
+        /扱えるパスではありません|別の vault の中です|リンク先がこの vault の中にありません/,
         outside,
       );
     await assert.rejects(read(scopeId, path.join(base, 'outside', 'plan.pdf')));

@@ -11,7 +11,7 @@ import {
   type Ref,
 } from 'react';
 import { t } from '../domain/i18n';
-import { errorText } from './ErrorMessage';
+import { ErrorMessage, errorText } from './ErrorMessage';
 import { mergeTexts } from '../domain/merge-text';
 import {
   isEmptyValue,
@@ -479,10 +479,10 @@ export function PageProperties({
         </p>
       )}
       {parsed.error && (
-        <p className="properties-hint" role="alert">
-          {t('frontmatter を読めません: ', 'Could not read the frontmatter: ')}
-          {parsed.error}
-        </p>
+        <ErrorMessage
+          className="properties-hint"
+          text={t('frontmatter を読めません: ', 'Could not read the frontmatter: ') + parsed.error}
+        />
       )}
       {problem && (
         <p className="properties-hint" role="alert">

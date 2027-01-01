@@ -1,3 +1,5 @@
+import { t } from '../domain/i18n';
+
 // Bound streaming bytes even when a service SDK performs the final JSON decoding.
 export function boundedResponse(response: Response, limit = 8 * 1024 * 1024) {
   if (!response.body) return response;
@@ -6,7 +8,8 @@ export function boundedResponse(response: Response, limit = 8 * 1024 * 1024) {
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         size += chunk.byteLength;
-        if (size > limit) throw Error('Service response exceeds limit');
+        if (size > limit)
+          throw Error(t('サービスの応答が大きすぎます。', 'Service response exceeds limit'));
         controller.enqueue(chunk);
       },
     }),

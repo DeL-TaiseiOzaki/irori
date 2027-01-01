@@ -26,8 +26,8 @@ export interface SearchHit {
 /** A file a search left unread, and why (#979). */
 export interface SkippedFile {
   path: string;
-  /** Over the text limit, or not readable as UTF-8 text. */
-  reason: 'large' | 'unreadable';
+  /** Over the text limit, not readable as UTF-8 text, or changed or gone during the search. */
+  reason: 'large' | 'unreadable' | 'changed';
 }
 
 export interface KnowledgeSearch {

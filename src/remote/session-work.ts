@@ -10,6 +10,7 @@ import {
 } from '../agents/work-snapshot';
 import { SerialQueue } from '../host/serial-queue';
 import type { WorkFolders } from '../host/work-folders';
+import { t } from '../domain/i18n';
 
 type Lease = {
   scopeId: string;
@@ -125,7 +126,9 @@ export class HostedWork {
               path.join(current.path, 'center') !== lease.path ||
               (await fs.lstat(lease.path, { bigint: true })).ino !== lease.inode
             )
-              throw Error('Session work moved');
+              throw Error(
+                t('SSH ホスト側のセッションの作業フォルダが変わりました。', 'Session work moved'),
+              );
             await writeWorkSnapshot(lease.path, files, lease.revision);
           } finally {
             await current.release();

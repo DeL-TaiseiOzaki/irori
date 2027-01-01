@@ -25,6 +25,7 @@ import {
 import { draftFile, editableText, hash, readDocument } from '../host/files';
 import { destinationError, namedError } from '../host/file-errors';
 import { copyEntryInto, renameEntry, writeAgain, writeNewEntry } from '../host/entries';
+import { replaceFrom } from '../host/put-back';
 import { newNoteFilename } from '../domain/note-operations';
 import type { CloudStorage } from './storage';
 import type {
@@ -139,6 +140,15 @@ export function folderLabel(target: string) {
 export const localLinkKind = (target: string, platform = process.platform) =>
   platform === 'win32' && /^[A-Za-z]:[\\/]/.test(target) ? 'junction' : 'dir';
 
+/** Where a file is written that may be a link, also one to a file that is not there yet. */
+async function linkedFile(file: string): Promise<string> {
+  const there = await ifPresent(fs.realpath(file));
+  if (there) return there;
+  if (!(await ifPresent(fs.lstat(file)))?.isSymbolicLink()) return file;
+  const folder = await fs.realpath(path.dirname(file));
+  return linkedFile(path.resolve(folder, await fs.readlink(file)));
+}
+
 /**
  * Keeps a contents folder of links out of the vault's Git history on this device,
  * whatever its `.gitignore` says: a link records the folder's path on this device.
@@ -148,12 +158,17 @@ async function excludeFromGit(root: string, contentsRoot: string) {
   const git = (await ownGitFolders(root))?.folder;
   // A `.git` can name a repository of another device: nothing is made where it was.
   if (!git || !(await fs.stat(git).catch(() => undefined))?.isDirectory()) return;
-  const file = path.join(git, 'info', 'exclude');
+  const listed = path.join(git, 'info', 'exclude');
+  // One that is a link stays a link: what it leads to is written.
+  const file = await linkedFile(listed);
   const line = `/${contentsRoot}/`;
-  const before = await fs.readFile(file, 'utf8').catch(() => '');
+  const was = await ifPresent(fs.readFile(file));
+  const before = was?.toString('utf8') ?? '';
   if (before.split(/\r?\n/).includes(line)) return;
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.appendFile(file, `${before && !before.endsWith('\n') ? '\n' : ''}${line}\n`);
+  const added = `${before && !before.endsWith('\n') ? '\n' : ''}${line}\n`;
+  if (was) return replaceFrom(file, was, Buffer.concat([was, Buffer.from(added)]));
+  await fs.mkdir(path.dirname(listed), { recursive: true });
+  await writeExclusive(file, added);
 }
 
 export class CloudService {
@@ -215,11 +230,21 @@ export class CloudService {
     const space = await this.files.get(scopeId);
     const dir = await this.files.resolve(scopeId, '.irori');
     if (dir !== path.join(space.root, '.irori'))
-      throw Error('Cloud metadata directory must not be an alias');
+      throw Error(
+        t(
+          '.irori フォルダに alias / シンボリックリンクは使えません。',
+          'Cloud metadata directory must not be an alias',
+        ),
+      );
     const filename = path.join(dir, name);
     try {
       if ((await fs.lstat(filename)).isSymbolicLink())
-        throw Error('Cloud metadata must not be a symlink');
+        throw Error(
+          t(
+            'クラウド接続の記録に alias / シンボリックリンクは使えません。',
+            'Cloud metadata must not be a symlink',
+          ),
+        );
     } catch (error) {
       if (!isMissing(error)) throw error;
     }
@@ -399,18 +424,26 @@ export class CloudService {
       // The registered vault is a real path. Never follow a replacement alias to its links.
       const actual = await ifPresent(fs.realpath(current));
       if (!actual) return undefined;
-      if (path.relative(current, actual) !== '') throw Error('Path alias crosses a space boundary');
+      if (path.relative(current, actual) !== '')
+        throw Error(
+          t(
+            'vault のフォルダが alias / シンボリックリンクに置き換わっています。',
+            'Path alias crosses a space boundary',
+          ),
+        );
     }
     for (const part of record.contentsRoot.split('/')) {
       if (!part || part === '.' || part === '..' || part.includes('\\'))
-        throw Error('Invalid contents root');
+        throw Error(t('Contents のフォルダの指定が正しくありません。', 'Invalid contents root'));
       current = path.join(current, part);
       const roots = await this.files.list();
       if (
         owner([...roots.filter((root) => root.scopeId !== space.scopeId), space], current)
           ?.scopeId !== space.scopeId
       )
-        throw Error('Contents belongs to another scope');
+        throw Error(
+          t('Contents のフォルダが別の vault のものです。', 'Contents belongs to another scope'),
+        );
       let stat;
       try {
         stat = await fs.lstat(current);
@@ -808,7 +841,8 @@ export class CloudService {
   }
   private async repository(scopeId: string, mountId: string) {
     const record = (await this.localDeclarations(scopeId)).find((item) => item.mountId === mountId);
-    if (record?.provider !== 'github') throw Error('Unknown repository connection');
+    if (record?.provider !== 'github')
+      throw Error(t('リポジトリの接続が見つかりません。', 'Unknown repository connection'));
     return record;
   }
   /**
@@ -1550,7 +1584,10 @@ export class CloudService {
     return this.mutate(async () => {
       const filename = newNoteFilename(name);
       const folder = await this.target(scopeId, directory, filename);
-      if (!(await fs.stat(folder)).isDirectory()) throw Error('Choose a folder for the new note');
+      if (!(await fs.stat(folder)).isDirectory())
+        throw Error(
+          t('新しいノートを置くフォルダを選んでください。', 'Choose a folder for the new note'),
+        );
       await writeExclusive(
         path.join(folder, filename),
         `# ${filename.slice(0, -3)}\n\n`,
@@ -1611,7 +1648,9 @@ export class CloudService {
     for (const part of path.relative(entry.entry, target).split(path.sep).filter(Boolean)) {
       actual = path.join(actual, part);
       if ((await fs.lstat(actual)).isSymbolicLink())
-        throw Error('Cloud path alias escapes its mount');
+        throw Error(
+          t('リンク先が接続したフォルダの中にありません。', 'Cloud path alias escapes its mount'),
+        );
     }
     return { mounted: entry, filename: actual };
   }

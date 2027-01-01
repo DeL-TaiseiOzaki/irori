@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { t } from '../domain/i18n';
 import { freeName } from './entries';
 import { nameConflict } from './file-errors';
-import { ifPresent, parseJsonText, replaceChecked } from './local-json';
+import { ifPresent, parseJsonText, replaceChecked, writeExclusive } from './local-json';
 
 /*
  * The way back of a change that is refused part way. Another program may have written in the
@@ -194,4 +194,47 @@ export async function changeFields(filename: string, from: string, to: string): 
     if (error instanceof Changed) return changeFields(filename, from, to);
     throw error;
   }
+}
+
+/** Makes a folder that must not exist yet; its way back takes it away unless something is in it. */
+export async function newFolder(folder: string, done: Undo[]) {
+  await fs.mkdir(folder);
+  done.push({
+    name: path.basename(folder),
+    back: () =>
+      fs.rmdir(folder).then(
+        () => true,
+        // One that holds something by now is another program's as well.
+        () => true,
+      ),
+  });
+}
+/** Makes the folders on the way to `folder` that are not there, and itself. */
+export async function foldersTo(folder: string, done: Undo[]): Promise<void> {
+  const there = () =>
+    fs.stat(folder).then(
+      (stat) => stat.isDirectory(),
+      () => false,
+    );
+  if (await there()) return;
+  const parent = path.dirname(folder);
+  if (parent !== folder) await foldersTo(parent, done);
+  await newFolder(folder, done).catch(async (error) => {
+    // Another program may have made it a moment ago.
+    if (!taken(error) || !(await there())) throw error;
+  });
+}
+/** Writes a file that must not exist yet; its way back takes it away while it holds just that. */
+export async function newFile(
+  filename: string,
+  data: string | Uint8Array,
+  done: Undo[],
+  mode?: number,
+) {
+  await writeExclusive(filename, data, mode);
+  const wrote = Buffer.from(data);
+  done.push({
+    name: path.basename(filename),
+    back: () => restoreFile(filename, undefined, wrote),
+  });
 }

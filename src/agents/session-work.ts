@@ -3,7 +3,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { t } from '../domain/i18n';
-import { ifPresent, isMissing, readLocalJson, writeLocalJson } from '../host/local-json';
+import {
+  ifPresent,
+  isMissing,
+  readLocalJson,
+  writeExclusive,
+  writeLocalJson,
+} from '../host/local-json';
 import { SerialQueue } from '../host/serial-queue';
 
 export const sessionWorkNamespace = '.irori-sessions';
@@ -44,12 +50,24 @@ type WorkRecord = z.infer<typeof record>;
 const directory = ({ base, id }: Pick<WorkRecord, 'base' | 'id'>) =>
   path.join(base, sessionWorkNamespace, id);
 const marker = (token: string) => `# irori session work ${token}\n*\n`;
+/** Whether a text is irori's marker, or as much of one as a disk took before it was full. */
+const markerBegun = (text: string) => {
+  const at = marker('').indexOf('\n');
+  const token = text.slice(at, at + 36);
+  return /^[0-9a-f-]*$/.test(token) && marker(token).startsWith(text);
+};
 const unsafe = () =>
   Error(
     t(
       'セッションの作業フォルダを安全に使用できません。',
       'The session work folder cannot be used safely.',
     ),
+  );
+/** What is said of a folder that is there without a record and holds more than irori's marker. */
+const workUnrecorded = (folder: string) =>
+  t(
+    `作業フォルダ ${folder} に、irori の記録にないファイルがあります。`,
+    `The work folder ${folder} holds files that irori has no record of.`,
   );
 /** What a session is told when its work is not the kind its task's Sandbox is. */
 export const workElsewhere = () =>
@@ -112,6 +130,43 @@ async function remark(item: WorkRecord) {
   await fs
     .writeFile(path.join(folder, '.gitignore'), marker(item.token), { flag: 'wx' })
     .catch(() => {});
+}
+
+/**
+ * Whether a folder that has no record is one whose making was cut short: nothing is in
+ * it, or only irori's marker, whole or not. One with anything else is not irori's to take.
+ */
+async function begun(folder: string) {
+  const names = await fs.readdir(folder);
+  if (!names.length) return true;
+  const file = path.join(folder, '.gitignore');
+  if (!(await sandboxEmpty(folder)) || !(await fs.lstat(file)).isFile()) return false;
+  return markerBegun(await fs.readFile(file, 'utf8'));
+}
+
+/** Makes a folder irori's own, under a marker of its own, for the record that is to follow. */
+async function claim(base: string, id: string, lastUse: number): Promise<WorkRecord> {
+  const folder = directory({ base, id });
+  const item = { base, id, identity: await identity(folder), token: randomUUID(), lastUse };
+  const file = path.join(folder, '.gitignore');
+  // What a making cut short left of its marker.
+  await fs.rm(file, { force: true });
+  await writeExclusive(file, marker(item.token), undefined, false);
+  return item;
+}
+
+/**
+ * Takes back a folder just made that gets no record, so that the next try makes it anew.
+ * Only irori's marker goes with it: one that holds anything else by now stays.
+ */
+async function unmake(folder: string, item?: WorkRecord) {
+  try {
+    if (item && (await sandboxEmpty(folder)) && (await owned(item)))
+      await fs.unlink(path.join(folder, '.gitignore'));
+    await fs.rmdir(folder);
+  } catch {
+    // Left with nothing but the marker, it is taken as new all the same.
+  }
 }
 
 // Host services sharing a data directory must agree on which sessions are running.
@@ -259,6 +314,7 @@ export class SessionWork {
    * were kept is of the kind its unsent state names; holding nothing, of the kind
    * asked for; otherwise of the kind `legacy` knows, and refused when nobody does.
    * `log` is the task whose log the folder's facts are in, when not its own id.
+   * `shown` gives the folder's path inside its vault, for a refusal that names it.
    */
   acquire(
     base: string,
@@ -268,6 +324,7 @@ export class SessionWork {
       place?: string;
       legacy?: (item: KeptWork) => Promise<string | undefined>;
       log?: string;
+      shown?: (folder: string) => Promise<string | undefined>;
     } = {},
   ) {
     return queue.run(async () => {
@@ -279,16 +336,23 @@ export class SessionWork {
       const file = this.file(folder);
       await ensureDirectory(this.records);
       await ensureDirectory(path.dirname(folder));
+      const made = await ensureDirectory(folder);
+      /** A folder made here whose marker or record the disk refuses does not stay without one. */
+      const orUnmake = async <T>(step: Promise<T>, marked?: WorkRecord) => {
+        try {
+          return await step;
+        } catch (error) {
+          if (made) await unmake(folder, marked);
+          throw error;
+        }
+      };
       let item: WorkRecord;
-      if (await ensureDirectory(folder)) {
-        item = {
-          base,
-          id,
-          identity: await identity(folder),
-          token: randomUUID(),
-          lastUse: this.now(),
-        };
-        await fs.writeFile(path.join(folder, '.gitignore'), marker(item.token), { flag: 'wx' });
+      if (made || !(await ifPresent(fs.lstat(file)))) {
+        if (!made && !(await begun(folder)))
+          throw Error(
+            workUnrecorded((await options.shown?.(folder)) ?? `${sessionWorkNamespace}/${id}`),
+          );
+        item = await orUnmake(claim(base, id, this.now()));
       } else {
         item = await this.read(file);
         // A removal that was cut short is taken back by the session that comes for it.
@@ -312,7 +376,7 @@ export class SessionWork {
         await writeLocalJson(file, next);
         written.set(file, next);
       };
-      await write(item);
+      await orUnmake(write(item), item);
       active.set(file, (active.get(file) ?? 0) + 1);
       let released = false;
       const { token } = item;

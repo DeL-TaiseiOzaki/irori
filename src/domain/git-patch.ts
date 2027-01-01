@@ -158,3 +158,9 @@ export function parsePatch(text: string, addedPath?: string) {
   }
   return { header: header.join('\n').trim(), files };
 }
+
+/**
+ * Whether a commit's header is all there is to say of it. Git set to `diff.submodule=log`
+ * writes a moved submodule after the message, which it indents, and no diff of a file.
+ */
+export const unchanged = (header: string) => !/^Submodule /m.test(header);

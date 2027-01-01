@@ -19,6 +19,7 @@ import type { AgentSkill } from '../domain/skills';
 import { readTextDocument } from './files';
 import { systemFiles } from './environment-routines';
 import { ifPresent, isMissing, readLocalJson, writeLocalJson } from './local-json';
+import { foldersTo, newFile, newFolder, replaceFrom, whole, type Undo } from './put-back';
 import type { SchemaFolder } from './schema-folder';
 import { findSkill } from './skills';
 import { fitParts, readSchemaParts } from './schema-parts';
@@ -301,11 +302,14 @@ export class YourAiService {
       throw Error(
         t(`${current.root} にはすでにファイルがあります。`, `${current.root} already holds files.`),
       );
-    for (const [rel, text] of Object.entries(yourAiStarter)) {
-      const file = path.join(current.root, rel);
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(file, text, { flag: 'wx' });
-    }
+    // A file that cannot be written whole would be taken for the irori agent's own.
+    await whole(async (done) => {
+      for (const [rel, text] of Object.entries(yourAiStarter)) {
+        const file = path.join(current.root, rel);
+        await foldersTo(path.dirname(file), done);
+        await newFile(file, text, done);
+      }
+    });
     await this.writeSkills(current.root);
     return this.status();
   }
@@ -351,26 +355,32 @@ export class YourAiService {
     for (const name of names) {
       if (!Object.hasOwn(iroriAgentSkills, name)) throw Error(`No standard skill "${name}".`);
       const rel = `${standardSkill(name)}/SKILL.md`;
-      await this.folders(root, rel);
-      const file = path.join(root, rel);
-      const found = await fs.lstat(file).catch(() => undefined);
-      if (found && !found.isFile()) throw Error(`${rel} is not a file.`);
-      await fs.writeFile(file, iroriAgentSkills[name]);
+      await whole(async (done) => {
+        await this.folders(root, rel, done);
+        const file = path.join(root, rel);
+        const found = await fs.lstat(file).catch(() => undefined);
+        if (found && !found.isFile()) throw Error(`${rel} is not a file.`);
+        if (found) await replaceFrom(file, await fs.readFile(file), iroriAgentSkills[name]);
+        else await newFile(file, iroriAgentSkills[name], done);
+      });
     }
   }
   private async writeSkills(root: string) {
     for (const [name, text] of Object.entries(iroriAgentSkills)) {
       const rel = standardSkill(name);
       if (await fs.lstat(path.join(root, rel)).catch(() => undefined)) continue;
-      await this.folders(root, `${rel}/SKILL.md`);
-      await fs.writeFile(path.join(root, rel, 'SKILL.md'), text, { flag: 'wx' });
+      // One that cannot be written whole leaves no folder, so it is still a missing one.
+      await whole(async (done) => {
+        await this.folders(root, `${rel}/SKILL.md`, done);
+        await newFile(path.join(root, rel, 'SKILL.md'), text, done);
+      });
     }
   }
   /**
    * Makes the folders on the way to `rel` inside an irori agent folder; a link
    * or a file in their place stops the write.
    */
-  private async folders(root: string, rel: string) {
+  private async folders(root: string, rel: string, done: Undo[] = []) {
     relative.parse(rel);
     let dir = root;
     for (const part of rel.split('/').slice(0, -1)) {
@@ -381,24 +391,40 @@ export class YourAiService {
       });
       if (!stat)
         try {
-          await fs.mkdir(dir);
+          await newFolder(dir, done);
           continue;
         } catch (error) {
           // Another run of the irori agent made it a moment ago.
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
         }
       if (!(stat ?? (await fs.lstat(dir))).isDirectory())
-        throw Error(`${dir} is not a folder inside the irori agent’s folder`);
+        throw Error(
+          t(
+            `${dir} は irori agent のフォルダの中にあるフォルダではありません。`,
+            `${dir} is not a folder inside the irori agent’s folder`,
+          ),
+        );
     }
   }
   private async resolve(rel: string, root?: string) {
     root ??= await this.root();
     relative.parse(rel);
     const requested = path.resolve(root, rel);
-    if (!within(root, requested)) throw Error('Path is outside the irori agent’s folder');
+    if (!within(root, requested))
+      throw Error(
+        t(
+          'この場所は irori agent のフォルダの外です。',
+          'Path is outside the irori agent’s folder',
+        ),
+      );
     const actual = await fs.realpath(requested);
     if (!within(await fs.realpath(root), actual))
-      throw Error('Path alias leaves the irori agent’s folder');
+      throw Error(
+        t(
+          'リンク先が irori agent のフォルダの中にありません。',
+          'Path alias leaves the irori agent’s folder',
+        ),
+      );
     return actual;
   }
   /** One folder's entries, folders first, links marked. */
@@ -407,7 +433,13 @@ export class YourAiService {
     const found = (await fs.readdir(dir, { withFileTypes: true })).filter(
       (entry) => !['.git', 'node_modules'].includes(entry.name),
     );
-    if (found.length > 4000) throw Error('This folder exceeds the 4,000-entry limit');
+    if (found.length > 4000)
+      throw Error(
+        t(
+          'このフォルダの項目が上限の 4,000 件を超えています。',
+          'This folder exceeds the 4,000-entry limit',
+        ),
+      );
     return found
       .map((entry) => ({
         path: rel ? `${rel}/${entry.name}` : entry.name,
@@ -474,7 +506,10 @@ export class YourAiService {
     const root = path.join(await fs.realpath(home), sharedSchemaFolder);
     const resolve = async (rel: string) => {
       const actual = await this.resolve(inside(rel), home);
-      if (!within(root, actual)) throw Error('Path alias leaves the shared Schema');
+      if (!within(root, actual))
+        throw Error(
+          t('リンク先が共通 Schema の中にありません。', 'Path alias leaves the shared Schema'),
+        );
       return actual;
     };
     return {

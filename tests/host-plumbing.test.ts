@@ -129,7 +129,7 @@ test('Device metadata remains private and complete after concurrent writes and a
   if (process.platform !== 'win32') {
     const link = path.join(base, 'linked.json');
     await symlink(file, link);
-    await assert.rejects(writeLocalJson(link, { changed: true }), /regular file/);
+    await assert.rejects(writeLocalJson(link, { changed: true }), /通常のファイルではありません/);
     await assert.rejects(readLocalJson(file, []));
   }
 });

@@ -1542,3 +1542,36 @@ test('the diff of a commit or a merge in the history leaves out Contents and a v
     assert.doesNotMatch(patch, /drive\.md|inner\.md/, subject);
   }
 });
+
+test('a commit or a merge in the history with no diff to show still says who made it, when and why', async (t) => {
+  const { service, files, space, root } = await fixture(t);
+  await mkdir(path.join(root, 'Inner'));
+  await files.register(path.join(root, 'Inner'), 'Inner', 'team');
+  await mkdir(path.join(root, 'contents'));
+  const commit = async (subject: string, name?: string) => {
+    if (name) await writeFile(path.join(root, name), `Words of ${name}\n`);
+    git(root, 'add', '--force', '.');
+    git(root, 'commit', '--quiet', '--allow-empty', '-m', subject);
+  };
+  git(root, 'switch', '--quiet', '-c', 'theirs');
+  await commit('Contents alone', 'contents/drive.md');
+  await commit('Inner vault alone', 'Inner/inner.md');
+  git(root, 'switch', '--quiet', 'main');
+  await commit('Nothing at all');
+  git(root, 'merge', '--quiet', '--no-ff', '-m', 'Merge of neither', 'theirs');
+  const { commits } = await service.history(space.scopeId);
+  for (const subject of [
+    'Contents alone',
+    'Inner vault alone',
+    'Nothing at all',
+    'Merge of neither',
+  ]) {
+    const { oid } = commits.find((commit) => commit.subject === subject)!;
+    const patch = await service.commitDiff(space.scopeId, oid);
+    assert.match(patch, new RegExp(`^commit ${oid}$`, 'm'), subject);
+    assert.match(patch, /^Author: +Git fixture <fixture@example\.invalid>$/m, subject);
+    assert.match(patch, /^AuthorDate: .*\d{4}/m, subject);
+    assert.match(patch, new RegExp(`^ {4}${subject}$`, 'm'), subject);
+    assert.doesNotMatch(patch, /^diff |drive\.md|inner\.md/m, subject);
+  }
+});

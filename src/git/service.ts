@@ -842,7 +842,8 @@ export class GitService {
       try {
         await this.safePath(s, change.path, submodules);
       } catch (error) {
-        change.blocked = (error as Error).message;
+        if (op !== 'merge' || !(await this.mergedRecord(s, change.path)))
+          change.blocked = (error as Error).message;
       }
     }
     let ahead: number | undefined, behind: number | undefined;
@@ -898,8 +899,9 @@ export class GitService {
   }
   private async working(s: Repo, p: string): Promise<Buffer | undefined> {
     const submodules = await this.submodulePaths(s);
-    await this.safePath(s, p, submodules);
-    if (submodules.has(p)) {
+    const merged = !submodules.has(p) && (await this.mergedRecord(s, p));
+    if (!merged) await this.safePath(s, p, submodules);
+    if (merged || submodules.has(p)) {
       // A submodule is on a commit, which is what the vault records of it.
       const root = path.join(s.root, p);
       if (!(await this.initialized(root))) return;
@@ -1123,7 +1125,7 @@ export class GitService {
       try {
         await this.safePath(s, p, submodules);
       } catch (error) {
-        throw Error(`${p}: ${(error as Error).message}`);
+        if (!(await this.mergedRecord(s, p))) throw Error(`${p}: ${(error as Error).message}`);
       }
   }
   async history(id: GitTarget, offset = 0): Promise<GitHistory> {
@@ -1164,6 +1166,8 @@ export class GitService {
       '--format=fuller',
       '--no-show-signature',
       '--first-parent',
+      // A commit with nothing in these paths still says who made it, when and why.
+      '--sparse',
       ...diffOptions,
       oid,
       '--',
@@ -1203,6 +1207,90 @@ export class GitService {
     }
     return changes;
   }
+  /** The other registered vaults inside this repository's folder, by their paths in it. */
+  private vaultsInside(s: Repo) {
+    return new Set(
+      this.files
+        .list()
+        .filter((other) => other.scopeId !== s.scopeId && within(s.root, other.root))
+        .map((other) => this.inVault(s, other.root)),
+    );
+  }
+  /**
+   * The registered vaults inside this repository's folder that irori could not open, by their
+   * paths in it: `files.list` does not have them. One whose folder is gone or empty has
+   * nothing to keep.
+   */
+  private async closedInside(s: Repo) {
+    const found = new Set<string>();
+    for (const { root } of this.files.unavailable()) {
+      if (!within(s.root, root)) continue;
+      const kept = await ifPresent(fs.readdir(root)).then(
+        (names) => !!names?.length,
+        () => true,
+      );
+      if (kept) found.add(this.inVault(s, root));
+    }
+    return found;
+  }
+  /** The commit a commit's tree records for the submodule at this path, or ''. */
+  private async recordedAt(s: Repo, commit: string, p: string) {
+    const [mode, , oid] = (
+      await this.optional(s, ['--literal-pathspecs', 'ls-tree', '-z', commit, '--', p])
+    ).split(/[ \t]/);
+    return mode === '160000' ? oid : '';
+  }
+  /**
+   * The submodules that are registered vaults of their own and of which `to` records another
+   * commit than `from`. That record is this repository's; the vault's folder is not, and it
+   * moves by its own Pull (ADR 088 D8). One that `to` has another repository for is left out,
+   * and one that a merge into `head` could not settle, which would stay a conflict.
+   */
+  private async innerRecords(s: Repo, from: string, to: string, head: string) {
+    const vaults = this.vaultsInside(s);
+    const found = new Set<string>();
+    if (!vaults.size) return found;
+    const changes = (await this.submoduleChanges(s, from, to)).filter(
+      (change) => change.before && change.now && vaults.has(change.path),
+    );
+    if (!changes.length) return found;
+    const [here, there] = [await this.declaredAt(s, from), await this.declaredAt(s, to)];
+    for (const { path: p, was, oid } of changes) {
+      const sub = { root: path.join(s.root, p) };
+      if (!(await this.initialized(sub.root))) continue;
+      const [before, after] = [here.get(p), there.get(p)];
+      if (
+        before?.url !== after?.url &&
+        (before?.name !== after?.name || !(await this.ref(sub, `${oid}^{commit}`)))
+      )
+        continue;
+      const ours = head === from ? was : await this.recordedAt(s, head, p);
+      const settled =
+        ours === was ||
+        ours === oid ||
+        (!!ours &&
+          (await this.follows(sub, was, ours)) &&
+          (await this.follows(sub, was, oid)) &&
+          ((await this.follows(sub, ours, oid)) || (await this.follows(sub, oid, ours))));
+      if (settled) found.add(p);
+    }
+    return found;
+  }
+  /** Whether a repository has both commits and the second comes after the first, or is it. */
+  private follows(sub: Pick<Space, 'root'>, first: string, second: string) {
+    return this.git(sub, ['merge-base', '--is-ancestor', first, second]).then(
+      () => true,
+      () => false,
+    );
+  }
+  /** Whether what is staged here is the commit the merge under way records for an inner vault. */
+  private async mergedRecord(s: Repo, p: string) {
+    if (!this.vaultsInside(s).has(p)) return false;
+    const [mode, oid] = (
+      await this.optional(s, ['ls-files', '--stage', '-z', '--', literal(p)])
+    ).split(' ');
+    return mode === '160000' && oid === (await this.recordedAt(s, 'MERGE_HEAD', p));
+  }
   /**
    * The submodules of `from` that `to` does not have at their places: gone, elsewhere, or
    * another repository there. One that only has another name, or another URL of a repository
@@ -1212,8 +1300,11 @@ export class GitService {
     const changes = (await this.submoduleChanges(s, from, to)).filter((change) => change.before);
     if (!changes.length) return [];
     const [here, there] = [await this.declaredAt(s, from), await this.declaredAt(s, to)];
+    const vaults = this.vaultsInside(s);
     const leaving: LeavingSubmodule[] = [];
     for (const { path: p, now, was, oid } of changes) {
+      // `checkPaths` says whether the record of a registered vault may change.
+      if (now && vaults.has(p)) continue;
       const before = here.get(p) ?? { name: p, url: '' };
       if (now) {
         const after = there.get(p) ?? { name: p, url: '' };
@@ -1351,6 +1442,7 @@ export class GitService {
         this.files
           .list()
           .some((other) => other.scopeId !== s.scopeId && within(root, other.root)) ||
+        [...(await this.closedInside(s))].some((at) => within(root, path.join(s.root, at))) ||
         s.space.contents.some((folder) => within(root, path.join(s.root, folder)))
       )
         throw Error(
@@ -1472,7 +1564,7 @@ export class GitService {
   }
   private async checkIncoming(s: Repo, head: string, target: string) {
     const base = (await this.git(s, ['merge-base', head, target])).trim();
-    const declaration = await this.checkPaths(s, base, target);
+    const declaration = await this.checkPaths(s, base, target, 'sync', head);
     if (declaration) await this.checkIncomingDeclaration(s, base, head, target);
     await keepUntracked((args, options) => this.git(s, args, options), s.root, {
       base,
@@ -1483,19 +1575,47 @@ export class GitService {
   }
   /**
    * Checks each path that differs between two commits as one Git may write here,
-   * and says whether the vault's `.irori/scope.json` is among them.
+   * and says whether the vault's `.irori/scope.json` is among them. `head` is the commit
+   * that the difference comes into.
    */
-  private async checkPaths(s: Repo, from: string, to: string) {
+  private async checkPaths(
+    s: Repo,
+    from: string,
+    to: string,
+    refusal: keyof typeof refusals,
+    head = from,
+  ) {
     const names = (await this.git(s, ['diff', '--name-only', '-z', '--no-renames', from, to, '--']))
       .split('\0')
       .filter(Boolean);
+    const here = await this.submodulePaths(s);
+    const changes = await this.submoduleChanges(s, from, to);
     // A submodule the other side records is named as a whole, like one already here.
-    const gitlinks = new Set([
-      ...(await this.submodulePaths(s)),
-      ...(await this.movedSubmodules(s, from, to)).keys(),
-    ]);
+    const gitlinks = new Set([...here, ...changes.filter((c) => c.now).map((c) => c.path)]);
+    const submodules = new Set([...here, ...changes.map((c) => c.path)]);
+    const inner = await this.innerRecords(s, from, to, head);
+    const open = [...this.vaultsInside(s)].filter((at) => submodules.has(at));
+    const closed = [...(await this.closedInside(s))];
     let declaration = false;
     for (const p of names) {
+      if (inner.has(p)) continue;
+      const holds = (at: string) => p === at || p.startsWith(at + '/');
+      const own = open.find(holds);
+      if (own)
+        throw Error(
+          t(
+            `submodule ${s.prefix + own} は登録済みの vault でもあるため、${refusals[refusal]()}`,
+            `The submodule ${s.prefix + own} is also a registered vault, so ${refusals[refusal]()}`,
+          ),
+        );
+      const shut = closed.find(holds);
+      if (shut)
+        throw Error(
+          t(
+            `${s.prefix + shut} にある登録済みの vault を開けないため、${refusals[refusal]()}`,
+            `The registered vault at ${s.prefix + shut} cannot be opened, so ${refusals[refusal]()}`,
+          ),
+        );
       await this.safePath(s, p, gitlinks);
       if (!s.prefix && p === '.irori/scope.json') declaration = true;
     }
@@ -1635,7 +1755,7 @@ export class GitService {
         now.operation !== 'none'
       )
         throw stale();
-      const declaration = await this.checkPaths(s, state.head, target);
+      const declaration = await this.checkPaths(s, state.head, target, 'switch');
       if (declaration) await this.checkSwitchedDeclaration(s, target);
       const { back, stuck } = await this.exchange(s, leaving, 'switch', () =>
         this.git(
@@ -1680,8 +1800,9 @@ export class GitService {
    * moves each submodule along when it has nothing uncommitted and no untracked file
    * in the way. After a pull that is a fast-forward of its branch only; after a
    * `switched` branch a clean submodule also goes back, or to another line, unless
-   * that would leave a commit of its own on no branch (ADR 088 D4). Returns what it
-   * left for the person to do.
+   * that would leave a commit of its own on no branch (ADR 088 D4). One that is a
+   * registered vault is never moved, and is named while it lacks the recorded commit.
+   * Returns what it left for the person to do.
    */
   private async follow(
     s: Repo,
@@ -1689,11 +1810,17 @@ export class GitService {
     switched = false,
   ): Promise<string | undefined> {
     const left: string[] = [];
+    const behind: string[] = [];
     const inTheWay: string[] = [];
+    const vaults = new Set([...this.vaultsInside(s), ...(await this.closedInside(s))]);
     for (const [p, { was, oid }] of moved) {
       const root = path.join(s.root, p);
       if (!oidPattern.test(oid) || !(await this.initialized(root))) continue;
       const sub = { root };
+      if (vaults.has(p)) {
+        if (!(await this.follows(sub, oid, 'HEAD'))) behind.push(p);
+        continue;
+      }
       try {
         const [head, ref, dirty] = await Promise.all([
           this.optional(sub, ['rev-parse', '--verify', 'HEAD']),
@@ -1704,10 +1831,7 @@ export class GitService {
         const branch = ref.replace(/^refs\/heads\//, '');
         if (dirty || (!branch && !switched)) throw Error('unsafe');
         if (!(await this.obtain(sub, oid))) throw Error('missing');
-        const forward = await this.git(sub, ['merge-base', '--is-ancestor', head, oid]).then(
-          () => true,
-          () => false,
-        );
+        const forward = await this.follows(sub, head, oid);
         const unkept = !forward && !(await this.keptElsewhere(sub, head, ref));
         if (!forward && (!switched || (unkept && head !== was))) throw Error('unsafe');
         await keepUntracked((args, options) => this.git(sub, args, options), root, {
@@ -1729,18 +1853,23 @@ export class GitService {
         left.push(p);
       }
     }
-    if (!left.length) return;
-    const one = left.length === 1;
-    if (!switched)
+    const pull = (names: string[]) => {
+      const one = names.length === 1;
       return t(
-        `submodule ${left.join('、')} は記録された commit に移していません。各 submodule で Pull してください。`,
-        `The submodule${one ? '' : 's'} ${left.join(', ')} ${one ? 'was' : 'were'} not moved to the recorded commit. Pull in each submodule.`,
+        `submodule ${names.join('、')} は記録された commit に移していません。各 submodule で Pull してください。`,
+        `The submodule${one ? '' : 's'} ${names.join(', ')} ${one ? 'was' : 'were'} not moved to the recorded commit. Pull in each submodule.`,
       );
+    };
+    if (!switched) behind.unshift(...left.splice(0));
+    const told = behind.length ? pull(behind) : '';
+    if (!left.length) return told || undefined;
+    const one = left.length === 1;
     // A Pull in the submodule only goes forward, so it cannot bring an older commit back.
-    return t(
+    const update = t(
       `submodule ${left.join('、')} は記録された commit に移していません${inTheWay.length ? `（${inTheWay.join('、')}）` : ''}。中の変更と commit をブランチに残してから、vault のターミナルで git submodule update を実行してください。`,
       `The submodule${one ? '' : 's'} ${left.join(', ')} ${one ? 'was' : 'were'} not moved to the recorded commit${inTheWay.length ? ` (${inTheWay.join('; ')})` : ''}. Keep ${one ? 'its' : 'their'} changes and commits on a branch, then run git submodule update in the vault's terminal.`,
     );
+    return [update, told].filter(Boolean).join(' ');
   }
   /** Whether a branch here or on a remote, other than `except`, holds the commit. */
   private async keptElsewhere(s: Pick<Space, 'root'>, commit: string, except: string) {
@@ -1894,6 +2023,11 @@ export class GitService {
           if (action === 'pull' && !s.prefix) {
             const moved = await this.movedSubmodules(s, state.head!, target);
             left = await this.follow(s, new Map([...moved, ...back]));
+          } else if (!s.prefix) {
+            // A merge, not committed yet, moves no submodule: it only names an inner vault.
+            const vaults = this.vaultsInside(s);
+            const moved = await this.movedSubmodules(s, base, target);
+            left = await this.follow(s, new Map([...moved].filter(([p]) => vaults.has(p))));
           }
           notice = [notice, stuck, ...gone, left].filter(Boolean).join(' ') || undefined;
           // Renamed layers, their names and the look apply now, without a restart (ADR 028).

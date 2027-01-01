@@ -65,7 +65,7 @@ const name = z
   .max(200)
   .regex(/^[^\n\r]*$/);
 const kinds = ['added', 'modified', 'deleted'] as const;
-const origins = ['routine', 'hand-off', 'report'] as const;
+const origins = ['routine', 'hand-off', 'report', 'hook'] as const;
 const outcomes = ['completed', 'failed', 'cancelled'] as const;
 const owners = ['vault', 'irori-agent'] as const;
 const change = z.object({
@@ -94,7 +94,7 @@ const runEntry = z.object({
     /** For the irori agent: the workspace the conversation was begun in, when in one. */
     workspace: z.uuid().optional(),
   }),
-  /** What began the run when it was not the person: a routine, a hand-off or a report. */
+  /** What began the run when it was not the person: a routine, a hand-off, a report or a hook. */
   origin: z.enum(origins).optional(),
   request: z.string().max(loggedRequestLimit),
   /** The request's length when it was longer than what is kept. */

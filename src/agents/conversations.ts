@@ -88,6 +88,8 @@ export const storedEvent = z.object({
   cut: z.number().int().positive().optional(),
   outcome: z.enum(runOutcomes).optional(),
   delegate: delegate.optional(),
+  /** The message is a background hook's, which began the turn (ADR 058). */
+  hook: z.literal(true).optional(),
   call: z.string().max(400).optional(),
   result: z.literal(true).optional(),
   /** Files the person attached to the message. */
@@ -154,6 +156,8 @@ export const deviceState = z
         input: messageInput,
         /** The message is a sub-session's report, which irori gave the agent (ADR 114). */
         reported: delegate.optional(),
+        /** The message is a background hook's (ADR 058). */
+        hook: z.literal(true).optional(),
       })
       .optional(),
   })
@@ -232,7 +236,10 @@ export const unconfirmedRun = () =>
 function noted(meta: ConversationMeta, files?: { scopeId: string; path: string }[]) {
   if (!files?.length) return {};
   const all = new Map((meta.notes ?? []).map((file) => [`${file.scopeId}/${file.path}`, file]));
-  for (const { scopeId, path } of files) all.set(`${scopeId}/${path}`, { scopeId, path });
+  for (const { scopeId, path } of files) {
+    const key = `${scopeId}/${path}`;
+    all.set(key, { ...all.get(key), scopeId, path });
+  }
   return { notes: [...all.values()].slice(-200) };
 }
 
@@ -254,6 +261,12 @@ export const newMeta = (
   ...meta,
 });
 
+const nativeKeys = conversationMeta.shape.native.valueType.shape;
+/** What a later version added to a native entry, which one saved by this version keeps. */
+const addedLater = (entry: NativeSession | undefined) =>
+  Object.fromEntries(
+    Object.entries(entry ?? {}).filter(([key]) => !Object.hasOwn(nativeKeys, key)),
+  );
 /** A session's point as the native entry that goes on from it as a new branch. */
 const branchFrom = (point: NativePoint): NativeSession => ({
   handle: point.handle,
@@ -306,6 +319,7 @@ export function storedLine(event: AgentEvent, at = new Date().toISOString()): St
     cut: details?.cut ?? event.cut,
     outcome: event.outcome,
     delegate: event.delegate,
+    hook: event.hook || undefined,
     call: event.call,
     result: event.result || undefined,
     attachments: event.attachments?.length ? event.attachments : undefined,
@@ -483,6 +497,11 @@ export class ConversationStore {
   private states = new Map<string, DeviceState>();
   private damagedStates = new Map<string, Error>();
   /**
+   * What the disk refused of a recovery as irori started: the lines still to write, and
+   * the state without the earlier run. It goes ahead of the conversation's next write.
+   */
+  private unrecovered = new Map<string, { lines: StoredEvent[]; state: DeviceState }>();
+  /**
    * Conversations closed on the board, and those whose failure a later routine run
    * settled, each marked by an empty `<id>.closed` or `.settled` beside the state.
    */
@@ -628,6 +647,7 @@ export class ConversationStore {
             attachments: active.input.attachments,
             about: messageAbout({ ...active.input, scopeId: state.owner }),
             ...(active.reported && { delegate: active.reported }),
+            hook: active.hook,
           },
           active.at,
         ),
@@ -649,8 +669,27 @@ export class ConversationStore {
         );
     if (active)
       lines.push(storedLine({ runId: active.runId, type: 'error', text: unconfirmedRun() }));
-    await this.append(id, lines);
-    await this.writeState({ ...state, queued: waiting(state), active: undefined });
+    const recovered = { ...state, queued: waiting(state), active: undefined };
+    this.unrecovered.set(id, { lines, state: recovered });
+    try {
+      await this.settleRecovery(id);
+    } catch (error) {
+      if (error instanceof LostHistory) {
+        this.unrecovered.delete(id);
+        throw error;
+      }
+      // The queue was read, whatever the disk refuses to write of it.
+      this.holdState(recovered);
+    }
+  }
+  /** Writes what the disk refused of a recovery, if anything, before anything else is written. */
+  private async settleRecovery(id: string) {
+    const left = this.unrecovered.get(id);
+    if (!left) return;
+    await this.append(id, left.lines);
+    left.lines = [];
+    await this.putState(left.state);
+    this.unrecovered.delete(id);
   }
   /** Written once, by the first irori that tells of failures after a restart (ADR 106). */
   private async sinceWhen() {
@@ -743,15 +782,26 @@ export class ConversationStore {
       );
   }
   private async writeState(state: DeviceState) {
+    await this.settleRecovery(state.conversationId);
+    await this.putState(state);
+  }
+  private async putState(state: DeviceState) {
     const file = path.join(this.stateDir, `${state.conversationId}.json`);
     const value = deviceState.parse(state);
-    if (!value.queued.length && !value.active) {
-      await fs.rm(file, { force: true });
-      this.states.delete(value.conversationId);
-      return;
-    }
-    await writeLocalJson(file, value);
-    this.states.set(value.conversationId, value);
+    if (value.queued.length || value.active) await writeLocalJson(file, value);
+    else await fs.rm(file, { force: true });
+    this.holdState(value);
+  }
+  private holdState(state: DeviceState) {
+    if (state.queued.length || state.active) this.states.set(state.conversationId, state);
+    else this.states.delete(state.conversationId);
+  }
+  /**
+   * Writes what has come about already, such as the end of a run. It holds here also when
+   * the disk refuses it, and the conversation's next write says it.
+   */
+  private async settleState(state: DeviceState) {
+    await this.writeState(state).finally(() => this.holdState(state));
   }
   private stateOf(meta: ConversationMeta): DeviceState {
     return (
@@ -1255,7 +1305,11 @@ export class ConversationStore {
       let full = false;
       let skipped = 0;
       let lastText: string | undefined;
-      for (const line of [...(this.buffers.get(id) ?? [])].reverse()) {
+      const unwritten = [
+        ...(this.unrecovered.get(id)?.lines ?? []),
+        ...(this.buffers.get(id) ?? []),
+      ];
+      for (const line of unwritten.reverse()) {
         if (!full && window.take(line)) continue;
         full = true;
         if (line.type === 'text' && line.id === lastText) continue;
@@ -1386,7 +1440,8 @@ export class ConversationStore {
   }
   /**
    * Puts an instruction handed to a run in progress back at the front of the queue: the
-   * run did not take it after all, so it is the next to start.
+   * run did not take it after all, so it is the next to start. It waits here also when
+   * the disk refuses that; what goes on with it writes it again, or is refused in turn.
    */
   returnQueued(id: string, item: QueuedMessage) {
     return this.queued(id, async () => {
@@ -1395,10 +1450,10 @@ export class ConversationStore {
       // Taken as the only one waiting, it left no state once the run ended.
       const state = this.states.get(id) ?? this.stateOf(await this.meta(id));
       const message = queuedMessage.parse(item);
-      await this.writeState({
+      await this.settleState({
         ...state,
         queued: [message, ...state.queued.filter((entry) => entry.id !== message.id)],
-      });
+      }).catch(() => {});
       return this.waitingNow(id);
     });
   }
@@ -1410,8 +1465,11 @@ export class ConversationStore {
   begin(
     id: string,
     placement: Placement,
-    /** With the further account of the CLI the run takes on this device, none for the CLI's own. */
-    run: { runId: string; eventId: string; account?: string },
+    /**
+     * With the further account of the CLI the run takes on this device, none for the CLI's
+     * own. `hook`: the message is a background hook's (ADR 058), not the person's.
+     */
+    run: { runId: string; eventId: string; account?: string; hook?: true },
     input: StartRun,
     queuedId?: string,
     /** The message is a sub-session's report that irori gives the agent (ADR 114), not the person's. */
@@ -1430,6 +1488,8 @@ export class ConversationStore {
           throw Error(t('送信待ちの順序が変わりました。', 'The queue order has changed.'));
       } else if (queued.length)
         throw Error(t('送信待ちがあります。', 'There are queued instructions.'));
+      // What the disk refused of the run before goes ahead of this one's message.
+      await this.drain(id);
       const meta = await this.ensure(id, placement, input);
       const state = this.stateOf(meta);
       const at = this.now();
@@ -1442,6 +1502,7 @@ export class ConversationStore {
           at,
           input: message,
           ...(reported && { reported }),
+          ...(run.hook && { hook: run.hook }),
         },
       });
       try {
@@ -1456,6 +1517,7 @@ export class ConversationStore {
               attachments: input.attachments,
               about: messageAbout(input),
               ...(reported && { delegate: reported }),
+              hook: run.hook,
             },
             at,
           ),
@@ -1474,15 +1536,15 @@ export class ConversationStore {
           updatedAt: at,
           archived: false,
           ...noted(meta, messageAbout(input)),
-          // What the person last asked stays: a report is not a request of theirs.
-          ...(!reported && { request: input.prompt.trim().slice(0, 400) }),
+          // What the person last asked stays: a report or a hook's words are no request of theirs.
+          ...(!reported && !run.hook && { request: input.prompt.trim().slice(0, 400) }),
           model: input.model ?? null,
           ...(input.effort && { effort: input.effort }),
           access: input.access ?? 'default',
         });
       } catch (error) {
         // The claim is undone, so the instruction stays in the queue it came from.
-        await this.writeState(state).catch(() => {});
+        await this.settleState(state).catch(() => {});
         throw error;
       }
     });
@@ -1515,6 +1577,7 @@ export class ConversationStore {
     }
   }
   private async drain(id: string) {
+    await this.settleRecovery(id);
     const lines = this.buffers.get(id);
     if (!lines?.length) return;
     this.buffers.delete(id);
@@ -1533,6 +1596,13 @@ export class ConversationStore {
       this.buffers.set(id, [...lines, ...(this.buffers.get(id) ?? [])]);
       throw error;
     }
+    // An instruction whose words are in the file now is handed over, whether or not the
+    // disk takes the write that says so (`taken`): the next one leaves it out as well.
+    const state = this.states.get(id);
+    const said = (item: DeviceState['queued'][number]) =>
+      !!item.handing && lines.some((line) => line.id === item.id);
+    if (state?.queued.some(said))
+      this.states.set(id, { ...state, queued: state.queued.filter((item) => !said(item)) });
   }
   flush() {
     clearTimeout(this.timer);
@@ -1549,10 +1619,12 @@ export class ConversationStore {
   finish(id: string, event: AgentEvent, vaults: string[] = [], native?: NativePoint) {
     return this.queued(id, async () => {
       let failure: LostHistory | undefined;
+      let end: StoredEvent | undefined = { ...storedLine(event), ...(native && { native }) };
       try {
         if (this.lost.has(id)) throw new LostHistory(noConversation());
         await this.drain(id);
-        await this.append(id, [{ ...storedLine(event), ...(native && { native }) }]);
+        await this.append(id, [end]);
+        end = undefined;
         const meta = await this.meta(id);
         await this.writeMeta({
           ...meta,
@@ -1564,13 +1636,20 @@ export class ConversationStore {
           ),
         });
       } catch (error) {
-        if (!(error instanceof LostHistory)) throw error;
+        if (!(error instanceof LostHistory)) {
+          // The run is over though the disk refused to note it: its end goes with the lines
+          // kept for the next attempt, and the conversation is not held as running.
+          if (end) this.buffers.set(id, [...(this.buffers.get(id) ?? []), end]);
+          const state = this.states.get(id);
+          if (state?.active) this.holdState({ ...state, active: undefined });
+          throw error;
+        }
         this.lost.delete(id);
         failure = error;
       }
       // Even when the history is gone, release the run and keep queued instructions.
       const state = this.states.get(id);
-      if (state?.active) await this.writeState({ ...state, active: undefined });
+      if (state?.active) await this.settleState({ ...state, active: undefined });
       if (failure) {
         // Do not select a vanished conversation for the next run. Its workspace
         // must still be known while the person has pending messages to cancel.
@@ -1641,8 +1720,9 @@ export class ConversationStore {
       if (
         !message ||
         message.role !== 'user' ||
-        // A sub-session's report is not the person's to write again.
+        // A sub-session's report or a hook's words are not the person's to write again.
         message.delegate ||
+        message.hook ||
         before.some((line) => line.runId === message.runId)
       )
         throw Error(
@@ -1726,10 +1806,12 @@ export class ConversationStore {
       const deviceId = await this.device.id();
       const point = [...copied].reverse().find(({ line }) => line.type === 'done')?.line.native;
       const at = this.now();
+      const { kind, id: ownerId, name } = meta.owner;
       const created = await this.writeMeta(
         newMeta({
+          // A first line of its own, without what a later version added to this one's.
           id: newId,
-          owner: meta.owner,
+          owner: { kind, id: ownerId, name },
           agent: meta.agent,
           model: meta.model,
           ...(meta.effort && { effort: meta.effort }),
@@ -1737,7 +1819,7 @@ export class ConversationStore {
           titleSource: meta.titleSource,
           createdAt: at,
           linkedNote: meta.linkedNote,
-          ...(meta.notes && { notes: meta.notes }),
+          ...(meta.notes && { notes: meta.notes.map(({ scopeId, path }) => ({ scopeId, path })) }),
           vaults: meta.vaults,
           ...(meta.centerId && { centerId: meta.centerId }),
           ...(meta.workspace !== undefined && { workspace: meta.workspace }),
@@ -1768,6 +1850,7 @@ export class ConversationStore {
         // Words that may not have arrived reach a CLI only when the person sends them again.
         if (!line || line.aside || line.runId === except || line.delegate || line.unconfirmed)
           continue;
+        if (line.hook) continue;
         if (line.type === 'text' && line.role === 'agent') {
           const last = said.at(-1);
           if (reply === line.id && last) last.text += line.text;
@@ -1802,7 +1885,13 @@ export class ConversationStore {
       await fs.rm(path.join(this.stateDir, `${id}.json`), { force: true });
       await this.unmark(id);
       this.failures.delete(id);
-      for (const map of [this.metas, this.damagedMetas, this.damagedStates, this.states])
+      for (const map of [
+        this.metas,
+        this.damagedMetas,
+        this.damagedStates,
+        this.unrecovered,
+        this.states,
+      ])
         map.delete(id);
       this.buffers.delete(id);
       this.lost.delete(id);
@@ -1850,7 +1939,7 @@ export class ConversationStore {
       const deviceId = await this.device.id();
       const meta = await this.meta(id);
       const native = { ...meta.native };
-      if (entry) native[deviceId] = entry;
+      if (entry) native[deviceId] = { ...addedLater(native[deviceId]), ...entry };
       else delete native[deviceId];
       await this.writeMeta({ ...meta, native });
     });

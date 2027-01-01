@@ -145,7 +145,7 @@ test(
     for (const rel of ['escape', 'escape/KB'])
       await assert.rejects(
         files.resolve(space.scopeId, `contents/Virtual/${rel}`),
-        /alias escapes/,
+        /接続したフォルダの中にありません/,
       );
   },
 );
@@ -179,7 +179,7 @@ test('Notes are added to an editable folder without replacing a file', async (t)
   assert.equal(await readFile(path.join(target, 'Folder', 'アイデア.md'), 'utf8'), 'Kept');
   await assert.rejects(
     cloud.createNote(space.scopeId, `${connectionRoot}/Folder/アイデア.md`, 'Inner'),
-    /Choose a folder/,
+    /フォルダを選んでください/,
   );
   assert.equal((await files.entries(space.scopeId, `${connectionRoot}/Folder`))[0].writable, true);
 });
@@ -535,7 +535,7 @@ test('A workspace keeps its vaults across a restart and its id under a new name,
     space.scopeId,
     other.scopeId,
   ]);
-  await assert.rejects(service.save('Invalid', [randomUUID()]), /Unknown space/);
+  await assert.rejects(service.save('Invalid', [randomUUID()]), /vault が見つかりません/);
   await assert.rejects(service.save('Work', [space.scopeId]), /同じ名前/);
   assert.equal((await service.save('Renamed', [other.scopeId], profile.id)).id, profile.id);
   await Promise.all([service.remove(profile.id), service.save('Another', [space.scopeId])]);
@@ -543,7 +543,7 @@ test('A workspace keeps its vaults across a restart and its id under a new name,
     (await new WorkspaceService(files).list()).map((item) => item.name),
     ['Another'],
   );
-  await assert.rejects(service.remove(profile.id), /Unknown workspace/);
+  await assert.rejects(service.remove(profile.id), /ワークスペースが見つかりません/);
   // Removing a workspace takes no vault off the device.
   assert.equal(files.list().length, 2);
 });
@@ -560,7 +560,10 @@ test('Workspace edits preserve offline scopes while rejecting newly invented sco
   const restarted = new WorkspaceService(restartedFiles);
   const updated = await restarted.save('After', profile.scopeIds, profile.id);
   assert.deepEqual(updated.scopeIds, profile.scopeIds);
-  await assert.rejects(restarted.save('Invalid', [randomUUID()], profile.id), /Unknown space/);
+  await assert.rejects(
+    restarted.save('Invalid', [randomUUID()], profile.id),
+    /vault が見つかりません/,
+  );
   await restarted.remove(profile.id);
   assert.deepEqual(await restarted.list(), []);
 });

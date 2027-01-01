@@ -23,6 +23,7 @@ import { YourAiService } from '../src/host/you';
 import { SessionWork, sandboxUsed } from '../src/agents/session-work';
 import { TaskStore } from '../src/agents/tasks';
 import { WorkLog } from '../src/agents/work-log';
+import { setLanguage } from '../src/domain/i18n';
 import { hostArguments } from '../src/domain/host-requests';
 import type { AgentEvent, StartRun } from '../src/domain/types';
 import { FileService } from '../src/host/files';
@@ -782,6 +783,32 @@ test(
       (await restarted.taskList(space.scopeId)).map((item) => item.id),
       [gone],
     );
+  },
+);
+
+test(
+  'a message in a conversation whose work folder holds what irori has no record of names that folder in its vault',
+  fixtureOptions,
+  async (t) => {
+    const { service, space, run } = await desk(t);
+    t.after(() => setLanguage('ja'));
+    const id = service.createConversation(space.scopeId, 'codex');
+    const place = `contents/work/.irori-sessions/${id}`;
+    await mkdir(path.join(space.root, place), { recursive: true });
+    await writeFile(path.join(space.root, place, 'draft'), 'keep');
+    for (const [language, message] of [
+      ['ja', `作業フォルダ ${place} に、irori の記録にないファイルがあります。`],
+      ['en', `The work folder ${place} holds files that irori has no record of.`],
+    ] as const) {
+      setLanguage(language);
+      const events = await run(id, 'Answer');
+      assert.equal(events.at(-1)?.outcome, 'failed');
+      assert.deepEqual(
+        events.filter((event) => event.type === 'error').map((event) => event.text),
+        [message],
+      );
+    }
+    assert.equal(await readFile(path.join(space.root, place, 'draft'), 'utf8'), 'keep');
   },
 );
 

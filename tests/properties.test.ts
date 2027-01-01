@@ -260,9 +260,15 @@ test('A save that fills an empty last change leaves every other number as it is 
 test('Frontmatter that does not parse is reported, and not edited', () => {
   assert.match(parseProperties('a: 1\na: 2').error ?? '', /unique|duplicate/i);
   assert.ok(parseProperties('a: [1').error);
-  assert.ok(parseProperties('- a\n- b').error);
+  assert.equal(parseProperties('- a\n- b').error, 'キーと値の組になっていません。');
   assert.throws(() => setProperty('a: [1', ['a'], 2));
-  assert.ok(parseProperties('a: &x 1\nb: *x').error);
+  // irori's own sentence first, then the library's words, which the screen folds.
+  for (const yaml of ['title: a: b', 'a: &x 1\nb: *x'])
+    assert.match(
+      parseProperties(yaml).error ?? '',
+      /^YAML として正しくありません。\n\n[A-Z]/,
+      yaml,
+    );
   const broken = '---\na: [1\n---\nbody\n';
   assert.equal(stampLastChange(broken, declaration, 'human:x', new Date()), broken);
 });
