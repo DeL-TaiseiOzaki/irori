@@ -1,6 +1,16 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  open,
+  writeFile,
+  readFile,
+  rm,
+  symlink,
+  utimes,
+  type FileHandle,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
@@ -117,6 +127,61 @@ test('Invalid and oversized text is reported as skipped while readable results s
         { path: 'large.md', reason: 'large' },
       ],
     );
+});
+
+test('A file that changes while a search reads it is named as skipped, and is found as it is now by the next search', async (t) => {
+  const opened = await open(process.execPath);
+  const handle = Object.getPrototypeOf(opened) as { read: FileHandle['read'] };
+  await opened.close();
+  const long = 'needle and much more\n';
+  const same = 'NEEDLE\n';
+  for (const { says, once, text } of [
+    { says: 'longer as it is opened', once: 'opening', text: long },
+    { says: 'as long as before, as it is opened', once: 'opening', text: same },
+    { says: 'longer once it is read', once: 'read', text: long },
+    { says: 'as long as before, once it is read', once: 'read', text: same },
+  ]) {
+    const { files, space, write } = await fixture(t);
+    await write('a.md', 'needle\n');
+    await write('b.md', 'needle beside\n');
+    const file = path.join(space.root, 'a.md');
+    await utimes(file, 1_700_000_000, 1_700_000_000);
+    let changed = false;
+    const change = async () => {
+      if (changed) return;
+      changed = true;
+      await writeFile(file, text);
+    };
+    const resolve = files.resolve.bind(files);
+    let reading = '';
+    files.resolve = async (id, relative, allowRoot) => {
+      reading = relative;
+      const found = await resolve(id, relative, allowRoot);
+      if (once === 'opening' && relative === 'a.md') await change();
+      return found;
+    };
+    const read = handle.read;
+    if (once === 'read')
+      t.mock.method(handle, 'read', async function (this: FileHandle, ...input: unknown[]) {
+        const result = await (read as (...input: unknown[]) => Promise<unknown>).apply(this, input);
+        if (reading === 'a.md') await change();
+        return result;
+      });
+    const search = new SearchService(files);
+    const result = await search.search(space.scopeId, 'needle');
+    t.mock.restoreAll();
+    assert.ok(changed, says);
+    assert.deepEqual(
+      result.hits.map((hit) => hit.path),
+      ['b.md'],
+      says,
+    );
+    assert.deepEqual(result.skipped, [{ path: 'a.md', reason: 'unreadable' }], says);
+    assert.equal(result.incomplete, true, says);
+    const next = await search.search(space.scopeId, 'needle');
+    assert.equal(next.incomplete, false, says);
+    assert.equal(next.hits.find((hit) => hit.path === 'a.md')?.preview, text.trim(), says);
+  }
 });
 
 test('A passage cut short keeps its match and never cuts a character in half (#560)', async (t) => {

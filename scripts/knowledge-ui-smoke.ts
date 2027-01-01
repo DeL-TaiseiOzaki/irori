@@ -157,6 +157,17 @@ try {
     .getByRole('button', { name: '場所・記録', exact: true })
     .click();
   await expect(preview).toContainText('所属: 参照KB');
+  await expect(preview).toContainText('保持版と一致');
+  // The file went after its place was shown: opening looks again, says so and stays here.
+  const reference = path.join(otherRoot, 'reference.md');
+  await rename(reference, path.join(base, 'away.md'));
+  await preview.getByRole('button', { name: '現在のファイルを開く', exact: true }).click();
+  await expect(panel.getByRole('alert')).toContainText('現在のファイルを開けません。');
+  await expect(preview).toContainText('現在の場所に見つかりません');
+  await rename(path.join(base, 'away.md'), reference);
+  await preview.getByRole('button', { name: '場所を再確認', exact: true }).click();
+  await expect(preview).toContainText('保持版と一致');
+  await expect(panel.getByRole('alert')).toHaveCount(0);
   await preview.getByRole('button', { name: '現在のファイルを開く', exact: true }).click();
   await expect(panel).toHaveCount(0);
   await expect(page.locator('.ProseMirror')).toContainText('Separate reference');

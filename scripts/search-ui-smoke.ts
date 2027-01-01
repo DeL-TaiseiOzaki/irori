@@ -375,16 +375,46 @@ try {
   await refuse(0, 'One vault unavailable');
   await expect(results.getByRole('alert')).toHaveText('One vault unavailable');
   await expect(results.locator('.palette-empty')).toHaveCount(0);
-  await panel.getByRole('button', { name: '閉じる', exact: true }).click();
+  // What the other vaults found stays beside the failure, and opens in its own vault: the
+  // one on show is another.
+  await query.fill('one of two');
+  await submit.click();
+  await requests.waiting(2);
+  await refuse(1, 'One vault unavailable');
+  await release(0, 'one of two', 'ORBITAL insight lives in the body.');
+  await expect(referenceGroup.getByRole('alert')).toHaveText('One vault unavailable');
+  await expect(targetGroup.getByRole('alert')).toHaveCount(0);
+  await expect(results.getByRole('option')).toHaveCount(1);
+  await expect(page.locator('.brain-names strong')).toHaveText('参照KB');
+  await targetGroup.getByRole('option').filter({ hasText: 'body' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.brain-names strong')).toHaveText('検索対象KB');
+  await expect(editor).toContainText('ORBITAL insight lives in the body.');
   await requests.release();
 
+  // The last search goes with the vaults it was made in: once one has left the workspace,
+  // neither its words nor what that vault held come back.
+  await launcher.click();
+  await scope('すべての vault').check();
+  await query.fill('orbital');
+  await submit.click();
+  await expect(referenceGroup.getByRole('option')).toHaveCount(2);
+  await query.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).click();
+  await page.getByRole('button', { name: /を編集$/ }).click();
+  await page.getByRole('checkbox', { name: /参照KB/ }).uncheck();
+  await page.getByRole('button', { name: '変更を保存して開く', exact: true }).click();
+  await launcher.click();
+  await expect(scope('検索対象KB')).toBeVisible();
+  await expect(scope('参照KB')).toHaveCount(0);
+  await expect(query).toHaveValue('');
+  await expect(results).toHaveCount(0);
+  await panel.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+
   // An unresolved external edit does not hold a search, which reads the files. A result in
-  // the open note leads back to it, and selects the words where the edit has them. The panel
-  // shows one brain at a time, so the search target's brain is chosen first.
-  await page
-    .getByRole('navigation', { name: 'vault' })
-    .getByRole('button', { name: /^検索対象KB・AI/ })
-    .click();
+  // the open note leads back to it, and selects the words where the edit has them.
   await page.getByRole('button', { name: 'editing', exact: true }).click();
   await expect(editor).toContainText('AutosaveSearchToken');
   await editor.click();
@@ -416,7 +446,7 @@ try {
   expect(await readFile(path.join(root, 'editing.md'), 'utf8')).toBe(externalEdit);
   expect(errors).toEqual([]);
   console.log(
-    'Search UI passed: saved edits, one vault and all of them, keyboard choice, result opening, marks, incomplete/refresh notices, stale query/close responses, retry, and a result in a note that waits on an outside change. No model execution.',
+    'Search UI passed: saved edits, one vault and all of them, keyboard choice, result opening, marks, incomplete/refresh notices, stale query/close responses, the results of one vault beside the failure of another, retry, a search that goes with its vaults, and a result in a note that waits on an outside change. No model execution.',
   );
 } finally {
   await quit(app);
