@@ -231,15 +231,22 @@ export class SessionWork {
     return queue.run(async () => ((await this.left(id.toLowerCase())) ? write() : undefined));
   }
   /**
-   * Writes down the kind of a folder from before kinds were kept, once somebody knows
-   * it: what says so, a conversation, may be gone the next time it is asked.
+   * Writes down what a folder's record does not say yet, once somebody knows it: the
+   * kind of a folder from before kinds were kept, and the task whose log its facts are
+   * in. What says so, a conversation, may be gone the next time it is asked.
    */
-  learn(known: KeptWork, place: string) {
+  learn(known: KeptWork, facts: { place?: string; log?: string }) {
     return queue.run(async () => {
       const file = this.file(known.path);
       const item = await this.read(file);
-      if (item.place || item.id !== known.id || !(await owned(item))) return;
-      const next = { ...item, place };
+      if (item.id !== known.id || !(await owned(item))) return;
+      const log = facts.log?.toLowerCase();
+      const next = {
+        ...item,
+        ...(!item.place && facts.place && { place: facts.place }),
+        ...(!item.log && log && log !== item.id && { log }),
+      };
+      if (next.place === item.place && next.log === item.log) return;
       await writeLocalJson(file, next);
       written.set(file, next);
     });

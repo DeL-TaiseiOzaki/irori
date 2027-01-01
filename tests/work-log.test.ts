@@ -22,7 +22,8 @@ import {
   loggedRequest,
   loggedRequestLimit,
   logsFolder,
-  type RunLogLine,
+  type RunLogEntry,
+  type WorkLogEntry,
 } from '../src/agents/work-log';
 
 async function folder(t: TestContext) {
@@ -30,7 +31,7 @@ async function folder(t: TestContext) {
   t.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }
-const run = (extra: Partial<RunLogLine> = {}): RunLogLine => ({
+const run = (extra: Partial<RunLogEntry> = {}): RunLogEntry => ({
   type: 'run',
   at: '2027-01-01T00:00:00.000Z',
   runId: randomUUID(),
@@ -54,43 +55,171 @@ test('the logs are one folder beside the irori agent’s and the conversations',
   );
 });
 
-test('a task’s log is one file of lines, added to and never rewritten', async (t) => {
+test('a task’s log is one Markdown file of entries, added to and never rewritten', async (t) => {
   const root = await folder(t);
   const log = new WorkLog(path.join(root, 'logs'));
   const task = randomUUID();
   // Nothing is made until there is something to say.
-  assert.deepEqual(await log.read(task), { lines: [], damaged: 0 });
+  assert.deepEqual(await log.read(task), { entries: [], damaged: 0 });
   await assert.rejects(stat(log.folder), { code: 'ENOENT' });
+  const vault = randomUUID();
   const first = run({
-    changes: [{ scopeId: randomUUID(), vault: 'KB', path: 'contents/suppliers.md', kind: 'added' }],
+    changes: [{ scopeId: vault, vault: 'KB', path: 'contents/suppliers.md', kind: 'added' }],
     sandbox: ['draft.md', 'data/prices.csv'],
   });
   const second = run({ origin: 'hand-off', outcome: 'failed', more: { sandbox: 3 } });
   await log.append(task, first);
   await log.append(task.toUpperCase(), second);
   await log.append(task, { type: 'deleted', at: '2027-01-08T00:00:00.000Z', files: ['draft.md'] });
-  const file = path.join(log.folder, task + '.jsonl');
+  const file = path.join(log.folder, task + '.md');
   const text = await readFile(file, 'utf8');
-  assert.equal(text.split('\n').length, 4);
-  assert.deepEqual(JSON.parse(text.split('\n')[0]), first);
-  const { lines, damaged } = await new WorkLog(log.folder).read(task);
+  // A person reads an entry as it is.
+  assert.ok(
+    text.startsWith(
+      [
+        '',
+        '## 2027-01-01T00:00:00.000Z · run',
+        '',
+        `- Session: Suppliers · \`${first.session.id}\``,
+        '- Agent: codex',
+        `- Owner: vault · KB · \`${first.session.owner.id}\``,
+        '- Outcome: completed',
+        `- Run: \`${first.runId}\``,
+        '',
+        '### Request',
+        '',
+        '> Compare the three suppliers',
+        '',
+        '### Changed',
+        '',
+        `- KB · \`${vault}\``,
+        '  - added `contents/suppliers.md`',
+        '',
+        '### Sandbox',
+        '',
+        '- `draft.md`',
+        '- `data/prices.csv`',
+        '',
+        '## 2027-01-01T00:00:00.000Z · run',
+      ].join('\n'),
+    ),
+  );
+  assert.ok(
+    text.endsWith(
+      ['', '## 2027-01-08T00:00:00.000Z · deleted', '', '### Files', '', '- `draft.md`', ''].join(
+        '\n',
+      ),
+    ),
+  );
+  const { entries, damaged } = await new WorkLog(log.folder).read(task);
   assert.equal(damaged, 0);
-  assert.deepEqual(lines.slice(0, 2), [first, second]);
-  assert.equal(lines[2].type, 'deleted');
+  assert.deepEqual(entries.slice(0, 2), [first, second]);
+  assert.equal(entries[2].type, 'deleted');
   // Another task's log is another file.
-  assert.deepEqual(await log.read(randomUUID()), { lines: [], damaged: 0 });
-  // A line that cannot be read is passed over, and the rest is still there.
-  await appendFile(file, '{"type":"run","at":\n{"type":"unknown"}\n');
+  assert.deepEqual(await log.read(randomUUID()), { entries: [], damaged: 0 });
+  // An entry that cannot be read is passed over, and the rest is still there: one cut
+  // short as it was written, and one of a kind irori does not write.
+  await appendFile(file, '\n## My own notes\n\nKept for later.\n');
+  await appendFile(file, '\n## 2027-01-09T00:00:00.000Z · run\n\n- Session: Cut sho');
   await log.append(task, run({ request: 'After the damage' }));
   const after = await log.read(task);
   assert.equal(after.damaged, 2);
-  assert.equal(after.lines.length, 4);
-  assert.equal((after.lines[3] as RunLogLine).request, 'After the damage');
-  // Only what a line may hold is written, and only under an id.
+  assert.equal(after.entries.length, 4);
+  assert.equal((after.entries[3] as RunLogEntry).request, 'After the damage');
+  // Only what an entry may hold is written, and only under an id.
   assert.throws(() => log.append(task, { ...run(), outcome: 'done' } as never));
+  const named = run();
+  assert.throws(() =>
+    log.append(task, { ...named, session: { ...named.session, title: 'Two\nlines' } }),
+  );
   assert.throws(() => log.append('../x', run()));
   assert.throws(() => log.read('../x'));
-  assert.equal((await readFile(file, 'utf8')).split('\n').length, 7);
+  assert.equal((await log.read(task)).entries.length, 4);
+});
+
+test('what an entry holds is read back as it was, whatever marks it has', async (t) => {
+  const root = await folder(t);
+  const log = new WorkLog(path.join(root, 'logs'));
+  const task = randomUUID();
+  const base = run();
+  const vault = randomUUID();
+  const other = randomUUID();
+  const written: WorkLogEntry[] = [
+    // A request that looks like the log's own form, line by line.
+    run({
+      request: [
+        '## 2027-01-01T00:00:00.000Z · run',
+        '',
+        '- Session: Not this one · `x`',
+        '### Sandbox',
+        '- `not-a-file.md`',
+        '- and 9 more',
+        '> quoted already',
+        '>',
+        '  indented, then a fence:',
+        '```',
+        'code `with` ticks',
+      ].join('\n'),
+      requestLength: 4321,
+    }),
+    // Names with the marks Markdown reads, and ones shaped like what follows a name.
+    run({
+      session: {
+        ...base.session,
+        title: 'Fix *this* _now_ · `id` \\ [link](x) <b> a|b ~~c~~ &amp; C:\\*temp',
+        model: 'gpt-5.1[1m]',
+        owner: { kind: 'irori-agent', id: randomUUID(), name: ' · `x` · ' },
+        workspace: randomUUID(),
+      },
+      origin: 'report',
+      outcome: 'cancelled',
+    }),
+    run({ session: { ...base.session, title: '', owner: { ...base.session.owner, name: '' } } }),
+    // Paths with ticks and spaces, and the vaults they are in, named or not.
+    run({
+      changes: [
+        { scopeId: vault, vault: 'KB', path: 'a`b.md', kind: 'added' },
+        { scopeId: vault, vault: 'KB', path: '``', kind: 'modified' },
+        { scopeId: other, path: ' lead.md', kind: 'deleted' },
+        { scopeId: vault, vault: '', path: 'trail ', kind: 'added' },
+        { scopeId: vault, vault: 'and 3 more', path: ' both ', kind: 'added' },
+      ],
+      sandbox: ['`', 'a · `b`', '  ', '- and 2 more', 'dir/‘quoted’ 名前.md'],
+      more: { changes: 12, sandbox: 7 },
+    }),
+    // Nothing named, and only a count.
+    run({ request: '' }),
+    run({ more: { changes: 2 } }),
+    { type: 'deleted', at: '2027-01-08T00:00:00.000Z', files: ['a`.md'], more: 5 },
+    {
+      type: 'deleted',
+      at: '2027-01-09T00:00:00.000Z',
+      files: ['b.md', 'c/d.md'],
+      session: randomUUID(),
+    },
+  ];
+  for (const entry of written) await log.append(task, entry);
+  assert.deepEqual(await log.read(task), { entries: written, damaged: 0 });
+  // A viewer shows them as they are: a name's marks are escaped, a path is a code span
+  // that its own ticks do not end, and files of one vault that follow each other are
+  // listed under it once.
+  const file = path.join(log.folder, task + '.md');
+  const text = await readFile(file, 'utf8');
+  assert.ok(
+    text.includes('- Session: Fix \\*this\\* \\_now\\_ · \\`id\\` \\\\ \\[link\\](x) \\<b\\> '),
+  );
+  assert.ok(text.includes(`- KB · \`${vault}\`\n  - added \`\`a\`b.md\`\`\n  - modified`));
+  assert.ok(text.includes('\n- `` ` ``\n'));
+  // A file saved with another system's line ends reads the same.
+  await writeFile(file, (await readFile(file, 'utf8')).replaceAll('\n', '\r\n'));
+  assert.deepEqual(await log.read(task), { entries: written, damaged: 0 });
+  // A line break inside a request is one line end in the file, and a character that
+  // would break a path's line is shown as unreadable.
+  const next = randomUUID();
+  await log.append(next, run({ request: 'one\r\ntwo\rthree', sandbox: ['a\nb.md'] }));
+  const [kept] = (await log.read(next)).entries;
+  assert.ok(kept.type === 'run');
+  assert.deepEqual([kept.request, kept.sandbox], ['one\ntwo\nthree', ['a\ufffdb.md']]);
 });
 
 test('a link where a log goes is refused', { skip: process.platform === 'win32' }, async (t) => {
@@ -100,7 +229,7 @@ test('a link where a log goes is refused', { skip: process.platform === 'win32' 
   await mkdir(log.folder);
   const elsewhere = path.join(root, 'elsewhere.txt');
   await writeFile(elsewhere, 'mine\n');
-  await symlink(elsewhere, path.join(log.folder, task + '.jsonl'));
+  await symlink(elsewhere, path.join(log.folder, task + '.md'));
   await assert.rejects(log.append(task, run()), /regular file/);
   assert.equal(await readFile(elsewhere, 'utf8'), 'mine\n');
 });
@@ -113,11 +242,11 @@ test('a long request is kept to its beginning, with its length', () => {
   assert.equal(kept.requestLength, loggedRequestLimit + 5);
 });
 
-test('a line takes a request and a name with characters outside the basic plane', async (t) => {
+test('an entry takes a request and a name with characters outside the basic plane', async (t) => {
   const root = await folder(t);
   const log = new WorkLog(path.join(root, 'logs'));
   const task = randomUUID();
-  // One such character where the cut falls, and one before it: a line counts each as two.
+  // One such character where the cut falls, and one before it: an entry counts each as two.
   for (const request of [
     'a'.repeat(loggedRequestLimit - 1) + '𠮷' + 'more',
     '😀' + 'a'.repeat(loggedRequestLimit),
@@ -136,8 +265,8 @@ test('a line takes a request and a name with characters outside the basic plane'
       session: { ...line.session, title: loggedName('😀'.repeat(150)) },
     });
   }
-  const { lines, damaged } = await log.read(task);
-  assert.deepEqual([lines.length, damaged], [3, 0]);
+  const { entries, damaged } = await log.read(task);
+  assert.deepEqual([entries.length, damaged], [3, 0]);
   assert.equal(loggedName('😀'.repeat(150)), '😀'.repeat(100));
 });
 

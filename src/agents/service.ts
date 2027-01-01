@@ -887,7 +887,7 @@ export class AgentService {
    * copy a Sandbox, so a second session of the task waits its turn there.
    */
   private readonly lent = new Map<string, string>();
-  /** What was done for each task, a line a run (ADR 112 decision 9). */
+  /** What was done for each task, an entry a run (ADR 112 decision 9). */
   private readonly workLog: WorkLog;
 
   /** Called once by each long-lived host. Only folders this device created can expire. */
@@ -1283,18 +1283,38 @@ export class AgentService {
   private filesIn(item: KeptWork, place: string | undefined) {
     return place === 'hosted' ? path.join(item.path, 'center') : item.path;
   }
-  /** Of these folders, the used ones, each with its kind and where its files are. */
+  /**
+   * The task a kept folder is part of when it is not a task of its own (ADR 112): the
+   * folder of a task handed to a vault's agent is its sub-session's, part of the task
+   * of the session that handed it. Its record says so, or the conversation it began with.
+   */
+  private async partOf(item: KeptWork) {
+    if (item.log) return item.log;
+    const meta = await this.conversations.meta(item.id).catch(() => undefined);
+    const task = meta && (await this.logOf(item.id, meta));
+    return task && task !== item.id ? task : undefined;
+  }
+  /**
+   * Of these folders, the used ones, each with its kind, where its files are and the
+   * task it is part of when that is not its own.
+   */
   private async usedOf(kept: KeptWork[]) {
-    const used: { item: KeptWork; place: string | undefined; files: string }[] = [];
+    const used: { item: KeptWork; place: string | undefined; files: string; partOf?: string }[] =
+      [];
     for (const item of kept) {
       const place = await this.placeOf(item);
+      const partOf = await this.partOf(item);
       // Known from a conversation that may be gone when a session next asks: kept from here.
-      if (place && !item.place)
+      const learnt = {
+        ...(place && !item.place && { place }),
+        ...(partOf && !item.log && { log: partOf }),
+      };
+      if (Object.keys(learnt).length)
         await this.scratch
-          .learn(item, place)
-          .catch((error) => console.warn('The kind of a work folder was not kept', String(error)));
+          .learn(item, learnt)
+          .catch((error) => console.warn('What a work folder is was not kept', String(error)));
       const files = this.filesIn(item, place);
-      if (await sandboxUsed(files)) used.push({ item, place, files });
+      if (await sandboxUsed(files)) used.push({ item, place, files, ...(partOf && { partOf }) });
     }
     return used;
   }
@@ -1435,7 +1455,8 @@ export class AgentService {
     if (!used.length) return [];
     const sessions = await this.conversations.sessionsOf(new Set(used.map(({ item }) => item.id)));
     const out: TaskSummary[] = [];
-    for (const { item, place, files } of used.sort((a, b) => b.item.lastUse - a.item.lastUse)) {
+    const newest = used.sort((a, b) => b.item.lastUse - a.item.lastUse);
+    for (const { item, place, files, partOf } of newest) {
       const metas = sessions.get(item.id) ?? [];
       const record = await this.taskRecord(item, metas);
       const inVault = await this.sandboxPath(scopeId, files);
@@ -1448,6 +1469,7 @@ export class AgentService {
         ...(inVault && { path: inVault }),
         ...(place === 'hosted' && { hosted: true as const }),
         ...(center && { centerId: center }),
+        ...(partOf && { partOf }),
         sessions: metas.map((meta) => this.sessionOf(meta)),
       });
     }
@@ -1459,7 +1481,16 @@ export class AgentService {
    * What the host answered is read as a list of tasks and as nothing else.
    */
   async withOwnSessions(answer: unknown): Promise<TaskSummary[]> {
-    const tasks = taskSummaries.parse(answer);
+    // A host names the session that handed a task by its conversation, which is kept
+    // here: the task that conversation is in is known on this device alone.
+    const tasks = await Promise.all(
+      taskSummaries.parse(answer).map(async (task) => {
+        const handing = task.partOf;
+        if (!handing) return task;
+        const joined = await this.conversations.taskOf(handing).catch(() => undefined);
+        return { ...task, partOf: joined ?? handing };
+      }),
+    );
     const bare = tasks.filter((task) => !task.sessions.length);
     if (!bare.length) return tasks;
     const sessions = await this.conversations.sessionsOf(new Set(bare.map((task) => task.id)));
@@ -1536,7 +1567,7 @@ export class AgentService {
     return (await this.conversations.taskOf(parent).catch(() => undefined)) ?? parent;
   }
   /**
-   * A run's line in the work log (ADR 112 decision 9): who was asked what, how it
+   * A run's entry in the work log (ADR 112 decision 9): who was asked what, how it
    * ended, what it is seen to have changed outside its work folder, and what that
    * folder holds. A task handed to a vault's agent is logged with the session that
    * handed it.

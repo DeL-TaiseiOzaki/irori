@@ -512,7 +512,7 @@ test(
     // What the vault's agent did is logged with the session that handed it the task.
     const logged = await new WorkLog(path.join(path.dirname(root), 'logs')).read(sessionId);
     assert.equal(logged.damaged, 0);
-    const handedOver = logged.lines.find(
+    const handedOver = logged.entries.find(
       (line) => line.type === 'run' && line.origin === 'hand-off',
     );
     assert.ok(handedOver?.type === 'run');
@@ -521,7 +521,7 @@ test(
       [handedOver.session.owner.kind, handedOver.session.owner.name],
       ['vault', 'Product'],
     );
-    const asking = logged.lines.find(
+    const asking = logged.entries.find(
       (line) => line.type === 'run' && line.session.id === sessionId,
     );
     assert.ok(asking?.type === 'run');

@@ -19,7 +19,7 @@ Rename, pin, or archive conversations. **By note** groups them by linked note, a
 
 Deleting a conversation removes irori's saved copy with its attached files and pictures; stop a running conversation first. The CLI's own history stays, and so do the copies of notes and materials its runs used, in irori's data folder. Conversations live in `~/irori/sessions` on this computer. Choosing a storage folder and searching conversation text are not available yet.
 
-irori also keeps a log of what each run did, in `~/irori/logs` on this computer: one file per conversation, one line per run. A line holds the conversation and its CLI, the beginning of what was asked, how the run ended, the files it changed in your vaults and the files then in the conversation's work folder. Work the irori agent hands to a vault's agent is logged with the conversation that handed it. When a work folder is removed at its time, a line names the files that went with it. irori writes the log itself, so it uses no CLI allowance, and deleting a conversation leaves its lines. No screen shows the log yet.
+irori also keeps a log of what each run did, in `~/irori/logs` on this computer: one Markdown file per conversation, with an entry for each run under a heading with its time. An entry holds the conversation and its CLI, the beginning of what was asked, how the run ended, the files it changed in your vaults and the files then in the conversation's work folder. Work the irori agent hands to a vault's agent is logged with the conversation that handed it. When a work folder is removed at its time, an entry names the files that went with it. irori writes the log itself, so it uses no CLI allowance, and deleting a conversation leaves its entries. No screen shows the log yet; the file opens in any editor.
 
 Attached files, and pictures an agent viewed or made, stay on this computer too. irori keeps up to 200 of an agent's pictures per conversation, 200 MiB in total, and removes the oldest beyond that.
 
@@ -27,7 +27,7 @@ Attached files, and pictures an agent viewed or made, stay on this computer too.
 
 Point at one of your messages and use the pencil, **Edit this message and go on from it**, to correct a sent message and send it again. Sending removes what followed it, and the conversation goes on from just before it. Only runs that changed files stay, folded under **Before redo**, where you can open and read them. You cannot edit a message while the conversation runs or has queued instructions.
 
-**Branch from here**, beside **Completed** at the end of a run, copies the conversation up to there into a new conversation and opens it as a tab. The original stays as it was.
+**Branch from here**, beside **Completed** at the end of a run, copies the conversation up to there into a new conversation and opens it as a tab. The original stays as it was. The copy works in the same work folder as the original, so each sees the files the other leaves there.
 
 Claude Code and Codex branch their own session from that point too. Other CLIs continue in a new session that receives the conversation so far. Files the agent changed are not restored; use Git to undo them if needed.
 

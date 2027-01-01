@@ -188,8 +188,18 @@ What follows was settled by whoever built it, where the decisions left it open.
   left in a workspace's work place by a conversation deleted before kinds were
   kept is the workspace's own work or the copy of a vault on an SSH host, and
   nothing says which. It is listed, named and kept until its time.
-- **A copy of a conversation is not a session of its task**: it gets a folder
-  of its own, as it did before (ADR 097).
+- **A copy of a conversation is a session of its task** and works in the same
+  Sandbox (the owner, 2027-01-01): of the task its conversation is in, or of
+  the one that conversation begins when it has none yet, whose first file then
+  begins the task for both. Until this part a copy had a folder of its own
+  (ADR 097); a copy made before keeps that folder.
+- **The folder of a task handed to a vault's agent is a part of the task of the
+  session that handed it** (the owner, 2027-01-01): it is that sub-session's,
+  in the vault's work folder, and a list of the vault's tasks names the task it
+  is part of instead of presenting it as a task of the vault. The folder's
+  record says which task, as it says for the log; a vault's SSH host names the
+  conversation that handed the task, and the person's device, where that
+  conversation is, names its task.
 - **Deleting a conversation leaves its task**: the Sandbox, its name and its
   other sessions stay until the folder's time is over. Then the task's name
   goes with the last folder kept under its id, before any session can take a
@@ -224,20 +234,29 @@ What follows was settled by whoever built it, where the decisions left it open.
   unsent, and the task's next session sends it. On a device whose own copy went
   with its time, a task that goes on in the host's copy is named as its
   conversation is.
-- **Every run leaves a line in the work log** (decision 9), written by irori as
-  the run ends and asked of no CLI: the session, its CLI, whose it is and for
-  the irori agent its workspace, the request as far as 2,000 characters as
-  a line counts them, how the run ended, the files it is seen
-  to have changed outside the Sandbox, with their vaults, and the files the
-  Sandbox holds then, each list as far as 200. A run that only answered leaves
-  a line too, since what a run changed is not always seen. The log of a task is
-  one file, `~/irori/logs/<task id>.jsonl`, a line a fact; a session with no
-  task is logged by its own id, which is its task's once it has one, and a task
-  handed to a vault's agent with the session that handed it. A vault on an SSH
-  host logs its own agent's runs in its host's data. Deleting a conversation
-  leaves the log.
+- **Every run leaves an entry in the work log** (decision 9), written by irori
+  as the run ends and asked of no CLI: the session, its CLI, whose it is and
+  for the irori agent its workspace, the request as far as 2,000 characters,
+  how the run ended, the files it is seen to have changed outside the Sandbox,
+  with their vaults, and the files the Sandbox holds then, each list as far as
+  200. A run that only answered leaves an entry too, since what a run changed
+  is not always seen. The log of a task is one file,
+  `~/irori/logs/<task id>.md`; a session with no task is logged by its own id,
+  which is its task's once it has one, and a task handed to a vault's agent
+  with the session that handed it. A vault on an SSH host logs its own agent's
+  runs in its host's data. Deleting a conversation leaves the log.
+- **The log is Markdown throughout** (the owner, 2027-01-01: the facts of a
+  run and the summary at closing in one form). An entry is a second-level
+  heading with its time and kind, a list of what is known of it, and a section
+  for the request, the files changed and the files in the Sandbox. A person
+  reads it as it is, and irori reads back what it wrote: the request is quoted
+  line by line, a name has its Markdown marks escaped, and a path or an id is a
+  code span, so nothing an entry holds is taken for a part of the form. The
+  words of the form are English whatever language irori shows. An entry a
+  person changed, or one cut short, is passed over when irori reads the log,
+  and what stands before the first entry is the person's own.
 - **What goes with a Sandbox is named in the log first**: as a folder past its
-  time is deleted, its files are listed in a line of their own, in the log its
+  time is deleted, its files are listed in an entry of their own, in the log its
   runs are in, which for the folder of a handed task is that of the session
   that handed it; the folder's record says which, so it holds once the vault
   agent's conversation is deleted, and the line then says whose folder it was.
@@ -245,10 +264,10 @@ What follows was settled by whoever built it, where the decisions left it open.
   every run in the folder is logged where the record says: a session that
   joins the task, and an instruction the person gives the vault agent's
   conversation. A folder whose
-  line cannot be written stays. One that cannot be removed whole, or whose
+  entry cannot be written stays. One that cannot be removed whole, or whose
   removal was cut short as irori was quit, gets irori's marker back while it
   is still the directory irori made, is removed by a later cleanup, and is
-  said to have gone once: its record says that the line is written, until a
+  said to have gone once: its record says that the entry is written, until a
   session uses the folder again. A session that comes for such a folder works
   in what is left of it.
 - **Seven days are unchanged** in this part (ADR 097 decision 5). Decisions 4

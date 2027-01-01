@@ -588,7 +588,7 @@ test(
 );
 
 test(
-  'a new conversation in a task works in the task’s Sandbox, and a copy in a folder of its own',
+  'a new conversation in a task works in the task’s Sandbox, and so does a copy of one',
   fixtureOptions,
   async (t) => {
     const { space, service, serve, run, asked, sandbox } = await desk(t);
@@ -643,22 +643,35 @@ test(
       (await again.taskList(space.scopeId))[0].sessions.map((session) => session.id).sort(),
       [first, joined].sort(),
     );
-    // A copy of a session is a conversation of its own, with a folder of its own.
-    const said = await service.conversation(space.scopeId, 'codex', joined);
-    const last = said.events.filter((event) => event.role === 'user').at(-1)!;
-    const copy = await service.fork(space.scopeId, joined, last.id!);
-    await run(copy, `Try another way\n${make('other.md')}`);
-    assert.equal((await asked()).at(-1)!.work, await sandbox(copy));
+    // A copy of a session is a session of the same task, and works in its folder.
+    const asks = async (id: string) =>
+      (await service.conversation(space.scopeId, 'codex', id)).events
+        .filter((event) => event.role === 'user')
+        .at(-1)!;
+    const copy = await service.fork(space.scopeId, joined, (await asks(joined)).id!);
+    await run(copy, 'Try another way');
+    assert.equal((await asked()).at(-1)!.work, await sandbox(first));
     const after = await service.taskList(space.scopeId);
-    assert.deepEqual(after.map((task) => task.id).sort(), [first, copy].sort());
-    assert.equal(after.find((task) => task.id === first)!.sessions.length, 2);
-    // Deleting the conversation that began a task leaves the task and its other session.
+    assert.deepEqual(
+      after.map((task) => [task.id, task.partOf]),
+      [[first, undefined]],
+    );
+    assert.deepEqual(
+      after[0].sessions.map((session) => session.id).sort(),
+      [first, joined, copy].sort(),
+    );
+    // So is a copy of a conversation that has no task yet: the first file there begins it.
+    const plain = service.createConversation(space.scopeId, 'codex');
+    await run(plain, 'Only answer');
+    const twin = await service.fork(space.scopeId, plain, (await asks(plain)).id!);
+    await run(twin, `Now write it\n${make('twin.md')}`);
+    assert.ok((await stat(path.join(await sandbox(plain), 'twin.md'))).isFile());
+    const begun = (await service.taskList(space.scopeId)).find((task) => task.id === plain)!;
+    assert.deepEqual(begun.sessions.map((session) => session.id).sort(), [plain, twin].sort());
+    // Deleting the conversation that began a task leaves the task and its other sessions.
     await service.deleteConversation(first);
     const left = (await service.taskList(space.scopeId)).find((task) => task.id === first)!;
-    assert.deepEqual(
-      left.sessions.map((session) => session.id),
-      [joined],
-    );
+    assert.deepEqual(left.sessions.map((session) => session.id).sort(), [joined, copy].sort());
     assert.equal(left.title, 'Draft the report');
     assert.ok((await stat(path.join(await sandbox(first), 'report.md'))).isFile());
   },
@@ -806,6 +819,17 @@ test(
     assert.deepEqual(unknown, listed(theirs, { hosted: true }));
     assert.equal(full.title, 'On the host');
     assert.deepEqual(full.sessions, [kept]);
+    // A host names the session that handed a task over by its conversation: the task that
+    // conversation is in is known here. One this device does not know stands as it is.
+    const joined = await service.createTaskConversation(space.scopeId, 'codex', mine);
+    const elsewhere = randomUUID();
+    const parts = await service.withOwnSessions(
+      [joined, mine, elsewhere].map((partOf) => listed(randomUUID(), { partOf, sessions: [kept] })),
+    );
+    assert.deepEqual(
+      parts.map((task) => task.partOf),
+      [mine, mine, elsewhere],
+    );
     // Named from the host's list, a task kept here is named here, and no other is.
     const far = randomUUID();
     changed.length = 0;
@@ -937,7 +961,7 @@ test(
     assert.equal(outcome(await run(wrong, 'Join in', irori)), 'failed');
     assert.equal(await readFile(path.join(await sandbox(inVault), 'draft.md'), 'utf8'), 'draft\n');
     // The irori agent's work is logged with the workspace it was done in.
-    const [line] = (await new WorkLog(path.join(home, 'irori', 'logs')).read(plain)).lines;
+    const [line] = (await new WorkLog(path.join(home, 'irori', 'logs')).read(plain)).entries;
     assert.ok(line.type === 'run');
     assert.deepEqual(
       [line.session.owner.kind, line.session.workspace, line.request],
@@ -1356,7 +1380,7 @@ test(
     await run(first, 'Save it\nwrite: note.md');
     const joined = await service.createTaskConversation(space.scopeId, 'codex', first);
     await run(joined, 'fail');
-    const { lines, damaged } = await logs.read(first);
+    const { entries: lines, damaged } = await logs.read(first);
     assert.equal(damaged, 0);
     assert.deepEqual(
       lines.map(
@@ -1389,7 +1413,7 @@ test(
     assert.equal(line.origin, undefined);
     assert.ok(Date.now() - Date.parse(line.at) < 60000);
     // A session of a task is logged with the task, under no id of its own.
-    assert.deepEqual(await readdir(folder), [first + '.jsonl']);
+    assert.deepEqual(await readdir(folder), [first + '.md']);
     // Past its time the Sandbox goes, and the log names what went with it.
     const records = path.join(data, 'session-work');
     for (const name of await readdir(records)) {
@@ -1400,10 +1424,10 @@ test(
     const kept = await sandbox(first);
     serve().startWorkCleanup();
     await until(async () => !(await stat(kept).catch(() => undefined)));
-    const last = (await logs.read(first)).lines.at(-1)!;
+    const last = (await logs.read(first)).entries.at(-1)!;
     assert.ok(last.type === 'deleted');
     assert.deepEqual(last.files, ['report.md']);
-    assert.equal((await logs.read(first)).lines.length, 5);
+    assert.equal((await logs.read(first)).entries.length, 5);
   },
 );
 
@@ -1588,7 +1612,7 @@ test(
     await until(() => turns() === 2 && !service.reportsWaiting);
     const folder = path.join(home, 'irori', 'logs');
     const logs = new WorkLog(folder);
-    const lines = (await logs.read(asking)).lines;
+    const lines = (await logs.read(asking)).entries;
     assert.deepEqual(
       lines
         .map((line) => line.type === 'run' && [line.origin ?? 'person', line.session.owner.kind])
@@ -1618,9 +1642,18 @@ test(
     };
     const old = (record: object) => ({ ...record, lastUse: Date.now() - week - 1 });
     const runs = async (session: string) =>
-      (await logs.read(asking)).lines.filter(
+      (await logs.read(asking)).entries.filter(
         (line) => line.type === 'run' && line.session.id === session,
       ).length;
+    // In the vault's list the folder is a part of the task of the session that handed it,
+    // not a task of the vault: also for a folder whose record does not say so yet, which
+    // is written down as it is listed.
+    const part = async () =>
+      (await service.taskList(space.scopeId)).find((task) => task.id === theirs)?.partOf;
+    assert.equal(await part(), asking);
+    await left(({ log: _log, ...record }) => record);
+    assert.equal(await part(), asking);
+    assert.equal((await kept()).log, asking);
     // A folder that names none yet is logged as the conversation it began with says: for
     // an instruction the person gives that conversation, and for a session they add.
     await left(({ log: _log, ...record }) => record);
@@ -1640,7 +1673,7 @@ test(
     await chmod(locked, 0o500);
     t.after(() => chmod(locked, 0o700).catch(() => {}));
     const gone = async () =>
-      (await logs.read(asking)).lines.filter((line) => line.type === 'deleted');
+      (await logs.read(asking)).entries.filter((line) => line.type === 'deleted');
     await left(({ log: _log, ...record }) => old(record));
     serve().startWorkCleanup();
     await until(async () => (await gone()).length > 0);
@@ -1672,7 +1705,7 @@ test(
       [theirs, theirs],
     );
     for (const name of ['k.md', 'locked/x.md']) assert.ok(said[1]?.files.includes(name));
-    assert.deepEqual(await readdir(folder), [asking + '.jsonl']);
+    assert.deepEqual(await readdir(folder), [asking + '.md']);
   },
 );
 
@@ -1771,8 +1804,8 @@ test(
     host.startWorkCleanup();
     await until(async () => !(await stat(path.join(base, '.irori-sessions', used)).catch(() => 0)));
     const logged = new WorkLog(path.join(data, 'logs'));
-    await until(async () => (await logged.read(used)).lines.length > 0);
-    const last = (await logged.read(used)).lines.at(-1)!;
+    await until(async () => (await logged.read(used)).entries.length > 0);
+    const last = (await logged.read(used)).entries.at(-1)!;
     assert.ok(last.type === 'deleted');
     assert.deepEqual(last.files, ['draft.md']);
     // What a host answers is read as a list of tasks and as nothing else.

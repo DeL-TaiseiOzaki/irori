@@ -1651,6 +1651,9 @@ export class ConversationStore {
           ...(meta.access && { access: meta.access }),
           ...(meta.accounts && { accounts: meta.accounts }),
           forkedFrom: { conversationId: id, eventId: lines[end].id },
+          // A copy is a session of the task its conversation is in, and works in the same
+          // Sandbox: of the task that conversation begins, when it joined none (ADR 112).
+          task: meta.task ?? meta.id,
           native: point?.device === deviceId ? { [deviceId]: branchFrom(point) } : {},
         }),
         copied.map(jsonLine).join(''),

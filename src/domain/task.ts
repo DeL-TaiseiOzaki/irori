@@ -41,6 +41,12 @@ export const taskSummary = z.object({
    * vault. A new session of the task takes the same centre.
    */
   centerId: z.uuid().optional(),
+  /**
+   * For the work folder of a task handed to a vault's agent: the task of the session
+   * that handed it. The folder is that sub-session's and is shown as a part of that
+   * task, not as a task of the vault it is in.
+   */
+  partOf: z.uuid().optional(),
   /** Newest first. Empty when every conversation that worked there was deleted. */
   sessions: z.array(taskSession).max(1000),
 });
