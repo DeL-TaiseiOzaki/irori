@@ -1393,6 +1393,44 @@ test(
   },
 );
 
+test('a routine made where the irori agent has a chosen folder leaves its default folder to be set up', async (t) => {
+  for (const before of ['absent', 'empty']) {
+    const base = await mkdtemp(path.join(tmpdir(), 'irori routine chosen '));
+    t.after(() => rm(base, { recursive: true, force: true }));
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const you = new YourAiService(files.dataDir, path.join(base, 'home'));
+    const { id, root } = await you.load();
+    if (before === 'empty') await mkdir(root, { recursive: true });
+    const chosen = path.join(base, 'Work agent');
+    await mkdir(chosen);
+    const workspace = randomUUID();
+    await you.choose(workspace, chosen, []);
+    const settings = new SettingsService(files.dataDir);
+    const routines = new RoutineService({
+      dataDir: files.dataDir,
+      files,
+      you,
+      settings: () => settings.read(),
+    } as RoutineHost);
+    const yaml = 'name: Mail\nsteps: [{run: [git, --version]}]\n';
+    await you.inWorkspace(workspace, async () => {
+      await you.create();
+      await routines.create(id, 'Mail', yaml);
+    });
+    assert.equal((await you.status()).state, 'missing', before);
+    const ready = await you.create();
+    assert.deepEqual([ready.root, ready.state, ready.missingSkills], [root, 'ready', []], before);
+    const [listed, ...others] = await routines.list(undefined);
+    assert.deepEqual(
+      [listed.path, listed.review, listed.problem, others],
+      [path.join(root, 'routines', 'Mail'), 'reviewed', undefined, []],
+      before,
+    );
+    assert.equal(await readFile(path.join(listed.path, 'routine.yaml'), 'utf8'), yaml, before);
+  }
+});
+
 test(
   '`irori routines` tells the irori agent which routines are ready and why the others are not',
   fixtureOptions,

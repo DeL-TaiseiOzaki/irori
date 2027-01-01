@@ -473,7 +473,7 @@ export class EnvironmentService {
     for (const routine of saved) {
       if (!folders.includes(routine.folder) || (await routineHere(root, routine.folder))) continue;
       try {
-        // Files in an absent folder would keep the irori agent from being set up there.
+        // Saved routines are added beside an irori agent that is set up.
         if (!ready)
           throw Error(
             t(

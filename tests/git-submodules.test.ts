@@ -2,10 +2,12 @@ import './fixtures/own-git-config';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
+import fs from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
+import { SearchService } from '../src/host/search';
 import { GitProcess } from '../src/git/process';
 import { GitService } from '../src/git/service';
 import { refusedField, submoduleFolderProblem, type GitTarget } from '../src/domain/git';
@@ -18,6 +20,10 @@ function git(root: string, ...args: string[]) {
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trimEnd();
 }
+/** A path as Git writes it into its files, where it reads `\` as an escape. */
+const escaped = (p: string) => p.replaceAll('\\', '\\\\');
+/** The folder Git takes a repository's files to be in, as this system writes a path. */
+const top = (folder: string) => path.resolve(git(folder, 'rev-parse', '--show-toplevel'));
 
 /** Bare repositories directly in `base` stand in for GitHub, fetched over `file`. */
 async function device(t: any, base: string, name: string, process?: GitProcess) {
@@ -423,6 +429,489 @@ test('a submodule with a commit of its own that no other branch keeps stays on i
   }
   assert.equal(sub('kept', 'rev-parse', 'HEAD'), start);
   assert.doesNotMatch(state.notice ?? '', /projects\/kept/);
+});
+
+test('a branch without a submodule is switched to and back: its folder goes away whole and comes back byte for byte, what only this disk has included', async (t) => {
+  const { service, files, space, root, library } = await fixture(t);
+  const id = space.scopeId;
+  git(root, 'checkout', '-q', '-b', 'with');
+  // One in a folder that goes with the branch, and one at the root.
+  for (const name of ['projects/lib', 'other']) git(root, 'submodule', 'add', '--', library, name);
+  const lib = path.join(root, 'projects/lib');
+  // An inner vault: its Contents are on this disk only. It holds a submodule of its own too.
+  await mkdir(path.join(lib, '.irori'));
+  await writeFile(path.join(lib, '.irori/scope.json'), '{"schemaVersion":1,"scopeId":"inner"}\n');
+  await writeFile(path.join(lib, '.gitignore'), '/contents/\n');
+  git(lib, 'submodule', 'add', '--', library, 'nested');
+  git(lib, 'add', '.');
+  git(lib, 'commit', '-m', 'An inner vault');
+  const bytes = Buffer.from([0, 1, 2, 255]);
+  await mkdir(path.join(lib, 'contents/deep'), { recursive: true });
+  await writeFile(path.join(lib, 'contents/deep/raw.bin'), bytes);
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'Add the submodules');
+  git(root, 'branch', 'also-without', 'main');
+  const inode = (await stat(path.join(lib, 'contents/deep/raw.bin'))).ino;
+  const head = git(lib, 'rev-parse', 'HEAD');
+  const on = async (branch: string) =>
+    service.switchBranch(id, branch, (await service.status(id)).version);
+
+  const search = new SearchService(files);
+  const hits = async () => (await search.search(id, 'Library')).hits.map((hit) => hit.path);
+  assert.ok((await hits()).includes('projects/lib/doc.md'));
+
+  // Gone for as long as no branch has them, however many are switched between.
+  for (const branch of ['main', 'also-without']) {
+    const state = await on(branch);
+    assert.deepEqual(
+      state.changes.map((change) => change.path),
+      [],
+      'the folder of a submodule the branch does not have is not a change of the person',
+    );
+    assert.deepEqual((await readdir(root)).sort(), ['.git', '.gitignore', '.irori', 'index.md']);
+    assert.deepEqual((await service.submodules(id)).submodules, []);
+    // Neither the tree nor search finds the place they wait in.
+    const shown = (await files.entries(id, '')).map((entry) => entry.name);
+    assert.deepEqual(
+      shown.filter((name) => ['.git', 'projects', 'other'].includes(name)),
+      [],
+    );
+    assert.deepEqual(await hits(), []);
+  }
+  // They belong to no branch's name: a branch made again at the commit brings them back.
+  const commit = git(root, 'rev-parse', 'with');
+  git(root, 'branch', '-D', 'with');
+  git(root, 'branch', 'with', commit);
+  const state = await on('with');
+  assert.equal(git(root, 'branch', '--show-current'), 'with');
+  assert.equal(state.notice, undefined);
+  assert.deepEqual(state.changes, []);
+  assert.equal(await readFile(path.join(lib, 'doc.md'), 'utf8'), '# Library\n');
+  assert.equal(await readFile(path.join(root, 'other/doc.md'), 'utf8'), '# Library\n');
+  const back = path.join(lib, 'contents/deep/raw.bin');
+  assert.deepEqual(await readFile(back), bytes);
+  assert.equal((await stat(back)).ino, inode, 'moved, not copied');
+  assert.deepEqual(await readdir(path.join(root, '.git/irori-set-aside')), []);
+  // Each repository and its folder lead to each other as before, and it can be worked in.
+  for (const folder of ['projects/lib', 'projects/lib/nested', 'other'])
+    assert.equal(top(path.join(root, folder)), path.join(root, folder));
+  assert.equal(git(lib, 'rev-parse', 'HEAD'), head);
+  assert.equal(git(lib, 'branch', '--show-current'), 'main');
+  git(root, 'submodule', 'foreach', '--recursive', 'git fsck');
+  await writeFile(path.join(lib, 'doc.md'), '# Edited\n');
+  await commitAll(service, { scopeId: id, repository: 'projects/lib' }, 'Edit after the return');
+});
+
+test('a submodule with work Git does not have keeps the vault on its branch, and is named, with nothing moved', async (t) => {
+  const { service, space, root, library } = await fixture(t);
+  const id = space.scopeId;
+  git(root, 'checkout', '-q', '-b', 'with');
+  for (const name of ['a', 'b']) git(root, 'submodule', 'add', '--', library, `projects/${name}`);
+  git(root, 'commit', '-m', 'Add two submodules');
+  // The person's own setting does not hide a new file from the check.
+  git(root, 'config', '--global', 'status.showUntrackedFiles', 'no');
+  const b = path.join(root, 'projects/b');
+  const refused = async (words: RegExp, name: string) => {
+    await assert.rejects(
+      service.switchBranch(id, 'main', (await service.status(id)).version),
+      words,
+      name,
+    );
+    assert.equal(git(root, 'branch', '--show-current'), 'with', name);
+    for (const at of ['a', 'b'])
+      assert.ok((await readdir(path.join(root, 'projects', at))).includes('doc.md'), name);
+    await assert.rejects(
+      readdir(path.join(root, '.git/irori-set-aside')),
+      { code: 'ENOENT' },
+      name,
+    );
+  };
+  await writeFile(path.join(b, 'doc.md'), 'Unfinished\n');
+  await refused(/submodule projects\/b /, 'an edit');
+  assert.equal(await readFile(path.join(b, 'doc.md'), 'utf8'), 'Unfinished\n');
+  git(b, 'checkout', '-q', '--', 'doc.md');
+  await writeFile(path.join(b, 'new.md'), 'New\n');
+  await refused(/submodule projects\/b /, 'an untracked file');
+  await rm(path.join(b, 'new.md'));
+  // Files put where a submodule was never fetched are in no repository either.
+  await rename(path.join(b, '.git'), path.join(root, '.git/link'));
+  await refused(/submodule projects\/b /, 'files without a checkout');
+  await rename(path.join(root, '.git/link'), path.join(b, '.git'));
+  await service.switchBranch(id, 'main', (await service.status(id)).version);
+});
+
+test('a submodule whose files are not here does not stop a switch away or back', async (t) => {
+  const f = await fixture(t);
+  const id = f.space.scopeId;
+  git(f.root, 'checkout', '-q', '-b', 'with');
+  for (const name of ['empty', 'missing']) git(f.root, 'submodule', 'add', '--', f.library, name);
+  git(f.root, 'commit', '-m', 'Add two submodules');
+  git(f.root, 'push', '-q', 'origin', 'with');
+  const b = await peer(t, f);
+  for (const branch of ['with', 'main', 'with']) {
+    const state = await b.service.switchBranch(id, branch, (await b.service.status(id)).version);
+    assert.deepEqual([state.branch, state.changes, state.notice], [branch, [], undefined]);
+  }
+  assert.deepEqual(await readdir(path.join(b.root, 'empty')), []);
+});
+
+test('a branch with something else at the place of a submodule gets its own, and the folder set aside is not mixed into it', async (t) => {
+  const { base, service, space, root, library } = await fixture(t);
+  const id = space.scopeId;
+  const second = path.join(base, 'second.git');
+  git(base, 'clone', '--bare', library, second);
+  const elsewhere = path.join(base, 'elsewhere');
+  git(base, 'clone', second, elsewhere);
+  await writeFile(path.join(elsewhere, 'second.md'), '# Second\n');
+  git(elsewhere, 'add', '.');
+  git(elsewhere, 'commit', '-m', 'Only in the second');
+  git(elsewhere, 'push', 'origin', 'main');
+  const at = (name: string) => path.join(root, 'place', name);
+  // `plain` has a folder of the vault's own files there.
+  git(root, 'checkout', '-q', '-b', 'plain');
+  await mkdir(path.join(root, 'place'));
+  await writeFile(at('doc.md'), 'Of the vault\n');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'A folder');
+  // `named` has another submodule there; `replaced` one of the same name, as `git submodule add`
+  // gives it on another computer.
+  const commit = git(elsewhere, 'rev-parse', 'HEAD');
+  for (const [branch, name] of [
+    ['named', 'second'],
+    ['replaced', 'place'],
+  ]) {
+    git(root, 'checkout', '-q', '-b', branch, 'main');
+    const modules = `[submodule "${name}"]\n\tpath = place\n\turl = ${escaped(second)}\n`;
+    await writeFile(path.join(root, '.gitmodules'), modules);
+    git(root, 'update-index', '--add', '--cacheinfo', `160000,${commit},place`);
+    git(root, 'add', '.gitmodules');
+    git(root, 'commit', '-m', `The second as ${name}`);
+  }
+  git(root, 'checkout', '-q', 'main');
+  git(root, 'checkout', '-q', '-b', 'with');
+  git(root, 'submodule', 'add', '--', library, 'place');
+  await writeFile(path.join(root, '.git/modules/place/info/exclude'), 'local.md\n');
+  await writeFile(at('local.md'), 'Only on this computer\n');
+  git(root, 'commit', '-m', 'Add the submodule');
+  const on = async (branch: string) => {
+    const state = await service.switchBranch(id, branch, (await service.status(id)).version);
+    assert.deepEqual([state.branch, state.changes, state.notice], [branch, [], undefined]);
+  };
+  const returned = async (name: string) => {
+    await on('with');
+    assert.equal(await readFile(at('local.md'), 'utf8'), 'Only on this computer\n', name);
+    assert.equal(await readFile(at('doc.md'), 'utf8'), '# Library\n', name);
+  };
+  await on('plain');
+  assert.deepEqual(await readdir(path.join(root, 'place')), ['doc.md']);
+  assert.equal(await readFile(at('doc.md'), 'utf8'), 'Of the vault\n');
+  await returned('plain');
+  await on('named');
+  assert.deepEqual(await readdir(path.join(root, 'place')), []);
+  await service.initSubmodules(id, 'place');
+  assert.deepEqual((await readdir(path.join(root, 'place'))).sort(), [
+    '.git',
+    'doc.md',
+    'second.md',
+  ]);
+  await returned('named');
+  await on('named');
+  assert.equal(await readFile(at('second.md'), 'utf8'), '# Second\n');
+  await returned('named again');
+  await on('replaced');
+  // Git keeps one repository for a name: fetching does not turn the one set aside into another.
+  await assert.rejects(service.initSubmodules(id, 'place'), /place.*irori-set-aside/);
+  assert.deepEqual(await readdir(path.join(root, 'place')), []);
+  await returned('replaced');
+});
+
+test('a submodule another branch keeps at another place is taken there with what only its folder holds, and back', async (t) => {
+  const { service, space, root, library } = await fixture(t);
+  const id = space.scopeId;
+  git(root, 'submodule', 'add', '--', library, 'projects/lib');
+  const old = path.join(root, 'projects/lib');
+  git(old, 'submodule', 'add', '--', library, 'nested');
+  git(old, 'commit', '-m', 'One inside');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'Add the submodule');
+  await writeFile(path.join(root, '.git/modules/projects/lib/info/exclude'), 'local.md\n');
+  await writeFile(path.join(old, 'local.md'), 'Only on this computer\n');
+  git(root, 'checkout', '-q', '-b', 'moved');
+  // Git moves it, as on another computer, and back: both links follow.
+  git(root, 'mv', 'projects/lib', 'library');
+  git(root, 'commit', '-am', 'Move the submodule');
+  await mkdir(path.join(root, 'projects'), { recursive: true });
+  git(root, 'mv', 'library', 'projects/lib');
+  git(root, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  for (const [branch, at, gone] of [
+    ['moved', 'library', 'projects'],
+    ['main', 'projects/lib', 'library'],
+  ]) {
+    const state = await service.switchBranch(id, branch, (await service.status(id)).version);
+    assert.deepEqual([state.changes, state.notice], [[], undefined], branch);
+    const folder = path.join(root, at);
+    assert.equal(await readFile(path.join(folder, 'local.md'), 'utf8'), 'Only on this computer\n');
+    for (const inside of [folder, path.join(folder, 'nested')]) {
+      assert.equal(top(inside), inside, branch);
+      assert.equal(git(inside, 'status', '--porcelain'), '', branch);
+    }
+    await assert.rejects(stat(path.join(root, gone)), { code: 'ENOENT' }, branch);
+  }
+});
+
+test('where a submodule cannot be moved out of the way the switch is refused and every folder is where it was', async (t) => {
+  const { base, service, files, space, root, library } = await fixture(t);
+  const id = space.scopeId;
+  git(root, 'checkout', '-q', '-b', 'with');
+  for (const name of ['a', 'b']) git(root, 'submodule', 'add', '--', library, `projects/${name}`);
+  git(root, 'commit', '-m', 'Add two submodules');
+  const refused = async (words: RegExp, name: string, from = service, at = root) => {
+    await assert.rejects(
+      from.switchBranch(id, 'main', (await from.status(id)).version),
+      (error: Error) => {
+        assert.match(error.message, words, name);
+        return true;
+      },
+    );
+    assert.equal(git(at, 'branch', '--show-current'), 'with', name);
+    for (const folder of ['a', 'b'])
+      assert.equal(
+        await readFile(path.join(at, 'projects', folder, 'doc.md'), 'utf8'),
+        '# Library\n',
+        name,
+      );
+    assert.equal(git(at, 'status', '--porcelain'), '', name);
+  };
+  // The system refuses the second, after the first was moved: both are back.
+  const real = fs.rename;
+  const seen: string[] = [];
+  t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (String(from).endsWith(path.join('projects', 'b'))) {
+      seen.push(...(await readdir(path.join(root, 'projects/a'))));
+      throw Object.assign(Error('busy'), { code: 'EBUSY' });
+    }
+    return real(from, to);
+  });
+  await refused(/submodule projects\/b .*動かせない/, 'busy');
+  assert.deepEqual(seen, [], 'the first was away then');
+  t.mock.restoreAll();
+  assert.deepEqual(await readdir(path.join(root, '.git/irori-set-aside')), []);
+
+  // An earlier folder of it is still there: it is named, and neither is touched.
+  const held = path.join(root, '.git/irori-set-aside/earlier');
+  await mkdir(held, { recursive: true });
+  await writeFile(path.join(held, 'local.md'), 'Earlier\n');
+  const record = { name: 'projects/b', path: 'projects/b', url: library, commit: '' };
+  await writeFile(`${held}.json`, JSON.stringify(record));
+  await refused(/submodule projects\/b .*\.git\/irori-set-aside\/earlier/, 'taken');
+  assert.equal(await readFile(path.join(held, 'local.md'), 'utf8'), 'Earlier\n');
+  await rm(path.join(root, '.git/irori-set-aside'), { recursive: true });
+
+  // A registered vault inside one would be lost from the list with its folder.
+  const inner = path.join(root, 'projects/a/inner');
+  await writeFile(path.join(root, '.git/modules/projects/a/info/exclude'), 'inner/\n');
+  await mkdir(inner);
+  const registered = await files.register(inner, 'Inner', 'personal');
+  await refused(/submodule projects\/a .*vault/, 'a registered vault');
+  await files.unregister(registered.scopeId);
+
+  // The submodule is itself a registered vault, whose Contents are on this disk only.
+  const a = path.join(root, 'projects/a');
+  const own = await files.register(a, 'A', 'personal');
+  git(a, 'add', '.');
+  git(a, 'commit', '-m', 'A vault of its own');
+  git(root, 'commit', '-am', 'Record it');
+  git(root, 'branch', 'also-with');
+  await mkdir(path.join(a, 'contents'));
+  await writeFile(path.join(a, 'contents/local.md'), 'Only on this computer\n');
+  const { ino } = await stat(path.join(a, 'contents/local.md'));
+  await refused(/別のスペースが所有するファイルです/, 'a submodule that is a registered vault');
+  assert.equal((await stat(path.join(a, 'contents/local.md'))).ino, ino);
+  await assert.rejects(readdir(path.join(root, '.git/irori-set-aside')), { code: 'ENOENT' });
+  // The vault is not held on its branch by it: one that has the submodule too is switched to.
+  for (const branch of ['also-with', 'with']) {
+    const state = await service.switchBranch(id, branch, (await service.status(id)).version);
+    assert.deepEqual([state.branch, state.changes, state.notice], [branch, [], undefined]);
+  }
+  await files.unregister(own.scopeId);
+
+  // The vault's `.git` is elsewhere, as in a linked worktree, where it goes with the worktree.
+  const apart = path.join(base, 'apart.git');
+  await rename(path.join(root, '.git'), apart);
+  await writeFile(path.join(root, '.git'), `gitdir: ${apart}\n`);
+  for (const folder of ['a', 'b']) {
+    const repository = path.join(apart, 'modules/projects', folder);
+    // Made anew: Git hides the file on Windows, where a hidden one cannot be written over.
+    await rm(path.join(root, 'projects', folder, '.git'));
+    await writeFile(path.join(root, 'projects', folder, '.git'), `gitdir: ${repository}\n`);
+    const tree = path.join(root, 'projects', folder);
+    git(base, 'config', '--file', path.join(repository, 'config'), 'core.worktree', tree);
+  }
+  await refused(/\.git .*submodule projects\/a /, 'elsewhere');
+});
+
+test('a switch that fails puts the submodule back, and one that cannot be put back is named with its place and comes with Fetch', async (t) => {
+  const { base, root, space, library } = await fixture(t);
+  const id = space.scopeId;
+  const lib = path.join(root, 'projects/lib');
+  git(root, 'checkout', '-q', '-b', 'with');
+  git(root, 'submodule', 'add', '--', library, 'projects/lib');
+  git(root, 'commit', '-m', 'Add the submodule');
+  await writeFile(path.join(root, '.git/modules/projects/lib/info/exclude'), 'local.md\n');
+  await writeFile(path.join(lib, 'local.md'), 'Only on this computer\n');
+  let before: (() => Promise<void>) | undefined;
+  class Meanwhile extends GitProcess {
+    override async run(...input: Parameters<GitProcess['run']>) {
+      if (input[1][0] === 'switch') await before?.();
+      return super.run(...input);
+    }
+  }
+  const released: string[] = [];
+  const files = new FileService(path.join(base, 'device-c'));
+  await files.init();
+  const service = new GitService(
+    files,
+    undefined,
+    undefined,
+    new Meanwhile(),
+    undefined,
+    undefined,
+    // What watches the folders lets go for the move and takes them up after it.
+    async (scopeId) => {
+      assert.equal(scopeId, id);
+      released.push((await readdir(lib).catch(() => [])).length ? 'let go' : 'late');
+      return () => void released.push('taken up');
+    },
+  );
+  t.after(() => service.close());
+  await files.register(root, 'Main', 'personal');
+  const on = async (branch: string) =>
+    service.switchBranch(id, branch, (await service.status(id)).version);
+
+  // Another Git program holds the index when the folder is away.
+  const lock = path.join(root, '.git/index.lock');
+  before = async () => {
+    assert.deepEqual(await readdir(lib), []);
+    await writeFile(lock, '');
+  };
+  await assert.rejects(on('main'), /index\.lock/);
+  await rm(lock);
+  assert.equal(git(root, 'branch', '--show-current'), 'with');
+  assert.equal(await readFile(path.join(lib, 'local.md'), 'utf8'), 'Only on this computer\n');
+  assert.deepEqual(released, ['let go', 'taken up']);
+  before = undefined;
+  // A hook of the vault fails after Git has switched: the folder is where that branch has it.
+  const hook = path.join(root, '.git/hooks/post-checkout');
+  await mkdir(path.dirname(hook), { recursive: true });
+  await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  await assert.rejects(on('main'));
+  await rm(hook);
+  const there = await service.status(id);
+  assert.deepEqual([there.branch, there.changes], ['main', []]);
+  await on('with');
+  assert.equal(await readFile(path.join(lib, 'local.md'), 'utf8'), 'Only on this computer\n');
+  await on('main');
+
+  // Something else stands at its place when the branch that has it is back.
+  await mkdir(lib, { recursive: true });
+  await writeFile(path.join(root, '.git/info/exclude'), 'taken.md\n');
+  await writeFile(path.join(lib, 'taken.md'), 'In the way\n');
+  const state = await on('with');
+  const [, kept] = /(\.git\/irori-set-aside\/\S+) /.exec(state.notice ?? '') ?? [];
+  assert.match(state.notice ?? '', /submodule projects\/lib /);
+  assert.equal(
+    await readFile(path.join(root, kept, 'local.md'), 'utf8'),
+    'Only on this computer\n',
+  );
+  assert.equal(await readFile(path.join(lib, 'taken.md'), 'utf8'), 'In the way\n');
+  await assert.rejects(service.initSubmodules(id, 'projects/lib'), /projects\/lib/);
+  await rm(path.join(lib, 'taken.md'));
+  const fetched = await service.initSubmodules(id, 'projects/lib');
+  assert.equal(fetched.notice, undefined);
+  assert.equal(await readFile(path.join(lib, 'local.md'), 'utf8'), 'Only on this computer\n');
+  assert.deepEqual((await service.status(id)).changes, []);
+});
+
+test('a submodule put back goes to the commit its branch has come to record, and its own commit stays on a ref', async (t) => {
+  const { service, space, root, library } = await fixture(t);
+  const id = space.scopeId;
+  git(root, 'checkout', '-q', '-b', 'with');
+  git(root, 'submodule', 'add', '--', library, 'lib');
+  const lib = path.join(root, 'lib');
+  const start = git(lib, 'rev-parse', 'HEAD');
+  git(root, 'commit', '-m', 'Add the submodule');
+  git(root, 'branch', 'older');
+  git(lib, 'commit', '--allow-empty', '-m', 'Not pushed');
+  const own = git(lib, 'rev-parse', 'HEAD');
+  git(root, 'commit', '-am', 'Record it');
+  const on = async (branch: string) =>
+    service.switchBranch(id, branch, (await service.status(id)).version);
+  await on('main');
+  const state = await on('older');
+  assert.deepEqual([state.changes, state.notice], [[], undefined]);
+  assert.equal(git(lib, 'rev-parse', 'HEAD'), start);
+  assert.notEqual(git(lib, 'for-each-ref', '--contains', own), '');
+  await on('with');
+  assert.equal(git(lib, 'rev-parse', 'HEAD'), own);
+});
+
+test('a Pull or a merge that takes a submodule out keeps its folder aside and says where, and one the merge leaves in stays', async (t) => {
+  const f = await fixture(t);
+  const id = f.space.scopeId;
+  const names = ['pulled', 'replaced', 'merged', 'disputed'];
+  for (const name of names) git(f.root, 'submodule', 'add', '--', f.library, name);
+  git(f.root, 'commit', '-m', 'Add the submodules');
+  git(f.root, 'push', '-q', 'origin', 'main');
+  const b = await peer(t, f);
+  git(b.root, 'submodule', 'update', '--init');
+  const local = (name: string) => path.join(b.root, name, 'local.md');
+  for (const name of names) {
+    await writeFile(path.join(b.root, '.git/modules', name, 'info/exclude'), 'local.md\n');
+    await writeFile(local(name), `Only here: ${name}\n`);
+  }
+  const sync = async (action: 'pull' | 'merge') =>
+    b.service.sync(id, action, (await b.service.status(id)).version);
+  const kept = async (notice: string | undefined, name: string) => {
+    const at = new RegExp(`submodule ${name} .*?(\\.git/irori-set-aside/${name}-\\w+)`);
+    const [, folder] = at.exec(notice ?? '') ?? assert.fail(`${name}: ${notice}`);
+    assert.equal(
+      await readFile(path.join(b.root, folder, 'local.md'), 'utf8'),
+      `Only here: ${name}\n`,
+    );
+  };
+  git(f.root, 'rm', '-q', 'pulled', 'replaced');
+  await mkdir(path.join(f.root, 'replaced'));
+  await writeFile(path.join(f.root, 'replaced/doc.md'), 'Of the vault\n');
+  git(f.root, 'add', '.');
+  git(f.root, 'commit', '-m', 'Take one out and replace one');
+  git(f.root, 'push', '-q', 'origin', 'main');
+  // Work in one refuses the Pull before anything moves.
+  await writeFile(path.join(b.root, 'replaced/new.md'), 'New\n');
+  await assert.rejects(sync('pull'), /submodule replaced /);
+  for (const name of names)
+    assert.equal(await readFile(local(name), 'utf8'), `Only here: ${name}\n`);
+  await rm(path.join(b.root, 'replaced/new.md'));
+  let state = await sync('pull');
+  assert.deepEqual(state.changes, []);
+  for (const name of ['pulled', 'replaced']) await kept(state.notice, name);
+  assert.deepEqual(await readdir(path.join(b.root, 'replaced')), ['doc.md']);
+  // Nothing of it is left to refuse the next one.
+  await sync('pull');
+
+  git(f.root, 'rm', '-q', 'merged', 'disputed');
+  git(f.root, 'commit', '-m', 'Take the others out');
+  git(f.root, 'push', '-q', 'origin', 'main');
+  git(path.join(b.root, 'disputed'), 'commit', '--allow-empty', '-m', 'Moved here');
+  git(b.root, 'commit', '-am', 'Record the move');
+  state = await sync('merge');
+  assert.equal(state.operation, 'merge');
+  assert.deepEqual(
+    state.changes.filter((change) => change.index === '?').map((change) => change.path),
+    [],
+  );
+  await kept(state.notice, 'merged');
+  assert.doesNotMatch(state.notice ?? '', /disputed/);
+  assert.equal(await readFile(local('disputed'), 'utf8'), 'Only here: disputed\n');
 });
 
 test('a conflict, a submodule and a repository inside the vault are not discarded, nor a file of a submodule with unsaved words', async (t) => {

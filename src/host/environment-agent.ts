@@ -9,6 +9,7 @@ import { iroriAgentSkills, yourAiStarter } from '../../prompts';
 import { utf8Text } from './files';
 import { isMissing } from './local-json';
 import { storedFile, systemFiles } from './environment-routines';
+import { defaultFolderFree } from './you';
 
 /**
  * The irori agent's own files kept beside the saved environment (ADR 048):
@@ -151,19 +152,14 @@ const bytesOf = (file: StoredAgentFile) =>
  * Adds the saved files to the irori agent's folder: an absent file is written,
  * and a file irori set up and nobody changed since gives way to the saved one.
  * Any other file here is left as it is and named in `kept`. A folder that holds
- * files but no irori agent is not written into, as setting it up would refuse it.
+ * more than routines but no irori agent is not written into, as setting it up
+ * would refuse it.
  */
 export async function restoreAgentFiles(root: string, saved: StoredAgentFile[]) {
   const added: string[] = [];
   const kept: string[] = [];
-  if (!(await agentReady(root))) {
-    const entries = await fs.readdir(root).catch((error) => {
-      if (isMissing(error)) return [];
-      throw error;
-    });
-    if (entries.length)
-      throw Error(t(`${root} にはすでにファイルがあります。`, `${root} already holds files.`));
-  }
+  if (!(await agentReady(root)) && !(await defaultFolderFree(root)))
+    throw Error(t(`${root} にはすでにファイルがあります。`, `${root} already holds files.`));
   await fs.mkdir(root, { recursive: true });
   const real = await fs.realpath(root);
   // AGENTS.md last: until it is written the folder is not the irori agent's.

@@ -515,6 +515,9 @@ app
       authorship,
       undefined,
       github,
+      undefined,
+      // Windows moves no folder while one inside it is watched.
+      process.platform === 'win32' ? unwatchWhile : undefined,
     );
     // A folder waited for or lost is linked again by itself, during runs too, but not
     // under a Git operation (ADR 042 D2).
@@ -713,6 +716,18 @@ app
       watcher.on('error', (error) => console.warn('Watcher error', String(error)));
       watchers.set(space.scopeId, watcher);
       return watcher;
+    }
+    /** Closes a vault's watcher while its folders are moved, and says how to start it again. */
+    async function unwatchWhile(scopeId: string) {
+      const watcher = watchers.get(scopeId);
+      watchers.delete(scopeId);
+      await watcher?.close();
+      return () => {
+        const space = files.list().find((item) => item.scopeId === scopeId);
+        if (!space || closing) return;
+        // What changed before the new one is ready is heard of then.
+        watch(space).once('ready', () => emit({ type: 'files', scopeId }));
+      };
     }
     const initialSpaces = files.list();
     initialSpaces.forEach((space) => watch(space, initialSpaces));

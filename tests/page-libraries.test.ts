@@ -214,6 +214,58 @@ test('A page gets 400 libraries at most, and no more once those it has come to 6
   assert.deepEqual(sizes, named.slice(0, 4));
 });
 
+test('A page whose libraries come at the same time is served no more than 64 MiB and 400 addresses of them', async () => {
+  const mib = 1024 * 1024;
+  const buffer = new ArrayBuffer(16 * mib);
+  /** What a page is served of libraries of these sizes, none of which comes before eight are asked for. */
+  const served = async (sizes: number[]) => {
+    let asked = 0;
+    let open = () => {};
+    const together = new Promise<void>((resolve) => (open = resolve));
+    const libraries = new PageLibraries(
+      new LibraryStore(async (address) => {
+        if (++asked === Math.min(8, sizes.length)) open();
+        await together;
+        const size = sizes[Number(/(\d+)\.woff2$/.exec(address)![1])] * mib;
+        return {
+          status: 200,
+          headers: new Headers({ 'content-type': 'font/woff2' }),
+          arrayBuffer: async () => buffer.slice(0, size),
+        } as Response;
+      }),
+    );
+    const addresses = sizes.map((_, n) => `https://unpkg.com/${n}.woff2`);
+    libraries.add(addresses);
+    const found = await Promise.all(addresses.map((address) => libraries.serve(address)));
+    return { sizes: found.map((library) => (library?.bytes.length ?? 0) / mib), asked };
+  };
+  const sum = (sizes: number[]) => sizes.reduce((total, size) => total + size, 0);
+  const same = await served(Array.from({ length: 8 }, () => 16));
+  assert.equal(sum(same.sizes), 64);
+  // One too large for what is left keeps no smaller one from the page.
+  const mixed = await served([16, 16, 16, 12, 16, 3]);
+  assert.deepEqual(mixed.sizes, [16, 16, 16, 12, 0, 3]);
+  // Nor does a page that never comes to 64 MiB have all it names fetched and thrown away.
+  const many = await served([15, 15, 15, 15, ...Array.from({ length: 96 }, () => 16)]);
+  assert.equal(sum(many.sizes), 60);
+  assert.ok(many.asked <= 16, `${many.asked} fetched`);
+
+  // Each of 400 addresses leads on to another: the page has both of 200.
+  const names = Array.from({ length: 400 }, (_, n) => n);
+  const { store } = cdn(
+    Object.fromEntries(
+      names.map((n) => [`https://esm.sh/${n}`, ['', `https://esm.sh/${n}@1`, 302] as const]),
+    ) as Record<string, [string, string, number]>,
+  );
+  const leading = new PageLibraries(store);
+  leading.add(names.map((n) => `https://esm.sh/${n}`));
+  const count = async (after: string) =>
+    (await Promise.all(names.map((n) => leading.serve(`https://esm.sh/${n}${after}`)))).filter(
+      Boolean,
+    ).length;
+  assert.deepEqual([await count(''), await count('@1')], [200, 200]);
+});
+
 test("A page's own files and import map name its libraries", () => {
   assert.deepEqual(
     localReferences(
