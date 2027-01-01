@@ -583,6 +583,9 @@ app
     const agentPaths = new AgentPaths({ files, you, remote, workspaces: () => workspaces.list() });
     agents.startWorkCleanup();
     agents.describeWorkFolder = async (scopeId) => (await work.folder(scopeId)).path;
+    agents.workPlace = async (scopeId) => (await work.folder(scopeId)).path;
+    // Contents is not watched, and neither is a work folder elsewhere on the device.
+    agents.tasksChanged = (scopeId) => emit({ type: 'files', scopeId });
     agents.workspaceContains = async (workspaceId, scopeId) =>
       (await workspaces.list()).some(
         (profile) => profile.id === workspaceId && profile.scopeIds.includes(scopeId),
@@ -1693,6 +1696,9 @@ app
       agentConversations: (scopeId, workspaceId) => agents.conversationList(scopeId, workspaceId),
       agentConversation: (...args) => agents.conversation(...args),
       createConversation: (...args) => agents.createConversation(...args),
+      agentTasks: (scopeId, workspaceId) => agents.taskList(scopeId, workspaceId),
+      createTaskConversation: (...args) => agents.createTaskConversation(...args),
+      renameTask: (...args) => agents.renameTask(...args),
       externalConnections: async () => external().connections(),
       createExternalConnection: (input) => external().createConnection(input),
       revokeExternalConnection: (id) => external().revokeConnection(id),
@@ -2093,7 +2099,20 @@ app
             isForwardedGit(method)
           )
             return remote.forward(scopeId, method, args);
-          if (isForwardedAgent(method)) return remote.agent(method, args);
+          if (isForwardedAgent(method)) {
+            // The name of a task whose sessions are the irori agent's is kept with them.
+            if (method === 'renameTask') {
+              const [vault, task, title] = args as [string, string, string];
+              return agents
+                .renameKept(vault, task, title)
+                .then((kept) => (kept ? undefined : remote.agent(method, args)));
+            }
+            const answer = remote.agent(method, args);
+            // The irori agent's sessions of a task on an SSH host are kept on this device.
+            return method === 'agentTasks'
+              ? answer.then((tasks) => agents.withOwnSessions(tasks))
+              : answer;
+          }
           throw Error(RemoteHosts.notYet());
         };
       };

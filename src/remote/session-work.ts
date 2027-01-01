@@ -28,6 +28,12 @@ async function child(folder: string, name: string) {
   return dir;
 }
 
+/**
+ * The folder is the copy of a Sandbox whose sessions are on the person's device (ADR
+ * 112): no agent of the host works in it. One an earlier version made is such a copy too.
+ */
+const hosted = { place: 'hosted', legacy: async () => 'hosted' };
+
 /** The host keeps both scratch and incoming hand-off files under the same retention rules. */
 export class HostedWork {
   private work: SessionWork;
@@ -42,7 +48,11 @@ export class HostedWork {
   }
 
   async send(scopeId: string, conversationId: string, name: string, bytes: Uint8Array) {
-    const session = await this.work.acquire(await this.folders.prepare(scopeId), conversationId);
+    const session = await this.work.acquire(
+      await this.folders.prepare(scopeId),
+      conversationId,
+      hosted,
+    );
     try {
       // Sending to the current center must survive the end-of-turn snapshot replacement.
       const dir = await child(session.path, 'incoming');
@@ -64,7 +74,11 @@ export class HostedWork {
 
   open(scopeId: string, conversationId: string) {
     return this.queue.run(async () => {
-      const session = await this.work.acquire(await this.folders.prepare(scopeId), conversationId);
+      const session = await this.work.acquire(
+        await this.folders.prepare(scopeId),
+        conversationId,
+        hosted,
+      );
       try {
         const folder = await child(session.path, 'center');
         const files = await readWorkSnapshot(folder);
@@ -104,6 +118,7 @@ export class HostedWork {
           const current = await this.work.acquire(
             await this.folders.prepare(scopeId),
             lease.conversationId,
+            hosted,
           );
           try {
             if (

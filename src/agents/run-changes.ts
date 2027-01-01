@@ -331,6 +331,11 @@ export class RunWatch {
   private others = new Set<string>();
   /** Another run worked in these folders meanwhile. */
   crowded = false;
+  /**
+   * Another session of the run's task worked in its work folder meanwhile (ADR 112):
+   * there too, only what this run's own steps name is its own.
+   */
+  shared = false;
   /** The files `changes` listed that can be taken back, as they were and as they are. */
   copies: RunCopy[] = [];
 
@@ -532,11 +537,18 @@ export class RunWatch {
       const now = await listed(this.scratch.dir);
       for (const [file, stamp] of now)
         if (this.scratch.files.get(file) !== stamp && !covered.has(file)) {
+          if (this.shared && !this.named.has(file)) continue;
           covered.add(file);
           const added = !this.scratch.files.has(file);
           const after = added ? textOf(await content(this.scratch.dir, file)) : undefined;
-          // One moved here from elsewhere was there before the run.
-          if (added && madeSince(await fs.lstat(file).catch(() => undefined), this.scratch.at))
+          // One moved here from elsewhere was there before the run, and one a command of
+          // another session made meanwhile is that session's, whatever this run did to it.
+          const made = !this.shared || this.named.get(file)?.kind === 'added';
+          if (
+            added &&
+            made &&
+            madeSince(await fs.lstat(file).catch(() => undefined), this.scratch.at)
+          )
             was.set(file, undefined);
           add(file, added ? 'added' : 'modified', after === undefined ? undefined : '', after);
         }
