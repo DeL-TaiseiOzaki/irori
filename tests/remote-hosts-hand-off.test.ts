@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { YourAiService } from '../src/host/you';
 import { AgentService } from '../src/agents/service';
 import type { AgentEvent, StartRun } from '../src/domain/types';
-import { alive, posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
+import { alive, farHostOnly, farHost, hub, until } from './fixtures/remote-hosts';
 
 async function handing(t: TestContext, options?: Parameters<typeof farHost>[1]) {
   const far = await farHost(t, options);
@@ -93,7 +93,7 @@ async function longWorkIn(folder: string) {
 
 test(
   'a remote center syncs the CLI work and keeps incoming files separate across turns',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const { service, run, id, vault, remote, root, log } = await handing(t);
     const workspace = randomUUID();
@@ -138,7 +138,7 @@ test(
 );
 test(
   'one call of the irori agent hands tasks at once to a vault here and one on a host, each worked on in its place with the model chosen for it (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const { far, vault, notes, root, run, log } = await handing(t);
     await writeFile(
@@ -199,7 +199,7 @@ test(
 
 test(
   'the irori agent reads a vault on a host on demand and sends it a file (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const { far, root, notes, run, log } = await handing(t);
     const commands = async (prompt: string) => {
@@ -243,7 +243,7 @@ test(
 
 test(
   'a hand-off goes on while the connection is cut, and its report waits on the host until the device collects it (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const idleMs = 400;
     const { far, run, remote, host } = await handing(t, { idleMs });
@@ -309,7 +309,7 @@ test(
 
 test(
   'stopping the irori agent stops the hand-off it waits for on the host (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const { far, service, run, id } = await handing(t);
     const { done, mine } = await run(`Hand over.\nrun: irori call vault-code '${longWork}'`);
@@ -325,7 +325,7 @@ test(
 
 test(
   'a person’s turn hands a vault on a host its task as a sub-session: the report comes in a turn of its own, and it stops with its conversation (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const { far, vault, id, root, service, events, run, log } = await handing(t);
     const ended = () => events.filter((event) => event.scopeId === id && event.type === 'done');
@@ -389,7 +389,7 @@ test(
 
 test(
   'a hand-off on a host asks nothing but what its agent asks the person, which is answered on this device (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host, files, dataDir, asked } = await hub(t, far);
@@ -476,7 +476,7 @@ test(
 
 test(
   'what a handed task asks while its host is away is shown once however often the device comes back, and its answer reaches the run (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host } = await hub(t, far);
@@ -542,7 +542,7 @@ test(
 
 test(
   'a vault host keeps its place from another started there, and gives it up when asked, once no device is attached and no agent works there (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     // Left alone it would stay for a minute: what ends it here is the question.
     const far = await farHost(t, { idleMs: 60_000 });
@@ -626,7 +626,7 @@ async function olderHost(t: TestContext, dataDir: string, says: Record<string, s
 
 test(
   'a vault host of another version gives way within one login once nothing runs on it, and not before (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const version = (running: boolean) =>
       `{"id":1,"ok":true,"value":{"version":"0123456789abcdef","running":${running}}}`;

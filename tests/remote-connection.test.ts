@@ -10,7 +10,7 @@ import { mkdir, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/p
 import path from 'node:path';
 import { RemoteLink, type RemoteLauncher } from '../src/host/remote-link';
 import type { HostEvent, Space } from '../src/domain/types';
-import { farHost, hub, posixOnly, until } from './fixtures/remote-hosts';
+import { farHost, hub, farHostOnly, until } from './fixtures/remote-hosts';
 
 /** The Node of a host as its release packs it: the program among files irori has no use for. */
 async function release(far: Awaited<ReturnType<typeof farHost>>) {
@@ -28,7 +28,7 @@ async function release(far: Awaited<ReturnType<typeof farHost>>) {
 
 test(
   'the Node of a released archive is taken out on the host alone, made a program there, and runs the vault host',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const sent = await release(far);
@@ -45,7 +45,7 @@ test(
 
 test(
   'a login shell that greets the person first does not keep irori from the host',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { run } = far.launcher;
@@ -89,7 +89,7 @@ const atHalf = (
 
 test(
   'a host irori cannot be put on says why, and is connected to once that is mended',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     type Far = Awaited<ReturnType<typeof farHost>>;
     /** Another answer of `uname` on the host; gives what takes it away again. */
@@ -192,7 +192,7 @@ test(
 
 test(
   'a part of irori that an earlier irori left cut on a host is sent there again, and a whole one is not',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const half = (bytes: Buffer) => bytes.subarray(0, Math.floor(bytes.length / 2));
     const none = () => Buffer.alloc(0);
@@ -237,7 +237,7 @@ test(
 
 test(
   'what a login that was killed left on the host is removed days later, and what one may still be writing is not',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const there = path.join(far.home, '.irori-host', 'node');
@@ -284,7 +284,7 @@ function device(t: TestContext, far: Awaited<ReturnType<typeof farHost>>, answer
 
 test(
   'a login that is cut while another puts irori on the same host does not touch what that one is writing',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const held: { login: ChildProcess; rest: () => void }[] = [];
@@ -312,7 +312,7 @@ test(
 
 test(
   'a device that attaches takes the place of the one before it, hears what it missed once and in order, and is asked what is still unanswered (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const first = device(t, far, new Promise(() => {}));

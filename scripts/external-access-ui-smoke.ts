@@ -307,10 +307,9 @@ try {
   );
   console.log('External tools UI checks passed; no native model or cloud calls.');
 } catch (error) {
-  await (
-    await app.firstWindow()
-  )
-    .screenshot({ path: path.join(artifacts, 'external-tools-failure.png') })
+  await app
+    .windows()[0]
+    ?.screenshot({ path: path.join(artifacts, 'external-tools-failure.png') })
     .catch(() => {});
   throw error;
 } finally {

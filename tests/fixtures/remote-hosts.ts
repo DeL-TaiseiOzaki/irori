@@ -18,6 +18,14 @@ export const posixOnly = {
   skip: process.platform === 'win32' && 'the stand-in for an SSH host is a POSIX shell',
   timeout: 60000,
 };
+/** For a test that connects to `farHost`: this computer then runs the vault host itself. */
+export const farHostOnly = {
+  ...posixOnly,
+  skip:
+    posixOnly.skip ||
+    (process.platform !== 'linux' &&
+      'this computer stands in for the SSH host, and the vault host runs on Linux only'),
+};
 
 /**
  * Measured, the vault host runs from source: what a file outside the repository runs is not

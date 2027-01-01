@@ -20,8 +20,8 @@ import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
-import { alive, until } from '../tests/fixtures/remote-hosts';
-import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
+import { alive, farHostOnly, until } from '../tests/fixtures/remote-hosts';
+import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
 
 // A vault on an SSH host (ADR 061), through the real stack with no network and no
 // real SSH: a stand-in `ssh` runs the command irori gives it as another home on this
@@ -29,6 +29,7 @@ import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 // window adds the host in the settings, connects, makes a folder there a vault, works
 // with it beside a vault of this computer, and takes it off the list again.
 // Run `npm run build` first: the built `dist-host/vault-host.cjs` is what is installed.
+if (farHostOnly.skip) skip(farHostOnly.skip);
 const base = await mkdtemp(path.join(tmpdir(), 'irori remote hosts UI '));
 const remoteHome = path.join(base, 'remote home');
 const notes = path.join(remoteHome, 'notes');
@@ -593,7 +594,10 @@ try {
   // The irori agent's picture names its vault by where it is on the host.
   await expect(island.locator('.reply-image img')).toHaveJSProperty('naturalWidth', 120);
 } catch (error) {
-  await (await app.firstWindow()).screenshot({ path: 'test-results/remote-hosts-failure.png' });
+  await app
+    .windows()[0]
+    ?.screenshot({ path: 'test-results/remote-hosts-failure.png' })
+    .catch(() => {});
   throw error;
 } finally {
   await quit(app);
@@ -890,7 +894,10 @@ try {
   await settings.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(tile(page, 'Remote bench')).toBeVisible();
 } catch (error) {
-  await (await app.firstWindow()).screenshot({ path: 'test-results/remote-hosts-failure.png' });
+  await app
+    .windows()[0]
+    ?.screenshot({ path: 'test-results/remote-hosts-failure.png' })
+    .catch(() => {});
   throw error;
 } finally {
   pages.close();

@@ -238,13 +238,13 @@ try {
     'Terminal UI passed: detected native shell, actual keyboard input/Japanese file, paste from the menu and Ctrl+V, copy from the menu and Ctrl+C, resize, stop/reopen, irori mode drawer and cleanup. No model inference.',
   );
 } catch (error) {
-  const page = await firstWindow(app);
-  console.error(
-    await page
-      .locator('.terminal-panel')
-      .innerText()
-      .catch(() => 'Terminal panel unavailable'),
-  );
+  // As the window stands: `firstWindow` would size it anew, and its failure hide this one.
+  const panels = await app
+    .windows()[0]
+    ?.locator('.terminal-panel')
+    .allInnerTexts()
+    .catch(() => []);
+  console.error(panels?.join('\n') || 'Terminal panel unavailable');
   throw error;
 } finally {
   await quit(app);

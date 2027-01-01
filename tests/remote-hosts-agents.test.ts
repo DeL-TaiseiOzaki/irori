@@ -12,11 +12,11 @@ import type { RunFile } from '../src/domain/run-changes';
 import type { TaskSummary } from '../src/domain/task';
 import { RemoteHosts } from '../src/host/remote-hosts';
 import { AttachmentStore } from '../src/agents/attachments';
-import { alive, posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
+import { alive, farHostOnly, farHost, hub, until } from './fixtures/remote-hosts';
 
 test(
   "a vault's own agent runs on its host: its conversations, events, requests and attached files are there (protocol fixture)",
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host, events, dataDir } = await hub(t, far);
@@ -238,7 +238,7 @@ test(
 
 test(
   "a vault agent's run its host lost is ended in the window once the host answers again (protocol fixture)",
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host, events } = await hub(t, far);
@@ -280,7 +280,7 @@ test(
 
 test(
   'a hook that outlasts its run on the host is shown to the window there, stopped from here, and gone with the host (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host, events } = await hub(t, far);

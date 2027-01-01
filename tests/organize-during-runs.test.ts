@@ -10,11 +10,11 @@ import path from 'node:path';
 import type { CloudConnection, Document, Entry, Space } from '../src/domain/types';
 import type { TrashedNote } from '../src/domain/note-operations';
 import { createVaultHost } from '../src/remote/host';
-import { farHost, hub, posixOnly, until } from './fixtures/remote-hosts';
+import { farHost, hub, farHostOnly, posixOnly, until } from './fixtures/remote-hosts';
 
 test(
   "moving, renaming and deleting wait while the vault's agent runs; adding, saving and restoring go on (protocol fixture)",
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host, events } = await hub(t, far);

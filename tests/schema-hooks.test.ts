@@ -523,12 +523,18 @@ test("a hook's command runs in bash as Claude Code runs it, Git Bash or PowerShe
   const base = await mkdtemp(path.join(tmpdir(), 'irori hook shell '));
   t.after(() => rm(base, { recursive: true, force: true }));
   // bash where the search path has it, sh where it does not.
-  await mkdir(path.join(base, 'bin'));
-  await writeFile(path.join(base, 'bin', 'bash'), '');
-  assert.deepEqual(hookShell('echo hi', 'linux', { PATH: path.join(base, 'bin') }), [
-    path.join(base, 'bin', 'bash'),
-    ['-c', 'echo hi'],
-  ]);
+  await t.test(
+    'bash on the search path of Linux or macOS',
+    { skip: process.platform === 'win32' && 'the `:` of a drive ends a folder on that path' },
+    async () => {
+      await mkdir(path.join(base, 'bin'));
+      await writeFile(path.join(base, 'bin', 'bash'), '');
+      assert.deepEqual(hookShell('echo hi', 'linux', { PATH: path.join(base, 'bin') }), [
+        path.join(base, 'bin', 'bash'),
+        ['-c', 'echo hi'],
+      ]);
+    },
+  );
   assert.deepEqual(hookShell('echo hi', 'linux', { PATH: path.join(base, 'none') }), [
     '/bin/sh',
     ['-c', 'echo hi'],
@@ -543,10 +549,11 @@ test("a hook's command runs in bash as Claude Code runs it, Git Bash or PowerShe
     bash,
     ['-c', 'echo hi'],
   ]);
-  assert.deepEqual(hookShell('echo hi', 'win32', { ProgramFiles: path.join(base, 'none') }), [
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', 'echo hi'],
-  ]);
+  const none = path.join(base, 'none');
+  assert.deepEqual(
+    hookShell('echo hi', 'win32', { ProgramFiles: none, 'ProgramFiles(x86)': none }),
+    ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'echo hi']],
+  );
 });
 
 test('Git Bash is looked for where Claude Code looks, ending beside the git on the search path', async () => {
@@ -578,51 +585,57 @@ test('Git Bash is looked for where Claude Code looks, ending beside the git on t
   );
 });
 
-test('a hook `if` takes a call as a Claude Code permission rule does', async () => {
+test('a hook `if` takes a call as a Claude Code permission rule does', async (t) => {
   const { ruleTakes } = await import('../src/agents/schema-hooks');
-  const root = '/kb';
+  // Absolute as this system writes a path: on Windows with a drive and `\`, as its CLIs give it.
+  const at = (place: string) => path.resolve(place);
+  const root = at('/kb');
+  const home = at('/home/me');
   const bash = (command: string) => ({ name: 'Bash', input: { command } });
-  assert.equal(ruleTakes('Bash(git *)', bash('git push'), root, '/home/me'), true);
-  assert.equal(ruleTakes('Bash(git *)', bash('rm -rf data'), root, '/home/me'), false);
-  assert.equal(
-    ruleTakes('Bash(npm run test:*)', bash('npm run test:unit'), root, '/home/me'),
-    true,
-  );
-  assert.equal(ruleTakes('Bash', bash('anything'), root, '/home/me'), true);
-  const write = (file_path: string) => ({ name: 'Write', input: { file_path } });
-  assert.equal(ruleTakes('Edit(src/**)', write('/kb/src/a/b.ts'), root, '/home/me'), true);
-  assert.equal(ruleTakes('Edit(src/**)', write('/kb/docs/a.md'), root, '/home/me'), false);
-  assert.equal(ruleTakes('Edit(*.md)', write('/kb/deep/note.md'), root, '/home/me'), true);
+  assert.equal(ruleTakes('Bash(git *)', bash('git push'), root, home), true);
+  assert.equal(ruleTakes('Bash(git *)', bash('rm -rf data'), root, home), false);
+  assert.equal(ruleTakes('Bash(npm run test:*)', bash('npm run test:unit'), root, home), true);
+  assert.equal(ruleTakes('Bash', bash('anything'), root, home), true);
+  const write = (file_path: string) => ({ name: 'Write', input: { file_path: at(file_path) } });
+  assert.equal(ruleTakes('Edit(src/**)', write('/kb/src/a/b.ts'), root, home), true);
+  assert.equal(ruleTakes('Edit(src/**)', write('/kb/docs/a.md'), root, home), false);
+  assert.equal(ruleTakes('Edit(*.md)', write('/kb/deep/note.md'), root, home), true);
   assert.equal(
     ruleTakes(
       'Read(~/.ssh/**)',
-      { name: 'Read', input: { file_path: '/home/me/.ssh/id' } },
+      { name: 'Read', input: { file_path: at('/home/me/.ssh/id') } },
       root,
-      '/home/me',
+      home,
     ),
     true,
   );
-  assert.equal(
-    ruleTakes('Read(//etc/**)', { name: 'Grep', input: { path: '/etc/hosts' } }, root, '/home/me'),
-    true,
-  );
+  // `//` begins an absolute path. Claude Code compares `C:\etc` as `/c/etc` on Windows, so a
+  // rule names the drive there: `//c/etc/**` (code.claude.com/docs/en/permissions).
+  await t.test('a rule on an absolute path', () => {
+    const etc = at('/etc')
+      .replaceAll('\\', '/')
+      .replace(/^([A-Z]):/i, (_, drive: string) => `/${drive.toLowerCase()}`);
+    const grep = (place: string) => ({ name: 'Grep', input: { path: at(place) } });
+    assert.equal(ruleTakes(`Read(/${etc}/**)`, grep('/etc/hosts'), root, home), true);
+    assert.equal(ruleTakes(`Read(/${etc}/**)`, grep('/srv/hosts'), root, home), false);
+  });
   assert.equal(
     ruleTakes(
       'WebFetch(domain:example.com)',
       { name: 'WebFetch', input: { url: 'https://docs.example.com/x' } },
       root,
-      '/home/me',
+      home,
     ),
     true,
   );
-  assert.equal(ruleTakes('Bash(git *)', write('/kb/a'), root, '/home/me'), false, 'another tool');
+  assert.equal(ruleTakes('Bash(git *)', write('/kb/a'), root, home), false, 'another tool');
   // A CLI's own name and apply_patch as an edit, as matchers take them.
   assert.equal(
     ruleTakes(
       'Edit(*.md)',
       { name: 'apply_patch', also: ['Edit'], input: { file_path: 'a.md' } },
       root,
-      '/home/me',
+      home,
     ),
     true,
   );
@@ -636,7 +649,7 @@ test('a hook `if` takes a call as a Claude Code permission rule does', async () 
         input: { file_path: 'safe.md', files: ['safe.md', 'protected/secret.md'] },
       },
       root,
-      '/home/me',
+      home,
     ),
     true,
   );

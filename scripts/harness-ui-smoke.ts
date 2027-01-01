@@ -736,14 +736,16 @@ try {
   );
   console.log('Harness UI protocol fixtures pass; native model inference remains unverified.');
 } catch (error) {
-  await (
-    await app.firstWindow()
-  )
-    .screenshot({ path: 'test-results/irori-harness-failure.png' })
+  await app
+    .windows()[0]
+    ?.screenshot({ path: 'test-results/irori-harness-failure.png' })
     .catch(() => {});
   throw error;
 } finally {
-  await (await app.firstWindow()).evaluate(() => window.irori.cancel()).catch(() => {});
+  await app
+    .windows()[0]
+    ?.evaluate(() => window.irori.cancel())
+    .catch(() => {});
   await quit(app);
   await rm(base, { recursive: true, force: true });
 }
