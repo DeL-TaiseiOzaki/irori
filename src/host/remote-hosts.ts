@@ -104,6 +104,8 @@ type Live = {
    * what the window needs to close them should the host lose them.
    */
   runs: Map<string, Pick<AgentEvent, 'scopeId' | 'conversationId' | 'agent'>>;
+  /** So for hooks in the background there (ADR 058): their conversations, each with its vault. */
+  hooks: Map<string, string>;
   retry?: NodeJS.Timeout;
   retries: number;
   /** What `ssh` asks the person for this host's login, the first of them shown. */
@@ -196,6 +198,7 @@ export class RemoteHosts implements RemoteVaults {
           state: 'offline',
           handOffs: new Map(),
           runs: new Map(),
+          hooks: new Map(),
           retries: 0,
           questions: [],
         }),
@@ -460,9 +463,9 @@ export class RemoteHosts implements RemoteVaults {
     // A run goes on there; this device comes back for its report, and for the rest of what it shows.
     if (this.awaited(live)) this.retry(id);
   }
-  /** Whether this device waits on something running on a host: a hand-off, or a vault agent's run. */
+  /** Whether this device waits on something running on a host: a hand-off, a vault agent's run or its hook. */
   private awaited(live: Live) {
-    return live.handOffs.size > 0 || live.runs.size > 0;
+    return live.handOffs.size > 0 || live.runs.size > 0 || live.hooks.size > 0;
   }
   /**
    * Tries a host again after a while, for the hand-offs and runs waiting on it;
@@ -516,6 +519,13 @@ export class RemoteHosts implements RemoteVaults {
     if (!event || typeof event !== 'object') return;
     if (event.type === 'files') {
       if (this.serves(id, event.scopeId)) this.options.emit(event);
+    } else if (event.type === 'hooks') {
+      const { scopeId, conversationId } = event;
+      if (!this.serves(id, scopeId) || typeof conversationId !== 'string') return;
+      const { hooks } = this.state(id);
+      if (event.running) hooks.set(conversationId, scopeId);
+      else hooks.delete(conversationId);
+      this.options.emit(event);
     } else if (event.type === 'agent' && event.event && typeof event.event === 'object') {
       const entry = this.state(id).handOffs.get(event.event.runId);
       if (entry) this.followed(id, entry, event.event);
@@ -578,13 +588,17 @@ export class RemoteHosts implements RemoteVaults {
     });
   }
   /**
-   * With nothing running on a host: ends, in the windows, the runs it no longer has
-   * (its vault host was restarted), and forgets what they asked.
+   * With nothing running on a host: ends, in the windows, the runs and the hooks it no
+   * longer has (its vault host was restarted), and forgets what they asked.
    */
   private lost(id: string) {
     for (const [requestId, scopeId] of [...this.asked])
       if (this.serves(id, scopeId)) this.asked.delete(requestId);
-    const runs = this.state(id).runs;
+    const { runs, hooks } = this.state(id);
+    for (const [conversationId, scopeId] of [...hooks]) {
+      hooks.delete(conversationId);
+      this.options.emit({ type: 'hooks', scopeId, conversationId, running: false });
+    }
     for (const [runId, run] of [...runs]) {
       runs.delete(runId);
       const base = { ...run, runId };
@@ -726,6 +740,7 @@ export class RemoteHosts implements RemoteVaults {
       // It stays listed while the host keeps it: a run there is seen and answered from here.
       if ((await this.registeredThere(link)).has(scopeId)) throw error;
     });
+    for (const [id, of] of [...live.hooks]) if (of === scopeId) live.hooks.delete(id);
     await this.queue.run(async () => {
       const record = this.record(host.id);
       record.vaults = record.vaults.filter((vault) => vault.scopeId !== scopeId);

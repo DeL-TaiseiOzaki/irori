@@ -1,5 +1,5 @@
 import { _electron as electron, type Locator, type Page } from '@playwright/test';
-import { mkdtemp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,7 @@ import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
 // A vault's conversations (ADR 017 stage 1) in its column: opened from the history, side by
 // side in tabs, renamed, pinned, archived and deleted, and there after a restart; a long log
 // while it slides and scrolls; the model a new one starts with; a run done again; words a
-// stop left on their way to the CLI; and one that quitting stops. `agy` and `codex` are
+// stop left on their way to the CLI; a hook stopped after its run; and one that quitting stops. `agy` and `codex` are
 // protocol fixtures. No model runs.
 if (process.platform === 'win32') skip('Conversation UI executable fixtures are POSIX only.');
 const base = await mkdtemp(path.join(tmpdir(), 'irori conversations UI '));
@@ -634,13 +634,63 @@ try {
   await expect(doubted).toHaveCount(1);
   await expect(field).toHaveValue('まだ送らない');
 
-  // Quitting during a run asks first, then stops it and writes its end before irori goes:
-  // left unwritten, the next start would say that the run's result is not known.
-  await send(page, 'hold: 終了するまで');
-  await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toBeVisible();
+  // A hook that outlasts its run keeps the stop button; pressed, the hook ends, its words
+  // start no turn, and the button goes (ADR 058).
+  const stop = panel(page).getByRole('button', { name: '停止', exact: true });
+  const settings = path.join(root, '.claude', 'settings.json');
+  const hookPid = path.join(base, 'hook-pid');
+  const spoken = path.join(base, 'hook-speaks');
+  await mkdir(path.dirname(settings), { recursive: true });
+  await writeFile(
+    settings,
+    JSON.stringify({
+      hooks: {
+        UserPromptSubmit: [
+          {
+            hooks: [
+              {
+                type: 'command',
+                command: `echo $$ > "${hookPid}"; until [ -e "${spoken}" ]; do sleep 0.1; done; echo SPOKE >&2; exit 2`,
+                asyncRewake: true,
+                timeout: 120,
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  // The questions from here on are answered with yes: whether the hook may run, and the quit's.
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
   });
+  await fresh();
+  await send(page, 'フックが残る');
+  await expect(endOf(page, 'フックが残る')).toHaveCount(1);
+  await expect(stop).toBeVisible();
+  await page.screenshot({ path: 'test-results/irori-conversation-hook.png' });
+  const hook = Number(await readFile(hookPid, 'utf8'));
+  await stop.click();
+  await expect
+    .poll(() => {
+      try {
+        return process.kill(hook, 0);
+      } catch {
+        return false;
+      }
+    })
+    .toBe(false);
+  await expect(stop).toHaveCount(0);
+  await writeFile(spoken, '');
+  await rm(settings);
+
+  // Quitting during a run asks first, then stops it and writes its end before irori goes:
+  // left unwritten, the next start would say that the run's result is not known.
+  await send(page, 'hold: 終了するまで');
+  await expect(stop).toBeVisible();
+  // The stopped hook began none in between.
+  await expect(said.locator('.message.user')).toHaveText(['フックが残る', 'hold: 終了するまで']);
+  await expect(said.locator('.message.done')).toHaveCount(1);
   await quit(app);
   const kept = await Promise.all(
     (await readdir(sessions)).map((name) => readFile(path.join(sessions, name), 'utf8')),
@@ -653,7 +703,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'Conversations UI passed: a paste that fits or leaves the draft, a conversation opened from the history, two running side by side in tabs, one renamed, pinned, archived and deleted by pointer and keyboard, kept over a restart, found by the note they are about, one that cannot be read deleted and one with an unreadable line opened, a long log that keeps its nodes, its opened step and its end, the model a new one starts with, a draft for each CLI, a run that changed a file kept closed and read only once done again, words that may not have arrived sent again from where they were said, and one stopped by quitting written to its end. Protocol fixtures only.',
+    'Conversations UI passed: a paste that fits or leaves the draft, a conversation opened from the history, two running side by side in tabs, one renamed, pinned, archived and deleted by pointer and keyboard, kept over a restart, found by the note they are about, one that cannot be read deleted and one with an unreadable line opened, a long log that keeps its nodes, its opened step and its end, the model a new one starts with, a draft for each CLI, a run that changed a file kept closed and read only once done again, words that may not have arrived sent again from where they were said, a hook that outlasts its run stopped, and one stopped by quitting written to its end. Protocol fixtures only.',
   );
 } catch (error) {
   // Said here: a run left under way can keep irori from quitting below, which fails in its place.

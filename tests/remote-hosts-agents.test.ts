@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, readdir, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Conversation, ConversationSummary } from '../src/domain/conversation';
@@ -275,5 +275,67 @@ test(
     assert.equal(done.conversationId, of()[0].conversationId);
     assert.ok(of().some((event) => event.type === 'error' && /vault host/.test(event.text)));
     assert.equal(remote.hosts()[0].state, 'connected');
+  },
+);
+
+test(
+  'a hook that outlasts its run on the host is shown to the window there, stopped from here, and gone with the host (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const far = await farHost(t);
+    const { remote, host, events } = await hub(t, far);
+    const vault = await remote.register(host.id, far.code, 'Code', 'team');
+    const pidOf = async () =>
+      Number(await readFile(path.join(far.code, 'hook.pid'), 'utf8').catch(() => ''));
+    await mkdir(path.join(far.code, '.claude'), { recursive: true });
+    const command = 'echo $$ > hook.pid; exec sleep 31';
+    await writeFile(
+      path.join(far.code, '.claude', 'settings.json'),
+      JSON.stringify({
+        hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', async: true, command }] }] },
+      }),
+    );
+    const id = await remote.agent<string>('createConversation', [vault.scopeId, 'antigravity']);
+    const ask = async () => {
+      const runId = await remote.agent<string>('start', [
+        { scopeId: vault.scopeId, agent: 'antigravity', conversationId: id, prompt: 'hello' },
+      ]);
+      await until(() =>
+        events.some(
+          (event) =>
+            event.type === 'agent' && event.event.runId === runId && event.event.type === 'done',
+        ),
+      );
+    };
+    const told = () =>
+      events.flatMap((event) =>
+        event.type === 'hooks' ? [[event.scopeId, event.conversationId, event.running]] : [],
+      );
+    const began = [vault.scopeId, id, true];
+    const over = [vault.scopeId, id, false];
+    await ask();
+    assert.deepEqual(told(), [began]);
+    const read = await remote.agent<Conversation>('agentConversation', [
+      vault.scopeId,
+      'antigravity',
+      id,
+    ]);
+    assert.equal(read.hooksRunning, true);
+    await remote.agent('cancel', [vault.scopeId, id]);
+    await until(() => told().length === 2);
+    assert.deepEqual(told(), [began, over]);
+    assert.equal(await alive(await pidOf()), false);
+    // The vault host goes with a hook at work: this device comes back by itself and says so.
+    await ask();
+    const hook = await pidOf();
+    t.after(async () => {
+      if (await alive(hook)) process.kill(hook, 'SIGKILL');
+    });
+    const pidFile = path.join(far.home, '.irori-host/data/host.pid');
+    const old = new Date(Date.now() - 60_000);
+    await utimes(pidFile, old, old);
+    process.kill(Number(await readFile(pidFile, 'utf8')), 'SIGKILL');
+    await until(() => told().length === 4);
+    assert.deepEqual(told(), [began, over, began, over]);
   },
 );

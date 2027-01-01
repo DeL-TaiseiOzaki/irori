@@ -222,6 +222,38 @@ test(
 );
 
 test(
+  'the windows are told while a hook runs in the background, past its run and until the person stops it or the last one ends',
+  posix,
+  async (t) => {
+    const { kb, scopeId, service, events, until, ended, ask, speak } = await setup(t, {
+      PostToolUse: [{ command: 'until [ -f speak ]; do sleep 0.02; done', async: true }, late],
+    });
+    const told: unknown[] = [];
+    service.hooksChanged = (...said) => told.push(said);
+    await ask('run one-background-hook');
+    const { conversationId } = events[0];
+    const shown = async () => {
+      const read = await service.conversation(scopeId, 'codex', conversationId);
+      return [read.activeRunId, read.hooksRunning];
+    };
+    const began = [scopeId, conversationId, true];
+    const over = [scopeId, conversationId, false];
+    assert.deepEqual(told, [began], 'the run has ended, the hooks have not');
+    assert.deepEqual(await shown(), [undefined, true]);
+    await service.cancel(scopeId, conversationId);
+    await until('the end of both hooks', () => told.length === 2);
+    assert.deepEqual(told, [began, over]);
+    assert.deepEqual(await shown(), [undefined, undefined]);
+    assert.equal(await alive(kb), false);
+    assert.equal(ended().length, 1);
+    // Ended by themselves, they are told of in the same way.
+    await ask('run one-background-hook');
+    await speak();
+    assert.deepEqual(told, [began, over, began, over]);
+  },
+);
+
+test(
   'a hook that wakes the agent while the conversation runs again is heard in that run, once, and answers no request it waits on',
   posix,
   async (t) => {
