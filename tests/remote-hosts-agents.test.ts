@@ -280,7 +280,7 @@ test(
 
 test(
   'a hook that outlasts its run on the host is shown to the window there, stopped from here, and gone with the host (protocol fixture)',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host, events } = await hub(t, far);
