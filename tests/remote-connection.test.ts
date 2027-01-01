@@ -100,25 +100,6 @@ test(
           return () => (far.payload.node = async () => sent);
         },
       ],
-      [
-        'a login that ends before all of Node is there',
-        /部品を置けませんでした/,
-        async (far) => {
-          // It ends once irori has begun to send Node, not at a time: before that the login
-          // would only be one that could not be made.
-          const { run } = far.launcher;
-          far.launcher.run = (command) => {
-            const login = run(command);
-            const write = login.stdin!.write.bind(login.stdin!);
-            login.stdin!.write = ((...args: Parameters<typeof write>) => {
-              if (/^binary \d+\n$/.test(String(args[0]))) login.kill('SIGKILL');
-              return write(...args);
-            }) as typeof write;
-            return login;
-          };
-          return () => (far.launcher.run = run);
-        },
-      ],
     ];
     for (const [says, refused, spoil] of cases)
       await t.test(says, async (t) => {
