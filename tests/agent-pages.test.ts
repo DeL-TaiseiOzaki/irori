@@ -18,7 +18,7 @@ import { WebPages } from '../src/host/web-pages';
 import { YourAiService } from '../src/host/you';
 import { answerPagesQuestion, devicePages } from '../src/remote/web-pages';
 import { pageCommandOnly, pageRefused } from '../prompts';
-import { farHost, hub, posixOnly, until } from './fixtures/remote-hosts';
+import { farHost, hub, farHostOnly, posixOnly, until } from './fixtures/remote-hosts';
 
 const vault = { scopeId: randomUUID() };
 const other = { scopeId: randomUUID() };
@@ -353,7 +353,7 @@ test(
 
 test(
   "a vault's agent on an SSH host reads a page open on the person's device (protocol fixture)",
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const allowed = new Set<string>();

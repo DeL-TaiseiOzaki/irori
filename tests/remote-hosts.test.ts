@@ -47,7 +47,7 @@ import { AgentSetup } from '../src/host/agent-setup';
 import type { PathTarget } from '../src/domain/path-links';
 import { AgentPaths, locateInVault } from '../src/host/agent-paths';
 import { YourAiService } from '../src/host/you';
-import { posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
+import { farHostOnly, posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
 
 test('a frame carries bytes as base64 and gives them back, and nothing but an object is a frame', () => {
   const bytes = new Uint8Array([0, 1, 2, 250, 255]);
@@ -219,7 +219,7 @@ test('a host finds a written path in the vault asked about, by its folder or the
 
 test(
   'a first connection installs irori on the host within one login, and a folder there is registered, read, searched, watched and remembered from this device',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host, events, dataDir } = await hub(t, far);
@@ -325,7 +325,7 @@ test(
 
 test(
   'a vault on a host connects another folder of that host to its Contents',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host, events } = await hub(t, far);
@@ -403,7 +403,7 @@ test(
   },
 );
 
-test('a vault on a host changes its Contents from the window', posixOnly, async (t) => {
+test('a vault on a host changes its Contents from the window', farHostOnly, async (t) => {
   const far = await farHost(t);
   const { remote, host } = await hub(t, far);
   await remote.connect(host.id);
@@ -503,7 +503,7 @@ test('a vault on a host changes its Contents from the window', posixOnly, async 
 
 test(
   'a vault on a host edits its knowledge from the window as one here does',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host } = await hub(t, far);
@@ -626,7 +626,7 @@ test(
 
 test(
   'a vault on a host changes its Schema and settings from the window as one here does',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host } = await hub(t, far);
@@ -715,7 +715,7 @@ test(
 
 test(
   'a save whose answer is lost with the connection is kept there, and saving again takes nothing from anyone',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host } = await hub(t, far);
@@ -763,7 +763,7 @@ test(
 
 test(
   'a vault on a host commits and syncs from the window, with the Git of its host',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     // Git on the far side: no author yet, nothing from the system, a branch named main.
@@ -896,7 +896,7 @@ test(
   },
 );
 
-test('a vault is registered in one place only', posixOnly, async (t) => {
+test('a vault is registered in one place only', farHostOnly, async (t) => {
   const far = await farHost(t);
   const { remote, host, files } = await hub(t, far);
   // The same vault on this device: a copy of the folder, with the same identity.
@@ -928,7 +928,7 @@ test('a vault is registered in one place only', posixOnly, async (t) => {
 
 test(
   'the irori agent finds, adds, creates and clones vaults on an SSH host with --host',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     // Git on the far side signs commits as a fixture and clones octo/kb from a folder.
@@ -1105,9 +1105,7 @@ test(
 // run in a shell of this machine with another home folder, as in `farHost`.
 const haveSsh = spawnSync('ssh', ['-V']).status === 0;
 const asksOnly = {
-  skip:
-    (process.platform === 'win32' && 'the stand-in for an SSH host is a POSIX shell') ||
-    (!haveSsh && 'no ssh on this computer'),
+  skip: farHostOnly.skip || (!haveSsh && 'no ssh on this computer'),
   timeout: 120000,
 };
 async function asking(t: TestContext, asks: { prompt: string; answer: string }[]) {

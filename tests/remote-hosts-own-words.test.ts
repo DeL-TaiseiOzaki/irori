@@ -9,11 +9,11 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AgentEvent, Document } from '../src/domain/types';
 import type { RunFile } from '../src/domain/run-changes';
-import { farHost, hub, posixOnly, until } from './fixtures/remote-hosts';
+import { farHost, hub, farHostOnly, until } from './fixtures/remote-hosts';
 
 test(
   "session work that changed on the host during a turn is not replaced by the device's, and both are kept",
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host } = await hub(t, far);
@@ -46,7 +46,7 @@ test(
 
 test(
   'a note on a host the person saves while a run works there stays when the run is taken back',
-  posixOnly,
+  farHostOnly,
   async (t) => {
     const far = await farHost(t);
     const { remote, host, events } = await hub(t, far);
