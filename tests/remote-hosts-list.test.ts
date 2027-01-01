@@ -109,6 +109,40 @@ test('a vault its SSH host does not let go of stays on the list, and one the hos
   assert.deepEqual([remote.has(scopeId), await kept()], [false, 0]);
 });
 
+test('a vault stays on the list while another version of irori runs an agent on its SSH host, and goes off one that is not reached', async (t) => {
+  // With and without a sign-in that asked the person, which is not asked again by itself.
+  for (const asks of [false, true]) {
+    const host = standIn('box');
+    const gone = new AbortController();
+    const device = await deviceWith(t, [host], [], {
+      session: (ask) => {
+        if (asks) void ask({ text: 'Code:', hint: '' }, gone.signal);
+        return undefined;
+      },
+    });
+    const { remote } = device;
+    const { scopeId } = host;
+    host.found.login = 'busy';
+    await assert.rejects(
+      remote.unregister(scopeId),
+      /この SSH ホストでの実行が終わってから外してください。/,
+      `asks: ${asks}`,
+    );
+    assert.ok(remote.has(scopeId));
+    // The run has ended: the person asks again, and the host lets it go.
+    host.found.login = 'attached';
+    await remote.unregister(scopeId);
+    assert.equal(remote.has(scopeId), false);
+    assert.equal(host.calls.filter(([method]) => method === 'unregisterVault').length, 1);
+    gone.abort();
+  }
+  const away = standIn('away');
+  away.found.login = 'none';
+  const { remote } = await deviceWith(t, [away]);
+  await remote.unregister(away.scopeId);
+  assert.equal(remote.has(away.scopeId), false);
+});
+
 test('what a host says of a request or a conversation of another host changes where neither is answered', async (t) => {
   const owner = standIn('owner');
   const other = standIn('other');

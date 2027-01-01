@@ -56,6 +56,7 @@ import {
   ConnectionEnded,
   LoginCancelled,
   RemoteLink,
+  VaultHostBusy,
   type RemoteLauncher,
   type RemotePayload,
 } from './remote-link';
@@ -697,14 +698,22 @@ export class RemoteHosts implements RemoteVaults {
   async unregister(scopeId: string) {
     const host = this.hostOf(scopeId);
     const live = this.state(host.id);
-    if (live.handOffs.size || [...live.runs.values()].some((run) => run.scopeId === scopeId))
-      throw Error(
+    const running = () =>
+      Error(
         t(
           'この SSH ホストでの実行が終わってから外してください。',
           'Take it off after the run on this SSH host finishes.',
         ),
       );
-    const link = await this.link(host.id).catch(() => undefined);
+    if (live.handOffs.size || [...live.runs.values()].some((run) => run.scopeId === scopeId))
+      throw running();
+    // A run that kept the host busy a moment ago may have ended: it is asked again.
+    if (live.failed?.error instanceof VaultHostBusy) live.failed = live.hold = undefined;
+    const link = await this.link(host.id).catch((error: unknown) => {
+      // It was reached, and goes on with a run this device would no longer see.
+      if (error instanceof VaultHostBusy) throw running();
+      return undefined;
+    });
     await link?.request('unregisterVault', [scopeId]).catch(async (error: unknown) => {
       // One whose connection ends now is one that cannot be reached.
       if (error instanceof ConnectionEnded) return;
