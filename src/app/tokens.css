@@ -435,6 +435,7 @@ body {
 .chrome .tree-row.selected,
 .choices .choice[aria-checked='true'],
 .settings-tile[data-checked='true'],
+.settings-side nav [aria-current='page'],
 .run-settings-levels > .astryx-item[aria-checked='true'],
 .start .setup-choice[aria-pressed='true'],
 .start .setup-source[aria-checked='true'],

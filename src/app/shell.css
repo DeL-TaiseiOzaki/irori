@@ -1146,12 +1146,8 @@ label:focus-within > .file-button {
 
 /* The settings (ADR 057): a sheet of their own in Astryx's dialog. The side
    lists the parts in framed groups, each entry with its current value; the part
-   chosen shows alone beside them, its rows framed in groups. Settings are chrome,
-   so the sheet is graphite in hearth and dark, paper in light. */
-.settings-dialog {
-  color: var(--tx);
-  color-scheme: var(--chrome-scheme);
-}
+   chosen shows alone beside them, its rows framed in groups. The sheet is paper as
+   every dialog is (ADR 116), so what lies on it takes the stage's roles. */
 .settings-sheet {
   position: relative;
   width: min(960px, calc(100vw - 48px));
@@ -1162,8 +1158,6 @@ label:focus-within > .file-button {
   grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
   border-radius: var(--radius-container);
-  background: var(--panel);
-  color: var(--tx);
 }
 
 /* The side: flat IDE categories with a quick filter, no nested frames. */
@@ -1175,8 +1169,7 @@ label:focus-within > .file-button {
   flex-direction: column;
   gap: var(--spacing-3);
   padding: var(--spacing-4) var(--spacing-3);
-  border-right: 1px solid var(--hair);
-  background: var(--bg);
+  border-right: 1px solid var(--rule);
 }
 .settings-side-head {
   display: flex;
@@ -1198,13 +1191,13 @@ label:focus-within > .file-button {
   height: 30px;
   padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
-  background: var(--field);
-  color: var(--tx-3);
+  background: var(--stage);
+  color: var(--ink-3);
 }
 .settings-filter > input {
   flex: 1;
   min-width: 0;
-  color: var(--tx);
+  color: var(--ink);
   font-size: var(--type-body);
 }
 .settings-filter > input::-webkit-search-cancel-button {
@@ -1224,7 +1217,7 @@ label:focus-within > .file-button {
   padding: 0 var(--spacing-2) var(--spacing-1);
   font-size: var(--type-caption);
   font-weight: 600;
-  color: var(--tx-3);
+  color: var(--ink-3);
 }
 .settings-nav-items {
   display: flex;
@@ -1242,7 +1235,7 @@ label:focus-within > .file-button {
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
-  color: var(--tx-2);
+  color: var(--ink-2);
   text-align: left;
   transition:
     background-color var(--quick) var(--ease),
@@ -1250,7 +1243,7 @@ label:focus-within > .file-button {
 }
 .settings-side nav button:not(:where(.astryx-button)) > svg {
   grid-row: 1 / 3;
-  color: var(--tx-3);
+  color: var(--ink-3);
 }
 .settings-nav-name {
   grid-column: 2;
@@ -1260,7 +1253,7 @@ label:focus-within > .file-button {
   white-space: nowrap;
   font-size: var(--type-body);
   font-weight: 500;
-  color: var(--tx);
+  color: var(--ink);
 }
 /* With no value under it, the name takes both rows and stands level with the icon. */
 .settings-nav-name:not(:has(+ .settings-nav-value)) {
@@ -1273,10 +1266,10 @@ label:focus-within > .file-button {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--type-caption);
-  color: var(--tx-3);
+  color: var(--ink-3);
 }
 .settings-nav-value.attention {
-  color: var(--attn-tx);
+  color: var(--attn-ink);
 }
 /* An update waits: the same mark as the rail's settings button. */
 .settings-nav-badge {
@@ -1285,32 +1278,30 @@ label:focus-within > .file-button {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--tx);
+  background: var(--ink);
 }
 .settings-side nav button:not(:where(.astryx-button)):hover {
-  background: var(--raised);
+  background: var(--color-overlay-hover);
 }
 /* The part on show is where the person is: the focus colour marks its icon. */
 .settings-side nav button:not(:where(.astryx-button))[aria-current='page'] {
-  background: var(--raised-2);
-  color: var(--tx);
+  background: var(--act-wash);
+  color: var(--ink);
 }
 .settings-side nav button:not(:where(.astryx-button))[aria-current='page'] > svg {
-  color: var(--act);
+  color: var(--act-ink);
 }
 .settings-side nav button:not(:where(.astryx-button))[aria-current='page'] .settings-nav-name {
   font-weight: 600;
 }
-.settings-side
-  nav
-  button:not(:where(.astryx-button))[aria-current='page']
-  .settings-nav-value:not(.attention) {
-  color: var(--tx-2);
+/* The attention ink is 4.4:1 on the chosen fill; mixed further towards the ink it passes. */
+.settings-side nav [aria-current='page'] .settings-nav-value.attention {
+  color: color-mix(in srgb, var(--attn-ink) 85%, var(--ink));
 }
 .settings-nav-empty {
   margin: var(--spacing-1) var(--spacing-2);
   font-size: var(--type-label);
-  color: var(--tx-3);
+  color: var(--ink-3);
 }
 
 /* The part on show. */
@@ -1340,13 +1331,13 @@ label:focus-within > .file-button {
   gap: var(--spacing-2-5);
   font-size: var(--type-title);
   font-weight: 600;
-  color: var(--tx);
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
 }
 .settings-page-head h3 > svg {
   flex: none;
-  color: var(--tx-2);
+  color: var(--ink-2);
 }
 .settings-block {
   display: flex;
@@ -1357,21 +1348,21 @@ label:focus-within > .file-button {
   margin: 0 var(--spacing-0-5);
   font-size: var(--type-label);
   font-weight: 600;
-  color: var(--tx-2);
+  color: var(--ink-2);
 }
 .settings-group {
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-element);
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  background: var(--stage-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
 .settings-item {
   margin: 0;
   padding: var(--spacing-4);
 }
 .settings-item + .settings-item {
-  border-top: 1px solid var(--hair);
+  border-top: 1px solid var(--rule);
 }
 
 /* A row: what the setting is on the left, its control on the right. */
@@ -1391,13 +1382,13 @@ label:focus-within > .file-button {
 .settings-choices legend {
   font-size: var(--type-body);
   font-weight: 500;
-  color: var(--tx);
+  color: var(--ink);
 }
 .settings-description {
   margin: 0;
   font-size: var(--type-label);
   line-height: 1.6;
-  color: var(--tx-2);
+  color: var(--ink-2);
 }
 /* What a choice means, under it; one that lets agents act without asking waits on
    the person. The start screen's own paragraphs have no margin; these keep theirs. */
@@ -1405,18 +1396,18 @@ label:focus-within > .file-button {
   margin: var(--spacing-3) 0 0;
   font-size: var(--type-label);
   line-height: 1.6;
-  color: var(--tx-3);
+  color: var(--ink-3);
 }
 .settings-body .settings-item > .settings-note:only-child {
   margin: 0;
 }
 .settings-note.attention {
-  color: var(--attn-tx);
+  color: var(--attn-ink);
 }
 .settings-row-aside,
 .settings-empty {
   font-size: var(--type-label);
-  color: var(--tx-3);
+  color: var(--ink-3);
 }
 .settings-row-aside {
   flex: none;
@@ -1462,9 +1453,9 @@ label:focus-within > .file-button {
   min-height: 36px;
   padding: var(--spacing-2) var(--spacing-2-5) var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
-  box-shadow: inset 0 0 0 1px var(--hair-2);
+  box-shadow: inset 0 0 0 1px var(--rule-2);
   font-size: var(--type-body);
-  color: var(--tx-2);
+  color: var(--ink-2);
   cursor: pointer;
   transition:
     background-color var(--quick) var(--ease),
@@ -1472,17 +1463,17 @@ label:focus-within > .file-button {
     color var(--quick) var(--ease);
 }
 .settings-tile:hover {
-  background: var(--raised-2);
-  color: var(--tx);
+  background: var(--color-overlay-hover);
+  color: var(--ink);
 }
 .settings-tile[data-checked='true'] {
-  background: var(--act-soft);
-  box-shadow: inset 0 0 0 1.5px var(--act-line);
-  color: var(--tx);
+  background: var(--act-wash);
+  box-shadow: inset 0 0 0 1.5px var(--act-ink);
+  color: var(--ink);
 }
 .settings-tile[data-checked='true'][data-tone='attention'] {
-  background: var(--attn-soft);
-  box-shadow: inset 0 0 0 1.5px var(--attn-line);
+  background: var(--attn-wash);
+  box-shadow: inset 0 0 0 1.5px var(--attn-ink);
 }
 /* The radio covers its whole tile, so a click anywhere on it chooses. */
 .settings-tile input {
@@ -1516,7 +1507,7 @@ label:focus-within > .file-button {
 .settings-tile-text small {
   font-size: var(--type-label);
   line-height: 1.5;
-  color: var(--tx-3);
+  color: var(--ink-3);
 }
 .settings-tile:has(small) {
   align-items: flex-start;
@@ -1525,12 +1516,12 @@ label:focus-within > .file-button {
 .settings-tile-hint {
   flex: none;
   font-size: var(--type-caption);
-  color: var(--tx-3);
+  color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
 .settings-tile-check {
   flex: none;
-  color: var(--act);
+  color: var(--act-ink);
   visibility: hidden;
 }
 .settings-tile[data-checked='true'] .settings-tile-hint,
@@ -1541,7 +1532,7 @@ label:focus-within > .file-button {
   visibility: visible;
 }
 .settings-tile[data-tone='attention'] .settings-tile-check {
-  color: var(--attn);
+  color: var(--attn-ink);
 }
 .font-swatch {
   width: 16px;
@@ -1549,7 +1540,7 @@ label:focus-within > .file-button {
   place-items: center;
   font-size: var(--type-strong);
   line-height: 1;
-  color: var(--tx);
+  color: var(--ink);
 }
 .font-system {
   font-family: var(--markdown-font-system);
@@ -1579,7 +1570,8 @@ label:focus-within > .file-button {
   grid-template-columns: 7px 1fr;
   border-radius: var(--radius-mark);
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px var(--hair-2);
+  /* Around it: a theme's paper is the group's own colour. */
+  box-shadow: 0 0 0 1px var(--ink-3);
 }
 .theme-thumb-chrome {
   background: var(--dark-color-background-body);
@@ -1636,7 +1628,7 @@ label:focus-within > .file-button {
   gap: var(--spacing-0-5);
   padding-inline: var(--spacing-1);
   border-radius: var(--radius-mark);
-  box-shadow: inset 0 0 0 1px var(--hair-2);
+  box-shadow: inset 0 0 0 1px var(--ink-3);
 }
 .margin-glyph.margin-small {
   padding-inline: var(--spacing-0-5);
@@ -1650,13 +1642,13 @@ label:focus-within > .file-button {
   background: currentColor;
 }
 
-/* Miniature window schematic for Window visibility toggles. */
+/* Miniature window schematic for Window visibility toggles: on the sheet, in the chrome and
+   the stage of the window it draws. */
 .window-diagram {
   margin: 0;
   padding: var(--spacing-2-5);
   border-radius: var(--radius-element);
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: inset 0 0 0 1px var(--rule);
   display: flex;
   flex-direction: column;
   gap: var(--spacing-1);
@@ -1676,6 +1668,7 @@ label:focus-within > .file-button {
 }
 .window-diagram-stage {
   background: var(--stage);
+  box-shadow: inset 0 0 0 1px var(--rule-2);
 }
 .window-diagram-agent {
   display: flex;
@@ -1774,7 +1767,7 @@ label:focus-within > .file-button {
   gap: var(--spacing-2);
   margin: var(--spacing-1) 0 0;
   font-size: var(--type-label);
-  color: var(--tx-2);
+  color: var(--ink-2);
 }
 .settings-progress svg {
   animation: irori-spin 1s linear infinite;
@@ -1785,7 +1778,7 @@ label:focus-within > .file-button {
   }
 }
 
-/* The note's own type, in a few lines on the stage's paper, kept in view while
+/* The note's own type, in a few lines on the sheet's paper, kept in view while
    the choices under it scroll. */
 .settings-preview-stick {
   position: sticky;
@@ -1793,16 +1786,13 @@ label:focus-within > .file-button {
   z-index: 1;
   margin: calc(var(--spacing-2-5) * -1) 0;
   padding: var(--spacing-2-5) 0;
-  background: var(--panel);
+  background: var(--stage);
 }
 .settings-preview {
   margin: 0;
   padding: var(--spacing-4) 0;
   border-radius: var(--radius-container);
-  background: var(--stage);
-  box-shadow: inset 0 0 0 1px var(--hair);
-  color: var(--ink);
-  color-scheme: var(--stage-scheme);
+  box-shadow: inset 0 0 0 1px var(--rule);
   overflow: hidden;
 }
 /* The side margins in proportion: a reading column, a wider one, the whole page. */
@@ -1858,7 +1848,7 @@ label:focus-within > .file-button {
   align-items: center;
   gap: var(--spacing-2);
   font-size: var(--type-label);
-  color: var(--tx-2);
+  color: var(--ink-2);
 }
 .cli-account-confirm span {
   flex: 1 1 100%;
@@ -1866,7 +1856,7 @@ label:focus-within > .file-button {
 }
 .cli-account-name {
   font-size: var(--type-body);
-  color: var(--tx);
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 .cli-more-space {
@@ -1887,10 +1877,19 @@ label:focus-within > .file-button {
 }
 .settings-folder .agent-folder-path {
   font-size: var(--type-label);
-  color: var(--tx-2);
+  color: var(--ink-2);
+}
+.settings-folder .agent-folder small[role='alert'] {
+  color: var(--del-ink);
 }
 .settings-updates .update-notice {
-  color: var(--tx-2);
+  color: var(--ink-2);
+}
+.settings-updates .update-notice-version {
+  opacity: 1;
+}
+.settings-updates .update-notice progress {
+  accent-color: var(--run-ink);
 }
 /* An error in the settings: its advice, and the tool's output folded under a chevron. */
 .settings-body .error-message {
@@ -1900,11 +1899,10 @@ label:focus-within > .file-button {
   margin-bottom: var(--spacing-2-5);
   padding: var(--spacing-2-5) var(--spacing-3);
   border-radius: var(--radius-element);
-  background: var(--danger-soft);
-  box-shadow: inset 0 0 0 1px var(--danger-line);
+  background: var(--del-wash);
   font-size: var(--type-body);
   line-height: 1.6;
-  color: var(--tx);
+  color: var(--del-ink);
 }
 .settings-body .error-message details {
   margin: 0;
@@ -1914,7 +1912,6 @@ label:focus-within > .file-button {
   align-items: center;
   gap: var(--spacing-1-5);
   list-style: none;
-  color: var(--tx-2);
 }
 /* What folds shows a chevron that turns as it opens, not the system's triangle: an error's
    detail here, and a run in the records view. */
@@ -1937,9 +1934,6 @@ label:focus-within > .file-button {
 .records-view details[open] > summary::before {
   transform: rotate(45deg);
 }
-.settings-body .error-message pre {
-  color: var(--tx-2);
-}
 
 .settings-close {
   position: absolute;
@@ -1955,11 +1949,11 @@ label:focus-within > .file-button {
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
-  color: var(--tx-3);
+  color: var(--ink-3);
 }
 .settings-sheet button:not(:where(.astryx-button)).settings-close:hover {
-  background: var(--raised-2);
-  color: var(--tx);
+  background: var(--color-overlay-hover);
+  color: var(--ink);
 }
 @media (max-width: 760px) {
   .settings-sheet {
