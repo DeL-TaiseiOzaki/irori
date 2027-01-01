@@ -350,6 +350,15 @@
      drawn on (dark on paper, light on graphite), resolved where it is used. */
   --focus: var(--color-accent);
 
+  /* control line: what outlines a field or an unchosen tile, 3:1 on the body and the surface
+     of the side it is drawn on. Astryx's emphasized border is 1.3 to 2.2:1 there, so it is
+     mixed towards its secondary icon only as far as that takes. A line that divides is a
+     --hair or a --rule. */
+  --control-line: light-dark(
+    color-mix(in srgb, var(--light-color-icon-secondary) 71%, var(--light-color-border-emphasized)),
+    color-mix(in srgb, var(--dark-color-icon-secondary) 41%, var(--dark-color-border-emphasized))
+  );
+
   /* type: Astryx neutral's Figtree, which has Latin letters only, so Japanese falls
      to Noto Sans JP or the system's Japanese face. Code and the terminal keep the
      bundled Geist Mono, the same on every system. */

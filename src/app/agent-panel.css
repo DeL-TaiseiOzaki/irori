@@ -609,6 +609,8 @@
   padding: var(--spacing-3) var(--spacing-4);
   border-radius: var(--radius-container);
   background: var(--attn-soft);
+  /* The wash leaves the usual outline of a field or a tile under 3:1. */
+  --control-line: var(--color-icon-secondary);
   box-shadow: inset 0 0 0 1px var(--attn-line);
   animation: request-in 0.3s var(--ease) both;
 }
@@ -742,7 +744,7 @@
   padding: var(--spacing-2) var(--spacing-2-5);
   border-radius: var(--radius-element);
   background: var(--field);
-  box-shadow: inset 0 0 0 1px var(--hair-2);
+  box-shadow: inset 0 0 0 1px var(--control-line);
   color: var(--tx);
   text-align: left;
   font-size: var(--type-body);
@@ -750,7 +752,6 @@
 }
 .choices .choice:hover:not(:disabled) {
   background: color-mix(in srgb, var(--field), var(--tx) 4%);
-  box-shadow: inset 0 0 0 1px var(--hair-3);
 }
 .choices .choice[aria-checked='true'] {
   background: var(--act-soft);
@@ -1174,14 +1175,10 @@
   min-width: 0;
   height: 22px;
   padding: 0 var(--spacing-2);
-  border: 1px solid var(--hair-2);
   border-radius: var(--radius-full);
   background: var(--panel);
   color: var(--tx);
   font: inherit;
-}
-.composer-typed input[aria-invalid='true'] {
-  border-color: var(--danger);
 }
 .composer-pill.toggle {
   position: relative;

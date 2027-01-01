@@ -546,7 +546,7 @@
   padding: var(--spacing-0-5);
   border-radius: var(--radius-element);
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--rule-soft);
+  box-shadow: inset 0 0 0 1px var(--control-line);
 }
 .routine-choice button:not(:where(.astryx-button)) {
   height: 26px;

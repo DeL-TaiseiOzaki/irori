@@ -201,12 +201,7 @@
   width: 100%;
   height: 36px;
   margin: 0;
-  padding: 0 var(--spacing-3);
-  border: 0;
-  border-radius: var(--radius-element);
-  background: var(--card);
-  box-shadow: var(--card-shadow);
-  color: var(--ink);
+  padding: 0 calc(var(--spacing-3) - var(--border-width));
   font-size: var(--type-body);
 }
 .connect-sheet .connect-field select {
