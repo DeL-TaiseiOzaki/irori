@@ -27,7 +27,7 @@ there by workspace, the irori agent included.
    them first, with the irori agent before the vaults, and the vaults in no
    workspace last.
 3. **The irori agent runs from the phone as it does in the window**: in full
-   access, asking for no permission ([ADR 050](050-handed-vaults-and-folder-sub-agents.md)
+   access, asking for no permission ([ADR 050](050-vault-agents-and-their-sub-agents.md)
    decision 2, as amended), with the workspace's vaults handed to it and the
    model chosen for it in the settings. It has no other access on the computer
    either. A new conversation says so before the first instruction. Decision 6 of

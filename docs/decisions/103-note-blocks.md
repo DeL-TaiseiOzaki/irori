@@ -1,7 +1,7 @@
 # 103 — A note holds more than Markdown's plain blocks
 
 Date: 2026-12-25. Status: owner request; implemented for 0.3.97. Extends
-[ADR 022](022-editor-preserves-unedited-markdown.md)'s promise to the new blocks.
+to the new blocks the promise that what nobody edited keeps its bytes (decision 2).
 
 > Decisions 4 and 6, and what is not done, are revised by
 > [ADR 109](109-a-run-is-taken-back-and-loose-ends-of-0.3.97.md).
