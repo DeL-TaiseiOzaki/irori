@@ -597,6 +597,8 @@ export class RoutineService {
     const owner = await this.owner(ownerId);
     if (owner.kind === 'irori' && (await this.host.you.status()).state !== 'ready')
       throw Error(t('irori agent が用意されていません。', 'The irori agent is not set up.'));
+    // The default folder is not there yet when only a workspace's chosen one is set up (ADR 044).
+    if (owner.kind === 'irori') await fs.mkdir(owner.root, { recursive: true });
     // Checked first: making it through a link would leave a folder where the link leads.
     if (!(await ancestorWithin(await fs.realpath(owner.root), owner.dir)))
       throw Error(

@@ -692,6 +692,12 @@ test("the irori agent's files and the shared Schema travel without a repository"
   assert.equal(fresh.agentFiles.length, 9);
   assert.equal(await readFile(path.join(c.agentRoot, 'AGENTS.md'), 'utf8'), '# My irori agent\n');
 
+  // So does one that holds only routines, made where a workspace chose another folder.
+  const e = await f.device('e');
+  await put(e.agentRoot, { 'routines/Mail/routine.yaml': 'name: Mail\nsteps: []\n' });
+  const beside = await e.environment.restore({ scopeIds: [], agent: false, agentFiles: true });
+  assert.deepEqual([beside.failed, beside.agentFiles.length], [[], 9]);
+
   // A folder holding other files but no irori agent is not written into.
   const d = await f.device('d');
   await put(d.agentRoot, { 'mine.md': 'mine\n' });

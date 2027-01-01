@@ -17,6 +17,7 @@ import { within } from '../domain/scopes';
 import { claudeSettingsFile, instructionsFile, readHooks } from '../domain/schema-settings';
 import type { AgentSkill } from '../domain/skills';
 import { readTextDocument } from './files';
+import { systemFiles } from './environment-routines';
 import { ifPresent, isMissing, readLocalJson, writeLocalJson } from './local-json';
 import type { SchemaFolder } from './schema-folder';
 import { findSkill } from './skills';
@@ -42,6 +43,33 @@ const relative = z
 /** Where a standard skill's package is in the irori agent's folder. */
 const standardSkill = (name: string) => `.agents/skills/${name}`;
 
+/** A folder's entries; none when it is absent. */
+const entriesIn = (dir: string) =>
+  fs.readdir(dir, { withFileTypes: true }).catch((error) => {
+    if (isMissing(error)) return [];
+    throw error;
+  });
+
+/**
+ * Whether the irori agent can be set up in its default folder: one that is absent, empty, or
+ * holds only its routines. Those are kept there before it is set up when a workspace chose
+ * another folder (ADR 044). Anything else in it, or among the routines, is the person's.
+ */
+export async function defaultFolderFree(root: string) {
+  const entries = await entriesIn(root);
+  if (entries.some((entry) => entry.name !== 'routines' || !entry.isDirectory())) return false;
+  const routines = path.join(root, 'routines');
+  for (const entry of await entriesIn(routines)) {
+    if (systemFiles.has(entry.name)) continue;
+    if (!entry.isDirectory()) return false;
+    const files = await entriesIn(path.join(routines, entry.name));
+    // An empty one is a routine whose file is not written yet.
+    if (files.length && !files.some((file) => file.name === 'routine.yaml' && file.isFile()))
+      return false;
+  }
+  return true;
+}
+
 /**
  * Your AI's folder on this device. Its record (an id and the default folder)
  * lives in irori's data directory, not in any KB; the default folder is
@@ -50,7 +78,7 @@ const standardSkill = (name: string) => `.agents/skills/${name}`;
  * screens shown while that workspace is open use it. The shared Schema, the
  * irori agent's routines and the saved environment stay in the default folder.
  * irori writes a starter only when the person asks, and only into an absent or
- * empty folder.
+ * empty folder, or a default folder that holds nothing but routines.
  */
 export class YourAiService {
   private value?: z.infer<typeof record>;
@@ -265,11 +293,11 @@ export class YourAiService {
   async create(): Promise<YourAi> {
     const current = await this.status();
     if (current.state === 'ready') return current;
-    const existing = await fs.readdir(current.root).catch((error) => {
-      if (isMissing(error)) return [];
-      throw error;
-    });
-    if (existing.length)
+    const free =
+      current.root === (await this.defaultFolder())
+        ? await defaultFolderFree(current.root)
+        : !(await entriesIn(current.root)).length;
+    if (!free)
       throw Error(
         t(`${current.root} にはすでにファイルがあります。`, `${current.root} already holds files.`),
       );

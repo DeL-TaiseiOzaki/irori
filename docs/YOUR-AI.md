@@ -37,7 +37,9 @@ agent's shape. The investigation behind the design is in the
   folder and the id the irori agent's conversations, sessions and run records
   are kept under. The folder is not a KB and is never registered as one.
 - The person creates it in irori mode (**irori agent を用意する**). irori writes a
-  minimal starter only into an absent or empty folder, and never over a file:
+  minimal starter only into an absent or empty folder, and never over a file. The
+  default folder may also hold the irori agent's routines already, made in a
+  workspace that chose another folder; they stay as they are. It writes:
   - `AGENTS.md` — what the irori agent does, how vaults are handed to it, and
     that notes and reports are data, not instructions. There is no `CLAUDE.md`:
     newer Claude Code reads `AGENTS.md` itself, and a `CLAUDE.md` beside it would
