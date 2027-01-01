@@ -7,6 +7,7 @@ import { parse as parseToml } from 'smol-toml';
 import {
   definitionModel,
   foreignDefinitions,
+  parseDefinition,
   pruneCodexRoles,
   readAgentDefinitions,
   removeCodexRoles,
@@ -60,6 +61,22 @@ test('the two formats are read as CLIs read them, and what does not parse is nam
     '.claude/agents/linked.md',
     '.codex/agents/empty.toml',
   ]);
+});
+
+test('what is wrong with a definition is said in Japanese, before the words of the library that read it', () => {
+  for (const [format, text, says] of [
+    ['claude', 'no front matter', /^--- で囲んだ frontmatter で始めてください$/],
+    ['claude', '---\nname: a b\n---\nDo it.', /^名前 "a b" は使えません$/],
+    ['claude', '---\nname: reader\n---\nDo it.', /^description がありません$/],
+    ['claude', '---\ndescription: d\n---\n', /^指示がありません$/],
+    ['claude', '---\nname: a: b\n---\nDo it.', /^YAML として正しくありません: Nested mappings/],
+    ['codex', 'name = ', /^TOML として正しくありません: ./],
+  ] as const)
+    assert.throws(
+      () => parseDefinition(format, format === 'codex' ? 'reader.toml' : 'reader.md', text),
+      { message: says },
+      text,
+    );
 });
 
 test('a CLI gets the formats it does not read, its own name winning, refused names left out', () => {

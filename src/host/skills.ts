@@ -45,29 +45,46 @@ const claudeSkillMetadata = z.looseObject({
   metadata: audience,
 });
 const retiredMetadata = z.looseObject({
-  retired: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'retired is a date, YYYY-MM-DD'),
+  retired: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, {
+    error: () => t('retired は YYYY-MM-DD の日付で書いてください', 'retired is a date, YYYY-MM-DD'),
+  }),
   reason: z.string().min(1).max(400),
   replacement: skillName.optional(),
 });
 
-/** A validation failure as `key: reason`, instead of Zod's JSON. */
-function valid<T>(schema: z.ZodType<T>, value: unknown, what?: string): T {
+/** Front matter's failure as `key: reason`, instead of Zod's JSON. */
+function valid<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (result.success) return result.data;
-  const issues = what
-    ? result.error.issues.map((issue) => ({ ...issue, path: [what, ...issue.path] }))
-    : result.error.issues;
-  throw Error(issueSummary(issues));
+  const problem = issueSummary(result.error.issues);
+  throw Error(t(`frontmatter の項目が正しくありません: ${problem}`, problem));
+}
+/** A package's folder names its skill. */
+function packageName(directory: string) {
+  const result = skillName.safeParse(directory);
+  if (result.success) return result.data;
+  const problem = result.error.issues[0].message;
+  throw Error(t(`フォルダ名: ${problem}`, `directory: ${problem}`));
 }
 
-function split(text: string, what: string, optional = false) {
+function split(text: string, file: string, what: string, optional = false) {
   const match = matchFrontMatter(text);
   if (!match && optional) return { metadata: {}, body: text.replace(/^\uFEFF/, '').trim() };
-  if (!match) throw Error(`A ${what} must begin with --- front matter`);
-  return {
-    metadata: parseYaml(match[1], { schema: 'failsafe', logLevel: 'error', stringKeys: true }),
-    body: (match[2] ?? '').trim(),
-  };
+  if (!match)
+    throw Error(
+      t(
+        `${file} は --- で囲んだ frontmatter で始めてください`,
+        `A ${what} must begin with --- front matter`,
+      ),
+    );
+  let metadata: unknown;
+  try {
+    metadata = parseYaml(match[1], { schema: 'failsafe', logLevel: 'error', stringKeys: true });
+  } catch (error) {
+    const words = error instanceof Error ? error.message : String(error);
+    throw Error(t(`frontmatter が YAML として正しくありません: ${words}`, words));
+  }
+  return { metadata, body: (match[2] ?? '').trim() };
 }
 
 /** The first line of a skill's instructions that says something, without its heading marks. */
@@ -89,13 +106,21 @@ export function parseSkill(
   text: string,
   root: SkillRoot = skillsRoot,
 ): AgentSkill {
-  const name = valid(skillName, directory, 'directory');
+  const name = packageName(directory);
   const claude = root === '.claude/skills';
-  const { metadata: raw, body } = split(text, 'skill package', claude);
+  const { metadata: raw, body } = split(text, skillFile, 'skill package', claude);
   const metadata = claude ? valid(claudeSkillMetadata, raw) : valid(skillMetadata, raw);
   if (!claude && metadata.name !== name)
-    throw Error(`Front matter name ${JSON.stringify(metadata.name)} does not match its directory`);
-  if (!body) throw Error('A skill has no instructions below its front matter');
+    throw Error(
+      t(
+        `frontmatter の name（${JSON.stringify(metadata.name)}）がフォルダ名と違います`,
+        `Front matter name ${JSON.stringify(metadata.name)} does not match its directory`,
+      ),
+    );
+  if (!body)
+    throw Error(
+      t('frontmatter の下に手順がありません', 'A skill has no instructions below its front matter'),
+    );
   const described = metadata.description?.trim() || firstLine(body);
   const length = characters(described);
   const long = length > maxSkillDescription;
@@ -122,11 +147,16 @@ export function parseRetired(
   text: string,
   root: SkillRoot = skillsRoot,
 ): RetiredSkill {
-  const name = valid(skillName, directory, 'directory');
-  const { metadata: raw } = split(text, 'retirement marker');
+  const name = packageName(directory);
+  const { metadata: raw } = split(text, retiredFile, 'retirement marker');
   const metadata = valid(retiredMetadata, raw);
   if ('name' in metadata || 'description' in metadata)
-    throw Error('A retirement marker must not declare name or description');
+    throw Error(
+      t(
+        `${retiredFile} に name と description は書けません`,
+        'A retirement marker must not declare name or description',
+      ),
+    );
   return {
     name,
     retired: metadata.retired,
@@ -148,13 +178,18 @@ export function parseRetired(
 async function packageFile(folder: SchemaFolder, root: SkillRoot, name: string, file: string) {
   const relative = `${root}/${name}/${file}`;
   if (folder.layer(relative) !== 'schema')
-    throw Error('A skill package must stay in the schema layer');
+    throw Error(
+      t('スキルは Schema の中に置いてください', 'A skill package must stay in the schema layer'),
+    );
   try {
     const actual = await folder.resolve(relative);
     const real = schemaPathOf(folder, actual);
     if (real !== relative && !real?.endsWith(`/${name}/${file}`))
       throw Error(
-        'A skill package may be an alias only of a package of the same name in the Schema',
+        t(
+          'スキルの alias / シンボリックリンクは、Schema にある同じ名前のスキルだけを指せます',
+          'A skill package may be an alias only of a package of the same name in the Schema',
+        ),
       );
     return actual;
   } catch (error) {
@@ -180,7 +215,9 @@ async function readPackage(
   const skill = await read(skillFile);
   const retired = await read(retiredFile);
   if (skill !== undefined && retired !== undefined)
-    throw Error('A retired skill must not keep its SKILL.md');
+    throw Error(
+      t('退役したスキルに SKILL.md が残っています', 'A retired skill must not keep its SKILL.md'),
+    );
   if (retired !== undefined) return { retired: parseRetired(name, retired, root) };
   if (skill !== undefined) return { skill: parseSkill(name, skill, root) };
   return undefined;
@@ -254,14 +291,20 @@ export async function readFolderSkills(folder: SchemaFolder): Promise<SkillListi
         if (++packages > maxSkills) break roots;
         problems.push({
           directory: `${root}/${name}`,
-          message: error instanceof Error ? error.message : 'Could not read this skill package',
+          message:
+            error instanceof Error
+              ? error.message
+              : t('このスキルを読み込めません', 'Could not read this skill package'),
         });
       }
     }
   if (packages > maxSkills)
     problems.push({
       directory: skillsRoot,
-      message: `Only the first ${maxSkills} skill packages are listed`,
+      message: t(
+        `一覧に出すのは先頭の ${maxSkills} 件のスキルまでです`,
+        `Only the first ${maxSkills} skill packages are listed`,
+      ),
     });
   const byName = (left: { name: string }, right: { name: string }) =>
     left.name.localeCompare(right.name);

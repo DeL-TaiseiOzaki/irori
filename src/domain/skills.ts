@@ -16,14 +16,28 @@ export const characters = (text: string) => [...text].length;
 export const skillName = z
   .string()
   .min(1)
-  .max(64)
-  .regex(/^[a-z0-9][a-z0-9-]*$/, 'A skill name is lowercase letters, digits and hyphens');
+  .max(64, {
+    error: () => t('スキル名は 64 文字までです', 'A skill name is at most 64 characters'),
+  })
+  .regex(/^[a-z0-9][a-z0-9-]*$/, {
+    error: () =>
+      t(
+        'スキル名に使えるのは半角小文字・数字・ハイフンです',
+        'A skill name is lowercase letters, digits and hyphens',
+      ),
+  });
 /** A role or project name, in a skill's metadata and in the reader's own choice. */
 export const audienceName = z
   .string()
   .min(1)
   .max(64)
-  .regex(/^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u, 'A role or project name is letters, digits, - and _');
+  .regex(/^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u, {
+    error: () =>
+      t(
+        '役割とプロジェクトの名前に使えるのは文字・数字・-・_ です',
+        'A role or project name is letters, digits, - and _',
+      ),
+  });
 /** The reader's role and project for one KB, kept on the device rather than in the KB. */
 export const skillAudience = z.object({
   role: audienceName.optional(),

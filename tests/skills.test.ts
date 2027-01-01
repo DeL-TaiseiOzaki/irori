@@ -65,20 +65,24 @@ test('A skill package declares a name matching its directory, a description and 
   assert.equal(quoted.instructions, 'Body');
 
   for (const [text, reason] of [
-    ['no front matter at all', /front matter/],
+    ['no front matter at all', /SKILL\.md は --- で囲んだ frontmatter/],
     ['---\ndescription: d\n---\nB', /name/],
     ['---\nname: capture\n---\nB', /description/],
-    ['---\nname: other\ndescription: d\n---\nB', /does not match its directory/],
+    ['---\nname: other\ndescription: d\n---\nB', /フォルダ名と違います/],
     ['---\nname: capture\nname: capture\ndescription: d\n---\nB', /unique/i],
     ['---\nname: capture\ndescription:\n  nested: value\n---\nB', /description/],
-    ['---\nname: capture\ndescription: d\n---\n   \n', /no instructions/],
+    [
+      '---\nname: a: b\n---\nB',
+      /^Error: frontmatter が YAML として正しくありません: Nested mappings/,
+    ],
+    ['---\nname: capture\ndescription: d\n---\n   \n', /手順がありません/],
   ] as const)
     assert.throws(() => parseSkill('capture', text), reason, text.slice(0, 30));
 
-  assert.throws(() => parseSkill('Capture', body('Capture')), /Error: directory: .*lowercase/);
+  assert.throws(() => parseSkill('Capture', body('Capture')), /Error: フォルダ名: .*半角小文字/);
   assert.throws(
     () => parseSkill('capture', '---\nname: capture\n---\nB'),
-    /^Error: description: [^[{]*$/,
+    /^Error: frontmatter の項目が正しくありません: description: [^[{]*$/,
     'a failure reads as the key and its reason, not as Zod JSON',
   );
   assert.equal(
@@ -101,7 +105,7 @@ test('A skill may name the roles and projects it is for, and a reader who chose 
         'promote',
         '---\nname: promote\ndescription: d\nmetadata:\n  roles: a b/c\n---\nB',
       ),
-    /role or project/,
+    /役割とプロジェクト/,
   );
 
   const everyone = { ...scoped, roles: [], projects: [] };
@@ -137,11 +141,14 @@ test('A retirement marker says when, why and what replaces a skill, and never lo
   for (const [text, reason] of [
     ['---\nretired: yesterday\nreason: r\n---\n', /YYYY-MM-DD/],
     ['---\nretired: 2026-09-21\n---\n', /reason/],
-    ['---\nretired: 2026-09-21\nreason: r\nreplacement: ../x\n---\n', /lowercase/],
+    ['---\nretired: 2026-09-21\nreason: r\nreplacement: ../x\n---\n', /半角小文字/],
     // A CLI may load a nested .md under .agents/skills as a skill once it has a description.
-    ['---\nretired: 2026-09-21\nreason: r\ndescription: d\n---\n', /must not declare/],
-    ['---\nretired: 2026-09-21\nreason: r\nname: old\n---\n', /must not declare/],
-    ['Just prose.', /front matter/],
+    [
+      '---\nretired: 2026-09-21\nreason: r\ndescription: d\n---\n',
+      /name と description は書けません/,
+    ],
+    ['---\nretired: 2026-09-21\nreason: r\nname: old\n---\n', /name と description は書けません/],
+    ['Just prose.', /RETIRED\.md は --- で囲んだ frontmatter/],
   ] as const)
     assert.throws(() => parseRetired('old', text), reason, text);
 });
@@ -207,7 +214,7 @@ test('Skill listing is scoped to the schema layer, ordered, and reports what it 
   );
   assert.equal(
     listing.problems[0].message,
-    'Front matter name "mismatch" does not match its directory',
+    'frontmatter の name（"mismatch"）がフォルダ名と違います',
   );
 
   assert.equal((await requireSkill(files, space.scopeId, 'capture')).name, 'capture');
@@ -274,7 +281,7 @@ test('Skills past the limit are left out of the list, whichever folder they are 
   const over = await read();
   assert.deepEqual(over.names, names);
   assert.deepEqual(over.problems.slice(1), [
-    { directory: skillsRoot, message: `Only the first ${maxSkills} skill packages are listed` },
+    { directory: skillsRoot, message: `一覧に出すのは先頭の ${maxSkills} 件のスキルまでです` },
   ]);
 });
 
@@ -387,13 +394,16 @@ test('A retired skill is listed with its reason and refused for a run, and the r
     listing.problems.map((problem) => problem.directory),
     ['.agents/skills/both'],
   );
-  assert.match(listing.problems[0].message, /must not keep its SKILL.md/);
+  assert.match(listing.problems[0].message, /SKILL\.md が残っています/);
   await assert.rejects(
     () => requireSkill(files, space.scopeId, 'old'),
     /old スキルは 2026-09-21 に退役しました: Folded into journal\.（代わりに journal）/,
     'a run naming a retired skill fails with the reason, not as unknown',
   );
-  await assert.rejects(() => requireSkill(files, space.scopeId, 'both'), /must not keep/);
+  await assert.rejects(
+    () => requireSkill(files, space.scopeId, 'both'),
+    /SKILL\.md が残っています/,
+  );
 
   // A disposable home stands in for the user's; the real one is never read here.
   const home = path.join(base, 'home');
