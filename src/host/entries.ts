@@ -7,7 +7,7 @@ import { t } from '../domain/i18n';
 import { isSchemaPath } from '../domain/layers';
 import { parentPath } from '../domain/paths';
 import { nameConflict } from './file-errors';
-import { isMissing } from './local-json';
+import { ifPresent, isMissing, stableHash } from './local-json';
 import type { NewEntry } from '../domain/types';
 
 export function isNewEmptyFile(entry: NewEntry) {
@@ -102,6 +102,34 @@ export async function copyEntryInto(
     throw error;
   }
   return { name: free, directory: info.isDirectory() };
+}
+
+/** Whether `original` still holds everything `copy` does, byte for byte. */
+export async function holdsCopy(original: string, copy: string): Promise<boolean> {
+  const [first, second] = await Promise.all([fs.lstat(original), fs.lstat(copy)]);
+  if (second.isDirectory()) {
+    if (!first.isDirectory()) return false;
+    for (const name of await fs.readdir(copy))
+      if (!(await holdsCopy(path.join(original, name), path.join(copy, name)))) return false;
+    return true;
+  }
+  if (second.isSymbolicLink())
+    return first.isSymbolicLink() && (await fs.readlink(original)) === (await fs.readlink(copy));
+  if (!first.isFile() || first.size !== second.size) return false;
+  const changed = () => Error('The file changed while it was read');
+  const [was, is] = await Promise.all([stableHash(original, changed), stableHash(copy, changed)]);
+  return was.hash === is.hash;
+}
+
+/** Removes a copy, whole or cut short. A read-only folder's copy is one too, and is opened first. */
+export async function removeCopy(copy: string) {
+  const open = async (folder: string) => {
+    if (!(await ifPresent(fs.lstat(folder)))?.isDirectory()) return;
+    await fs.chmod(folder, 0o700);
+    for (const name of await fs.readdir(folder)) await open(path.join(folder, name));
+  };
+  await open(copy);
+  await fs.rm(copy, { recursive: true, force: true });
 }
 
 /**

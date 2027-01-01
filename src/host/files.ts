@@ -49,8 +49,10 @@ import {
 import {
   copyEntryInto,
   freeName,
+  holdsCopy,
   isNewEmptyFile,
   isNewRootSchemaFile,
+  removeCopy,
   renameEntry,
   writeAgain,
   writeNewEntry,
@@ -1682,9 +1684,10 @@ export class FileService {
       );
     return path.join(space.root, rel);
   }
-  private async noteDirectory(id: string, rel: string, create = false) {
+  /** The real folder at `rel`; the way back of those made on the way goes into `done`. */
+  private async noteDirectory(id: string, rel: string, create = false, done: Undo[] = []) {
     this.noteLocation(id, rel, true);
-    await ordinaryFolders(rel, create, {
+    const made = await ordinaryFolders(rel, create, {
       location: (prefix) => this.noteLocation(id, prefix, true),
       resolve: (prefix) => this.resolve(id, prefix),
       notFolder: () =>
@@ -1697,6 +1700,16 @@ export class FileService {
       moved: () =>
         Error(t('フォルダの alias が変更されています。', 'The folder alias has changed.')),
     });
+    for (const folder of made)
+      done.push({
+        name: path.basename(folder),
+        // One that holds something by now is another program's as well.
+        back: () =>
+          fs.rmdir(folder).then(
+            () => true,
+            () => true,
+          ),
+      });
     return this.resolve(id, rel, true);
   }
   private async existingNote(ref: NoteRef) {
@@ -1837,9 +1850,9 @@ export class FileService {
    * The real folder of `directory` in knowledge, an ordinary folder all the way
    * down. A vault may not have its knowledge folder yet; it is made on first use.
    */
-  private knowledgeFolderOf(id: string, directory: string) {
+  private knowledgeFolderOf(id: string, directory: string, done?: Undo[]) {
     if (!directory) return this.resolve(id, '', true);
-    return this.noteDirectory(id, directory, directory === knowledgeFolder(this.get(id)));
+    return this.noteDirectory(id, directory, directory === knowledgeFolder(this.get(id)), done);
   }
   /** Refuses a folder whose move or deletion would take another vault or contents with it. */
   private holdsNoBoundary(space: Space, rel: string) {
@@ -2034,9 +2047,10 @@ export class FileService {
    * Moves a file or folder of one vault's knowledge into `directory` of another
    * vault's knowledge (ADR 038). It keeps its name, or takes the first free one;
    * nothing is replaced. A note's managed images are copied beside it. Between
-   * volumes the entry is copied and the original goes to `trash`. Returns the
-   * moved files by their paths before the move, for the caller to carry what
-   * names them.
+   * volumes the entry is copied and the original goes to `trash`. A move that
+   * fails leaves the original, and nothing of its own in the other vault.
+   * Returns the moved files by their paths before the move, for the caller to
+   * carry what names them.
    */
   async moveAcross(
     id: string,
@@ -2045,61 +2059,78 @@ export class FileService {
     directory: string,
     trash: (filename: string) => Promise<void>,
   ): Promise<{ entry: Entry; files: string[] }> {
-    return this.queue.run(async () => {
-      if (id === toId) throw Error('The same vault');
-      const space = this.knowledgeEntry(id, from);
-      const parentOf = (scope: string, rel: string) => {
-        const folder = path.posix.dirname(rel);
-        return this.knowledgeFolderOf(scope, folder === '.' ? '' : folder);
-      };
-      const actual = path.join(await parentOf(id, from), path.posix.basename(from));
-      const info = await fs.lstat(actual);
-      if (info.isSymbolicLink())
-        throw Error(
-          t(
-            'alias / シンボリックリンクは移動できません。',
-            'Aliases and symbolic links cannot be moved.',
-          ),
-        );
-      if (info.isDirectory()) this.holdsNoBoundary(space, from);
-      const target = await this.knowledgeFolderOf(toId, directory);
-      const name = await freeName(target, path.posix.basename(from), info.isDirectory());
-      const to = directory ? `${directory}/${name}` : name;
-      this.knowledgeEntry(toId, to);
-      const destination = path.join(target, name);
-      const moved = info.isDirectory() ? await this.walk(actual, from) : [from];
-      // The managed images a note shows go with it; a missing one was broken already.
-      if (info.isFile() && /\.md$/i.test(from))
-        await this.carryImages(id, from, toId, directory, target);
-      try {
-        await fs.rename(actual, destination);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
-        await fs.cp(actual, destination, {
-          recursive: true,
-          errorOnExist: true,
-          force: false,
-          verbatimSymlinks: true,
-        });
-        await trash(actual);
-      }
-      // A kept draft follows its file.
-      await this.carryDrafts(id, moved, { from, to }, toId);
-      return {
-        entry: {
-          path: to,
-          name,
-          directory: info.isDirectory(),
-          layer: 'Knowledge_Base',
-          note: info.isFile() && /\.md$/i.test(name),
-        },
-        files: moved,
-      };
-    });
+    return this.queue.run(() =>
+      whole(async (done) => {
+        if (id === toId) throw Error('The same vault');
+        const space = this.knowledgeEntry(id, from);
+        const parentOf = (scope: string, rel: string) => {
+          const folder = path.posix.dirname(rel);
+          return this.knowledgeFolderOf(scope, folder === '.' ? '' : folder);
+        };
+        const actual = path.join(await parentOf(id, from), path.posix.basename(from));
+        const info = await fs.lstat(actual);
+        if (info.isSymbolicLink())
+          throw Error(
+            t(
+              'alias / シンボリックリンクは移動できません。',
+              'Aliases and symbolic links cannot be moved.',
+            ),
+          );
+        if (info.isDirectory()) this.holdsNoBoundary(space, from);
+        const target = await this.knowledgeFolderOf(toId, directory, done);
+        const name = await freeName(target, path.posix.basename(from), info.isDirectory());
+        const to = directory ? `${directory}/${name}` : name;
+        this.knowledgeEntry(toId, to);
+        const destination = path.join(target, name);
+        const moved = info.isDirectory() ? await this.walk(actual, from) : [from];
+        // The managed images a note shows go with it; a missing one was broken already.
+        if (info.isFile() && /\.md$/i.test(from))
+          await this.carryImages(id, from, toId, directory, target, done);
+        try {
+          await fs.rename(actual, destination);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+          const copy: Undo = { name: to, back: () => removeCopy(destination).then(() => true) };
+          try {
+            await fs.cp(actual, destination, {
+              recursive: true,
+              errorOnExist: true,
+              force: false,
+              verbatimSymlinks: true,
+            });
+          } catch (error) {
+            // A name taken meanwhile holds someone else's entry; anything else is this move's.
+            if ((error as NodeJS.ErrnoException).code !== 'ERR_FS_CP_EEXIST') done.push(copy);
+            throw error;
+          }
+          done.push(copy);
+          try {
+            await trash(actual);
+          } catch (error) {
+            // What a trash took in spite of its refusal is in the copy alone now: everything stays.
+            if (!(await holdsCopy(actual, destination).catch(() => false))) done.length = 0;
+            throw error;
+          }
+        }
+        // A kept draft follows its file.
+        await this.carryDrafts(id, moved, { from, to }, toId);
+        return {
+          entry: {
+            path: to,
+            name,
+            directory: info.isDirectory(),
+            layer: 'Knowledge_Base',
+            note: info.isFile() && /\.md$/i.test(name),
+          },
+          files: moved,
+        };
+      }),
+    );
   }
   /**
    * Copies the managed images the note at `from` shows into the same places beside
-   * `directory` of another vault's knowledge, whose real folder is `target`.
+   * `directory` of another vault's knowledge, whose real folder is `target`. Their
+   * way back goes into `done`.
    */
   private async carryImages(
     id: string,
@@ -2107,6 +2138,7 @@ export class FileService {
     toId: string,
     directory: string,
     target: string,
+    done: Undo[] = [],
   ) {
     const parentOf = (rel: string) => {
       const folder = path.posix.dirname(rel);
@@ -2128,10 +2160,11 @@ export class FileService {
       const bytes = await fs.readFile(source).catch(() => undefined);
       if (!bytes) continue;
       const assets = path.posix.dirname(directory ? `${directory}/${asset}` : asset);
-      await this.noteDirectory(toId, assets, true);
+      await this.noteDirectory(toId, assets, true, done);
       const copy = path.join(target, asset);
       try {
         await writeExclusive(copy, bytes);
+        done.push({ name: image, back: () => restoreFile(copy, undefined, bytes) });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
         // Managed images are named by their contents, so the one there is the same.

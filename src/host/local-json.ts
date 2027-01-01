@@ -350,7 +350,7 @@ export async function stableHash(
  * `create` is set. Each must be an ordinary folder, not a link or a file, that
  * `resolve` finds where `location` says it is. With `linked`, a link to a folder
  * is followed when `linked` accepts where `resolve` finds it, and the folders
- * after it must be where that folder holds them.
+ * after it must be where that folder holds them. Returns the folders it made.
  */
 export async function ordinaryFolders(
   relative: string,
@@ -362,7 +362,8 @@ export async function ordinaryFolders(
     moved(): Error;
     linked?(prefix: string, actual: string): boolean;
   },
-) {
+): Promise<string[]> {
+  const made: string[] = [];
   let prefix = '';
   // The real path so far, once a link was followed.
   let real: string | undefined;
@@ -374,6 +375,7 @@ export async function ordinaryFolders(
     });
     if (!stat) {
       await fs.mkdir(filename);
+      made.push(filename);
       stat = await fs.lstat(filename);
     }
     if (stat.isSymbolicLink() && check.linked) {
@@ -388,4 +390,5 @@ export async function ordinaryFolders(
     if ((await check.resolve(prefix)) !== expected) throw check.moved();
     if (real) real = expected;
   }
+  return made;
 }
