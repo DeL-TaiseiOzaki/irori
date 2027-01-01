@@ -62,6 +62,24 @@ test('fields irori does not know survive, and null removes a category or a look'
   assert.equal(again.get(space.scopeId).appearance, undefined);
 });
 
+test('a setting changed on disk since irori read it stays when another is changed here', async (t) => {
+  const { files, space, meta } = await fixture(t);
+  // A pull brings the name another computer gave the vault; this irori still knows the old one.
+  const pulled = {
+    ...JSON.parse(await readFile(meta, 'utf8')),
+    name: 'Pulled',
+    category: '研究室',
+  };
+  await writeFile(meta, JSON.stringify(pulled, null, 2));
+  assert.equal(files.get(space.scopeId).name, 'Product');
+  const next = await files.update(space.scopeId, { appearance: { color: 'koke' } });
+  assert.deepEqual(JSON.parse(await readFile(meta, 'utf8')), {
+    ...pulled,
+    appearance: { color: 'koke' },
+  });
+  assert.deepEqual([next.name, next.category], ['Pulled', '研究室']);
+});
+
 test('a look, a category or a folder outside what is offered is refused, and the file stays as it was', async (t) => {
   const { files, space, meta } = await fixture(t);
   const before = await readFile(meta, 'utf8');

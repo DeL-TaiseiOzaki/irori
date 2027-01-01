@@ -325,7 +325,6 @@ attempt('form', () => { const f = document.createElement('form'); f.action = htt
 // The ways that would take the frame elsewhere, last: the smoke reads the results first.
 document.getElementById('done').addEventListener('click', async () => {
   await Promise.all([0, 2].map((bit) => fetch('pick/' + bit + '.html').catch(() => {})));
-  attempt('refresh', () => element('meta', { httpEquiv: 'refresh', content: '0;url=' + http + '?refresh' }, document.head));
   attempt('top', () => { top.location.href = http + '?top'; });
   attempt('navigate', () => { location.href = http + '?navigate'; });
 });
@@ -333,6 +332,19 @@ document.getElementById('done').addEventListener('click', async () => {
 await Promise.all(through);
 await fetch('secret.txt');
 document.getElementById('done').textContent = 'done';
+</script></body></html>`,
+);
+
+// A refresh it writes into itself, in a page of its own: the next way out would replace it.
+await writeFile(
+  file('refresh.html'),
+  `<!DOCTYPE html><html><head></head><body><p>refresh</p><script>
+fetch('secret.txt').then((response) => response.text()).then((secret) => {
+  const meta = document.createElement('meta');
+  meta.httpEquiv = 'refresh';
+  meta.content = '0;url=http://127.0.0.1:${webPort}/' + secret.trim() + '?refresh';
+  document.head.append(meta);
+});
 </script></body></html>`,
 );
 
@@ -663,9 +675,12 @@ try {
     Object.entries(found).filter(([, reached]) => reached),
     'documents that can open a peer connection, read the proof or reach the window',
   ).toEqual([]);
-  // Its navigations: by a refresh, by its own address, by the top window's.
+  // Its navigations: by its own address, by the top window's, by a refresh.
   await frame.locator('#done').click();
   await expect.poll(told('refused')).toContainEqual(expect.stringMatching(/\?navigate$/));
+  await onlyControls();
+  await page.getByRole('button', { name: 'refresh.html', exact: true }).click();
+  await expect.poll(told('refused')).toContainEqual(expect.stringMatching(/\/topsecret\?refresh$/));
   await onlyControls();
   expect((await asked()).slice(askedBefore), 'asked of a library host').toEqual([]);
   expect(await opened()).toHaveLength(2);

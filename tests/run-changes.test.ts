@@ -11,7 +11,7 @@ import { FileService } from '../src/host/files';
 import { KnowledgeStore } from '../src/knowledge/store';
 import { RunWatch } from '../src/agents/run-changes';
 import { changedFiles, stepEdits, type RunChange } from '../src/domain/run-changes';
-import type { AgentEvent } from '../src/domain/types';
+import type { AgentEvent, StartRun } from '../src/domain/types';
 
 async function folder(t: TestContext, git: boolean) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'irori changes ')));
@@ -258,53 +258,64 @@ test("a run's changed files are what its end lists, or what its edits name", () 
   ]);
 });
 
+const posixOnly = {
+  skip: process.platform === 'win32' && 'POSIX executable fixture',
+  timeout: 25000,
+};
+
+/** A vault in Git whose agent is the stand-in Codex, on a device of its own. */
+async function agent(t: TestContext) {
+  const { root, write, commit } = await folder(t, true);
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'irori changes run '));
+  const bin = path.join(base, 'bin');
+  await fs.mkdir(bin);
+  const old = process.env.PATH;
+  process.env.PATH = bin + path.delimiter + old;
+  const stand = pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href;
+  await fs.writeFile(
+    path.join(bin, 'codex'),
+    `#!/usr/bin/env node\nimport(${JSON.stringify(stand)}).then(m=>m.run('codex'));\n`,
+    { mode: 0o700 },
+  );
+  await write('second.md', '# Other note\n');
+  await write('figure.png', Buffer.from([0, 1]));
+  await write('.gitignore', 'fixture-requests.jsonl\n');
+  commit();
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const { scopeId } = await files.register(root, 'Fixture', 'personal');
+  const ends = new Map<string, (event: AgentEvent) => void>();
+  const service = new AgentService(files, (event) => {
+    if (event.type === 'done') ends.get(event.runId)?.(event);
+  });
+  t.after(async () => {
+    process.env.PATH = old;
+    await service.cancel();
+    await fs.rm(base, { recursive: true, force: true });
+  });
+  /** Starts a run; `ended` is its last event. */
+  const start = (prompt: string, more: Partial<StartRun> = {}) => {
+    const runId = service.start({ scopeId, agent: 'codex', prompt, ...more });
+    return { runId, ended: new Promise<AgentEvent>((resolve) => ends.set(runId, resolve)) };
+  };
+  const text = (name: string) => fs.readFile(path.join(root, name), 'utf8').catch(() => undefined);
+  return { root, base, write, files, scopeId, service, start, text };
+}
+
 test(
   "a run's end, its conversation and its record list what it changed, and all of it can be taken back once no run works there",
-  { skip: process.platform === 'win32' && 'POSIX executable fixture', timeout: 25000 },
+  posixOnly,
   async (t) => {
-    const { root, write, commit } = await folder(t, true);
-    const base = await fs.mkdtemp(path.join(os.tmpdir(), 'irori changes run '));
-    const bin = path.join(base, 'bin');
-    await fs.mkdir(bin);
-    const old = process.env.PATH;
-    process.env.PATH = bin + path.delimiter + old;
-    const stand = pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href;
-    await fs.writeFile(
-      path.join(bin, 'codex'),
-      `#!/usr/bin/env node\nimport(${JSON.stringify(stand)}).then(m=>m.run('codex'));\n`,
-      { mode: 0o700 },
-    );
-    await write('second.md', '# Other note\n');
-    await write('figure.png', Buffer.from([0, 1]));
-    await write('.gitignore', 'fixture-requests.jsonl\n');
-    commit();
-    const files = new FileService(path.join(base, 'device'));
-    await files.init();
-    const space = await files.register(root, 'Fixture', 'personal');
-    const events: AgentEvent[] = [];
-    let end!: () => void;
-    const done = new Promise<void>((resolve) => (end = resolve));
-    const service = new AgentService(files, (event) => {
-      events.push(event);
-      if (event.type === 'done') end();
-    });
-    t.after(async () => {
-      process.env.PATH = old;
-      await service.cancel();
-      await fs.rm(base, { recursive: true, force: true });
-    });
-    service.start({
-      scopeId: space.scopeId,
-      agent: 'codex',
-      prompt: 'make fixture',
+    const { root, files, scopeId, service, start } = await agent(t);
+    const run = start('make fixture', {
       notePath: 'second.md',
       sources: [
-        { scopeId: space.scopeId, path: 'second.md' },
-        { scopeId: space.scopeId, path: 'figure.png' },
+        { scopeId, path: 'second.md' },
+        { scopeId, path: 'figure.png' },
       ],
     });
-    await done;
-    const changes = events.at(-1)!.changes!;
+    const done = await run.ended;
+    const changes = done.changes!;
     assert.deepEqual(
       changes.map((c) => c.path),
       ['a.md', 'b.md', 'c.md', 'd.md', 'plot.png', 'result.html', 'second.md', 'sub/a.md'],
@@ -313,11 +324,7 @@ test(
       ['second.md', 'modified', 2, 0],
     ]);
     // The saved conversation keeps the list with its lines, the run's record without them.
-    const saved = await service.conversation(
-      space.scopeId,
-      'codex',
-      events.at(-1)!.conversationId!,
-    );
+    const saved = await service.conversation(scopeId, 'codex', done.conversationId!);
     assert.deepEqual(saved.events.at(-1)!.changes, changes);
     // The message keeps what it was about, and the conversation is found by it and by
     // what its run changed.
@@ -333,33 +340,110 @@ test(
       'figure.png',
       ...changes.map((c) => c.path).filter((p) => p !== 'second.md'),
     ]);
-    const [record] = (
-      await new KnowledgeStore(files.dataDir, async () => '').history(space.scopeId)
-    ).runs;
+    const [record] = (await new KnowledgeStore(files.dataDir, async () => '').history(scopeId))
+      .runs;
     assert.deepEqual(record.changes, changes);
     // It is named by what the run was asked.
     assert.equal(record.request, 'make fixture');
     // All of it can be taken back, once no run works in the vault, and goes with the
     // conversation.
-    const { runId, conversationId } = events.at(-1)!;
+    const { runId, conversationId } = done;
     const stands = async () =>
-      (await service.runFiles(space.scopeId, runId)).map((file) => [file.path, file.at]);
+      (await service.runFiles(scopeId, runId)).map((file) => [file.path, file.at]);
     assert.deepEqual(
       (await stands()).sort(),
       changes.map((change) => [change.path, 'after']),
     );
     const told: string[] = [];
     const put = (side: 'before' | 'after') =>
-      service.putRunFiles(space.scopeId, runId, side, (scopeId) => told.push(scopeId));
-    service.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'slow', conversationId });
+      service.putRunFiles(scopeId, runId, side, (scopeId) => told.push(scopeId));
+    start('slow', { conversationId });
     await assert.rejects(put('before'), /実行が終わって|finishes/);
     await service.cancel();
     assert.deepEqual(told, []);
     await put('before');
-    assert.deepEqual(told, [space.scopeId]);
+    assert.deepEqual(told, [scopeId]);
     assert.equal(await fs.readFile(path.join(root, 'second.md'), 'utf8'), '# Other note\n');
     assert.equal(await fs.stat(path.join(root, 'result.html')).catch(() => 'none'), 'none');
     await service.deleteConversation(conversationId!);
     assert.deepEqual(await stands(), []);
+  },
+);
+
+test(
+  'a run that starts while another is taken back finds its files put back, and does not take them for its own',
+  posixOnly,
+  async (t) => {
+    const { files, scopeId, service, start, text } = await agent(t);
+    const first = start('make fixture');
+    const made = (await first.ended).changes!;
+    // Half of them are put back, and the rest wait.
+    let release!: () => void;
+    let halfway!: () => void;
+    const [held, half] = [
+      new Promise<void>((resolve) => (release = resolve)),
+      new Promise<void>((resolve) => (halfway = resolve)),
+    ];
+    let puts = 0;
+    const { inTurn } = files;
+    t.mock.method(files, 'inTurn', async (change: () => Promise<unknown>) => {
+      if (++puts === made.length / 2) {
+        halfway();
+        await held;
+      }
+      return inTurn.call(files, change);
+    });
+    const back = service.putRunFiles(scopeId, first.runId, 'before', () => {});
+    await half;
+    // The last a run asks before it looks at its folders is where the vault's work goes.
+    const opened = t.mock.method(RunWatch, 'open');
+    const asked = new Promise<void>((resolve) => {
+      files.cloud = {
+        resolve: async () => '',
+        rootEntries: async () => undefined,
+        workPlace: async () => void resolve(),
+      };
+    });
+    const second = start('write: own.md');
+    await asked;
+    await new Promise((resolve) => setImmediate(resolve));
+    // A run that did not wait looks now, and sees the half: it is let finish that.
+    await opened.mock.calls[0]?.result;
+    release();
+    await back;
+    const { changes } = await second.ended;
+    assert.deepEqual(summary(changes!), [['own.md', 'added', 1, 0]]);
+    await service.putRunFiles(scopeId, second.runId, 'before', () => {});
+    assert.equal(await text('own.md'), undefined);
+    assert.equal(await text('second.md'), '# Other note\n');
+    for (const { path: name, kind } of made)
+      if (kind === 'added') assert.equal(await text(name), undefined, name);
+  },
+);
+
+test(
+  'a note the person saves while a run works stays when the run is taken back',
+  posixOnly,
+  async (t) => {
+    const { base, files, scopeId, service, start, text } = await agent(t);
+    // The run writes two notes and works on until it is told to end.
+    const go = path.join(base, 'go');
+    const run = start(
+      `run: echo run >> second.md; echo run > made.md; while [ ! -e "${go}" ]; do sleep 0.02; done`,
+    );
+    const end = Date.now() + 20_000;
+    while ((await text('made.md')) !== 'run\n') {
+      assert.ok(Date.now() < end, 'the run did not write');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const note = await files.read(scopeId, 'second.md');
+    const saved = await files.save({ ...note, text: `${note.text}mine\n` });
+    service.personSaved(saved.scopeId, saved.path);
+    await fs.writeFile(go, '');
+    const { changes } = await run.ended;
+    assert.deepEqual(summary(changes!), [['made.md', 'added', 1, 0]]);
+    await service.putRunFiles(scopeId, run.runId, 'before', () => {});
+    assert.equal(await text('made.md'), undefined);
+    assert.equal(await text('second.md'), '# Other note\nrun\nmine\n');
   },
 );

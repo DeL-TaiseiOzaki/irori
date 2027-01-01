@@ -1,17 +1,25 @@
 import { _electron as electron } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { CloudService } from '../src/cloud/service';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { YourAiService } from '../src/host/you';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // The Schema section as settings: every change is made through the forms and
 // checked on disk, in a disposable KB; then every Schema from the settings
 // (ADR 027), with the shared one in the irori agent's folder. No model or cloud
 // call is made.
+declare global {
+  /** In the main process: lets each file held on its way to the trash go there. */
+  var heldTrash: (() => void)[];
+}
 const base = await mkdtemp(path.join(tmpdir(), 'irori schema settings '));
 const home = path.join(base, 'home');
 await mkdir(home);
@@ -42,7 +50,28 @@ await writeFile(
 );
 await writeFile(path.join(root, 'CLAUDE.md'), 'Answer in Japanese.\n');
 await writeFile(path.join(root, '.codex', 'hooks.json'), '{"hooks":{}}\n');
-await files.register(root, 'Schema KB', 'personal');
+// A new note and a file of a connected folder, each deleted below while a change of the Schema
+// waits.
+const papers = path.join(base, 'papers');
+await mkdir(papers);
+await writeFile(path.join(papers, 'old.csv'), 'a,b\n');
+const git = (...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], {
+    cwd: root,
+    stdio: 'pipe',
+  });
+git('init', '-q', '-b', 'main');
+git('add', '.');
+git('commit', '-q', '-m', 'Start');
+await writeFile(path.join(root, 'Knowledge_Base', 'new.md'), '# New\n');
+const { scopeId } = await files.register(root, 'Schema KB', 'personal');
+await new CloudService(files).addLocal({
+  scopeId,
+  contentsRoot: 'contents',
+  name: 'papers',
+  path: papers,
+  access: 'read-write',
+});
 const read = (relative: string) => readFile(path.join(root, relative), 'utf8');
 // The shared Schema already has a skill; its instructions are written in the sheet below.
 const { root: you } = await new YourAiService(files.dataDir, home).create();
@@ -60,11 +89,13 @@ const launch = () =>
   electron.launch({
     args: [
       ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      ...holdingRequests,
       '.',
     ],
     env,
   });
 let app = await launch();
+const requests = windowRequests(() => app);
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
@@ -184,7 +215,23 @@ try {
   await stage.getByRole('button', { name: '作成', exact: true }).click();
   await expect(group('ルール').getByRole('button', { name: 'tone.md' })).toBeVisible();
   await expect.poll(() => read('.claude/rules/tone.md')).toBe('Be brief.\n');
-  await stage.getByRole('button', { name: '削除', exact: true }).click();
+  // Renamed over a change from elsewhere, neither that change nor what is typed is lost.
+  const deleteRule = stage.getByRole('button', { name: '削除', exact: true });
+  await expect(deleteRule).toBeVisible();
+  await writeFile(path.join(root, '.claude', 'rules', 'tone.md'), 'Changed outside.\n');
+  const ruleText = stage.getByRole('textbox', { name: 'ルール', exact: true });
+  await ruleName.fill('voice');
+  await ruleText.fill('Typed here.\n');
+  await stage.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(stage.getByRole('alert')).toContainText('CONFLICT');
+  expect(await read('.claude/rules/tone.md')).toBe('Changed outside.\n');
+  await expect(ruleName).toHaveValue('voice');
+  await expect(ruleText).toHaveValue('Typed here.\n');
+  // The new name may have been written before the refusal; the steps below know one rule.
+  await rm(path.join(root, '.claude', 'rules', 'voice.md'), { force: true });
+  await stage.getByRole('button', { name: '元に戻す', exact: true }).click();
+  await expect(ruleText).toHaveValue('Changed outside.\n');
+  await deleteRule.click();
   const confirm = page.getByRole('dialog', { name: 'ルールを削除' });
   // Escape answers the question alone, and nothing while Japanese is being composed.
   await expect(confirm).toBeVisible();
@@ -223,6 +270,31 @@ try {
       permissions: { allow: ['Bash(npm test)'] },
       hooks: { PostToolUse: [{ matcher: 'Edit|Write', hooks: [{ command: 'npm run format' }] }] },
     });
+  // A hook is not added over hooks irori cannot read, nor over ones changed since the list was
+  // drawn, whose next reading waits here; once the list shows those, it goes beside them.
+  await requests.hold('schemaSettings');
+  await schema.getByRole('button', { name: 'フックを追加', exact: true }).click();
+  const hookCommand = stage.getByRole('textbox', { name: 'コマンド', exact: true });
+  await hookCommand.fill('npm run mine');
+  const theirs = JSON.stringify({
+    hooks: { Stop: [{ hooks: [{ type: 'command', command: 'npm run theirs' }] }] },
+  });
+  for (const [changed, refusal] of [
+    ['{"hooks":{"Stop":{"command":"npm run guard"}}}', "not in Claude Code's shape"],
+    [theirs, 'CONFLICT'],
+  ]) {
+    await writeFile(path.join(root, '.claude', 'settings.json'), changed);
+    await stage.getByRole('button', { name: '作成', exact: true }).click();
+    await expect(stage.getByRole('alert')).toContainText(refusal);
+    expect(await read('.claude/settings.json')).toBe(changed);
+    await expect(hookCommand).toHaveValue('npm run mine');
+  }
+  await requests.release();
+  await expect(group('フック').getByRole('button', { name: /^Stop/ })).toBeVisible();
+  await stage.getByRole('button', { name: '作成', exact: true }).click();
+  await expect
+    .poll(async () => JSON.stringify(JSON.parse(await read('.claude/settings.json')).hooks))
+    .toMatch(/npm run theirs.*npm run mine|npm run mine.*npm run theirs/);
 
   // A folder's own instructions.
   await schema.getByRole('button', { name: '指示を追加', exact: true }).click();
@@ -364,6 +436,57 @@ try {
     'weekly-review — Reviews the week: what moved, what did not.',
     'weekly (共通) — Writes the weekly review.',
   ]);
+  // A change of the Schema waits for a Git operation and for a connection's work (ADR 020 D5):
+  // here for a note Git discards and a file of a connected folder, each on its way to the trash.
+  await app.evaluate(({ shell }) => {
+    globalThis.heldTrash = [];
+    shell.trashItem = async (filename) => {
+      await new Promise<void>((resolve) => globalThis.heldTrash.push(resolve));
+      await process.getBuiltinModule('node:fs/promises').rm(filename);
+    };
+  });
+  for (const { holds, refusal } of [
+    { holds: 'Knowledge_Base/new.md', refusal: 'Git 操作の完了後に' },
+    { holds: 'contents/papers/old.csv', refusal: '接続の準備が終わってから' },
+  ]) {
+    const removed = page.evaluate(
+      async ([scopeId, target]) => {
+        if (target.startsWith('contents/')) return window.irori.trashEntry(scopeId, target);
+        const { version } = await window.irori.gitStatus(scopeId);
+        await window.irori.gitDiscard(scopeId, target, version);
+      },
+      [scopeId, holds],
+    );
+    // Refused before it comes to the trash, it says why here.
+    await Promise.race([
+      removed,
+      expect.poll(() => app.evaluate(() => globalThis.heldTrash.length)).toBe(1),
+    ]);
+    const refused = await page.evaluate(
+      (scopeId) =>
+        Promise.all(
+          [
+            window.irori.writeSchemaFile(scopeId, '.claude/rules/waits.md', 'x', null),
+            window.irori.moveSkill(scopeId, 'file-away', 'waits'),
+          ].map((change: Promise<unknown>) => change.then(() => 'done', String)),
+        ),
+      scopeId,
+    );
+    for (const said of refused) expect(said).toContain(refusal);
+    expect(await readdir(path.join(root, '.claude', 'rules'))).toEqual([]);
+    expect(existsSync(path.join(root, '.agents', 'skills', 'file-away'))).toBe(true);
+    await app.evaluate(() => globalThis.heldTrash.pop()!());
+    await removed;
+  }
+  // The same changes go through once both have ended.
+  expect(
+    await page.evaluate(async (scopeId) => {
+      await window.irori.writeSchemaFile(scopeId, '.claude/rules/waits.md', 'x', null);
+      await window.irori.moveSkill(scopeId, 'file-away', 'waits');
+    }, scopeId),
+  ).toBe(undefined);
+  expect(await read('.claude/rules/waits.md')).toBe('x');
+  expect(existsSync(path.join(root, '.agents', 'skills', 'waits', 'SKILL.md'))).toBe(true);
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/schema-settings-ui-smoke.json',
@@ -379,11 +502,13 @@ try {
           'folder AGENTS.md created in a chosen knowledge folder',
           'a skill in .claude/skills listed and edited where it is kept',
           "another CLI's own hook file named with the CLI that runs it",
+          'a rule renamed and a hook added over a change from elsewhere: refused, nothing lost',
           'unsaved text kept and marked across items and a restart, never over a changed file',
           'settings open every Schema, the shared one first, with every kind of setting',
           'shared instructions written as a file in the irori agent folder',
           'the sheet over the settings, back to its button, and a file it opens on the stage',
           'the shared skill offered in a vault composer after its own',
+          "Schema changes refused during a Git operation and a connection's work",
         ],
         errors,
       },

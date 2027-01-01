@@ -29,6 +29,20 @@ async function fixture(t: TestContext) {
   return { base, root: space.root, files, id: space.scopeId, space };
 }
 
+/** Makes the disk full halfway through the bytes of a new file at `filename`, until `restore`. */
+function cutOff(t: TestContext, filename: string) {
+  const open = fs.open.bind(fs);
+  return t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
+    const handle = await open(...args);
+    if (args[0] === filename && args[1] === 'wx')
+      t.mock.method(handle, 'writeFile', async (data: string) => {
+        await handle.write(data.slice(0, data.length / 2));
+        throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      });
+    return handle;
+  }).mock;
+}
+
 test('Create notes in a selected folder or root, keeping the default and existing bytes', async (t) => {
   const { files, id } = await fixture(t);
   const original = await files.createNote(id, 'First');
@@ -170,6 +184,29 @@ test('Trash survives restart and restores exact bytes into an unoccupied origina
   assert.equal(restored.text, saved.text);
   assert.deepEqual(await restarted.trashedNotes(id), []);
   await assert.rejects(restarted.restoreNote(id, deleted.id), /確認/);
+});
+
+test('A deleted note whose folders are gone comes back with them', async (t) => {
+  const { files, id, root } = await fixture(t);
+  const note = await files.createNote(id, 'Nested', 'Knowledge_Base/Projects/Client');
+  const deleted = await files.trashNote(note);
+  await rm(path.join(root, 'Knowledge_Base/Projects'), { recursive: true });
+  assert.deepEqual(await files.restoreNote(id, deleted.id), note);
+  assert.equal(await readFile(path.join(root, note.path), 'utf8'), note.text);
+});
+
+test('A restore the disk cannot finish keeps the deleted note to be restored', async (t) => {
+  const { files, id, root } = await fixture(t);
+  const note = await files.createNote(id, 'Kept');
+  const deleted = await files.trashNote(note);
+  const filename = path.join(root, note.path);
+  const full = cutOff(t, filename);
+  await assert.rejects(files.restoreNote(id, deleted.id), { code: 'ENOSPC' });
+  full.restore();
+  assert.deepEqual(await files.trashedNotes(id), [deleted]);
+  // What the failed write left in its place, if anything, is not in the way of this check.
+  await rm(filename, { force: true });
+  assert.equal((await files.restoreNote(id, deleted.id)).text, note.text);
 });
 
 test('A deleted note comes back only in its own vault folder, with the bytes it was deleted with', async (t) => {
@@ -411,3 +448,35 @@ test('A new note name over 200 UTF-8 bytes is refused in words before anything i
   const moved = await files.moveNote(existing, `Knowledge_Base/${named}.md`);
   assert.equal(moved.path, `Knowledge_Base/${named}.md`);
 });
+
+test(
+  'A folder name or a whole path too long for the system is refused in words when a note is made or moved, with nothing half made',
+  { skip: process.platform === 'win32' && 'Windows says that such a path does not exist' },
+  async (t) => {
+    const { files, id, root } = await fixture(t);
+    const note = await files.createNote(id, 'Short');
+    const long = 'x'.repeat(300);
+    // A folder that can be reached, in which no name of 190 bytes can.
+    const limit = process.platform === 'darwin' ? 1024 : 4096;
+    let deep = 'Knowledge_Base';
+    while (path.join(root, deep).length < limit - 150)
+      deep += `/${'d'.repeat(Math.min(100, limit - 101 - path.join(root, deep).length))}`;
+    await mkdir(path.join(root, deep), { recursive: true });
+    const name = 'n'.repeat(190);
+    const before = (await readdir(root, { recursive: true })).sort();
+    for (const [what, act] of [
+      ['a new note in such a folder', () => files.createNote(id, 'New', `Knowledge_Base/${long}`)],
+      ['a new note there', () => files.createNote(id, name, deep)],
+      ['a move to such a folder', () => files.moveNote(note, `Knowledge_Base/${long}/Short.md`)],
+      ['a move there', () => files.moveNote(note, `${deep}/${name}.md`)],
+    ] as const) {
+      await assert.rejects(
+        act(),
+        { message: '名前が長すぎます。UTF-8で200バイト以内にしてください。' },
+        what,
+      );
+      assert.deepEqual((await readdir(root, { recursive: true })).sort(), before, what);
+    }
+    assert.equal((await files.read(id, note.path)).hash, note.hash);
+  },
+);

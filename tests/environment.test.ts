@@ -1,7 +1,17 @@
 import './fixtures/own-git-config';
 import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -353,6 +363,32 @@ test('restoring keeps what is in the way and reports it', async (t) => {
   assert.deepEqual((await other.workspaces.list())[0].scopeIds, [research.scopeId]);
 });
 
+test('a checkout of the saved repository already in the folder is registered as it is, with its uncommitted work', async (t) => {
+  const f = await fixture(t);
+  const { research } = await deviceA(f);
+  await f.a.environment.save();
+  // Device B cloned the repository without irori, and wrote in it since.
+  const parent = path.join(f.b.dir, 'irori');
+  const checkout = path.join(parent, 'kb');
+  await mkdir(parent, { recursive: true });
+  git(parent, 'clone', '--quiet', github.kb, checkout);
+  await writeFile(path.join(checkout, 'knowledge', 'note.md'), '# Note\n\nNot committed\n');
+  await writeFile(path.join(checkout, 'knowledge', 'new.md'), '# Not added\n');
+  const before = git(checkout, 'status', '--porcelain');
+  const clone = t.mock.method(f.b.service, 'clone');
+
+  const result = await f.b.environment.restore({ scopeIds: [research.scopeId], agent: false });
+  assert.deepEqual([result.restored, result.failed], [['Research'], []]);
+  assert.equal(clone.mock.callCount(), 0);
+  assert.equal(f.b.files.get(research.scopeId).root, await realpath(checkout));
+  assert.equal(git(checkout, 'status', '--porcelain'), before);
+  assert.equal(
+    await readFile(path.join(checkout, 'knowledge', 'note.md'), 'utf8'),
+    '# Note\n\nNot committed\n',
+  );
+  assert.equal(await readFile(path.join(checkout, 'knowledge', 'new.md'), 'utf8'), '# Not added\n');
+});
+
 /** Routines in device A's irori agent folder: a script, a binary file, and one holding a link. */
 async function routinesA(f: Awaited<ReturnType<typeof fixture>>) {
   const dir = path.join(f.a.agentRoot, 'routines');
@@ -692,6 +728,43 @@ test('nothing is replaced in a settings repository that is public, by a save ano
   await assert.rejects(f.a.environment.save(), /is public/);
   await assert.rejects(f.b.environment.state(), /is public/);
   assert.deepEqual([...files], before);
+});
+
+test('a save that fails half way says so, and the next one leaves every file of the same save', async (t) => {
+  const f = await fixture(t);
+  await put(f.a.agentRoot, {
+    'AGENTS.md': '# Before\n',
+    'routines/Inbox/routine.yaml': 'name: Before\nsteps: []\n',
+  });
+  await f.a.environment.save();
+  const { github, files, stored } = f.account;
+  await f.a.workspaces.save('Lab', []);
+  await put(f.a.agentRoot, {
+    'AGENTS.md': '# After\n',
+    'routines/Inbox/routine.yaml': 'name: After\nsteps: []\n',
+  });
+  const before = new Map(files);
+  const write = github.writeFile;
+  const names = ['environment.json', 'routines.json', 'irori-agent.json'];
+  for (const [index, name] of names.entries()) {
+    const cut = t.mock.method(github, 'writeFile', async (...args: Parameters<typeof write>) => {
+      if (args[1] === name) throw Error(`The network went at ${name}`);
+      return write(...args);
+    });
+    await assert.rejects(f.a.environment.save(), new RegExp(`The network went at ${name}`));
+    cut.mock.restore();
+    // What it did not reach is whole, as it was.
+    for (const later of names.slice(index))
+      assert.equal(files.get(later), before.get(later), later);
+  }
+
+  await f.a.environment.save();
+  assert.deepEqual(
+    stored().workspaces.map((item: { name: string }) => item.name),
+    ['Lab'],
+  );
+  assert.equal(stored('routines.json').routines[0].name, 'After');
+  assert.equal(stored('irori-agent.json').files[0].text, '# After\n');
 });
 
 test('a file on GitHub is replaced only in the version that was read; else another device saved first', async (t) => {

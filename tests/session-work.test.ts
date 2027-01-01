@@ -11,12 +11,16 @@ import {
   rename,
   rm,
   symlink,
+  truncate,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SessionWork } from '../src/agents/session-work';
 import { checkoutWork } from '../src/agents/remote-work';
+import { AgentService } from '../src/agents/service';
+import { FileService } from '../src/host/files';
+import { until } from './fixtures/remote-hosts';
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
@@ -215,4 +219,107 @@ test('SSH copies keep unsent work on disconnect, retry and concurrent changes', 
   assert.equal(host, 'local');
   assert.equal(b.pending, undefined);
   await b.release();
+});
+
+test('irori cleans up as it starts and every hour after, and spares work in use and work of this week', async (t) => {
+  const { base, root } = await device(t);
+  const files = new FileService(path.join(root, 'data'));
+  await files.init();
+  const work = (now = Date.now()) => new SessionWork(files.dataDir, () => now);
+  /** The work of a conversation last used a week ago, with a file in it. */
+  const old = async () => {
+    const session = await work(Date.now() - week).acquire(base, randomUUID());
+    await writeFile(path.join(session.path, 'draft'), 'notes');
+    return session;
+  };
+  const gone = (folder: string) =>
+    until(() =>
+      lstat(folder).then(
+        () => false,
+        (error) => error.code === 'ENOENT',
+      ),
+    );
+  const used = await old();
+  const recent = await work().acquire(base, randomUUID());
+  await writeFile(path.join(recent.path, 'draft'), 'notes');
+  await recent.release();
+  const first = await old();
+  await first.release();
+
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const service = new AgentService(files, () => {});
+  t.after(() => service.cancel());
+  service.startWorkCleanup();
+  await gone(first.path);
+
+  const second = await old();
+  await second.release();
+  const hour = 60 * 60 * 1000;
+  t.mock.timers.tick(hour - 1);
+  // A cleanup that began by now would have taken its turn before this one.
+  await work(0).cleanup();
+  assert.equal(await readFile(path.join(second.path, 'draft'), 'utf8'), 'notes');
+  t.mock.timers.tick(1);
+  await gone(second.path);
+  // One more over every record: whatever the hour's cleanup had left to do is done.
+  await work().cleanup();
+  for (const { path: folder } of [used, recent])
+    assert.equal(await readFile(path.join(folder, 'draft'), 'utf8'), 'notes');
+  await used.release();
+});
+
+test('Work of an SSH vault over 64 MiB, 2,048 entries or 32 levels is not sent, and stays on this computer', async (t) => {
+  const { work, base, advance, start } = await device(t);
+  const levels = (count: number) => [...Array(count - 1).fill('d'), 'file'].join('/');
+  const sized = (bytes: number) => async (folder: string) => {
+    await writeFile(path.join(folder, 'large'), 'kept');
+    await truncate(path.join(folder, 'large'), bytes);
+  };
+  const deep = (count: number) => async (folder: string) => {
+    await mkdir(path.join(folder, path.dirname(levels(count))), { recursive: true });
+    await writeFile(path.join(folder, levels(count)), 'kept');
+  };
+  const many = (count: number) => async (folder: string) => {
+    for (let i = 0; i < count; i++) await writeFile(path.join(folder, `${i}`), i ? '' : 'kept');
+  };
+  const limit = 64 * 1024 * 1024;
+  const cases: [
+    name: string,
+    make: (folder: string) => Promise<void>,
+    file: string,
+    why?: RegExp,
+  ][] = [
+    ['64 MiB', sized(limit), 'large'],
+    ['one byte over 64 MiB', sized(limit + 1), 'large', /64 MiB/],
+    ['2,048 entries', many(2048), '0'],
+    ['2,049 entries', many(2049), '0', /2048 entries/],
+    ['32 levels', deep(32), levels(32)],
+    ['33 levels', deep(33), levels(33), /portable relative paths/],
+  ];
+  for (const [name, make, file, why] of cases) {
+    const session = await work.acquire(base, randomUUID());
+    const sent: (number | undefined)[] = [];
+    const remote = {
+      openWork: async () => ({ path: '/remote/center', token: 'lease', files: [] }),
+      closeWork: async (_scope: string, _token: string, files?: unknown[]) =>
+        void sent.push(files?.length),
+    };
+    const sync = await checkoutWork(remote, 'vault', randomUUID(), session);
+    await make(session.path);
+    if (!why) {
+      await sync();
+      assert.deepEqual([sent.length, session.pending], [1, undefined], name);
+      assert.ok(sent[0], name);
+      await session.release();
+      continue;
+    }
+    await assert.rejects(sync(), why, name);
+    assert.deepEqual(sent, [undefined], `${name}: the host is told of no file`);
+    // It is unsent work: no cleanup takes it, however long it waits.
+    await session.release();
+    advance(2 * week);
+    await start().cleanup();
+    const kept = await readFile(path.join(session.path, file));
+    assert.equal(kept.subarray(0, 4).toString(), 'kept', name);
+  }
 });

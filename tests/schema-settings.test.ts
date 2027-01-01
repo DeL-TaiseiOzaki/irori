@@ -1,3 +1,4 @@
+import './fixtures/own-git-config';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -18,6 +19,8 @@ import { FileService, hash } from '../src/host/files';
 import { SearchService, searchLimits } from '../src/host/search';
 import { SchemaSettingsService } from '../src/host/schema-settings';
 import { parseSkill } from '../src/host/skills';
+import { createVaultHost } from '../src/remote/host';
+import type { Space } from '../src/domain/types';
 
 test('Only the paths behind the Schema settings are settings', () => {
   for (const [relative, kind] of [
@@ -402,6 +405,77 @@ test('Skills linked within the Schema are edited where the copy is kept', async 
     await assert.rejects(service.moveSkill(id, name, null), /変更できません|cannot be changed/);
   }
   assert.deepEqual(await readdir(path.join(root, 'Knowledge_Base', 'skills', 'borrowed')), []);
+});
+
+test('deleting a skill removes the links in its folder and leaves what they lead to', async (t) => {
+  if (process.platform === 'win32') return t.skip('links need privileges on Windows');
+  const base = await mkdtemp(path.join(tmpdir(), 'irori skill with links '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = path.join(base, 'KB');
+  const notes = path.join(root, 'Knowledge_Base', 'notes');
+  const outside = path.join(base, 'outside');
+  const skills = path.join(root, '.agents', 'skills');
+  const draft = path.join(skills, 'draft');
+  for (const folder of [notes, outside, path.join(draft, 'references')])
+    await mkdir(folder, { recursive: true });
+  await writeFile(path.join(notes, 'plan.md'), '# Plan\n');
+  await writeFile(path.join(outside, 'report.md'), '# Report\n');
+  await writeFile(path.join(draft, 'SKILL.md'), '---\nname: draft\ndescription: d\n---\n\nB\n');
+  await symlink(notes, path.join(draft, 'notes'), 'dir');
+  await symlink(outside, path.join(draft, 'references', 'outside'), 'dir');
+  await symlink(path.join(outside, 'report.md'), path.join(draft, 'report.md'));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const id = (await files.register(root, 'KB', 'personal')).scopeId;
+  await new SchemaSettingsService(files, new SearchService(files)).moveSkill(id, 'draft', null);
+  assert.deepEqual(await readdir(skills), []);
+  assert.equal(await readFile(path.join(notes, 'plan.md'), 'utf8'), '# Plan\n');
+  assert.equal(await readFile(path.join(outside, 'report.md'), 'utf8'), '# Report\n');
+});
+
+// That it waits for Git there too is in tests/vault-host-guards.test.ts.
+test('a vault on an SSH host takes no change of its Schema while a folder is being connected there', async (t) => {
+  if (process.platform === 'win32') return t.skip('vault hosts run on POSIX SSH hosts');
+  const base = await mkdtemp(path.join(tmpdir(), 'irori schema on a host '));
+  const host = await createVaultHost({
+    dataDir: path.join(base, 'host'),
+    emit: () => {},
+    ask: async () => false,
+  });
+  t.after(async () => {
+    await host.close();
+    await rm(base, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const root = path.join(base, 'KB');
+  const skills = path.join(root, '.agents', 'skills');
+  const papers = path.join(base, 'papers');
+  await mkdir(path.join(skills, 'draft'), { recursive: true });
+  await mkdir(papers);
+  await writeFile(path.join(skills, 'draft', 'SKILL.md'), 'Do it.\n');
+  await writeFile(path.join(root, 'AGENTS.md'), '# Always\n');
+  const { scopeId } = (await host.call('registerVault', [root, 'KB', null, null])) as Space;
+  const write = () =>
+    host.call('writeSchemaFile', [scopeId, 'AGENTS.md', '# Never\n', hash('# Always\n')]);
+  // Asked in the turn that starts the connection, so it is being set up for all of them.
+  const connecting = host.call('addLocalFolder', [
+    { scopeId, path: papers, contentsRoot: 'contents', name: 'papers' },
+  ]);
+  const changes = [
+    write(),
+    host.call('moveSkill', [scopeId, 'draft', 'final']),
+    host.call('moveSkill', [scopeId, 'draft', null]),
+  ];
+  for (const change of await Promise.allSettled(changes))
+    assert.match(
+      change.status === 'rejected' ? String(change.reason) : 'done',
+      /接続の準備が終わってから Schema を変更してください/,
+    );
+  await connecting;
+  assert.equal(await readFile(path.join(root, 'AGENTS.md'), 'utf8'), '# Always\n');
+  assert.deepEqual(await readdir(skills), ['draft']);
+  // Connected, the folder holds them no more.
+  await write();
+  assert.equal(await readFile(path.join(root, 'AGENTS.md'), 'utf8'), '# Never\n');
 });
 
 test('The Schema settings requests cross the boundary validated', () => {

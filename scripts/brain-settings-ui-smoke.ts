@@ -1,7 +1,20 @@
 import { _electron as electron } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import {
+  chmod,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { CloudService } from '../src/cloud/service';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
@@ -10,6 +23,7 @@ import { holdingRequests, windowRequests } from '../tests/fixtures/window-reques
 
 // A vault's settings are one sheet, kept in the vault's .irori as each is changed; the start
 // screen adds vaults and workspaces and takes them off. One launch goes through both.
+// `codex` is a protocol fixture; no model runs.
 const base = await mkdtemp(path.join(tmpdir(), 'irori brain settings UI '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -27,6 +41,41 @@ const workspaces = new WorkspaceService(files);
 await workspaces.save('Away', [field.scopeId]);
 await workspaces.save('Lab', [product.scopeId, research.scopeId]);
 await workspaces.save('Later', [research.scopeId]);
+// A vault with a folder connected to its Contents, to go to the trash without that folder.
+const linkedRoot = path.join(base, 'Linked');
+await mkdir(linkedRoot);
+const linked = await files.register(linkedRoot, 'Linked', 'personal');
+const papers = path.join(base, 'Shared', 'papers');
+await mkdir(papers, { recursive: true });
+for (const name of ['paper.md', 'spare.md']) await writeFile(path.join(papers, name), '# Paper\n');
+await new CloudService(files).addLocal({
+  scopeId: linked.scopeId,
+  path: papers,
+  contentsRoot: 'contents',
+  name: 'papers',
+  access: 'read-write',
+});
+const link = path.join(linkedRoot, 'contents', 'papers');
+// Its routine and its agent work until they are stopped.
+const endless = path.join(linkedRoot, '.irori', 'routines', 'endless');
+await mkdir(endless, { recursive: true });
+await writeFile(path.join(endless, 'routine.yaml'), 'name: Endless\nsteps:\n  - run: wait.sh\n');
+// It ends with this file too: a smoke that fails meanwhile could not quit irori past it.
+const working = path.join(base, 'working');
+await writeFile(working, '');
+await writeFile(
+  path.join(endless, 'wait.sh'),
+  `#!/bin/sh\nwhile [ -e '${working}' ]; do sleep 1; done\n`,
+);
+await chmod(path.join(endless, 'wait.sh'), 0o700);
+const [home, bin] = [path.join(base, 'home'), path.join(base, 'bin')];
+await mkdir(home);
+await mkdir(bin);
+await writeFile(
+  path.join(bin, 'codex'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
+  { mode: 0o700 },
+);
 // Field's folder is away when irori starts.
 await rename(roots[2], `${roots[2]}-moved`);
 const scope = async () =>
@@ -37,7 +86,12 @@ const png = Buffer.from(
   'base64',
 );
 await chooseJapanese(files.dataDir);
-const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
+const env = {
+  ...process.env,
+  HOME: home,
+  PATH: bin + path.delimiter + process.env.PATH,
+  IRORI_DATA_DIR: files.dataDir,
+} as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
   args: [
@@ -371,6 +425,135 @@ try {
     .click();
   await expect(fieldChip).toHaveCount(0);
 
+  // A vault goes to the trash with its folder only once nothing works in it, and without the
+  // folders it connects. No test machine has a system trash to fill: this one is a folder,
+  // refuses until that is made, and notes what the vault's Contents show as it is asked.
+  // `spare.md` it takes only once told to, which keeps a change of connections under way.
+  const trash = path.join(base, 'trash');
+  const shown = path.join(base, 'shown.json');
+  await app.evaluate(
+    ({ shell }, { trash, shown }) => {
+      const { existsSync, readdirSync, renameSync, watch, writeFileSync } =
+        process.getBuiltinModule('node:fs');
+      const { basename, dirname, join } = process.getBuiltinModule('node:path');
+      shell.trashItem = async (filename) => {
+        if (basename(filename) === 'spare.md') {
+          const go = join(dirname(trash), 'go');
+          await new Promise<void>((resolve) => {
+            const watcher = watch(dirname(trash), () => {
+              if (!existsSync(go)) return;
+              watcher.close();
+              resolve();
+            });
+            writeFileSync(join(dirname(trash), 'asked'), '');
+          });
+          return;
+        }
+        const contents = join(filename, 'contents');
+        writeFileSync(shown, JSON.stringify(existsSync(contents) ? readdirSync(contents) : []));
+        if (!existsSync(trash)) throw Error('Fixture has no trash');
+        renameSync(filename, join(trash, basename(filename)));
+      };
+    },
+    { trash, shown },
+  );
+  const linkedChip = page.locator('.start-chip').filter({ hasText: 'Linked' });
+  const trashing = page.getByRole('dialog', { name: 'Linked を一覧から外す' });
+  const trashLinked = async () => {
+    await linkedChip.hover();
+    await linkedChip.getByRole('button', { name: 'Linked を一覧から外す', exact: true }).click();
+    await trashing.getByRole('checkbox', { name: 'フォルダもゴミ箱に移す' }).check();
+    await trashing.getByRole('button', { name: 'ゴミ箱に移す', exact: true }).click();
+  };
+  const refusedWith = async (words: string) => {
+    await expect(trashing.getByRole('alert')).toContainText(words);
+    await trashing.getByRole('button', { name: 'キャンセル', exact: true }).click();
+    await expect(trashing).toHaveCount(0);
+    await expect(linkedChip).toHaveCount(1);
+  };
+  const papersThere = async () => {
+    await expect.poll(() => realpath(link).catch(() => '')).toBe(await realpath(papers));
+    expect((await readdir(papers)).sort()).toEqual(['paper.md', 'spare.md']);
+  };
+  await papersThere();
+  const { scopeId } = linked;
+  const ref = { owner: scopeId, folder: 'endless' };
+  const lab = (await workspaces.list()).find((profile) => profile.name === 'Lab')!.id;
+  // The rule that refuses stands in the main process itself: each thing it names is under way
+  // here once, in the vault that is to go.
+  const works: { begin: () => Promise<unknown>; end: () => Promise<unknown> }[] = [
+    {
+      begin: () =>
+        page.evaluate(
+          (scopeId) => window.irori.start({ scopeId, agent: 'codex', prompt: 'hold' }),
+          scopeId,
+        ),
+      end: () => page.evaluate((scopeId) => window.irori.cancel(scopeId), scopeId),
+    },
+    {
+      begin: () =>
+        page.evaluate(
+          async ({ ref, workspaceId }) => {
+            const { digest } = await window.irori.reviewRoutine(ref);
+            await window.irori.runRoutine(ref, { workspaceId, digest, agents: {} });
+          },
+          { ref, workspaceId: lab },
+        ),
+      end: () => page.evaluate((ref) => window.irori.stopRoutine(ref), ref),
+    },
+    {
+      begin: async () => {
+        await page.evaluate((scopeId) => {
+          const page = globalThis as unknown as { deletion: Promise<void> };
+          page.deletion = window.irori.trashEntry(scopeId, 'contents/papers/spare.md');
+        }, scopeId);
+        await expect.poll(() => existsSync(path.join(base, 'asked'))).toBe(true);
+      },
+      end: async () => {
+        await writeFile(path.join(base, 'go'), '');
+        await page.evaluate(() => (globalThis as unknown as { deletion: Promise<void> }).deletion);
+      },
+    },
+  ];
+  for (const { begin, end } of works) {
+    await begin();
+    await trashLinked();
+    await refusedWith('実行・Git 操作・接続が終わってから vault を削除してください。');
+    await papersThere();
+    await end();
+  }
+  expect(existsSync(shown)).toBe(false);
+
+  // A trash that refuses leaves the vault as it was: its folder connected, its files watched.
+  await trashLinked();
+  await refusedWith('Fixture has no trash');
+  expect(JSON.parse(await readFile(shown, 'utf8'))).not.toContain('papers');
+  await papersThere();
+  await page.evaluate((scopeId) => {
+    const page = globalThis as unknown as { heard: number };
+    page.heard = 0;
+    window.irori.onEvent((event) => {
+      if (event.type === 'files' && event.scopeId === scopeId) page.heard++;
+    });
+  }, scopeId);
+  // The watcher takes a moment to start, unannounced: a change it missed is made again.
+  let written = 0;
+  await expect
+    .poll(async () => {
+      await writeFile(path.join(linkedRoot, 'outside.md'), `${++written}\n`);
+      return page.evaluate(() => (globalThis as unknown as { heard: number }).heard);
+    })
+    .toBeGreaterThan(0);
+  await rm(shown);
+  await mkdir(trash);
+  await trashLinked();
+  await expect(trashing).toHaveCount(0);
+  await expect(linkedChip).toHaveCount(0);
+  expect(JSON.parse(await readFile(shown, 'utf8'))).not.toContain('papers');
+  expect(existsSync(linkedRoot)).toBe(false);
+  expect(existsSync(path.join(trash, 'Linked', '.irori', 'scope.json'))).toBe(true);
+  expect((await readdir(papers)).sort()).toEqual(['paper.md', 'spare.md']);
+
   // A vault just added is taken off from the start screen: its tab closes first, and the
   // workspace that adding it made goes with it (ADR 107).
   const extra = path.join(base, 'Extra');
@@ -450,6 +633,7 @@ try {
   expect(errors).toEqual([]);
   console.log('Vault settings and start screen UI passed.');
 } finally {
+  await rm(working, { force: true });
   await quit(app);
   await rm(base, { recursive: true, force: true });
 }

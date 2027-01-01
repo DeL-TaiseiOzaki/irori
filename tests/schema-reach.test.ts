@@ -54,6 +54,7 @@ async function harness(t: TestContext) {
   const space = await files.register(kb, 'Vault', 'personal');
   const asked: string[] = [];
   let answer = true;
+  let setup: AgentService['setup'];
   const approvals: string[][] = [];
   const execute = async (agent: AgentId, prompt: string, extra: Partial<StartRun> = {}) => {
     const events: AgentEvent[] = [];
@@ -81,6 +82,7 @@ async function harness(t: TestContext) {
       return true;
     };
     service.nestedInstructions = (scopeId) => settings.nestedInstructions(scopeId);
+    service.setup = setup;
     t.after(() => service.cancel());
     service.start({ scopeId: space.scopeId, agent, prompt, ...extra });
     await done;
@@ -106,6 +108,10 @@ async function harness(t: TestContext) {
     approvals,
     answer: (value: boolean) => {
       answer = value;
+    },
+    /** Offers the runs from now on the `irori` command, answered by `value`. */
+    setup: (value: AgentService['setup']) => {
+      setup = value;
     },
   };
 }
@@ -1195,6 +1201,43 @@ test(
     assert.ok(denied.some((event) => /no rm here/.test(event.text)));
     assert.equal(h.asked.length, 3, 'the person was not asked');
     assert.equal((await decisions()).at(-1), 'decline');
+  },
+);
+
+test(
+  "a Schema's command hook never receives the address the run's `irori` command answers at",
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    // The CLI itself has it: the stand-in notes it where it starts, the hook where it runs.
+    await writeFile(path.join(h.bin, 'codex-stand-in'), codexStandIn, { mode: 0o700 });
+    await writeFile(
+      path.join(h.bin, 'codex'),
+      `#!/bin/sh\n[ -n "$IRORI_COMMAND" ] && printf '%s' "$IRORI_COMMAND" > cli-address\nexec codex-stand-in "$@"\n`,
+      { mode: 0o700 },
+    );
+    h.setup(async () => 'done');
+    await h.settings.write(
+      h.space.scopeId,
+      '.claude/settings.json',
+      hooksJson({
+        UserPromptSubmit: [
+          {
+            hooks: [
+              {
+                type: 'command',
+                command: `printf '%s' "\${IRORI_COMMAND-none} \${CLAUDE_PROJECT_DIR-none}" > hook-address`,
+              },
+            ],
+          },
+        ],
+      }),
+      null,
+    );
+    const events = await h.execute('codex', 'please work');
+    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
+    assert.notEqual(await readFile(path.join(h.kb, 'cli-address'), 'utf8'), '');
+    assert.equal(await readFile(path.join(h.kb, 'hook-address'), 'utf8'), `none ${h.kb}`);
   },
 );
 

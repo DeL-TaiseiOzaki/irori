@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -162,6 +162,30 @@ test('the store keeps sealed values, lists names only and refuses without a key'
   await assert.rejects(other.values(['SLACK_TOKEN']), /入力し直してください/);
 });
 
+test('a secrets record that cannot be read is not written over', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori keystore '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const file = path.join(base, 'secrets.json');
+  const store = new SecretStore(file, reversibleStorage, 'darwin');
+  await store.set('SLACK_TOKEN', 'xoxb-first-value');
+  const whole = await readFile(file, 'utf8');
+  for (const [damage, text] of [
+    ['cut off', whole.slice(0, -10)],
+    ['empty', ''],
+    ['of a later version', whole.replace('"schemaVersion": 1', '"schemaVersion": 2')],
+  ]) {
+    assert.notEqual(text, whole);
+    await writeFile(file, text);
+    for (const change of [
+      () => store.set('GH_TOKEN', 'ghp_value_12345'),
+      () => store.update({ GH_TOKEN: 'ghp_value_12345' }),
+      () => store.delete('SLACK_TOKEN'),
+    ])
+      await assert.rejects(change(), /シークレットの記録を読めません/, damage);
+    assert.equal(await readFile(file, 'utf8'), text, damage);
+  }
+});
+
 test('values are hidden in records, even when they arrive in pieces', () => {
   const redactor = new Redactor();
   redactor.add('xoxb-abc-123');
@@ -239,7 +263,6 @@ test('a secret saved under a name reserved later stays readable and removable', 
   const dir = await mkdtemp(path.join(tmpdir(), 'irori-keys-reserved-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'secrets.json');
-  const { writeFile } = await import('node:fs/promises');
   const sealed = (value: string) => reversibleStorage.encryptString(value).toString('base64');
   await writeFile(
     file,

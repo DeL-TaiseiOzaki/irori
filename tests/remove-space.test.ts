@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { access, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
@@ -83,6 +83,23 @@ test('removing a vault takes it off the device and every workspace, and keeps it
   const back = await files.register(roots.research, 'ignored', 'team');
   assert.equal(back.scopeId, research.scopeId);
   assert.equal(back.name, 'Research');
+});
+
+test('unsaved words of a vault taken off the list are there when its folder is added again', async (t) => {
+  const { base, files, roots, research, host } = await fixture(t);
+  await mkdir(path.join(roots.research, 'Knowledge_Base'));
+  await writeFile(path.join(roots.research, 'Knowledge_Base', 'note.md'), '# Saved\n');
+  const note = await files.read(research.scopeId, 'Knowledge_Base/note.md');
+  await files.draft({ ...note, text: '# Not saved yet\n' });
+  await removeSpace(host(), research.scopeId, false);
+  // Added again after a restart, as well as before one.
+  const again = new FileService(path.join(base, 'device'));
+  await again.init();
+  for (const service of [files, again]) {
+    const back = await service.register(roots.research, 'ignored');
+    const { text, draft } = await service.read(back.scopeId, note.path);
+    assert.deepEqual([text, draft?.text], ['# Saved\n', '# Not saved yet\n']);
+  }
 });
 
 test('with trash, the folder goes to the trash after irori lets go of it', async (t) => {

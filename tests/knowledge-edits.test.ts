@@ -1,17 +1,17 @@
-import test from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { CloudService } from '../src/cloud/service';
 import { addNoteComment, readNoteComments } from '../src/host/comments';
-import { FileService } from '../src/host/files';
+import { FileService, hash } from '../src/host/files';
 import { knowledgeEdits } from '../src/host/knowledge-edits';
 import { SearchService } from '../src/host/search';
 import { AuthorshipStore } from '../src/knowledge/authorship';
 import { KnowledgeStore } from '../src/knowledge/store';
 
-test('A renamed note takes its comments, the marks of the person’s lines and every reference to it along, and no other byte changes', async (t) => {
+async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori knowledge edits '));
   t.after(() => rm(base, { recursive: true, force: true }));
   const files = new FileService(path.join(base, 'device'));
@@ -20,7 +20,9 @@ test('A renamed note takes its comments, the marks of the person’s lines and e
   await mkdir(path.join(root, 'wiki'), { recursive: true });
   const { scopeId } = await files.register(root, 'リンクのKB', 'personal');
   const search = new SearchService(files);
-  const knowledge = new KnowledgeStore(files.dataDir, (ref) => files.resolve(scopeId, ref.path));
+  const knowledge = new KnowledgeStore(files.dataDir, (ref) =>
+    files.resolve(ref.scopeId, ref.path),
+  );
   const authorship = new AuthorshipStore(files.dataDir);
   const cloud = new CloudService(files);
   const edits = knowledgeEdits({
@@ -29,8 +31,17 @@ test('A renamed note takes its comments, the marks of the person’s lines and e
     knowledge,
     authorship,
     cloud,
-    trash: async () => assert.fail('a rename uses no trash'),
+    trash: async () => assert.fail('none of these edits uses the trash'),
   });
+  const comment = (rel: string, body: string) =>
+    addNoteComment(files, { userEmail: async () => '' }, scopeId, rel, { body });
+  const comments = async (rel: string, id = scopeId) =>
+    (await readNoteComments(files, id, rel)).map(({ body }) => body);
+  return { base, root, files, scopeId, knowledge, authorship, edits, comment, comments };
+}
+
+test('A renamed note takes its comments, the marks of the person’s lines and every reference to it along, and no other byte changes', async (t) => {
+  const { root, files, scopeId, authorship, edits, comment, comments } = await fixture(t);
   const note = '# 到着点\n\nAn agent wrote this.\n';
   // One reference in the text, one behind a formatted name, two in frontmatter.
   const referring = {
@@ -44,9 +55,7 @@ test('A renamed note takes its comments, the marks of the person’s lines and e
   const deep = { scopeId, path: 'wiki/deep.md' };
   await authorship.observe({ scopeId, path: 'arrival.md' }, note, note.replace('# 到着点', ''));
   await authorship.observe(deep, referring['wiki/deep.md'], '# 深いページ\n');
-  await addNoteComment(files, { userEmail: async () => '' }, scopeId, 'arrival.md', {
-    body: 'Cite a source here.',
-  });
+  await comment('arrival.md', 'Cite a source here.');
 
   const { hash } = await files.read(scopeId, 'arrival.md');
   const moved = await edits.moveNoteCarrying(
@@ -78,8 +87,124 @@ test('A renamed note takes its comments, the marks of the person’s lines and e
     true,
     false,
   ]);
-  assert.deepEqual(
-    (await readNoteComments(files, scopeId, '到着.md')).map(({ body }) => body),
-    ['Cite a source here.'],
+  assert.deepEqual(await comments('到着.md'), ['Cite a source here.']);
+});
+
+test('A move whose note cannot take one of its records along says which one, and the others follow', async (t) => {
+  const { files, root, scopeId, knowledge, authorship, edits, comment, comments } =
+    await fixture(t);
+  const text = 'Mine.\n\nAn agent wrote this.\n';
+  const carried = { material: true, comments: ['Cite this.'], marks: [true, false, false, false] };
+  for (const [name, inTheWay, lost, notice] of [
+    [
+      'material',
+      // A material that was at the new place is registered there still.
+      async (to: string) => {
+        await writeFile(path.join(root, to), 'Another\n');
+        await knowledge.capture({ scopeId, path: to });
+        await rm(path.join(root, to));
+      },
+      { material: false },
+      /^ノートは移動しましたが、資料 ID を再接続できませんでした。$/,
+    ],
+    [
+      'comments',
+      // The comments of a note that was there wait for it.
+      async (to: string) => {
+        await writeFile(path.join(root, to), 'Another\n');
+        await comment(to, 'On another note.');
+        await rm(path.join(root, to));
+      },
+      { comments: ['On another note.'] },
+      /^ノートは移動しましたが、コメントを移せませんでした。$/,
+    ],
+    [
+      'marks',
+      (to: string) =>
+        mkdir(path.join(authorship.directory, scopeId, `${hash(to)}.json`), { recursive: true }),
+      { marks: [false, false, false, false] },
+      /^ノートは移動しましたが、人が書いた行の記録を引き継げませんでした。$/,
+    ],
+  ] as const) {
+    const [from, to] = [`${name}.md`, `wiki/${name}.md`];
+    await writeFile(path.join(root, from), text);
+    await comment(from, 'Cite this.');
+    await authorship.observe({ scopeId, path: from }, text, text.replace('Mine.', ''));
+    const { id } = await knowledge.capture({ scopeId, path: from });
+    await inTheWay(to);
+    const { hash } = await files.read(scopeId, from);
+    const moved = await edits.moveNoteCarrying({ scopeId, path: from, hash }, to, true);
+    assert.match(('notice' in moved && moved.notice) || '', notice, name);
+    assert.equal(await readFile(path.join(root, to), 'utf8'), text, name);
+    const ref = { scopeId, path: to };
+    assert.deepEqual(
+      {
+        material: (await knowledge.capture(ref)).id === id,
+        comments: await comments(to),
+        marks: (await authorship.view(ref, text)).lines,
+      },
+      { ...carried, ...lost },
+      name,
+    );
+    if (name !== 'comments') continue;
+    // Comments left behind are there for a note that comes back to the old place.
+    await writeFile(path.join(root, from), text);
+    assert.deepEqual(await comments(from), ['Cite this.']);
+  }
+});
+
+test('A deleted note is restored with its comments and the marks of the person’s lines, or says that others took their place', async (t) => {
+  const { files, root, scopeId, authorship, edits, comment, comments } = await fixture(t);
+  const text = 'Mine.\n\nAn agent wrote this.\n';
+  const ref = { scopeId, path: 'wiki/note.md' };
+  const filename = path.join(root, ref.path);
+  await writeFile(filename, text);
+  await comment(ref.path, 'Cite this.');
+  await authorship.observe(ref, text, text.replace('Mine.', ''));
+  const { hash } = await files.read(scopeId, ref.path);
+  const trash = async () => (await edits.trashNote({ ...ref, hash })).id;
+  const first = await trash();
+  // A new note in its place starts without them.
+  await writeFile(filename, 'Another\n');
+  assert.deepEqual(await comments(ref.path), []);
+  await rm(filename);
+  const restored = await edits.restoreNote(scopeId, first);
+  assert.deepEqual([restored.text, restored.notice], [text, undefined]);
+  assert.deepEqual(await comments(ref.path), ['Cite this.']);
+  assert.deepEqual((await authorship.view(ref, text)).lines, [true, false, false, false]);
+
+  const second = await trash();
+  await writeFile(filename, 'Another\n');
+  await comment(ref.path, 'On another note.');
+  await rm(filename);
+  const again = await edits.restoreNote(scopeId, second);
+  assert.equal(again.text, text);
+  assert.match(
+    again.notice ?? '',
+    /^ノートは復元しましたが、そのノートのコメントは戻せませんでした。/,
   );
+  assert.deepEqual(await comments(ref.path), ['On another note.']);
+  // The note's own are still kept under its deletion.
+  const kept = path.join(root, '.irori/comments/wiki', `note.md.deleted-${second}.json`);
+  assert.match(await readFile(kept, 'utf8'), /Cite this\./);
+});
+
+test('A folder moved to another vault says how many files’ comments stayed behind', async (t) => {
+  const { base, files, root, scopeId, edits, comment, comments } = await fixture(t);
+  await mkdir(path.join(base, 'Other', '.irori/comments/wiki'), { recursive: true });
+  for (const name of ['a.md', 'b.md']) {
+    await writeFile(path.join(root, 'wiki', name), 'Text\n');
+    await comment(`wiki/${name}`, `On ${name}.`);
+  }
+  // Comments whose own note is gone are in the way of one of the two.
+  const taken = path.join(base, 'Other', '.irori/comments/wiki/b.md.json');
+  await writeFile(taken, '{"comments":[]}');
+  const other = await files.register(path.join(base, 'Other'), 'Other', 'team');
+  const moved = await edits.moveToVault(scopeId, 'wiki', other.scopeId, '');
+  assert.equal(moved.entry.path, 'wiki');
+  assert.equal(moved.notice, '1 件のファイルのコメントを移せませんでした。');
+  assert.deepEqual(await comments('wiki/a.md', other.scopeId), ['On a.md.']);
+  assert.equal(await readFile(taken, 'utf8'), '{"comments":[]}');
+  const left = path.join(root, '.irori/comments/wiki/b.md.json');
+  assert.match(await readFile(left, 'utf8'), /On b\.md\./);
 });

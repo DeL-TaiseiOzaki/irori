@@ -11,8 +11,8 @@ import {
   moveNoteComments,
   readNoteComments,
   removeNoteComment,
-  restoreDeletedComments,
 } from '../src/host/comments';
+import { carryMove } from '../src/host/layer-folders';
 import { commentsFile } from '../src/domain/comments';
 import { brainsCommandPreamble, commentsPointer, commentsSummary } from '../prompts';
 import { hostArguments } from '../src/domain/host-requests';
@@ -70,6 +70,9 @@ test('A comment is kept in the vault beside the file it is about, with who and w
   // Any Markdown file of the vault takes comments, the Schema's included.
   await addNoteComment(files, git, scopeId, 'AGENTS.md', { body: 'Too long.' });
   assert.deepEqual(await commentsCount(files, scopeId), { comments: 3, files: 2 });
+  // Those that wait for a deleted note's return are not counted.
+  await keepDeletedComments(files, scopeId, 'AGENTS.md', 'deleted');
+  assert.deepEqual(await commentsCount(files, scopeId), { comments: 2, files: 1 });
 });
 
 test('Resolving the last comment removes its file and the folders it leaves empty', async (t) => {
@@ -85,6 +88,24 @@ test('Resolving the last comment removes its file and the folders it leaves empt
   await assert.rejects(stat(path.join(root, '.irori', 'comments', 'wiki')), { code: 'ENOENT' });
   await stat(path.join(root, '.irori', 'comments'));
   await stat(path.join(root, '.irori', 'scope.json'));
+});
+
+test('Comments written and resolved at the same moment lose none of the others', async (t) => {
+  const { files, scopeId } = await vault(t);
+  const note = 'wiki/topic.md';
+  const [resolved] = await addNoteComment(files, git, scopeId, note, { body: 'Resolved.' });
+  const words = Array.from({ length: 8 }, (_, index) => `Comment ${index}`);
+  await Promise.all([
+    // The person's and an agent's, in turn.
+    ...words.map((body, index) =>
+      addNoteComment(files, git, scopeId, note, { body }, index % 2 ? 'agent:claude' : undefined),
+    ),
+    removeNoteComment(files, scopeId, note, resolved.id),
+  ]);
+  assert.deepEqual(
+    (await readNoteComments(files, scopeId, note)).map(({ body }) => body).sort(),
+    words,
+  );
 });
 
 test('What irori does not know in a comments file is kept, and a broken one is never overwritten', async (t) => {
@@ -145,51 +166,6 @@ test('What irori does not know in a comments file is kept, and a broken one is n
   });
 });
 
-test('A deleted note keeps its comments for its return, and a new note in its place has none', async (t) => {
-  const { root, files, scopeId } = await vault(t);
-  const note = 'wiki/topic.md';
-  await addNoteComment(files, git, scopeId, note, { body: 'About the old text.' });
-  const trashed = await files.trashNote({
-    scopeId,
-    path: note,
-    hash: (await files.read(scopeId, note)).hash,
-  });
-  await keepDeletedComments(files, scopeId, note, trashed.id);
-  await writeFile(path.join(root, 'wiki', 'topic.md'), '# A new note\n');
-  assert.deepEqual(await readNoteComments(files, scopeId, note), []);
-  assert.deepEqual(await commentsCount(files, scopeId), { comments: 0, files: 0 });
-  // The kept comments stay in .irori/comments, under the deleted note's id (ADR 018).
-  assert.ok(
-    await stat(
-      path.join(root, '.irori', 'comments', 'wiki', `topic.md.deleted-${trashed.id}.json`),
-    ),
-  );
-  await rm(path.join(root, 'wiki', 'topic.md'));
-  await files.restoreNote(scopeId, trashed.id);
-  assert.equal(await restoreDeletedComments(files, scopeId, note, trashed.id), true);
-  assert.deepEqual(
-    (await readNoteComments(files, scopeId, note)).map((comment) => comment.body),
-    ['About the old text.'],
-  );
-
-  // Comments the path took meanwhile are never overwritten by the ones kept.
-  const again = await files.trashNote({
-    scopeId,
-    path: note,
-    hash: (await files.read(scopeId, note)).hash,
-  });
-  await keepDeletedComments(files, scopeId, note, again.id);
-  await writeFile(path.join(root, 'wiki', 'topic.md'), '# Another\n');
-  await addNoteComment(files, git, scopeId, note, { body: 'On the newer note.' });
-  await rm(path.join(root, 'wiki', 'topic.md'));
-  await files.restoreNote(scopeId, again.id);
-  assert.equal(await restoreDeletedComments(files, scopeId, note, again.id), false);
-  assert.deepEqual(
-    (await readNoteComments(files, scopeId, note)).map((comment) => comment.body),
-    ['On the newer note.'],
-  );
-});
-
 test('Comments stay inside the vault and only Markdown files take them', async (t) => {
   const { root, files, scopeId } = await vault(t);
   await writeFile(path.join(root, 'wiki', 'data.csv'), 'a,b\n');
@@ -243,6 +219,32 @@ test("A moved note's comments move with it", async (t) => {
   await assert.rejects(stat(path.join(root, '.irori', 'comments', 'wiki')), { code: 'ENOENT' });
   // A note without comments has nothing to move.
   await moveNoteComments(files, scopeId, 'wiki/other.md', 'archive/topic.md');
+});
+
+test('A folder moved to where comments are already kept loses neither set, and says how many stayed', async (t) => {
+  const { root, files, scopeId } = await vault(t);
+  const kept = (note: string) => readFile(path.join(root, commentsFile(note)), 'utf8');
+  await writeFile(path.join(root, 'wiki', 'free.md'), '# Free\n');
+  for (const note of ['wiki/topic.md', 'wiki/free.md'])
+    await addNoteComment(files, git, scopeId, note, { body: `On ${note}.` });
+  // Comments of a note that another program removed.
+  await mkdir(path.join(root, 'archive'));
+  await writeFile(path.join(root, 'archive', 'topic.md'), '# Old\n');
+  await addNoteComment(files, git, scopeId, 'archive/topic.md', { body: 'There before.' });
+  await rm(path.join(root, 'archive'), { recursive: true });
+  const [moving, there] = [await kept('wiki/topic.md'), await kept('archive/topic.md')];
+
+  const move = { from: 'wiki', to: 'archive' };
+  const moved = await files.moveEntry(scopeId, move.from, move.to);
+  const { notices } = await carryMove({ files }, scopeId, move, moved.files);
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /^(1 件のファイルのコメントを移せません|Comments on 1 files could not)/);
+  assert.equal(await kept('wiki/topic.md'), moving);
+  assert.equal(await kept('archive/topic.md'), there);
+  assert.deepEqual(
+    (await readNoteComments(files, scopeId, 'archive/free.md')).map(({ body }) => body),
+    ['On wiki/free.md.'],
+  );
 });
 
 test('An agent is given the comments of its note, or where the vault keeps them', () => {

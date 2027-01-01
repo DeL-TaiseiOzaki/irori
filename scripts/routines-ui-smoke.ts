@@ -15,8 +15,9 @@ import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
 // Routines from their own rail entry (ADR 016): the page and its place beside the irori agent, a
 // routine made from the page's form and edited as a form and as text, one deleted, the request to
 // the irori agent, JavaScript added from the row and switched in the settings, the review before
-// the first run and after a change, a run's steps, output and changed files, 停止, the mark of a
-// failure, secrets entered from the row and in the editor, and an agent step answered in its step.
+// the first run and after a change, a run's steps, output and changed files, what waits for a
+// run, 停止, the mark of a failure, secrets entered from the row and in the editor, and an agent
+// step answered in its step.
 // What a routine may be and how it runs is in tests/routines.test.ts. The display has no keychain,
 // so the app runs with its reversible test store. `codex` is a protocol fixture; no model runs.
 if (process.platform === 'win32') skip('Routines UI executable fixtures are POSIX only.');
@@ -418,9 +419,26 @@ try {
   await long.getByRole('button', { name: '実行' }).click();
   await review.getByRole('button', { name: '実行' }).click();
   await expect(long.locator('.routine-step').first()).toContainText('実行中');
+  // Its record compares Git's status before and after, so until then every Git operation waits,
+  // one that only records too. That its vault is not removed is in brain-settings-ui-smoke.ts.
+  const stage = (scopeId: string) =>
+    page.evaluate(async (scopeId) => {
+      const { version } = await window.irori.gitStatus(scopeId);
+      return window.irori
+        .gitStageMany(scopeId, ['inbox/items.md'], true, version)
+        .then(() => '', String);
+    }, scopeId);
+  expect(await stage(product.scopeId)).toContain('ルーティン・接続処理の完了後に Git 操作');
+  const pull = await page.evaluate(async (scopeId) => {
+    const { version } = await window.irori.gitStatus(scopeId);
+    return window.irori.gitSync(scopeId, 'pull', version).then(() => '', String);
+  }, product.scopeId);
+  expect(pull).toContain('ルーティン・接続処理の完了後に、ファイルを書き換える Git 操作');
+  await expect(long.locator('.routine-step').first()).toContainText('実行中');
   await long.getByRole('button', { name: '停止' }).click();
   await last('Long', 'stopped');
   await expect(long.getByRole('button', { name: '実行' })).toBeEnabled();
+  expect(await stage(product.scopeId)).toBe('');
 
   // A failed program step marks the rail as a vault is marked, until it is closed on its row or
   // the routine succeeds (ADR 106).
@@ -557,7 +575,7 @@ try {
   await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
   expect(errors).toEqual([]);
   console.log(
-    'Routines UI passed: the page beside the irori agent, an invalid routine with its reason and its deletion, a routine made from the form and edited as a form and as text, the irori agent asked, JavaScript added from the row and switched in the settings, the review before the first run and the difference after a change, steps with output and changed files, 停止, a failure marked on the rail until closed or run again, a secret entered from its row and from the editor, hidden, listed with its routines, added by name and deleted, an agent step answered in the step and opened as a conversation of its vault, and an empty workspace. Protocol fixture only.',
+    'Routines UI passed: the page beside the irori agent, an invalid routine with its reason and its deletion, a routine made from the form and edited as a form and as text, the irori agent asked, JavaScript added from the row and switched in the settings, the review before the first run and the difference after a change, steps with output and changed files, Git waiting for a run, 停止, a failure marked on the rail until closed or run again, a secret entered from its row and from the editor, hidden, listed with its routines, added by name and deleted, an agent step answered in the step and opened as a conversation of its vault, and an empty workspace. Protocol fixture only.',
   );
 } finally {
   // A routine or run left by a failure would hold the window open behind a confirmation.

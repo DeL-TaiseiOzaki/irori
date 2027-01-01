@@ -6,6 +6,7 @@ import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // ADR 089: a vault lane's header shows or hides its files, page and agents on the spot.
 const base = await mkdtemp(path.join(tmpdir(), 'irori lanes UI '));
@@ -28,11 +29,13 @@ const launch = () =>
   electron.launch({
     args: [
       ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      ...holdingRequests,
       '.',
     ],
     env,
   });
 let app = await launch();
+const requests = windowRequests(() => app);
 const width = (page: Page, selector: string) =>
   page.locator(selector).evaluate((element) => element.getBoundingClientRect().width);
 
@@ -322,9 +325,42 @@ try {
     .poll(async () => (await again.evaluate(() => window.irori.deviceSettings())).layouts)
     .toEqual({});
   await expect(again.locator('.focused-lane .crumbs')).toContainText('analysis.py');
+
+  // A note that cannot be saved keeps the person on it, whichever way another vault is
+  // chosen: another program changed its file while the words just typed were on their way.
+  const focused = again.locator('.focused-lane');
+  await focused
+    .locator('.brain-panel')
+    .getByRole('button', { name: 'welcome', exact: true })
+    .click();
+  const note = focused.locator('.ProseMirror');
+  await note.getByText('Plain notes.', { exact: true }).click();
+  await again.keyboard.press('End');
+  await requests.hold('save');
+  await again.keyboard.insertText(' Mine.');
+  const welcome = path.join(root, 'Knowledge_Base', 'welcome.md');
+  await writeFile(welcome, '# Welcome\n\nFrom another program.\n');
+  await requests.release();
+  await expect(focused.locator('.conflict')).toContainText('From another program.');
+  await focused.locator('.brain-panel').getByRole('button', { name: '横に vault を開く' }).click();
+  const beside = again.locator('.other-lane');
+  await expect(beside.locator('.lane-name')).toHaveText('Paper');
+  const banner = again.locator('div.error[role="alert"]');
+  for (const way of [
+    beside.getByRole('button', { name: 'ここで編集', exact: true }),
+    again.getByRole('navigation', { name: 'vault' }).getByRole('button', { name: /^Paper/ }),
+  ]) {
+    await way.click();
+    await expect(banner).toContainText('編集中のノートを保存できませんでした。');
+    await banner.getByRole('button', { name: '閉じる', exact: true }).click();
+    await expect(banner).toHaveCount(0);
+    await expect(focused.locator('.lane-name')).toHaveText('Research');
+    await expect(note).toContainText('Plain notes. Mine.');
+  }
+  expect(await readFile(welcome, 'utf8')).toBe('# Welcome\n\nFrom another program.\n');
   expect(errors).toEqual([]);
   console.log(
-    'Lanes UI passed: the lane header shows the vault, and its files, page and agents are shown and hidden from it in every combination that leaves the page or the agents; a second lane shows its own files and agents and moves the focus there, keeping what it showed; each lane has its own terminal at its foot, kept running as the focus moves; the lanes come back after a restart.',
+    'Lanes UI passed: the lane header shows the vault, and its files, page and agents are shown and hidden from it in every combination that leaves the page or the agents; a second lane shows its own files and agents and moves the focus there, keeping what it showed; each lane has its own terminal at its foot, kept running as the focus moves; the lanes come back after a restart; a note that cannot be saved keeps its lane in focus.',
   );
 } finally {
   await quit(app);

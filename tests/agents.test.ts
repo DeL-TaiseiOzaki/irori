@@ -7,7 +7,8 @@ import { FileService } from '../src/host/files';
 import { AgentService } from '../src/agents/service';
 import { launch, killTree } from '../src/agents/process';
 import { Rpc } from '../src/agents/rpc';
-import type { AgentAccess } from '../src/domain/types';
+import { requireAgentAccess } from '../src/domain/agent-access';
+import { agentIds, agentNames, type AgentAccess } from '../src/domain/types';
 import { claudeUser } from './fixtures/claude-user';
 
 test(
@@ -321,6 +322,14 @@ test('A conversation takes one run at a time beside the others, and a run stoppe
     service.start({ ...instruction, scopeId: personal.scopeId, access: 'invented' as never }),
   );
   assert.equal(service.anyBusy, false, 'an unknown access is refused before anything is recorded');
+  // The request's form refused that one. The rule each run's access then passes refuses, by
+  // the CLI's name, what that CLI does not offer.
+  for (const agent of agentIds)
+    assert.throws(
+      () => requireAgentAccess(agent, 'invented' as never),
+      new RegExp(`${agentNames[agent]} はこのアクセス設定に対応していません`),
+      agent,
+    );
   const first = service.createConversation(personal.scopeId, 'codex');
   const second = service.createConversation(personal.scopeId, 'claude');
   const runs = [

@@ -1,5 +1,6 @@
-import { _electron as electron } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { _electron as electron, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { access, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { SettingsService } from '../src/host/settings';
@@ -13,7 +14,8 @@ import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 // open the others leave alone, and closing one leaves the rest running. A tab
 // dragged out of its window opens in a window of its own (ADR 063), or joins the
 // tabs of another window it is let go on (ADR 064); along its strip it is reordered
-// (ADR 065).
+// (ADR 065). Closing one window, or all of them, saves what was typed there and asks before
+// it stops what runs (ADR 051 D4, D5).
 const base = await mkdtemp(path.join(tmpdir(), 'irori windows UI 日本語 '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -25,6 +27,8 @@ await mkdir(kb);
 await mkdir(other);
 await writeFile(path.join(kb, 'alpha.md'), 'First query [next](beta.md)\n');
 await writeFile(path.join(kb, 'beta.md'), 'Second query [back](alpha.md)\n');
+const memos = { 一つ目のKB: path.join(kb, 'memo.md'), 二つ目のKB: path.join(other, 'memo.md') };
+for (const memo of Object.values(memos)) await writeFile(memo, 'Saved.\n');
 const first = await files.register(kb, '一つ目のKB', 'personal');
 const second = await files.register(other, '二つ目のKB', 'personal');
 const workspaces = new WorkspaceService(files);
@@ -45,11 +49,30 @@ const agentA = await agentFolder(firstProfile.id, 'agent A');
 const agentB = await agentFolder(secondProfile.id, 'agent B');
 const env = { ...process.env, HOME: home, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
+// The installed Git, whose commit begins and then waits until it is let go.
+const bin = path.join(base, 'bin');
+await mkdir(bin);
+const commitBegun = path.join(base, 'commit begun');
+const commitGoesOn = path.join(base, 'commit goes on');
+await writeFile(
+  path.join(bin, 'git'),
+  `#!/bin/sh
+PATH='${env.PATH}'
+case " $* " in *' commit --file=- '*)
+  : > '${commitBegun}'
+  while [ ! -e '${commitGoesOn}' ]; do sleep 0.05; done
+esac
+exec git "$@"
+`,
+  { mode: 0o755 },
+);
+env.PATH = [bin, env.PATH].join(path.delimiter);
 const app = await electron.launch({
   args: [...(process.getuid?.() === 0 ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), '.'],
   env,
 });
 const errors: string[] = [];
+let left = false;
 const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 try {
   const page = await firstWindow(app);
@@ -369,11 +392,173 @@ try {
   await expect(strip).not.toContainText('次の作業');
   await expect(tabOf(strip, '最初の作業')).toHaveAttribute('aria-current', 'page');
   expect(await windowCount()).toBe(2);
+
+  // A terminal's output goes to its own window alone (ADR 051 D6).
+  const widen = async (where: Page) =>
+    (await app.browserWindow(where)).evaluate((window) => window.setContentSize(1440, 960));
+  const shell = async (where: Page, vault: string) => {
+    await where.evaluate(() => {
+      const heard = { text: '' };
+      Object.assign(window, { heard });
+      window.irori.onEvent((event) => {
+        if (event.type === 'terminal' && event.event.type === 'data')
+          heard.text += event.event.data;
+      });
+    });
+    await where.getByRole('button', { name: `${vault} のターミナル`, exact: true }).click();
+    const drawer = where.getByRole('region', { name: `${vault} のターミナル` });
+    // What is typed before the shell has read its start files can be lost.
+    await expect(drawer.locator('.xterm-rows')).toHaveText(/[$%#>]\s*$/);
+    await drawer.locator('.xterm-helper-textarea').focus();
+    await where.keyboard.insertText('echo "shell $$."');
+    await where.keyboard.press('Enter');
+    await expect.poll(async () => (await shellsHeard(where)).length).toBeGreaterThan(0);
+    return Number((await shellsHeard(where)).at(-1));
+  };
+  /** The process of each shell whose words reached the window. */
+  const shellsHeard = (where: Page) =>
+    where.evaluate(() =>
+      [
+        ...(window as unknown as { heard: { text: string } }).heard.text.matchAll(/shell (\d+)\./g),
+      ].map(([, id]) => id),
+    );
+  const running = (shell: number) => {
+    try {
+      return process.kill(shell, 0);
+    } catch {
+      return false;
+    }
+  };
+  for (const where of [page, empty]) await widen(where);
+  const otherShell = await shell(empty, '二つ目のKB');
+  const firstShell = await shell(page, '一つ目のKB');
+  await empty.keyboard.press('Enter');
+  await empty.keyboard.insertText('echo "shell $$."');
+  await empty.keyboard.press('Enter');
+  await expect.poll(async () => (await shellsHeard(empty)).length).toBeGreaterThan(1);
+  expect(await shellsHeard(empty)).toEqual([String(otherShell), String(otherShell)]);
+
+  // Closing one of two windows saves what was typed there, asks once about what it alone
+  // runs, and stops only that (ADR 051 D4).
+  const answer = (response: number) =>
+    app.evaluate(({ dialog }, response) => {
+      const state = globalThis as unknown as { questions: string[] };
+      state.questions = [];
+      dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
+        state.questions.push(options.message);
+        return { response, checkboxChecked: false };
+      }) as never;
+    }, response);
+  const questions = () =>
+    app.evaluate(() => (globalThis as unknown as { questions: string[] }).questions);
+  /**
+   * Opens the vault's memo. From here on the window's own timers for a draft (250 ms) and
+   * a save (1 s) do not run: what is typed is kept only if irori asks for it on the way out.
+   */
+  const openMemo = async (where: Page) => {
+    await where.locator('.brain-panel').getByRole('button', { name: 'memo', exact: true }).click();
+    await expect(where.locator('.ProseMirror')).toContainText('Saved.');
+    await where.evaluate(() => {
+      const { setTimeout: once, setInterval: repeat } = window;
+      window.setTimeout = ((act: () => void, ms = 0) => (ms < 250 ? once(act, ms) : 0)) as never;
+      window.setInterval = ((act: () => void, ms = 0) => (ms < 250 ? repeat(act, ms) : 0)) as never;
+    });
+  };
+  const type = async (where: Page, words: string) => {
+    await where.locator('.ProseMirror p').last().click();
+    await where.keyboard.press('End');
+    await where.keyboard.insertText(words);
+    await expect(where.locator('.ProseMirror')).toContainText(words.trim());
+  };
+  const memo = (vault: keyof typeof memos) => readFile(memos[vault], 'utf8');
+  const closeWindow = async (where: Page) =>
+    (await app.browserWindow(where)).evaluate((window) => window.close());
+  const closeQuestion =
+    'このウィンドウだけで開いているエージェント・ターミナルを停止して閉じますか？';
+  await openMemo(empty);
+  await type(empty, ' Typed.');
+  expect(await memo('二つ目のKB')).toBe('Saved.\n');
+  await answer(0);
+  await closeWindow(empty);
+  await expect.poll(questions).toEqual([closeQuestion]);
+  expect(await memo('二つ目のKB')).toBe('Saved. Typed.\n');
+  // Going back leaves the window, its words and its shell.
+  await type(empty, ' More.');
+  expect(running(otherShell)).toBe(true);
+  await answer(1);
+  await closeWindow(empty);
+  await expect.poll(windowCount).toBe(1);
+  expect(await questions()).toEqual([closeQuestion]);
+  expect(await memo('二つ目のKB')).toBe('Saved. Typed. More.\n');
+  await expect.poll(() => running(otherShell)).toBe(false);
+  expect(running(firstShell)).toBe(true);
+  await expect(panel.locator('.terminal-state')).toHaveText('実行中');
+
+  // Quitting is refused while Git works. After that it saves what was typed in every window
+  // and asks once (ADR 051 D5).
+  const [last] = await Promise.all([
+    app.waitForEvent('window'),
+    app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById('new-window')!.click()),
+  ]);
+  last.on('pageerror', (error) => errors.push(String(error)));
+  await widen(last);
+  await last.locator('.workspace-card').filter({ hasText: '次の作業' }).click();
+  await openMemo(last);
+  await type(last, ' Last.');
+  await openMemo(page);
+  await type(page, ' Typed.');
+  const askToQuit = () => app.evaluate(({ app }) => app.quit());
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: kb, encoding: 'utf8', env: { ...process.env, HOME: home } });
+  git('init', '--quiet');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  git('add', 'alpha.md');
+  const commit = page.evaluate(async (id) => {
+    const { version } = await window.irori.gitStatus(id);
+    await window.irori.gitCommit(id, 'Kept whole', version);
+  }, firstProfile.scopeIds[0]);
+  await expect
+    .poll(() =>
+      access(commitBegun).then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(true);
+  await answer(1);
+  await askToQuit();
+  await expect.poll(questions).toEqual(['Git 操作の完了後にウィンドウを閉じてください。']);
+  await writeFile(commitGoesOn, '');
+  await commit;
+  expect(git('log', '--format=%s')).toBe('Kept whole\n');
+  expect(await windowCount()).toBe(2);
+  const quitQuestion = '実行中のエージェント・ルーティン・ターミナルを停止して閉じますか？';
+  await answer(0);
+  await askToQuit();
+  await expect.poll(questions).toEqual([quitQuestion]);
+  expect(await memo('一つ目のKB')).toBe('Saved. Typed.\n');
+  expect(await memo('二つ目のKB')).toBe('Saved. Typed. More. Last.\n');
+  // Going back leaves both windows and what runs.
+  await type(page, ' At the end.');
+  await type(last, ' At the end.');
+  expect(running(firstShell)).toBe(true);
+  expect(await windowCount()).toBe(2);
   expect(errors).toEqual([]);
+  await answer(1);
+  await quit(app);
+  left = true;
+  expect(await memo('一つ目のKB')).toBe('Saved. Typed. At the end.\n');
+  expect(await memo('二つ目のKB')).toBe('Saved. Typed. More. Last. At the end.\n');
+  await expect.poll(() => running(firstShell)).toBe(false);
   console.log(
-    'Windows UI passed: new window from the menu, separate tabs, protection of what another window has open, terminal kept when another window closes, a tab dragged out to a window of its own, dropped on the tabs of another window to join them, and reordered along its strip. No model inference.',
+    'Windows UI passed: new window from the menu, separate tabs, protection of what another window has open, terminal kept when another window closes, a tab dragged out to a window of its own, dropped on the tabs of another window to join them, and reordered along its strip; a terminal heard by its own window alone; closing a window and quitting save what was typed and ask before stopping what runs, and quitting is refused while Git works. No model inference.',
   );
 } finally {
-  await quit(app);
+  if (!left) {
+    // A commit still held would keep irori from quitting.
+    await writeFile(commitGoesOn, '');
+    await quit(app);
+  }
   await rm(base, { recursive: true, force: true });
 }

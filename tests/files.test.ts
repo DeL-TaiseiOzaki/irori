@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { mkdtemp, mkdir, readFile, writeFile, symlink, rm, rename } from 'node:fs/promises';
+import fs, {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  writeFile,
+  symlink,
+  rm,
+  rename,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService, draftFile, hash } from '../src/host/files';
@@ -186,6 +195,35 @@ test('A save answers with what it wrote, also when another program answers at on
   assert.equal(await readFile(filename, 'utf8'), outside);
 });
 
+test('A save the disk cannot finish leaves the old file whole and the words as a draft', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'full disk KB');
+  let note = await files.createNote(space.scopeId, 'full');
+  const filename = path.join(space.root, note.path);
+  for (const step of ['writeFile', 'sync'] as const) {
+    const open = fs.open;
+    const opened = t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+      const handle = await open(...args);
+      if (path.dirname(String(args[0])) === path.dirname(filename))
+        t.mock.method(handle, step, async () => {
+          throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        });
+      return handle;
+    });
+    const text = `${note.text}Typed before ${step}.\n`;
+    await assert.rejects(files.save({ ...note, text }), { code: 'ENOSPC' }, step);
+    opened.mock.restore();
+    assert.equal(await readFile(filename, 'utf8'), note.text, step);
+    assert.deepEqual(await readdir(path.dirname(filename)), [path.basename(filename)], step);
+    const { draft, ...shown } = await files.read(space.scopeId, note.path);
+    assert.deepEqual(shown, note, step);
+    assert.deepEqual(draft, { text, baseHash: note.hash }, step);
+    // Once there is room, the same words are saved.
+    note = await files.save({ ...note, text });
+    assert.equal(await readFile(filename, 'utf8'), text, step);
+  }
+});
+
 test('A note keeps every byte, saved unchanged or edited', async (t) => {
   const { base, files } = await fixture(t);
   const space = await add(base, files, 'bytes KB');
@@ -206,6 +244,9 @@ test('A note keeps every byte, saved unchanged or edited', async (t) => {
     const saved = await files.save({ ...note, text });
     assert.deepEqual(saved, { ...note, text, hash: hash(text) });
     assert.deepEqual(await files.read(space.scopeId, note.path), saved);
+    // The bytes it replaced stay on this device, for a program that wrote just before it.
+    const replaced = path.join(files.dataDir, `backup-${note.hash}.txt`);
+    assert.equal(await readFile(replaced, 'utf8'), note.text);
     note = saved;
   }
   // Half of an emoji is no text a file can hold. The save says what it was given, so the

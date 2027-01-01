@@ -1,6 +1,17 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import fs, {
+  copyFile,
+  cp,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -120,6 +131,40 @@ test('A copy refuses a folder into itself, the knowledge folder, a folder holdin
     /シンボリックリンク/,
   );
   assert.equal(await a.exists('Knowledge_Base/link.txt'), false);
+});
+
+/** Copies one file of a folder and then finds the disk full. */
+const fullAfterOne = async (from: string, to: string) => {
+  await mkdir(to);
+  await copyFile(path.join(from, 'one.csv'), path.join(to, 'one.csv'));
+  throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+};
+
+test('A copy that fails partway leaves nothing of itself, and what took its name meanwhile stays', async (t) => {
+  const { a, copy } = await fixture(t);
+  await a.write('Knowledge_Base/project/one.csv', '1\n');
+  await a.write('Knowledge_Base/project/two.csv', '2\n');
+  await a.write('Knowledge_Base/memo.txt', 'mine');
+  const into = path.join(a.root, 'Knowledge_Base/archive');
+  await mkdir(into);
+  const cut = t.mock.method(fs, 'cp', fullAfterOne);
+  await assert.rejects(
+    copy(a.id, 'Knowledge_Base/project', a.id, 'Knowledge_Base/archive'),
+    /ENOSPC/,
+  );
+  cut.mock.restore();
+  assert.deepEqual(await readdir(into), []);
+  assert.equal(await a.read('Knowledge_Base/project/two.csv'), '2\n');
+
+  // Another program writes a file of that name once irori has found the name free.
+  t.mock.method(fs, 'cp', async (...args: Parameters<typeof cp>) => {
+    await writeFile(args[1] as string, 'theirs');
+    await cp(...args);
+  });
+  await assert.rejects(copy(a.id, 'Knowledge_Base/memo.txt', a.id, 'Knowledge_Base/archive'), {
+    code: 'ERR_FS_CP_EEXIST',
+  });
+  assert.equal(await a.read('Knowledge_Base/archive/memo.txt'), 'theirs');
 });
 
 test('A note copied into another vault brings its managed images, never one that is a link to another file', async (t) => {

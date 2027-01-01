@@ -98,3 +98,37 @@ test('Workspace groups persist, follow the vaults that stay, and reject invalid 
   ])
     assert.throws(() => dispatchHost(handlers, 'saveWorkspaceGroups', [profile.id, groups]));
 });
+
+test('A workspace restored under an ID this device has keeps its own name, vaults and groups beside the saved ones', async (t) => {
+  const { files, space } = await fixture(t);
+  const service = new WorkspaceService(files);
+  const own = await service.save('Mine', [space.scopeId]);
+  await service.saveGroups(own.id, [
+    { id: g1, name: 'Own', scopeIds: [space.scopeId], open: true },
+  ]);
+  const other = await service.save('Untouched', []);
+  // The same workspace saved on another device, with a vault that is not on this one.
+  const saved = {
+    id: own.id,
+    name: 'Theirs',
+    scopeIds: [a],
+    groups: [{ id: g2, name: 'Saved', scopeIds: [a], open: false }],
+  };
+  assert.equal(await service.adopt([saved]), 1);
+  const after = await service.list();
+  assert.deepEqual(after, [
+    {
+      id: own.id,
+      name: 'Mine',
+      scopeIds: [a, space.scopeId],
+      groups: [
+        { id: g2, name: 'Saved', scopeIds: [a], open: false },
+        { id: g1, name: 'Own', scopeIds: [space.scopeId], open: true },
+      ],
+    },
+    other,
+  ]);
+  // Restored once more, nothing is left to change.
+  assert.equal(await service.adopt([saved]), 0);
+  assert.deepEqual(await service.list(), after);
+});

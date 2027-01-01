@@ -658,6 +658,30 @@ try {
     'gemini-3.8-flash-high',
     '--dangerously-skip-permissions',
   ]);
+  // A note saved in irori while a run works is the person's: the end does not list it, and
+  // taking the run back leaves it.
+  await page.getByRole('button', { name: 'second', exact: true }).click();
+  await expect(page.locator('.ProseMirror')).toContainText('Other note');
+  const go = path.join(base, 'go');
+  await send(`run: echo made > while.md; while [ ! -e "${go}" ]; do sleep 0.05; done`);
+  await expect
+    .poll(() => readFile(path.join(root, 'while.md'), 'utf8').catch(() => ''))
+    .toBe('made\n');
+  await page.locator('.ProseMirror').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText('実行中に保存した行');
+  const other = () => readFile(path.join(root, 'second.md'), 'utf8');
+  await expect.poll(other).toContain('実行中に保存した行');
+  await writeFile(go, '');
+  const during = page
+    .getByRole('list', { name: 'この実行で変わったファイル' })
+    .filter({ hasText: 'while.md' });
+  await expect(during).toHaveCount(1);
+  await expect(during.locator('.run-change', { hasText: 'second.md' })).toHaveCount(0);
+  await during.getByRole('button', { name: /元に戻す$/ }).click();
+  await expect(during.getByRole('button', { name: 'もう一度反映', exact: true })).toBeVisible();
+  expect(await readdir(root)).not.toContain('while.md');
+  expect(await other()).toContain('実行中に保存した行');
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/harness-ui-smoke.json',

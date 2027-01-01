@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import fs, {
   lstat,
   mkdir,
   readFile,
@@ -239,6 +239,54 @@ test('A replaced link or folder is refused, and links inside the folder are not 
   assert.equal(await readlink(entry), outside);
 });
 
+test("Nothing is written, moved or deleted in a folder that took the connected one's place", async (t) => {
+  const { files, space, cloud, target, trashed } = await connectedFixture(t, { writable: true });
+  const id = space.scopeId;
+  const note = `${connectionRoot}/note.md`;
+  await writeFile(path.join(target, 'note.md'), '# Same\n');
+  const opened = await files.read(id, note);
+  // The newcomer holds the same note, so only the folder's identity tells them apart.
+  await rename(target, `${target}-moved`);
+  await mkdir(target);
+  await writeFile(path.join(target, 'note.md'), '# Same\n');
+  const changes: [string, () => Promise<unknown>][] = [
+    ['save', () => files.save({ ...opened, text: '# Edited\n' })],
+    ['new file', () => cloud.createEntry(id, connectionRoot, { kind: 'file', name: 'new.txt' })],
+    ['new folder', () => cloud.createEntry(id, connectionRoot, { kind: 'folder', name: 'New' })],
+    ['new note', () => cloud.createNote(id, connectionRoot, 'New')],
+    ['copy', () => cloud.copyEntry(id, connectionRoot, path.join(target, 'note.md'), 'copy.md')],
+    ['move', () => cloud.moveEntry(id, note, `${connectionRoot}/moved.md`)],
+    ['deletion', () => cloud.deleteEntry(id, note)],
+  ];
+  for (const [change, run] of changes) {
+    await assert.rejects(run(), /識別情報/, change);
+    assert.deepEqual(await readdir(target), ['note.md'], change);
+    assert.equal(await readFile(path.join(target, 'note.md'), 'utf8'), '# Same\n', change);
+  }
+  assert.deepEqual(trashed, []);
+  assert.deepEqual(await readdir(`${target}-moved`), ['note.md']);
+});
+
+test('A change that reaches a connected file while irori saves it stays, and the edit waits as a draft', async (t) => {
+  const { files, space, target } = await connectedFixture(t, { writable: true });
+  const note = `${connectionRoot}/note.md`;
+  const filename = path.join(target, 'note.md');
+  await writeFile(filename, '# Opened\n');
+  const opened = await files.read(space.scopeId, note);
+  // The sync app writes just after irori looked at the file, before irori writes.
+  let looks = 0;
+  const read = t.mock.method(fs, 'readFile', async (...args: Parameters<typeof readFile>) => {
+    const bytes = await readFile(...args);
+    if (args[0] === filename && ++looks === 1) await writeFile(filename, '# Another device\n');
+    return bytes;
+  });
+  await assert.rejects(files.save({ ...opened, text: '# Edited\n' }), /CONFLICT/);
+  read.mock.restore();
+  assert.equal(await readFile(filename, 'utf8'), '# Another device\n');
+  const reopened = await files.read(space.scopeId, note);
+  assert.deepEqual(reopened.draft, { text: '# Edited\n', baseHash: opened.hash });
+});
+
 test('A link left by a stop without disconnecting is used again or cleared', async (t) => {
   const { files, space, cloud, folder } = await local(t);
   const { mountId } = await cloud.addLocal({
@@ -330,6 +378,45 @@ test('Where the system trash refuses an entry of a connected folder, it is delet
   await writeFile(path.join(folder, 'kept.md'), 'kept');
   await assert.rejects(plain.deleteEntry(space.scopeId, `${connectionRoot}/kept.md`), /ごみ箱/);
   assert.deepEqual(await readdir(folder), ['kept.md']);
+});
+
+test('Nothing is deleted for good when the folder was disconnected or replaced while the person was asked', async (t) => {
+  const { files, space, connection, target } = await connectedFixture(t, { writable: true });
+  const cloud = new CloudService(files, async () => {
+    throw Error('Operation was aborted');
+  });
+  files.cloud = cloud;
+  const away = `${target}-moved`;
+  const meanwhile: [string, RegExp, () => Promise<unknown>][] = [
+    ['disconnected', /未接続/, () => cloud.disconnect(space.scopeId, connection.mountId)],
+    [
+      'replaced',
+      /識別情報/,
+      async () => {
+        await rename(target, away);
+        await mkdir(target);
+        await writeFile(path.join(target, 'kept.md'), 'newcomer');
+      },
+    ],
+  ];
+  await writeFile(path.join(target, 'kept.md'), 'kept');
+  for (const [change, refusal, happen] of meanwhile) {
+    await cloud.connect(space.scopeId, connection.mountId);
+    let asked = 0;
+    cloud.confirmPermanentDelete = async () => {
+      asked++;
+      await happen();
+      return true;
+    };
+    await assert.rejects(cloud.deleteEntry(space.scopeId, `${connectionRoot}/kept.md`), refusal);
+    assert.equal(asked, 1, change);
+    assert.equal(
+      await readFile(path.join(target, 'kept.md'), 'utf8'),
+      change === 'replaced' ? 'newcomer' : 'kept',
+      change,
+    );
+  }
+  assert.equal(await readFile(path.join(away, 'kept.md'), 'utf8'), 'kept');
 });
 
 /** A service that waits a few milliseconds, as irori waits seconds, for a folder. */
@@ -605,6 +692,36 @@ test('removeStray falls back to permanent deletion only when trash fails and the
   allow = true;
   await cloud.removeStray(space.scopeId, 'contents', 'Stuck');
   await assert.rejects(lstat(stray), { code: 'ENOENT' });
+});
+
+test('An unregistered item is not deleted for good when a connection took its place while the person was asked', async (t) => {
+  const { base, files, space, folder } = await local(t);
+  const place = path.join(space.root, 'contents', 'Research');
+  await mkdir(place, { recursive: true });
+  await writeFile(path.join(place, 'mine.md'), 'mine');
+  const cloud = new CloudService(files, async () => {
+    throw Error('trash unavailable');
+  });
+  files.cloud = cloud;
+  const elsewhere = path.join(base, 'Elsewhere');
+  cloud.confirmPermanentDelete = async () => {
+    await rename(place, elsewhere);
+    const { mountId } = await cloud.addLocal({
+      scopeId: space.scopeId,
+      path: folder,
+      contentsRoot: 'contents',
+      name: 'Research',
+    });
+    await cloud.connect(space.scopeId, mountId);
+    return true;
+  };
+  await assert.rejects(
+    cloud.removeStray(space.scopeId, 'contents', 'Research'),
+    /接続として登録されています/,
+  );
+  assert.equal(await readlink(place), folder);
+  assert.deepEqual(await readdir(folder), ['note.md']);
+  assert.deepEqual(await readdir(elsewhere), ['mine.md']);
 });
 
 test('As irori starts, every connection with a folder or a clone here is linked again (ADR 073)', async (t) => {

@@ -2,12 +2,28 @@
 // of its files where it is, written piece by piece where it goes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { broughtChunkBytes } from '../src/domain/connections';
 import type { Entry } from '../src/domain/types';
-import { copiedPiece, copiedTree, writeCopy, type CopyTarget } from '../src/host/copy-across';
+import {
+  copiedEntryLimit,
+  copiedPiece,
+  copiedTree,
+  writeCopy,
+  type CopyTarget,
+} from '../src/host/copy-across';
+import { appendUpload, discardUpload, writeNewEntry } from '../src/host/entries';
 
 test('a folder is copied to another place whole, a large file piece by piece, and nothing outside it is read', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori copy across '));
@@ -89,4 +105,74 @@ test('a folder is copied to another place whole, a large file piece by piece, an
     'again',
   );
   assert.deepEqual([alone.path, alone.upload], ['again/big.bin', undefined]);
+});
+
+test('a copy that fails partway leaves no unfinished file, and what it had copied stays', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori copy fails '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const here = path.join(base, 'here');
+  await mkdir(here);
+  // In the order a copy takes them: a whole file, the one that fails, and one after it.
+  await writeFile(path.join(here, 'a.md'), '# First\n');
+  await writeFile(path.join(here, 'z.md'), '# Last\n');
+  const big = path.join(here, 'big.bin');
+  // Files of this computer, written as those brought in from the file manager are.
+  const target: CopyTarget = {
+    create: async (folder, entry) => {
+      const { name, upload } = await writeNewEntry(folder, entry);
+      return { name, path: path.join(folder, name), ...(upload && { upload }) } as Entry;
+    },
+    append: appendUpload,
+    discard: discardUpload,
+  };
+  const piece = (inner: string, offset: number, length: number) =>
+    copiedPiece(here, inner, offset, length);
+  const cases: { says: string; piece: typeof piece; refused: RegExp }[] = [
+    {
+      says: 'the connection ends after the first piece',
+      piece: async (inner, offset, length) => {
+        if (offset) throw Error('The connection to the SSH host ended.');
+        return piece(inner, offset, length);
+      },
+      refused: /connection to the SSH host ended/,
+    },
+    {
+      says: 'the file is cut short after the first piece',
+      piece: async (inner, offset, length) => {
+        if (offset) await truncate(big, broughtChunkBytes + 1);
+        return piece(inner, offset, length);
+      },
+      refused: /ファイルの大きさが変わりました/,
+    },
+    {
+      says: 'the file is cut short before the first piece',
+      piece: async (inner, offset, length) => {
+        if (inner === 'big.bin') await truncate(big, 1);
+        return piece(inner, offset, length);
+      },
+      refused: /ファイルの大きさが変わりました/,
+    },
+  ];
+  for (const [at, { says, piece, refused }] of cases.entries()) {
+    await writeFile(big, Buffer.alloc(broughtChunkBytes + 5, 7));
+    const there = path.join(base, `there ${at}`);
+    await mkdir(there);
+    const tree = await copiedTree(here, 'here');
+    await assert.rejects(writeCopy({ tree, piece }, target, there), refused, says);
+    assert.deepEqual(await readdir(path.join(there, 'here')), ['a.md'], says);
+    assert.equal(await readFile(path.join(there, 'here', 'a.md'), 'utf8'), '# First\n', says);
+  }
+});
+
+test('a folder of more than 20,000 items is refused before any of it is copied', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori copy many '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  // The folder itself is one of the items.
+  const names = Array.from({ length: copiedEntryLimit }, (_, at) => path.join(base, `${at}`));
+  for (let at = 0; at < names.length; at += 500)
+    await Promise.all(names.slice(at, at + 500).map((name) => writeFile(name, '')));
+  await assert.rejects(copiedTree(base, 'many'), /20000 項目まで/);
+  await rm(names[0]);
+  const tree = await copiedTree(base, 'many');
+  assert.equal(tree.directory && tree.entries.length, copiedEntryLimit - 1);
 });

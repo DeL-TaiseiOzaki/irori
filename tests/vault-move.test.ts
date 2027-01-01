@@ -1,6 +1,15 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import fs, {
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -36,6 +45,12 @@ async function fixture(t: TestContext) {
 }
 const git = { userEmail: async () => 'person@example.com' };
 const noTrash = async () => assert.fail('a move on one volume renames');
+
+/** Makes every rename one between two disks, which the system refuses. */
+const otherDisk = (t: TestContext) =>
+  t.mock.method(fs, 'rename', async () => {
+    throw Object.assign(Error('EXDEV: cross-device link not permitted'), { code: 'EXDEV' });
+  });
 
 test('Links between what moves to another vault and what stays are the ones that break', () => {
   const image = `_assets/image-${'a'.repeat(64)}.png`;
@@ -129,4 +144,65 @@ test('A folder moves whole; the knowledge folder, a move within one vault and a 
   await assert.rejects(
     files.moveAcross(a.id, '.irori/notes.json', b.id, 'Knowledge_Base', noTrash),
   );
+});
+
+test('A move to a vault on another disk copies everything before the original goes to the trash', async (t) => {
+  const { base, files, a, b } = await fixture(t);
+  otherDisk(t);
+  await a.write('Knowledge_Base/project/one.md', '# One\n');
+  await a.write('Knowledge_Base/project/data/table.csv', 'a,b');
+  await b.write('Knowledge_Base/.keep', '');
+  await files.draft({ ...(await files.read(a.id, 'Knowledge_Base/project/one.md')), text: 'mine' });
+  const trashed = path.join(base, 'trash');
+  const moved = await files.moveAcross(
+    a.id,
+    'Knowledge_Base/project',
+    b.id,
+    'Knowledge_Base',
+    async (filename) => {
+      // By now the other vault holds it whole.
+      assert.equal(await b.read('Knowledge_Base/project/one.md'), '# One\n');
+      assert.equal(await b.read('Knowledge_Base/project/data/table.csv'), 'a,b');
+      await rename(filename, trashed);
+    },
+  );
+  assert.equal(moved.entry.path, 'Knowledge_Base/project');
+  assert.ok(!(await a.exists('Knowledge_Base/project')));
+  assert.equal(await readFile(path.join(trashed, 'one.md'), 'utf8'), '# One\n');
+  const note = await files.read(b.id, 'Knowledge_Base/project/one.md');
+  assert.deepEqual([note.text, note.draft?.text], ['# One\n', 'mine']);
+});
+
+test('A move to another disk that fails leaves the original whole, with its draft', async (t) => {
+  const { files, a, b } = await fixture(t);
+  otherDisk(t);
+  await a.write('Knowledge_Base/project/one.md', '# One\n');
+  await a.write('Knowledge_Base/project/two.md', '# Two\n');
+  await b.write('Knowledge_Base/.keep', '');
+  await files.draft({ ...(await files.read(a.id, 'Knowledge_Base/project/one.md')), text: 'mine' });
+  const move = (trash: (filename: string) => Promise<void>) =>
+    files.moveAcross(a.id, 'Knowledge_Base/project', b.id, 'Knowledge_Base', trash);
+  const whole = async (what: string) => {
+    const note = await files.read(a.id, 'Knowledge_Base/project/one.md');
+    assert.deepEqual([note.text, note.draft?.text], ['# One\n', 'mine'], what);
+    assert.equal(await a.read('Knowledge_Base/project/two.md'), '# Two\n', what);
+  };
+  const full = t.mock.method(fs, 'cp', async (from: string, to: string) => {
+    await mkdir(to);
+    await copyFile(path.join(from, 'one.md'), path.join(to, 'one.md'));
+    throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  });
+  await assert.rejects(
+    move(async () => assert.fail('nothing is deleted before it is copied')),
+    { code: 'ENOSPC' },
+  );
+  full.mock.restore();
+  await whole('a copy cut short');
+  await assert.rejects(
+    move(async () => {
+      throw Error('No trash here');
+    }),
+    /No trash here/,
+  );
+  await whole('a trash that refuses');
 });

@@ -407,6 +407,42 @@ async function checkDiscard(app: ElectronApplication, page: Page, space: Space, 
     'To be discarded\n',
   );
 }
+/** irori does not close while Git runs: ended midway, it could leave a lock or half a change. */
+async function checkClosingWaits(app: ElectronApplication, page: Page, push: () => Promise<void>) {
+  // The remote takes the push once `holding` is gone; `begun` says that it has arrived.
+  const holding = path.join(base, 'push-held'),
+    begun = path.join(base, 'push-begun'),
+    hook = path.join(remote, 'hooks', 'pre-receive');
+  await writeFile(holding, '');
+  await writeFile(
+    hook,
+    `#!/bin/sh\n: > '${begun}'\nwhile [ -e '${holding}' ]; do sleep 0.1; done\n`,
+  );
+  await chmod(hook, 0o755);
+  type Closing = { closing: { said: string[]; original: Electron.Dialog['showMessageBox'] } };
+  await app.evaluate(({ dialog }) => {
+    const said: string[] = [];
+    Object.assign(globalThis, { closing: { said, original: dialog.showMessageBox } });
+    dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
+      said.push(options.message);
+      return { response: 0, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  });
+  try {
+    await push();
+    await expect.poll(() => existsSync(begun)).toBe(true);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as unknown as Closing).closing.said))
+      .toEqual(['Git 操作の完了後にウィンドウを閉じてください。']);
+    await expect(page.getByRole('region', { name: 'ソース管理' })).toBeVisible();
+  } finally {
+    await rm(holding, { force: true });
+  }
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (globalThis as unknown as Closing).closing.original;
+  });
+}
 let app = await launch();
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
@@ -532,7 +568,9 @@ try {
   const confirmation = panel.getByRole('region', { name: 'Git 操作の確認' });
   await expect(confirmation).toContainText('origin / main');
   expect(git(remote, 'show', 'main:memo.md')).not.toContain('UI saved 日本語');
-  await confirmation.getByRole('button', { name: 'Push', exact: true }).click();
+  await checkClosingWaits(app, page, () =>
+    confirmation.getByRole('button', { name: 'Push', exact: true }).click(),
+  );
   await expect(panel.getByRole('status')).toContainText('送信しました');
   expect(git(remote, 'show', 'main:memo.md')).toContain('UI saved 日本語');
 

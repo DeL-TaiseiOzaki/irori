@@ -305,6 +305,42 @@ try {
     .click();
   await expect(source).toBeFocused();
   await beside(source, 'Paragraph 10.', 'Paragraph 6.', 'In the source.');
+  // A line the person took out and an agent wrote again stands there once, after an undo too.
+  const whole = await agents();
+  await source.getByText('Paragraph 12.', { exact: true }).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Delete');
+  await expect.poll(agents).toBe(whole.replace('Paragraph 12.', ''));
+  await expect(saveState()).toHaveText('保存済み');
+  await writeFile(agentNote, whole);
+  await expect(source).toContainText('Paragraph 12.');
+  await expect(source).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await source.getByText('Paragraph 12.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('Once.');
+  await expect.poll(agents).toBe(whole.replace('Paragraph 12.', 'Paragraph 12.Once.'));
+  // The disk version chosen over an edit ends what undo can take back, the words before it too.
+  await expect(saveState()).toHaveText('保存済み');
+  await beforeSaving(
+    async () => {
+      await page.keyboard.insertText(' Mine.');
+      await requests.waiting(1);
+    },
+    async () => writeFile(agentNote, (await agents()).replace('Once.', 'Once. Theirs.')),
+  );
+  await page
+    .locator('.conflict[role="alert"]')
+    .getByRole('button', { name: 'ディスク版を使う', exact: true })
+    .click();
+  await expect(source).toContainText('Paragraph 12.Once. Theirs.');
+  await source.getByText('Paragraph 12.Once. Theirs.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' After.');
+  await expect.poll(agents).toContain('\n\nParagraph 12.Once. Theirs. After.\n\n');
   // A note still being read when another is chosen does not come on show over it
   // later, and what is typed into the newer one meanwhile reaches its file (#876).
   await open('other');
@@ -482,6 +518,13 @@ try {
   // was typed before, during and after the move; what was asked for meanwhile goes on too.
   await open('other');
   await expect(rich).toContainText('Other note');
+  // The edit that the version on disk replaced goes there as well.
+  await beforeSaving(
+    () => goOn(' set aside'),
+    () => writeFile(path.join(root, 'other.md'), '# Other note outside\n'),
+  );
+  await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
+  await expect(rich).toContainText('Other note outside');
   await requests.hold('save');
   await goOn(' written');
   await requests.waiting(1);
@@ -492,9 +535,17 @@ try {
   await open('third');
   await requests.release();
   await expect(rich).toContainText('Changed on disk locally');
-  expect(await readFile(followed, 'utf8')).toBe('# Other note written through\n');
-  await expect(page.getByRole('tab', { name: 'moved', exact: true })).toBeVisible();
+  expect(await readFile(followed, 'utf8')).toBe('# Other note outside written through\n');
   await expect(page.getByRole('tab', { name: 'other', exact: true })).toHaveCount(0);
+  expect(await files.readDraft({ scopeId: space.scopeId, path: 'other.md' })).toBeUndefined();
+  await page.getByRole('tab', { name: 'moved', exact: true }).click();
+  await expect(rich).toContainText('Other note outside written through');
+  await restore.click();
+  await expect(conflict).toContainText('Other note set aside');
+  await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
+  await expect(conflict).toHaveCount(0);
+  await open('third');
+  await expect(rich).toContainText('Changed on disk locally');
   // A draft restored over another version keeps the one it was written on when the window
   // closes too: after a restart the two are still to be settled, not saved over the disk's.
   await restore.click();
@@ -576,16 +627,54 @@ try {
     .getByText('Changed on disk locally + New from disk before meanwhile', { exact: true })
     .click();
   await page.keyboard.press('ControlOrMeta+End');
+  // A window whose words can be kept nowhere does not close, and says why.
+  const full = 'Error: ENOSPC: no space left on device';
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
+      (globalThis as unknown as { told?: string }).told = options.message;
+      return { response: 0, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  });
+  await requests.refuse('draft', 'third.md', full);
+  await requests.refuse('save', 'third.md', full);
+  await page.keyboard.insertText(' and kept');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as unknown as { told?: string }).told))
+    .toBe('下書きを保存できませんでした。');
+  await expect(page.locator('.ProseMirror')).toContainText('before meanwhile and kept');
+  await requests.allow('draft');
+  // With a draft stored it closes, though the save is refused or does not end: the draft is
+  // there after a restart, and the file as it was. The window waits ten seconds for a save.
+  let onDisk = merged;
+  for (const [how, words] of [
+    ['refused', ' and refused'],
+    ['without an end', ' and held'],
+  ] as const) {
+    if (how === 'refused') await requests.refuse('save', 'third.md', full);
+    else await requests.hold('save');
+    await page.keyboard.insertText(words);
+    await closeWindow();
+    expect(await readFile(third, 'utf8'), how).toBe(onDisk);
+    app = await launch();
+    closed = false;
+    page = await firstPage();
+    await page.locator('.workspace-card').click();
+    await open('third');
+    await page.getByRole('button', { name: '下書きを復元', exact: true }).click();
+    await expect(page.locator('.ProseMirror'), how).toContainText(words);
+    onDisk = onDisk.replace(/\n$/, `${how === 'refused' ? ' and kept' : ''}${words}\n`);
+    await expect.poll(() => readFile(third, 'utf8'), how).toBe(onDisk);
+    await writeOn('');
+  }
   expect(errors).toEqual([]);
   // Closing the window at once after typing saves the note's last words to its file,
   // well within the second autosave waits (#890).
   await page.keyboard.insertText(' and closed');
   await closeWindow();
-  expect(await readFile(third, 'utf8')).toBe(
-    '# Changed on disk locally + New from disk before meanwhile and closed\n',
-  );
+  expect(await readFile(third, 'utf8')).toBe(onDisk.replace(/\n$/, ' and closed\n'));
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, the note back on show from the home and irori mode, words typed during the save before a restore, a restored draft still in conflict after a restart, a note followed where another program moved it, the words of a deleted one kept over a restart, saved again and given up, a protected note written in once it may be, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, the note back on show from the home and irori mode, words typed during the save before a restore, a restored draft still in conflict after a restart, a note followed with its draft where another program moved it, the words of a deleted one kept over a restart, saved again and given up, a protected note written in once it may be, a window that stays when its words can be kept nowhere, the draft of a save refused or without an end at closing, and the last edit saved when the window closes.',
   );
 } finally {
   if (!closed) await quit(app);

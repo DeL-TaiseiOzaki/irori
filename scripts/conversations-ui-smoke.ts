@@ -1,5 +1,5 @@
 import { _electron as electron, type Locator, type Page } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,8 +14,8 @@ import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
 
 // A vault's conversations (ADR 017 stage 1) in its column: opened from the history, side by
 // side in tabs, renamed, pinned, archived and deleted, and there after a restart; a long log
-// while it slides and scrolls; the model a new one starts with; and a run done again. `agy`
-// and `codex` are protocol fixtures. No model runs.
+// while it slides and scrolls; the model a new one starts with; a run done again; and one
+// that quitting stops. `agy` and `codex` are protocol fixtures. No model runs.
 if (process.platform === 'win32') skip('Conversation UI executable fixtures are POSIX only.');
 const base = await mkdtemp(path.join(tmpdir(), 'irori conversations UI '));
 const home = path.join(base, 'home');
@@ -477,9 +477,27 @@ try {
   await expect(redone.getByRole('button', { name: 'ここから分岐' })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/irori-conversation-redone.png' });
 
+  // Quitting during a run asks first, then stops it and writes its end before irori goes:
+  // left unwritten, the next start would say that the run's result is not known.
+  await send(page, 'hold: 終了するまで');
+  await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toBeVisible();
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+  });
+  await quit(app);
+  const sessions = path.join(home, 'irori', 'sessions');
+  const kept = await Promise.all(
+    (await readdir(sessions)).map((name) => readFile(path.join(sessions, name), 'utf8')),
+  );
+  const [stopped] = kept.filter((text) => text.includes('hold: 終了するまで'));
+  expect(JSON.parse(stopped.trim().split('\n').at(-1)!)).toMatchObject({
+    type: 'done',
+    outcome: 'cancelled',
+  });
+
   expect(errors).toEqual([]);
   console.log(
-    'Conversations UI passed: a paste that fits or leaves the draft, a conversation opened from the history, two running side by side in tabs, one renamed, pinned, archived and deleted by pointer and keyboard, kept over a restart, a long log that keeps its nodes, its opened step and its end, the model a new one starts with, a draft for each CLI, and a run that changed a file kept closed and read only once done again. Protocol fixtures only.',
+    'Conversations UI passed: a paste that fits or leaves the draft, a conversation opened from the history, two running side by side in tabs, one renamed, pinned, archived and deleted by pointer and keyboard, kept over a restart, a long log that keeps its nodes, its opened step and its end, the model a new one starts with, a draft for each CLI, a run that changed a file kept closed and read only once done again, and one stopped by quitting written to its end. Protocol fixtures only.',
   );
 } catch (error) {
   // Said here: a run left under way can keep irori from quitting below, which fails in its place.

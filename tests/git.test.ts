@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
+  lstat,
   mkdtemp,
   mkdir,
   writeFile,
@@ -17,6 +18,7 @@ import {
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
+import { GitProcess } from '../src/git/process';
 import { GitService } from '../src/git/service';
 import { githubCloneURL } from '../src/domain/git';
 import { CloudService } from '../src/cloud/service';
@@ -74,6 +76,26 @@ async function remoteFixture(t: any) {
   git(f.root, 'push', '-u', 'origin', 'main');
   git(f.base, 'clone', remote, peer);
   return { ...f, remote, peer };
+}
+/** Git that waits before the next run of `command`: what happens meanwhile is the test's. */
+class HeldGit extends GitProcess {
+  private held?: { command: string; begun: () => void; goOn: Promise<void> };
+  hold(command: string) {
+    let begun!: () => void, release!: () => void;
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    const goOn = new Promise<void>((resolve) => (release = resolve));
+    this.held = { command, begun, goOn };
+    return { started, release };
+  }
+  override async run(...input: Parameters<GitProcess['run']>) {
+    const { held } = this;
+    if (held && input[1].includes(held.command)) {
+      this.held = undefined;
+      held.begun();
+      await held.goOn;
+    }
+    return super.run(...input);
+  }
 }
 
 test('Git review preserves partial staging and commits only the displayed index in the owning repository', async (t) => {
@@ -142,6 +164,68 @@ test('staging or committing is refused when the file or the index changed after 
   git(root, 'add', '日本語 note.md');
   await assert.rejects(service.commit(space.scopeId, 'Stale review', state.version), /確認後/);
   assert.equal(git(root, 'log', '-1', '--format=%s'), 'Initial notes');
+});
+
+test('a commit is refused while no branch is checked out, and what is staged stays staged', async (t) => {
+  const { service, space, root } = await fixture(t);
+  git(root, 'checkout', '-q', '--detach');
+  await writeFile(path.join(root, 'other.md'), 'On no branch\n');
+  const { version } = await stage(service, space.scopeId, 'other.md');
+  await assert.rejects(service.commit(space.scopeId, 'Lost later', version), /ブランチがない/);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), git(root, 'rev-parse', 'main'));
+  assert.equal(git(root, 'show', ':other.md'), 'On no branch');
+});
+
+test("Git acts on the vault's repository, whatever repository irori's own environment names", async (t) => {
+  const { service, space, root, base } = await fixture(t);
+  const other = path.join(base, 'Other repository');
+  await mkdir(other);
+  git(other, 'init', '-b', 'main');
+  await writeFile(path.join(other, 'other.md'), 'Of the other repository\n');
+  git(other, 'add', '.');
+  git(other, 'commit', '-m', 'Other');
+  const seen = () => [
+    git(other, 'rev-parse', 'HEAD'),
+    git(other, 'ls-files', '--stage'),
+    git(other, 'status', '--porcelain'),
+  ];
+  const before = seen();
+  for (const [name, value] of [
+    ['GIT_DIR', path.join(other, '.git')],
+    ['GIT_INDEX_FILE', path.join(other, '.git', 'index')],
+    ['GIT_WORK_TREE', other],
+  ]) {
+    await writeFile(path.join(root, 'other.md'), `Under ${name}\n`);
+    const saved = process.env[name];
+    process.env[name] = value;
+    try {
+      const { version } = await stage(service, space.scopeId, 'other.md');
+      await service.commit(space.scopeId, name, version);
+    } finally {
+      if (saved === undefined) delete process.env[name];
+      else process.env[name] = saved;
+    }
+    assert.equal(git(root, 'show', 'HEAD:other.md'), `Under ${name}`, name);
+    assert.deepEqual(seen(), before, name);
+  }
+});
+
+test('closing the service lets the Git operation under way finish', async (t) => {
+  const { files, space, root } = await fixture(t);
+  const held = new HeldGit();
+  const service = new GitService(files, undefined, undefined, held);
+  t.after(() => service.close());
+  await writeFile(path.join(root, 'other.md'), 'Committed while irori ends\n');
+  const { version } = await stage(service, space.scopeId, 'other.md');
+  const { started, release } = held.hold('commit');
+  const committing = service.commit(space.scopeId, 'Finished', version);
+  await started;
+  const closing = service.close();
+  release();
+  await committing;
+  await closing;
+  assert.equal(git(root, 'log', '-1', '--format=%s'), 'Finished');
+  assert.equal(git(root, 'status', '--porcelain'), '');
 });
 
 test('A run in a vault holds only the Git operations that change its files; a routine holds them all', async (t) => {
@@ -334,6 +418,156 @@ test('a pull is refused over uncommitted work, and a merge that would write into
     /クラウド/,
   );
   assert.equal(git(root, 'rev-parse', 'HEAD'), before);
+});
+
+test('a pull or a switch that would replace a file Git ignores is refused, and nothing is stashed', async (t) => {
+  const { service, space, root, peer } = await remoteFixture(t);
+  const id = space.scopeId;
+  const secret = path.join(root, 'local.md');
+  await writeFile(path.join(root, '.git/info/exclude'), 'local.md\n');
+  await writeFile(secret, 'Only on this computer\n');
+  await writeFile(path.join(peer, 'local.md'), 'From the peer\n');
+  git(peer, 'add', 'local.md');
+  git(peer, 'commit', '-m', 'Add local.md');
+  git(peer, 'push', 'origin', 'main', 'main:only-there');
+  git(root, 'fetch', 'origin', 'main:here');
+  const head = git(root, 'rev-parse', 'HEAD');
+  for (const [name, change] of [
+    ['pull', (version: string) => service.sync(id, 'pull', version)],
+    ['switch', (version: string) => service.switchBranch(id, 'here', version)],
+    [
+      'switch to a remote branch',
+      (version: string) => service.switchBranch(id, 'only-there', version),
+    ],
+  ] as const) {
+    await assert.rejects(change((await service.status(id)).version), name);
+    assert.equal(await readFile(secret, 'utf8'), 'Only on this computer\n', name);
+    assert.equal(git(root, 'rev-parse', 'HEAD'), head, name);
+    assert.equal(git(root, 'branch', '--show-current'), 'main', name);
+  }
+
+  // With the file out of the way the pull goes on. A changed file of Contents, which irori does
+  // not list, stays as it is and is put in no stash, though this repository asks Git for one.
+  await rm(secret);
+  await mkdir(path.join(root, 'contents'), { recursive: true });
+  const material = path.join(root, 'contents/kept.md');
+  await writeFile(material, 'Committed\n');
+  git(root, 'add', '-f', 'contents/kept.md');
+  git(root, 'commit', '-m', 'Material');
+  git(root, 'push', '-f', 'origin', 'main');
+  git(peer, 'fetch', 'origin');
+  git(peer, 'reset', '--hard', 'origin/main');
+  await writeFile(path.join(peer, 'other.md'), 'From the peer\n');
+  git(peer, 'commit', '-am', 'Peer');
+  git(peer, 'push', 'origin', 'main');
+  git(root, 'config', 'merge.autoStash', 'true');
+  await writeFile(material, 'Changed here\n');
+  await service.sync(id, 'pull', (await service.status(id)).version);
+  assert.equal(await readFile(path.join(root, 'other.md'), 'utf8'), 'From the peer\n');
+  assert.equal(await readFile(material, 'utf8'), 'Changed here\n');
+  // Git keeps the commit of a stash it made and gave back, reachable from nothing.
+  assert.equal(git(root, 'fsck', '--no-reflogs', '--unreachable'), '');
+});
+
+test('what is written or committed while a pull, a merge or a switch fetches stops it', async (t) => {
+  const { files, space, root, peer } = await remoteFixture(t);
+  const id = space.scopeId;
+  const held = new HeldGit();
+  const service = new GitService(files, undefined, undefined, held);
+  t.after(() => service.close());
+  await writeFile(path.join(peer, '日本語 note.md'), 'From the peer\n');
+  git(peer, 'commit', '-am', 'Peer');
+  git(peer, 'push', 'origin', 'main', 'main:only-there');
+  // Not the file the other side changed, so Git itself would go on.
+  const other = path.join(root, 'other.md');
+  const write = () => writeFile(other, 'Written meanwhile\n');
+  const commit = async () => {
+    await write();
+    git(root, 'commit', '-am', 'Meanwhile');
+  };
+  for (const [name, change, meanwhile] of [
+    ['pull', (version: string) => service.sync(id, 'pull', version), write],
+    ['merge', (version: string) => service.sync(id, 'merge', version), write],
+    ['switch', (version: string) => service.switchBranch(id, 'only-there', version), write],
+    ['merge after a commit', (version: string) => service.sync(id, 'merge', version), commit],
+  ] as const) {
+    const { version } = await service.status(id);
+    const { started, release } = held.hold('fetch');
+    const changing = assert.rejects(change(version), /確認後/, name);
+    await started;
+    await meanwhile();
+    const head = git(root, 'rev-parse', 'HEAD');
+    release();
+    await changing;
+    assert.equal(await readFile(other, 'utf8'), 'Written meanwhile\n', name);
+    assert.match(await readFile(path.join(root, '日本語 note.md'), 'utf8'), /Original/, name);
+    assert.equal(git(root, 'rev-parse', 'HEAD'), head, name);
+    assert.equal(git(root, 'branch', '--show-current'), 'main', name);
+    if (meanwhile === write) git(root, 'checkout', '--', 'other.md');
+  }
+});
+
+test('while a rebase, a cherry-pick or a revert started elsewhere is under way, irori changes nothing', async (t) => {
+  const { service, space, root, peer, remote } = await remoteFixture(t);
+  const id = space.scopeId;
+  await writeFile(path.join(peer, '日本語 note.md'), 'From the peer\n');
+  git(peer, 'commit', '-am', 'Peer');
+  git(peer, 'push', 'origin', 'main');
+  await writeFile(path.join(root, 'ahead.md'), 'To push\n');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'Ahead');
+  git(root, 'branch', 'feature');
+  const version = async () => (await service.status(id)).version;
+  const trashed: string[] = [];
+  const clean = {
+    pull: async () => service.sync(id, 'pull', await version()),
+    merge: async () => service.sync(id, 'merge', await version()),
+    push: async () => service.sync(id, 'push', await version()),
+    switch: async () => service.switchBranch(id, 'feature', await version()),
+  };
+  const changed = {
+    stage: () => stage(service, id, 'other.md'),
+    unstage: async () =>
+      service.stage(id, 'staged.md', false, (await service.diff(id, 'staged.md', true)).version),
+    'stage many': async () => service.stageMany(id, ['other.md'], true, await version()),
+    'unstage many': async () => service.stageMany(id, ['staged.md'], false, await version()),
+    commit: async () => service.commit(id, 'Refused', await version()),
+    discard: async () =>
+      service.discard(id, 'other.md', await version(), async (filename) => {
+        trashed.push(filename);
+      }),
+  };
+  const seen = async () => [
+    git(root, 'rev-parse', 'HEAD'),
+    git(root, 'branch', '--show-current'),
+    git(root, 'ls-files', '--stage'),
+    git(root, 'status', '--porcelain'),
+    await readFile(path.join(root, 'other.md'), 'utf8'),
+    git(remote, 'rev-parse', 'main'),
+  ];
+  const refuseAll = async (operations: Record<string, () => Promise<unknown>>, words: RegExp) => {
+    for (const marker of ['rebase-merge', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
+      const file = path.join(root, '.git', marker);
+      if (marker === 'rebase-merge') await mkdir(file);
+      else await writeFile(file, git(root, 'rev-parse', 'HEAD') + '\n');
+      const before = await seen();
+      for (const [name, operation] of Object.entries(operations)) {
+        await assert.rejects(operation(), words, `${marker}: ${name}`);
+        assert.deepEqual(await seen(), before, `${marker}: ${name}`);
+      }
+      await rm(file, { recursive: true });
+    }
+  };
+  await refuseAll(clean, /別の Git 操作が進行中/);
+  await writeFile(path.join(root, 'staged.md'), 'Staged\n');
+  git(root, 'add', 'staged.md');
+  await writeFile(path.join(root, 'other.md'), 'Not staged\n');
+  await refuseAll(changed, /他の Git 操作が進行中|確認後|未解決の競合/);
+  assert.deepEqual(trashed, []);
+  // It was the operation under way that held them.
+  await changed.stage();
+  await changed.commit();
+  assert.equal(git(root, 'log', '-1', '--format=%s'), 'Refused');
 });
 
 test('Git disconnects links only under retired contents roots on pull and branch switch', async (t) => {
@@ -543,11 +777,19 @@ test('a vault switches to a branch here or one only its remote has, with nothing
   git(peer, 'add', 'other.md');
   git(peer, 'commit', '-m', 'Before irori');
   git(peer, 'push', 'origin', 'before-irori');
+  // Nor is one that holds another vault's switched to.
+  git(peer, 'checkout', '-f', '-b', 'other-vault', 'main');
+  const definition = path.join(peer, '.irori/scope.json');
+  const own = JSON.parse(await readFile(definition, 'utf8'));
+  const foreign = { ...own, scopeId: '6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' };
+  await writeFile(definition, JSON.stringify(foreign));
+  git(peer, 'commit', '-am', 'Another vault');
+  git(peer, 'push', 'origin', 'other-vault');
 
   assert.deepEqual(await service.branches(id), {
     current: 'main',
     local: ['feature', 'main'],
-    remote: ['before-irori', 'drafts/2026'],
+    remote: ['before-irori', 'drafts/2026', 'other-vault'],
   });
 
   let state = await service.switchBranch(id, 'feature', (await service.status(id)).version);
@@ -566,11 +808,19 @@ test('a vault switches to a branch here or one only its remote has, with nothing
   );
   git(root, 'checkout', '--', 'other.md');
   await assert.rejects(service.switchBranch(id, 'main', state.version), /確認後に|changed after/);
-  await assert.rejects(
-    service.switchBranch(id, 'before-irori', (await service.status(id)).version),
-    /scope\.json/,
-  );
-  assert.equal(git(root, 'branch', '--show-current'), 'drafts/2026');
+  for (const branch of ['before-irori', 'other-vault']) {
+    await assert.rejects(
+      service.switchBranch(id, branch, (await service.status(id)).version),
+      /scope\.json/,
+      branch,
+    );
+    assert.equal(git(root, 'branch', '--show-current'), 'drafts/2026', branch);
+    assert.deepEqual(
+      JSON.parse(await readFile(path.join(root, '.irori/scope.json'), 'utf8')),
+      own,
+      branch,
+    );
+  }
   await assert.rejects(
     service.switchBranch(id, 'main..feature', (await service.status(id)).version),
     /ブランチ名|branch name/,
@@ -581,11 +831,11 @@ test('a vault switches to a branch here or one only its remote has, with nothing
   assert.equal(state.branch, 'main');
   await assert.rejects(readFile(path.join(root, 'draft.md')), { code: 'ENOENT' });
 
-  // Without the remote, its branches are those last fetched (the refused one was), and the list says so.
+  // Without the remote, its branches are those last fetched (the refused ones were), and the list says so.
   git(root, 'remote', 'set-url', 'origin', path.join(remote, 'gone'));
   const offline = await service.branches(id);
   assert.deepEqual(offline.local, ['drafts/2026', 'feature', 'main']);
-  assert.deepEqual(offline.remote, ['before-irori']);
+  assert.deepEqual(offline.remote, ['before-irori', 'other-vault']);
   assert.match(offline.notice!, /前回取得|last fetched/);
 });
 
@@ -619,6 +869,79 @@ test('a commit a hook rejects keeps the index as it was, and a second click does
   );
   assert.equal(git(root, 'rev-list', '--count', 'HEAD'), '2');
   assert.equal(service.busy, false);
+});
+
+test('a conflict irori cannot show whole as text is not resolved there, nor one both sides have as a deletion', async (t) => {
+  const { service, space, root } = await fixture(t, false);
+  const id = space.scopeId;
+  // As on Windows: Git writes a link as a file that holds its target.
+  git(root, 'config', 'core.symlinks', 'false');
+  await mkdir(path.join(root, 'library'));
+  await writeFile(
+    path.join(root, '.gitmodules'),
+    '[submodule "library"]\n\tpath = library\n\turl = https://github.com/octo/library.git\n',
+  );
+  const large = 'A line of a long note.\n'.repeat(95_000);
+  const side = async (name: string, change: Record<string, string | Buffer> = {}) => {
+    const texts = ['binary.md', 'latin-1.md', 'long.md', 'long before.md', 'both.md', 'over.md'];
+    for (const file of texts) await writeFile(path.join(root, file), change[file] ?? `${name}\n`);
+    git(root, 'add', '.');
+    for (const file of ['link', 'real link']) {
+      await writeFile(path.join(root, file), `${name}.md`);
+      const blob = git(root, 'hash-object', '-w', '--', file);
+      git(root, 'update-index', '--add', '--cacheinfo', `120000,${blob},${file}`);
+    }
+    // A commit of a submodule not fetched here; Git asks nothing of it.
+    const commit = Buffer.from(name.padEnd(20, '.')).toString('hex');
+    git(root, 'update-index', '--add', '--cacheinfo', `160000,${commit},library`);
+    git(root, 'commit', '-m', name);
+  };
+  await side('Base', { 'long before.md': large });
+  git(root, 'checkout', '-b', 'other');
+  await side('Theirs', {
+    'binary.md': Buffer.from('Their\0picture\n'),
+    'latin-1.md': Buffer.from('caf\xe9\n', 'latin1'),
+    'long.md': large,
+  });
+  git(root, 'checkout', 'main');
+  await side('Ours');
+  assert.throws(() => git(root, 'merge', 'other'));
+  // Text on disk does not make the sides whole, nor do text sides what is on disk.
+  await writeFile(path.join(root, 'latin-1.md'), 'Rewritten as text\n');
+  await writeFile(path.join(root, 'over.md'), Buffer.from([0, 1, 2]));
+  await rm(path.join(root, 'real link'));
+  await symlink('both.md', path.join(root, 'real link'));
+
+  const files = (await readdir(root)).filter(
+    (name) => !['.git', '.irori', 'library'].includes(name),
+  );
+  const seen = async () => [
+    git(root, 'ls-files', '--stage'),
+    ...(await Promise.all(files.map((name) => readFile(path.join(root, name), 'base64')))),
+    (await lstat(path.join(root, 'real link'))).isSymbolicLink(),
+    await readdir(path.join(root, 'library')),
+  ];
+  const before = await seen();
+  for (const [file, words, resolution] of [
+    ['binary.md', /バイナリ・UTF-8 以外/, 'Resolved\n'],
+    ['latin-1.md', /バイナリ・UTF-8 以外/, 'Resolved\n'],
+    ['long.md', /2 MiB/, 'Resolved\n'],
+    ['long before.md', /2 MiB/, 'Resolved\n'],
+    ['over.md', /作業ファイル/, 'Resolved\n'],
+    ['link', /リンク・submodule/, 'Resolved\n'],
+    ['real link', /リンクを経由/, 'Resolved\n'],
+    ['library', /リンク・submodule/, 'Resolved\n'],
+    ['both.md', /双方にある/, null],
+  ] as const) {
+    // One that cannot be read at all is refused with the reason, too.
+    const conflict = await service
+      .conflict(id, file)
+      .catch((error: Error) => ({ editable: false, detail: error.message, version: '' }));
+    assert.equal(conflict.editable, file === 'both.md', file);
+    if (!conflict.editable) assert.match(conflict.detail!, words, file);
+    await assert.rejects(service.resolve(id, file, resolution, conflict.version), words, file);
+    assert.deepEqual(await seen(), before, file);
+  }
 });
 
 test('delete/modify conflict preserves the deleted version in recovery and completes a native merge', async (t) => {

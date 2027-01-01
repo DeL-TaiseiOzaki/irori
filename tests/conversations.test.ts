@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
+import diskFs, { promises as fs } from 'node:fs';
 import {
   appendFile,
   mkdtemp,
@@ -294,6 +294,91 @@ test('A damaged first line is listed and never replaced; a damaged line is skipp
     (await restarted.list(owner.id)).map((row) => row.id),
     [a],
   );
+});
+
+test('Rewriting a conversation’s file keeps every line irori cannot read, and changes nothing when the disk refuses it', async (t) => {
+  const { dataDir, open, store, placement, input, file } = await fixture(t);
+  await new DeviceIdentity(dataDir).id();
+  const id = randomUUID();
+  const eventIds = [randomUUID(), randomUUID()];
+  for (const [n, eventId] of eventIds.entries()) {
+    const runId = randomUUID();
+    await store.begin(id, placement, { runId, eventId }, input(`message ${n}`));
+    await store.finish(id, { runId, type: 'done', text: '完了', outcome: 'completed' });
+  }
+  // One damaged line before the message done again, one after it, and a last line cut by a
+  // crash in the middle of a character.
+  const written = (await readFile(file(id), 'utf8')).split('\n');
+  written.splice(2, 0, '{"text":"damaged before');
+  written.splice(5, 0, '{"text":"damaged after"}');
+  const damaged = Buffer.concat([
+    Buffer.from(`${written.join('\n')}{"text":"半分`),
+    Buffer.from('の').subarray(0, 2),
+  ]);
+  await writeFile(file(id), damaged);
+  const rest = (bytes: Buffer) => bytes.subarray(bytes.indexOf(10) + 1);
+  const rewrites: [name: string, rewrite: (of: ConversationStore) => Promise<unknown>][] = [
+    ['rename', (of) => of.rename(id, 'renamed')],
+    ['rewind', (of) => of.rewind(id, eventIds[1])],
+  ];
+  for (const [name, rewrite] of rewrites) {
+    const before = await readFile(file(id));
+    const of = open();
+    const { title } = (await of.read(id)).meta;
+    const full = t.mock.method(diskFs, 'fsync', (_: number, done: (error: Error) => void) =>
+      done(Object.assign(Error('disk full'), { code: 'ENOSPC' })),
+    );
+    await assert.rejects(rewrite(of), { code: 'ENOSPC' }, name);
+    full.mock.restore();
+    assert.ok(before.equals(await readFile(file(id))), `${name}: the old file is whole`);
+    assert.deepEqual(await readdir(path.dirname(file(id))), [`${id}.jsonl`], name);
+    const kept = await of.read(id);
+    assert.equal(kept.meta.title, title, name);
+    assert.equal(kept.events.length, 4, name);
+    await rewrite(of);
+    const after = await readFile(file(id));
+    if (name === 'rename') assert.ok(rest(before).equals(rest(after)), 'the events, byte for byte');
+    const [was, now] = [before, after].map((bytes) => rest(bytes).toString('utf8').split('\n'));
+    for (const [n, line] of was.entries())
+      if (!line.includes('"id"') || n < 3) assert.equal(now[n], line, `${name}: line ${n + 2}`);
+  }
+  const value = await open().read(id);
+  assert.equal(value.meta.title, 'renamed');
+  assert.equal(value.damaged, 3);
+  assert.deepEqual(
+    value.events.map((event) => event.text),
+    ['message 0', '完了'],
+  );
+});
+
+test('What a later version adds to the first line is kept when this one rewrites it', async (t) => {
+  const { open, store, placement, input, file } = await fixture(t);
+  const id = randomUUID();
+  await store.enqueue(id, placement, input('from a later version'));
+  const added = { folder: '研究', later: { nested: [1, 2] } };
+  await writeFile(file(id), JSON.stringify({ ...(await header(file(id))), ...added }) + '\n');
+  await open().rename(id, 'renamed');
+  const { title, folder, later } = await header(file(id));
+  assert.deepEqual({ title, folder, later }, { title: 'renamed', ...added });
+});
+
+test('A conversation is neither done again from a message nor copied through a run while that run goes on', async (t) => {
+  const { dataDir, store, placement, input, file } = await fixture(t);
+  const id = randomUUID();
+  const earlier = { runId: randomUUID(), eventId: randomUUID() };
+  await store.begin(id, placement, earlier, input('earlier'));
+  await store.finish(id, { runId: earlier.runId, type: 'done', text: '', outcome: 'completed' });
+  const now = { runId: randomUUID(), eventId: randomUUID() };
+  await store.begin(id, placement, now, input('at work'));
+  const before = await readFile(file(id), 'utf8');
+  for (const { eventId } of [earlier, now])
+    await assert.rejects(store.rewind(id, eventId), /実行中/);
+  await assert.rejects(
+    store.fork(id, now.eventId, randomUUID(), async (refs) => refs),
+    /実行中/,
+  );
+  assert.equal(await readFile(file(id), 'utf8'), before);
+  assert.deepEqual(await readdir(path.join(dataDir, 'sessions')), [`${id}.jsonl`]);
 });
 
 test('Pending instructions stay on this device, come back paused and run oldest first across conversations', async (t) => {

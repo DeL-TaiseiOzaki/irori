@@ -176,6 +176,24 @@ test('A property edit rewrites only that property, and leaves the rest as writte
     assert.equal(withProperty(text, path, value), after, name);
 });
 
+test('A property edit that writes the YAML again keeps every other value and comment', () => {
+  // Spacing aside: the written YAML aligns no comments and pads no flow collections.
+  const words = (yaml: string) =>
+    yaml
+      .trim()
+      .replace(/\s+/g, ' ')
+      .replace(/(?<=[{[]) | (?=[}\]])/g, '');
+  const yaml = `# About this page\n${templateYaml}\n# Quoted\nx: 'one'\ny: "two"\nz: |\n  three\n  four`;
+  for (const [name, path, value, entry, after] of [
+    ['a block list emptied', ['relations'], [], /^relations:\n(?: {2}- .*\n)+/m, 'relations: []\n'],
+    ['a longer one emptied', ['sources'], [], /^sources:.*\n(?: {2}- .*\n)+/m, 'sources: []\n'],
+    ['a mapping made a text', ['generated'], 'me', /^generated: .*\n/m, 'generated: me\n'],
+    ['a list made a text', ['tags'], 'pricing', /^tags: .*\n/m, 'tags: pricing\n'],
+    ['a text made a list', ['x-team'], ['me'], /^x-team: .*\n/m, 'x-team: [me]\n'],
+  ] as [string, string[], Parameters<typeof setProperty>[2], RegExp, string][])
+    assert.equal(words(setProperty(yaml, path, value)), words(yaml.replace(entry, after)), name);
+});
+
 test('Frontmatter that does not parse is reported, and not edited', () => {
   assert.match(parseProperties('a: 1\na: 2').error ?? '', /unique|duplicate/i);
   assert.ok(parseProperties('a: [1').error);
