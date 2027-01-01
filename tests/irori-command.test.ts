@@ -454,8 +454,10 @@ async function device(t: TestContext) {
   await writeFile(
     global,
     `[user]\n\tname = Git fixture\n\temail = fixture@example.invalid\n[commit]\n\tgpgsign = false\n` +
-      `[init]\n\tdefaultBranch = main\n` +
-      `[url "${remote}"]\n\tinsteadOf = https://github.com/octo/kb.git\n`,
+      // Git for Windows brings a system configuration that would clone with CRLF.
+      `[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n` +
+      // Git reads `\` in its configuration as an escape, and takes `/` on every system.
+      `[url "${remote.replaceAll('\\', '/')}"]\n\tinsteadOf = https://github.com/octo/kb.git\n`,
   );
   const previous = process.env.GIT_CONFIG_GLOBAL;
   process.env.GIT_CONFIG_GLOBAL = global;
@@ -756,7 +758,9 @@ test('connect clones a GitHub repository into contents, and clones it again for 
   const report = await setup.run(['connect', 'Notes', url, '--into', code], base);
   assert.match(report, /Cloned GitHub octo\/kb into .*Code.*kb.* as contents\/kb, read-only/);
   const link = path.join(root, 'contents', 'kb');
-  assert.equal(await readlink(link), path.join(code, 'kb'));
+  // A junction on Windows may name its folder with a final `\`.
+  const leads = async () => path.resolve(path.dirname(link), await readlink(link));
+  assert.equal(await leads(), path.join(code, 'kb'));
   assert.match(
     await setup.run(['list'], base),
     /contents\/kb \(GitHub octo\/kb, mounted, read-only\)/,
@@ -773,7 +777,7 @@ test('connect clones a GitHub repository into contents, and clones it again for 
   const elsewhere = path.join(base, 'Elsewhere');
   await mkdir(elsewhere);
   await setup.run(['connect', 'Notes', url, '--into', elsewhere], base);
-  assert.equal(await readlink(link), path.join(elsewhere, 'kb'));
+  assert.equal(await leads(), path.join(elsewhere, 'kb'));
   assert.equal((await deps.cloud.connections(notes.scopeId)).length, 1);
 });
 
