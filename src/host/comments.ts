@@ -109,6 +109,19 @@ async function readFile(
   return { raw: parsed.data, exists: true };
 }
 
+/**
+ * What a comments file is to hold, never more than `readFile` takes back. One that an agent
+ * wrote on fewer lines may pass that by irori's line breaks alone, and goes without them.
+ */
+function readableText(notePath: string, comments: NoteComment[], rest: object) {
+  const text = commentsText(notePath, comments, rest);
+  for (const written of [text, JSON.stringify(JSON.parse(text)) + '\n'])
+    if (Buffer.byteLength(written) <= commentsFileLimit) return written;
+  throw Error(
+    t('コメントは 1 ファイル 1 MiB までです。', 'A file takes at most 1 MiB of comments.'),
+  );
+}
+
 /** The comments on a Markdown file of a vault, oldest first. */
 export async function readNoteComments(
   files: FileService,
@@ -149,7 +162,7 @@ export async function addNoteComment(
       throw Error(
         t('コメントは 1 ファイル 1000 件までです。', 'A file takes at most 1,000 comments.'),
       );
-    await writeFileAtomic(filename, commentsText(notePath, next, rest));
+    await writeFileAtomic(filename, readableText(notePath, next, rest));
     return next;
   });
 }
@@ -172,7 +185,7 @@ export async function removeNoteComment(
     const next = comments.filter((comment) => comment.id !== id);
     if (next.length === comments.length) return comments;
     if (next.length || Object.keys(rest).length)
-      await writeFileAtomic(filename, commentsText(notePath, next, rest));
+      await writeFileAtomic(filename, readableText(notePath, next, rest));
     else {
       await fs.rm(filename);
       await pruneFolders(files.get(scopeId).root, path.dirname(filename));
@@ -256,11 +269,12 @@ export async function moveNoteComments(
     const source = await location(files, scopeId, from, { present: false });
     const { raw, exists } = await readFile(source, files.get(scopeId).root);
     if (!exists) return;
-    const destination = await location(files, toScopeId, to, { create: true });
     const { note: _note, comments, ...rest } = raw;
+    const text = readableText(to, comments, rest);
+    const destination = await location(files, toScopeId, to, { create: true });
     const created = await fs.open(destination, 'wx');
     try {
-      await created.writeFile(commentsText(to, comments, rest));
+      await created.writeFile(text);
     } finally {
       await created.close();
     }
