@@ -1128,7 +1128,7 @@ label:focus-within > .file-button {
   width: auto;
   padding-block: var(--spacing-1);
   border-radius: var(--radius-full);
-  box-shadow: inset 0 0 0 var(--border-width) var(--hair-3);
+  box-shadow: inset 0 0 0 var(--border-width) var(--control-line);
 }
 .run-settings-levels > .astryx-item > .astryx-radio-indicator {
   display: none;
@@ -1453,7 +1453,7 @@ label:focus-within > .file-button {
   min-height: 36px;
   padding: var(--spacing-2) var(--spacing-2-5) var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
-  box-shadow: inset 0 0 0 1px var(--rule-2);
+  box-shadow: inset 0 0 0 1px var(--control-line);
   font-size: var(--type-body);
   color: var(--ink-2);
   cursor: pointer;

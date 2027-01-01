@@ -121,7 +121,7 @@ body {
   :where([tabindex^='-']:not(button, input, textarea, select, a, summary)):focus-visible {
     outline: none;
   }
-  /* Fields take Astryx's input look (ADR 076, stage 2b): its emphasized border on its
+  /* Fields take Astryx's input look (ADR 076, stage 2b): an outline on its
      surface, an accent border with its muted ring while written in, a faint ring under
      the pointer, half opacity when disabled. irori keeps its own labels around them. */
   :where(
@@ -132,7 +132,7 @@ body {
     min-height: var(--size-element-md);
     background: var(--stage);
     color: var(--ink);
-    border: var(--border-width) solid var(--rule-2);
+    border: var(--border-width) solid var(--control-line);
     border-radius: var(--radius-element);
     padding: var(--spacing-1) var(--spacing-2);
     max-width: 100%;
@@ -145,7 +145,7 @@ body {
       select,
       textarea
     ):hover:not(:focus, :disabled) {
-    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--rule-2) 30%, transparent);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--control-line) 30%, transparent);
   }
   :where(
     input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
@@ -225,15 +225,6 @@ body {
   :where(.chrome) :where(input, select, textarea) {
     background: var(--field);
     color: var(--tx);
-    border-color: var(--hair-3);
-  }
-  :where(.chrome)
-    :where(
-      input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
-      select,
-      textarea
-    ):hover:not(:focus, :disabled) {
-    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--hair-3) 30%, transparent);
   }
   :where(.chrome)
     :where(
@@ -274,7 +265,7 @@ body {
     box-shadow: none;
   }
   :where(.field-frame) {
-    border: var(--border-width) solid var(--color-border-emphasized);
+    border: var(--border-width) solid var(--control-line);
     box-shadow: var(--frame-lift, 0 0 transparent);
     transition:
       border-color var(--duration-fast) var(--ease-standard),
@@ -282,7 +273,7 @@ body {
   }
   :where(.field-frame):hover:not(:focus-within) {
     box-shadow:
-      inset 0 0 0 2px color-mix(in srgb, var(--color-border-emphasized) 30%, transparent),
+      inset 0 0 0 2px color-mix(in srgb, var(--control-line) 30%, transparent),
       var(--frame-lift, 0 0 transparent);
   }
   :where(.field-frame):focus-within {
@@ -309,6 +300,13 @@ body {
   .astryx-switch-thumb:not([data-checked]) {
     background-color: var(--color-icon-secondary);
   }
+}
+/* The box of Astryx's checkbox and the circle of its radio, in a form or a menu, take the
+   control line for the border Astryx gives them. Unchosen, and under the pointer, its own
+   rules draw from that; chosen and disabled they use other colours, and keep them. */
+.astryx-checkbox-indicator,
+.astryx-radio-indicator {
+  --color-border-emphasized: var(--control-line);
 }
 .ui-icon {
   flex-shrink: 0;

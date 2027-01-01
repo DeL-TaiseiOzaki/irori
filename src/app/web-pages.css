@@ -42,7 +42,6 @@
   /* The stage's colours, also where the pane sits in the chrome (irori mode). */
   background: var(--stage);
   color: var(--ink);
-  border-color: var(--rule-2);
 }
 .web-address input:focus {
   border-color: var(--act-ink);
