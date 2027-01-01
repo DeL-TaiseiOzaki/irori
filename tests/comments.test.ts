@@ -8,7 +8,6 @@ import {
   addNoteComment,
   commentsCount,
   keepDeletedComments,
-  moveNoteComments,
   readNoteComments,
   removeNoteComment,
 } from '../src/host/comments';
@@ -198,27 +197,6 @@ test('Comments stay inside the vault and only Markdown files take them', async (
       .success,
     false,
   );
-});
-
-test("A moved note's comments move with it", async (t) => {
-  const { root, files, scopeId } = await vault(t);
-  await addNoteComment(files, git, scopeId, 'wiki/topic.md', { body: 'Keep me.' });
-  await mkdir(path.join(root, 'archive'));
-  await writeFile(path.join(root, 'archive', 'topic.md'), '# Topic\n');
-  await moveNoteComments(files, scopeId, 'wiki/topic.md', 'archive/topic.md');
-  assert.deepEqual(
-    (await readNoteComments(files, scopeId, 'archive/topic.md')).map((c) => c.body),
-    ['Keep me.'],
-  );
-  assert.equal(
-    JSON.parse(
-      await readFile(path.join(root, '.irori', 'comments', 'archive', 'topic.md.json'), 'utf8'),
-    ).note,
-    'archive/topic.md',
-  );
-  await assert.rejects(stat(path.join(root, '.irori', 'comments', 'wiki')), { code: 'ENOENT' });
-  // A note without comments has nothing to move.
-  await moveNoteComments(files, scopeId, 'wiki/other.md', 'archive/topic.md');
 });
 
 test('A folder moved to where comments are already kept loses neither set, and says how many stayed', async (t) => {

@@ -387,3 +387,112 @@ test(
     }
   },
 );
+
+test(
+  'what a vault on a host would run unasked, for its agent or for Git, runs only once the person agrees on their device (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const asked: HostQuestion[] = [];
+    let answer: unknown;
+    const { base, host, call, vault } = await vaultHost(t, async (question) => {
+      // Of web pages nobody is asked: the device answers by itself.
+      if (question.question === 'webPages') return undefined;
+      asked.push(question);
+      return answer;
+    });
+    const { scopeId } = await vault('lab', { 'notes/a.md': '# A\n' });
+    const root = path.join(base, 'lab');
+    await call('gitInit', scopeId);
+    const hooks = path.join(root, '.agents', 'hooks.json');
+    await mkdir(path.dirname(hooks), { recursive: true });
+    const cases: [says: string, answer: unknown, runs: boolean][] = [
+      ['no', false, false],
+      // A device that shows no such question answers with nothing.
+      ['no answer', undefined, false],
+      ['something else', 'yes', false],
+      ['yes', true, true],
+    ];
+    for (const [says, value, runs] of cases) {
+      answer = value;
+      // Another configuration each time, so it is asked about each time.
+      await writeFile(hooks, JSON.stringify({ hooks: {}, says }));
+      const made = path.join(base, says);
+      const prompt = `run: touch '${made}'`;
+      await call('start', { scopeId, agent: 'antigravity', prompt }).catch(() => {});
+      await until(() => !host.running);
+      assert.equal(existsSync(made), runs, says);
+      const [config, ...more] = asked.splice(0);
+      assert.equal(config.question, 'approveConfig', says);
+      assert.deepEqual(
+        (config.params as { files: string[] }[]).map(({ files }) => files),
+        [[hooks]],
+        says,
+      );
+      assert.deepEqual(more, [], says);
+
+      await writeFile(path.join(root, '.git', 'hooks', 'pre-commit'), `#!/bin/sh\n# ${says}\n`);
+      const { available, detail } = await call<GitStatus>('gitStatus', scopeId);
+      assert.equal(available, runs, says);
+      if (!runs) assert.match(detail ?? '', /許可されていないため、Git を実行しませんでした/, says);
+      assert.deepEqual(
+        asked.splice(0),
+        [
+          {
+            question: 'approveGitConfig',
+            params: { folder: path.join(root, '.git'), found: ['hooks/pre-commit'] },
+          },
+        ],
+        says,
+      );
+    }
+  },
+);
+
+test(
+  "a finished hand-off's report is kept on its host for a day from the end of its run, and no longer (protocol fixture)",
+  posixOnly,
+  async (t) => {
+    // The clock of what waits for hours: `pass` moves it, and everything shorter runs as ever.
+    const hour = 60 * 60_000;
+    let now = 0;
+    const waits = new Set<{ at: number; due(): void }>();
+    const real = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', ((due: () => void, ms?: number, ...rest: unknown[]) => {
+      const timer = real(due, ms, ...rest);
+      if ((ms ?? 0) < hour) return timer;
+      clearTimeout(timer);
+      waits.add({ at: now + ms!, due });
+      return timer;
+    }) as typeof setTimeout);
+    const pass = (ms: number) => {
+      now += ms;
+      for (const wait of waits)
+        if (wait.at <= now) {
+          waits.delete(wait);
+          wait.due();
+        }
+    };
+
+    const { base, host, call, vault } = await vaultHost(t);
+    const { scopeId } = await vault('lab', { 'notes/a.md': '# A\n' });
+    const go = path.join(base, 'go');
+    const { runId } = await call<{ runId: string }>('handOff', {
+      scopeId,
+      agent: 'antigravity',
+      access: 'full-access',
+      task: `run: until [ -f '${go}' ]; do sleep 0.05; done; echo the-report`,
+    });
+    const state = () => call<{ state: string; report?: string }>('handOffState', runId);
+    // A run may take longer than a report is kept.
+    pass(30 * hour);
+    assert.equal((await state()).state, 'running');
+    await writeFile(go, '');
+    await until(async () => (await state()).state === 'done');
+    pass(24 * hour - 1);
+    assert.match((await state()).report ?? '', /the-report/);
+    assert.equal(host.waiting, true);
+    pass(1);
+    assert.equal((await state()).state, 'unknown');
+    assert.equal(host.waiting, false);
+  },
+);

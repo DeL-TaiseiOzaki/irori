@@ -7,13 +7,9 @@ import { useResource } from './useResource';
 import { hostEvents } from './host-events';
 import { useEffect, useState } from 'react';
 import './irori-agent-folder.css';
+import { iroriAgentFolderLabel } from './settings-search';
 
 const host = window.irori;
-
-export const iroriAgentFolderLabel = [
-  'irori agent の Schema フォルダ',
-  'irori agent Schema folder',
-] as const;
 
 /** The folder and the setup state can also change in another window of this workspace. */
 export function useAgentFolderRevision(workspaceId: string | null) {

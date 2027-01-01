@@ -91,10 +91,16 @@ await writeFile(file('other.html'), '<p id="second">二つ目のページ</p>');
 // A page written as pages on the web are: it keeps a count and has a copy button.
 await writeFile(
   file('tools.html'),
-  `<!doctype html><p id="kept"></p><button id="copy">copy</button><p id="copied"></p><script>
+  `<!doctype html><p id="kept"></p><button id="copy">copy</button><p id="copied"></p><button id="read">read</button><textarea id="field"></textarea><p id="told"></p><script>
 try { localStorage.setItem('n', '1'); localStorage.theme = 'a'; kept.textContent = localStorage.getItem('n') + ' ' + localStorage.theme + ' ' + localStorage.length; } catch (e) { kept.textContent = e.name; }
 navigator.clipboard.writeText('unasked').then(() => (copied.textContent = 'unasked'), () => 0);
 copy.onclick = () => navigator.clipboard.writeText('from the page').then(() => (copied.textContent = 'copied'), (e) => (copied.textContent = e.name));
+document.addEventListener('paste', (e) => { field.value += e.clipboardData.getData('text'); });
+read.onclick = async () => {
+  field.focus();
+  try { document.execCommand('paste'); } catch (e) {}
+  told.textContent = await navigator.clipboard.readText().then((text) => 'read ' + text, (e) => e.name);
+};
 </script>`,
 );
 
@@ -559,6 +565,11 @@ try {
   await pressInside(tools.locator('#copy'));
   await expect(tools.locator('#copied')).toHaveText('copied');
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('from the page');
+  // What the person copied elsewhere is not the page's to read, after a press either.
+  await app.evaluate(({ clipboard }) => clipboard.writeText('of the person'));
+  await pressInside(tools.locator('#read'));
+  await expect(tools.locator('#told')).toHaveText('NotAllowedError');
+  await expect(tools.locator('#field')).toHaveValue('');
 
   // Its source opens to edit, and the edit is drawn without saving.
   await page.getByRole('button', { name: 'report.html', exact: true }).click();

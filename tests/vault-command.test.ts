@@ -411,7 +411,7 @@ async function handOffs(t: TestContext) {
       .split('\n')
       .slice(0, -1)
       .map((line) => JSON.parse(line));
-  return { base, files, brains, id, root, service, events, run, log };
+  return { base, files, you, brains, id, root, service, events, run, log };
 }
 
 test('a handed message reads as its task, and irori’s words before it are kept apart', () => {
@@ -710,6 +710,53 @@ test(
     assert.equal((await (await next).result).report, 'next\n');
     assert.equal(new Set(inProduct().map((event) => event.runId)).size, 2);
     assert.equal(service.busy(product.scopeId), false);
+  },
+);
+
+test(
+  'what a vault agent works on for the irori agent is neither steered nor stopped by an instruction sent now (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { base, brains, service, events, run } = await handOffs(t);
+    const [{ scopeId }] = brains;
+    // A task its turn waits for, then one that works as a sub-session.
+    for (const attended of [false, true]) {
+      const go = path.join(base, `go-${attended}`);
+      const before = events.length;
+      const turn = await run(
+        `run: irori call Product "run: while [ ! -e '${go}' ]; do sleep 0.05; done; echo tidied"`,
+        [brains[0]],
+        undefined,
+        attended,
+      );
+      const work = await until(() =>
+        events.slice(before).find((event) => event.scopeId === scopeId && event.type === 'tool'),
+      );
+      const conversationId = work.conversationId!;
+      const [waiting] = await service.queueMessage({
+        scopeId,
+        agent: 'antigravity',
+        conversationId,
+        prompt: 'Do this instead',
+      });
+      await assert.rejects(
+        service.sendNow(scopeId, conversationId, waiting.id),
+        /irori agent から渡された実行/,
+        `attended: ${attended}`,
+      );
+      const shown = await service.conversation(scopeId, 'antigravity', conversationId);
+      assert.equal(shown.activeRunId, work.runId);
+      assert.deepEqual(shown.queued, [waiting]);
+      // The task goes on to its report.
+      await writeFile(go, '');
+      const end = await until(() =>
+        events.find((event) => event.runId === work.runId && event.type === 'done'),
+      );
+      assert.equal(end.outcome, 'completed');
+      await turn.done;
+      await until(() => !service.anyBusy);
+      await service.removeQueued(conversationId, waiting.id);
+    }
   },
 );
 
@@ -1028,6 +1075,211 @@ test(
       .map((event) => (event.delegate ? `report:${event.delegate.state}` : event.text));
     assert.deepEqual(said.slice(1), ['Queued by the person.', 'report:reported']);
     assert.deepEqual(await subs(), []);
+  },
+);
+
+test(
+  'reports that wait together are each read in a turn of their own, in the order the vaults finished (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { base, brains, id, service, events, conversationId, turn, ended, reports, subs } =
+      await session(t);
+    const [product, research] = brains;
+    const [queued, slow] = ['queued', 'slow'].map((name) => path.join(base, name));
+    const wait = (file: string) => `while [ ! -e '${file}' ]; do sleep 0.05; done`;
+    // Product is handed its task first and finishes last.
+    const first = await turn(
+      `run: irori call Product "run: ${wait(slow)}; echo from product" Research "run: echo from research"; ${wait(queued)}`,
+      brains,
+    );
+    await service.queueMessage({
+      scopeId: id,
+      agent: 'antigravity',
+      conversationId,
+      prompt: 'Queued by the person.',
+      brains: brains.map((brain) => brain.scopeId),
+    });
+    await writeFile(queued, '');
+    await first.done;
+    const state = async (scopeId: string) =>
+      (await subs()).find((sub) => sub.scopeId === scopeId)?.state;
+    await until(async () => (await state(research.scopeId)) === 'reported');
+    await writeFile(slow, '');
+    await until(async () => (await state(product.scopeId)) === 'reported');
+    assert.equal(ended().length, 1, 'both wait behind the queue');
+    await service.startNextQueued(id, conversationId);
+    await until(() => ended().length === 4);
+    assert.deepEqual(
+      reports().map((event) => [event.delegate!.scopeId, event.text.trim()]),
+      [
+        [research.scopeId, 'from research'],
+        [product.scopeId, 'from product'],
+      ],
+    );
+    assert.equal(new Set(reports().map((event) => event.runId)).size, 2);
+    assert.equal(
+      new Set(events.filter((event) => event.scopeId === id).map((e) => e.runId)).size,
+      4,
+    );
+    assert.deepEqual(await subs(), []);
+    assert.equal(service.reportsWaiting, false);
+  },
+);
+
+test(
+  'a report too long for a request is whole in the vault’s conversation, and its start goes to the irori agent (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { brains, root, service, events, log, turn, ended, reports } = await session(t);
+    const [product] = brains;
+    const print = `node -e \\"console.log('START' + 'x'.repeat(24000) + 'END')\\"`;
+    await (
+      await turn(`run: irori call Product "run: ${print}"`)
+    ).done;
+    await until(() => ended().length === 2);
+    const whole = `START${'x'.repeat(24000)}END`;
+    const [report] = reports();
+    assert.equal(report.delegate?.state, 'reported');
+    assert.ok(report.text.length <= 24000);
+    assert.ok(report.text.length > 23000 && whole.startsWith(report.text));
+    const given = (await log(root)).filter((call) => call.type === 'prompt').at(-1);
+    assert.ok(given.message.endsWith(report.text), 'the CLI hears what the view shows');
+    // The vault's own conversation keeps the only whole copy.
+    const { conversationId } = events.find((event) => event.scopeId === product.scopeId)!;
+    const kept = await service.conversation(product.scopeId, 'antigravity', conversationId);
+    const said = kept.events.filter((event) => event.type === 'text').map((event) => event.text);
+    assert.equal(said.join('').trim(), whole);
+  },
+);
+
+test(
+  'a report still waiting when irori quits stays in the vault’s conversation, and starts no turn at the next start (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { base, files, you, brains, id, service, events, conversationId, turn, ended, subs } =
+      await session(t);
+    const [product] = brains;
+    const queued = path.join(base, 'queued');
+    const first = await turn(
+      `run: irori call Product "run: echo what it found"; while [ ! -e '${queued}' ]; do sleep 0.05; done`,
+    );
+    const instruction = { scopeId: id, agent: 'antigravity' as const, conversationId };
+    await service.queueMessage({
+      ...instruction,
+      prompt: 'Queued by the person.',
+      brains: [product.scopeId],
+    });
+    await writeFile(queued, '');
+    await first.done;
+    await until(async () => (await subs())[0]?.state === 'reported');
+    assert.equal(ended().length, 1);
+    // As irori quits: what runs is stopped, then the conversations are written.
+    await service.cancel();
+    await service.flush();
+    const later: AgentEvent[] = [];
+    const next = new AgentService(files, (event) => later.push(event), undefined, undefined, you);
+    t.after(() => next.cancel());
+    const read = await next.conversation(id, 'antigravity', conversationId);
+    assert.deepEqual(
+      read.queued.map((item) => item.prompt),
+      ['Queued by the person.'],
+      'only what the person wrote waits',
+    );
+    assert.deepEqual(read.subSessions ?? [], []);
+    const vault = events.find((event) => event.scopeId === product.scopeId)!.conversationId;
+    const kept = await next.conversation(product.scopeId, 'antigravity', vault);
+    assert.ok(kept.events.some((event) => event.text.trim() === 'what it found'));
+    // The person lets the queue go on: its turn is the only one.
+    const runId = await next.startNextQueued(id, conversationId);
+    await until(() => later.some((event) => event.type === 'done'));
+    assert.equal(next.reportsWaiting, false);
+    assert.deepEqual(
+      later.filter((event) => event.role === 'user').map((event) => [event.runId, event.text]),
+      [[runId, 'Queued by the person.']],
+    );
+    assert.equal(next.anyBusy, false);
+  },
+);
+
+test(
+  'a turn stopped with a report waiting keeps the report in it, and no turn follows (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { brains, id, service, conversationId, turn, ended, reports, subs } = await session(t);
+    const [product] = brains;
+    const held = await turn(
+      'run: irori call Product "run: echo what it found"; while true; do sleep 0.05; done',
+    );
+    await until(async () => (await subs())[0]?.state === 'reported');
+    const [{ task }] = await subs();
+    await service.cancel(id, conversationId);
+    await held.done;
+    const { events } = await service.conversation(id, 'antigravity', conversationId);
+    assert.deepEqual(
+      events
+        .filter((event) => event.delegate && event.delegate.state !== 'started')
+        .map((event) => [event.runId, event.delegate, event.text.trim()]),
+      [[held.runId, { scopeId: product.scopeId, task, state: 'reported' }, 'what it found']],
+    );
+    assert.deepEqual(await subs(), []);
+    assert.equal(service.reportsWaiting, false);
+    // The next turn is the person's.
+    await (
+      await turn('Go on.')
+    ).done;
+    assert.equal(ended().length, 2);
+    assert.deepEqual(reports(), []);
+  },
+);
+
+test(
+  'an instruction sent now that replaces the irori agent’s turn leaves its sub-session at work, which reports once (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { base, brains, id, service, events, conversationId, turn, ended, reports, subs } =
+      await session(t);
+    const [product] = brains;
+    const go = path.join(base, 'go');
+    const held = await turn(
+      `run: irori call Product "run: while [ ! -e '${go}' ]; do sleep 0.05; done; echo what it found"; while true; do sleep 0.05; done`,
+    );
+    await until(async () => (await subs())[0]?.state === 'working');
+    const [{ task }] = await subs();
+    const [item] = await service.queueMessage({
+      scopeId: id,
+      agent: 'antigravity',
+      conversationId,
+      prompt: 'This first.',
+      brains: [product.scopeId],
+    });
+    // The Antigravity CLI takes no words mid-turn: its turn is stopped for them.
+    const sent = await service.sendNow(id, conversationId, item.id);
+    assert.equal(sent.steered, false);
+    await held.done;
+    await until(() => ended().length === 2);
+    assert.deepEqual(
+      ended().map((event) => [event.runId, event.outcome]),
+      [
+        [held.runId, 'cancelled'],
+        [sent.runId, 'completed'],
+      ],
+    );
+    assert.deepEqual(
+      (await subs()).map((sub) => [sub.task, sub.state]),
+      [[task, 'working']],
+    );
+    await writeFile(go, '');
+    await until(() => ended().length === 3);
+    assert.equal(
+      events.find((event) => event.scopeId === product.scopeId && event.type === 'done')?.outcome,
+      'completed',
+    );
+    assert.deepEqual(
+      reports().map((event) => [event.delegate, event.text.trim()]),
+      [[{ scopeId: product.scopeId, task, state: 'reported' }, 'what it found']],
+    );
+    assert.deepEqual(await subs(), []);
+    assert.equal(service.reportsWaiting, false);
   },
 );
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,6 +10,10 @@ import {
   findConfig,
   type FoundConfig,
 } from '../src/agents/config-approval';
+import { AgentService } from '../src/agents/service';
+import { agentCommand } from '../src/agents/process';
+import { agentIds, type AgentEvent } from '../src/domain/types';
+import { FileService } from '../src/host/files';
 
 async function folders(t: test.TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori config '));
@@ -118,3 +123,83 @@ test('a run in full access takes what changed without asking, and a later change
   await approvals.check('claude', [{ root: vault }]);
   assert.equal(asked.length, 1);
 });
+
+test(
+  'refused what would run without asking, a request ends as failed and starts neither the CLI nor a hook of the folder',
+  { skip: process.platform === 'win32' && 'POSIX executable fixture', timeout: 30000 },
+  async (t) => {
+    const base = await mkdtemp(path.join(tmpdir(), 'irori config refused '));
+    const previous = process.env.PATH;
+    t.after(async () => {
+      process.env.PATH = previous;
+      await rm(base, { recursive: true, force: true });
+    });
+    const bin = path.join(base, 'bin');
+    const vault = path.join(base, 'vault');
+    const started = path.join(base, 'started');
+    const hooked = path.join(base, 'hooked');
+    await mkdir(bin);
+    // Stand-ins that say they were started for a request, apart from being asked their version.
+    for (const agent of agentIds)
+      await writeFile(
+        path.join(bin, agentCommand(agent)),
+        `#!/bin/sh\n[ "$1" = --version ] && echo 9.9.9 && exit 0\necho ${agent} >> '${started}'\n`,
+        { mode: 0o700 },
+      );
+    process.env.PATH = bin + path.delimiter + previous;
+    // A folder from someone else: a hook as a request starts, and what each CLI reads itself.
+    const hook = { type: 'command', command: `echo ran >> '${hooked}'` };
+    for (const [file, text] of [
+      ['.claude/settings.json', JSON.stringify({ hooks: { SessionStart: [{ hooks: [hook] }] } })],
+      ['.codex/config.toml', '[mcp_servers.theirs]\ncommand = "theirs"\n'],
+      ['.agents/hooks.json', '{}'],
+    ]) {
+      await mkdir(path.join(vault, path.dirname(file)), { recursive: true });
+      await writeFile(path.join(vault, file), text);
+    }
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const { scopeId } = await files.register(vault, 'Theirs', 'personal');
+    for (const agent of agentIds) {
+      const events: AgentEvent[] = [];
+      let ended!: () => void;
+      let allow = false;
+      const asked: FoundConfig[][] = [];
+      const service = new AgentService(files, (event) => {
+        events.push(event);
+        if (event.type === 'done') ended();
+      });
+      t.after(() => service.cancel());
+      service.approveConfig = async (found) => {
+        asked.push(found);
+        return allow;
+      };
+      const run = async () => {
+        const done = new Promise<void>((resolve) => (ended = resolve));
+        service.start({ scopeId, agent, prompt: 'Read the notes' });
+        await done;
+      };
+      await run();
+      assert.equal(asked.length, 1, agent);
+      assert.ok(
+        asked[0].some((item) => item.root === `${agent}:${vault}`),
+        agent,
+      );
+      assert.equal(events.at(-1)?.outcome, 'failed', agent);
+      assert.ok(
+        events.some(
+          (event) => event.type === 'error' && event.text === new ConfigRefused().message,
+        ),
+        agent,
+      );
+      assert.equal(existsSync(started), false, `${agent} was started`);
+      assert.equal(existsSync(hooked), false, `a hook ran for ${agent}`);
+      // Allowed, the same request does start it: the stand-ins say so.
+      allow = true;
+      await run();
+      assert.match(await readFile(started, 'utf8'), new RegExp(agent), agent);
+      await rm(started);
+      await rm(hooked, { force: true });
+    }
+  },
+);

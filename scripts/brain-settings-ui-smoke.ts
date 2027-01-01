@@ -315,6 +315,23 @@ try {
   await expect(contentsFolder).toHaveValue('contents');
   await close();
 
+  // A change that fails while the sheet is open says so under its field and keeps what was
+  // typed: Enter there again saves it.
+  await open();
+  await requests.refuseNext('saveVaultSettings', 'Fixture disk is full');
+  await name.fill('Typed once');
+  await name.press('Enter');
+  await expect(sheet.getByRole('alert')).toHaveText('Fixture disk is full');
+  await expect(name).toHaveValue('Typed once');
+  expect((await scope()).name).toBe('Product Lab');
+  await name.press('Enter');
+  await expect.poll(async () => (await scope()).name).toBe('Typed once');
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
+  await name.fill('Product Lab');
+  await name.press('Enter');
+  await expect.poll(async () => (await scope()).name).toBe('Product Lab');
+  await close();
+
   // A change that fails once the sheet is closed is said in the window, with its vault.
   await requests.hold('saveVaultSettings');
   await open();

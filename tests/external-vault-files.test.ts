@@ -327,6 +327,25 @@ test('Knowledge writes compare saved versions, preserve unsaved drafts and creat
   assert.equal((await f.call(descriptor, '/v1/files/read', target)).status, 401);
 });
 
+test('a tool that may write writes Markdown notes only, whatever else Knowledge holds', async (t) => {
+  const f = await fixture(t);
+  const { descriptor } = await f.create('read-write');
+  const { scopeId, root } = f.vaults[0];
+  const write = (file: string, expectedHash: string | null) =>
+    f.call(descriptor, '/v1/files/write', { scopeId, path: file, text: 'new', expectedHash });
+  for (const name of ['settings.json', 'run.sh', 'Plan.md.txt', 'page.html', 'no-extension']) {
+    const file = `Knowledge_Base/${name}`;
+    const made = await write(file, null);
+    assert.deepEqual([made.status, made.body.error?.code], [403, 'FORBIDDEN'], `a new ${name}`);
+    await assert.rejects(readFile(path.join(root, file)), { code: 'ENOENT' }, name);
+    // Nor over one that is there, with the version the tool read.
+    await writeFile(path.join(root, file), 'as it was');
+    const replaced = await write(file, hash('as it was'));
+    assert.deepEqual([replaced.status, replaced.body.error?.code], [403, 'FORBIDDEN'], name);
+    assert.equal(await readFile(path.join(root, file), 'utf8'), 'as it was', name);
+  }
+});
+
 test('file access refuses hidden paths, aliases, invalid input and unbounded or binary text', async (t) => {
   const f = await fixture(t);
   const { descriptor } = await f.create('read-write');

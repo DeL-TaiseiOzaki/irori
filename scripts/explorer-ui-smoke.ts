@@ -177,6 +177,15 @@ try {
   await expect(row(knowledge, 'home')).toHaveCount(0);
   expect(await disk('Knowledge_Base')).toEqual(['data.csv', 'topics']);
 
+  // ⌘+Backspace, a Mac's Delete, asks about the row in focus; given up, nothing is deleted.
+  await row(knowledge, 'data.csv').focus();
+  await page.keyboard.press('Meta+Backspace');
+  await expect(deletion).toContainText('data.csv');
+  await deletion.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await expect(deletion).toHaveCount(0);
+  expect(await disk('Knowledge_Base')).toEqual(['data.csv', 'topics']);
+  expect(await readdir(trash)).toEqual([]);
+
   // F2 edits a name in place. A file's extension stays out of the selection, so
   // typing replaces its name alone; a note shows and keeps its title without `.md`.
   await row(knowledge, 'data.csv').focus();
@@ -427,6 +436,31 @@ try {
   const copied = await readFile(path.join(shared, '2026', 'deck.pptx'));
   expect(copied.length).toBe(large);
   expect(copied.every((byte, index) => byte === (index * 7) % 251)).toBe(true);
+  // One that is cut short while it crosses is refused and leaves nothing: not half a file that
+  // looks like the whole one.
+  const held = (await readdir(path.join(shared, '2026'))).sort();
+  await row(contents, '2026').evaluate((target, size) => {
+    const slice = File.prototype.slice;
+    File.prototype.slice = function (this: File, start = 0, end = this.size) {
+      return slice.call(this, start, start ? end - 1 : end);
+    };
+    Object.assign(window, { wholeSlice: slice });
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(size)], 'shrinks.bin'));
+    target.dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }),
+    );
+  }, large);
+  const shrank = page
+    .locator('.error[role="alert"]')
+    .filter({ hasText: 'shrinks.bin の大きさが変わりました。' });
+  await expect(shrank).toBeVisible();
+  await page.evaluate(() => {
+    File.prototype.slice = (window as unknown as { wholeSlice: File['slice'] }).wholeSlice;
+  });
+  await shrank.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(shrank).toHaveCount(0);
+  expect((await readdir(path.join(shared, '2026'))).sort()).toEqual(held);
   await row(contents, '共有').click({ button: 'right' });
   const chooser = page.waitForEvent('filechooser');
   await menuItem('ファイルを追加…').click();
@@ -465,6 +499,36 @@ try {
   await page.keyboard.press('ControlOrMeta+V');
   await expect.poll(() => disk('Knowledge_Base/topics/図表')).toEqual(['table.csv']);
   expect(await disk('Knowledge_Base/topics')).toEqual(['memo.txt', '図表', '話題.md']);
+  // Cut from the keyboard, a file moves with the first paste. A second one takes nothing,
+  // not even another file that stands by then where the first was.
+  const inTopics = (rel: string) => at(knowledge, `Knowledge_Base/topics/${rel}`);
+  const cutFile = path.join(root, 'Knowledge_Base/topics/図表/cut.txt');
+  await writeFile(cutFile, 'first');
+  await refresh();
+  await expect(inTopics('図表/cut.txt')).toBeVisible();
+  await inTopics('図表/cut.txt').focus();
+  await page.keyboard.press('ControlOrMeta+X');
+  await expect(inTopics('図表/cut.txt')).toHaveClass(/\bcut\b/);
+  await at(knowledge, 'Knowledge_Base/topics').focus();
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect(inTopics('cut.txt')).toBeVisible();
+  await expect(inTopics('図表/cut.txt')).toHaveCount(0);
+  await writeFile(cutFile, 'second');
+  await at(knowledge, 'Knowledge_Base').focus();
+  await page.keyboard.press('ControlOrMeta+V');
+  // A cut does not move between knowledge and a connected folder: it says so, and the file
+  // stays where it is.
+  await inTopics('memo.txt').focus();
+  await page.keyboard.press('ControlOrMeta+X');
+  await expect(inTopics('memo.txt')).toHaveClass(/\bcut\b/);
+  await row(contents, '2026').focus();
+  await page.keyboard.press('ControlOrMeta+V');
+  const notHere = page
+    .locator('.error[role="alert"]')
+    .filter({ hasText: '切り取った項目はここには移動できません。コピーしてください。' });
+  await expect(notHere).toBeVisible();
+  await notHere.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(notHere).toHaveCount(0);
   // A file of a connected folder copies into knowledge.
   await at(contents, 'contents/共有/old.md').click({ button: 'right' });
   await menuItem('コピー').click();
@@ -473,6 +537,18 @@ try {
   const topicsFile = (name: string) =>
     readFile(path.join(root, 'Knowledge_Base/topics', name), 'utf8').catch(() => undefined);
   await expect.poll(() => topicsFile('old.md')).toBe('# Old\n');
+  // The vault's files change one after another, so what the pastes before it did is done.
+  expect(await disk('Knowledge_Base/topics')).toEqual([
+    'cut.txt',
+    'memo.txt',
+    'old.md',
+    '図表',
+    '話題.md',
+  ]);
+  expect(await topicsFile('cut.txt')).toBe('first');
+  expect(await readFile(cutFile, 'utf8')).toBe('second');
+  expect(await disk('Knowledge_Base/topics/図表')).toEqual(['cut.txt', 'table.csv']);
+  expect((await readdir(path.join(shared, '2026'))).sort()).toEqual(held);
   // A file's menu pastes beside it, without offering what only a folder takes.
   await row(knowledge, 'memo.txt').click({ button: 'right' });
   await expect(menuItem('貼り付け')).toBeVisible();

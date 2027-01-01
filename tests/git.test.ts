@@ -397,6 +397,31 @@ test('divergent edits survive rejected push and resolve through native merge wit
   assert.match(git(remote, 'show', 'main:日本語 note.md'), /Local 日本語\nPeer 日本語/);
 });
 
+test('a merge without a conflict is left staged for the person to look at and commit', async (t) => {
+  const { service, space, root, peer } = await remoteFixture(t);
+  await writeFile(path.join(root, '日本語 note.md'), '# Local\n');
+  await stage(service, space.scopeId, '日本語 note.md');
+  await service.commit(space.scopeId, 'Local', (await service.status(space.scopeId)).version);
+  await writeFile(path.join(peer, 'other.md'), '# Peer\n');
+  git(peer, 'commit', '-am', 'Peer');
+  git(peer, 'push', 'origin', 'main');
+  const head = git(root, 'rev-parse', 'HEAD');
+  const status = await service.sync(
+    space.scopeId,
+    'merge',
+    (await service.status(space.scopeId)).version,
+  );
+  assert.equal(git(root, 'rev-parse', 'HEAD'), head);
+  assert.equal(status.operation, 'merge');
+  assert.deepEqual(
+    status.changes.map(({ path, index, conflict }) => [path, index, !!conflict]),
+    [['other.md', 'M', false]],
+  );
+  const merged = await service.commit(space.scopeId, 'Take in the peer', status.version);
+  assert.equal(merged.operation, 'none');
+  assert.equal(git(root, 'log', '-1', '--format=%P'), `${head} ${git(peer, 'rev-parse', 'HEAD')}`);
+});
+
 test('a pull is refused over uncommitted work, and a merge that would write into contents changes nothing', async (t) => {
   const { service, space, root, peer } = await remoteFixture(t);
   await writeFile(path.join(root, 'other.md'), 'Keep dirty bytes\n');
@@ -1056,6 +1081,73 @@ test('remote retargeting invalidates a share review and multiple destinations ca
     /複数/,
   );
   assert.equal(git(second, 'for-each-ref', '--format=%(refname)'), '');
+});
+
+test('a push to a remote set up as a mirror is refused, since it would publish and delete other branches', async (t) => {
+  const { service, space, root, remote } = await remoteFixture(t);
+  // Only the remote has one of these branches and only this vault the other.
+  git(remote, 'branch', 'theirs', 'main');
+  git(root, 'branch', 'private');
+  await writeFile(path.join(root, 'other.md'), '# Other, changed here\n');
+  await stage(service, space.scopeId, 'other.md');
+  await service.commit(space.scopeId, 'Local', (await service.status(space.scopeId)).version);
+  git(root, 'config', 'remote.origin.mirror', 'true');
+  const refs = git(remote, 'for-each-ref');
+  await assert.rejects(
+    service.sync(space.scopeId, 'push', (await service.status(space.scopeId)).version),
+    /ミラー/,
+  );
+  assert.equal(git(remote, 'for-each-ref'), refs);
+});
+
+test('the page opened on GitHub is that of the repository a push goes to, without what its address carries', async (t) => {
+  const { service, space, root } = await remoteFixture(t);
+  const cases: [says: string, fetch: string, push: string | undefined, page: string | undefined][] =
+    [
+      ['one address', 'https://github.com/owner/notes.git', undefined, 'owner/notes'],
+      [
+        'pushed elsewhere than fetched from',
+        'https://github.com/upstream/notes.git',
+        'https://github.com/owner/fork.git',
+        'owner/fork',
+      ],
+      [
+        'a name and a token',
+        'https://me:s3cret@github.com/owner/notes.git',
+        undefined,
+        'owner/notes',
+      ],
+      [
+        'a query',
+        'https://github.com/owner/notes.git?token=s3cret#s3cret',
+        undefined,
+        'owner/notes',
+      ],
+      ['SSH', 'git@github.com:owner/notes.git', undefined, 'owner/notes'],
+      ['SSH as an address', 'ssh://git@github.com/owner/notes.git', undefined, 'owner/notes'],
+      ['another host', 'https://me:s3cret@example.com/owner/notes.git', undefined, undefined],
+      ['a host named like it', 'https://github.com.example.com/owner/notes', undefined, undefined],
+      [
+        'pushed to another host',
+        'https://github.com/owner/notes.git',
+        'https://example.com/owner/notes.git',
+        undefined,
+      ],
+    ];
+  for (const [says, fetch, push, page] of cases) {
+    git(root, 'config', '--replace-all', 'remote.origin.url', fetch);
+    if (push) git(root, 'config', '--replace-all', 'remote.origin.pushurl', push);
+    else if (git(root, 'config', '--list').includes('remote.origin.pushurl='))
+      git(root, 'config', '--unset-all', 'remote.origin.pushurl');
+    const opened = service.repositoryURL(space.scopeId);
+    if (page) assert.equal(await opened, `https://github.com/${page}`, says);
+    else
+      await assert.rejects(opened, (error: Error) => {
+        assert.match(error.message, /GitHub のリポジトリ URL/, says);
+        assert.doesNotMatch(error.message, /s3cret/, says);
+        return true;
+      });
+  }
 });
 
 test('linked worktrees keep their own index and operation markers', async (t) => {

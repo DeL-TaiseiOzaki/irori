@@ -317,6 +317,8 @@ esac
 `,
 );
 await chmod(path.join(ghBin, 'gh'), 0o755);
+// No run is let start here; one that does all the same finds this in place of a real CLI.
+await writeFile(path.join(ghBin, 'agy'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 const ghCalls = async () =>
   (await readFile(ghLog, 'utf8').catch(() => '')).split('\n').filter(Boolean);
 await chooseJapanese(files.dataDir);
@@ -337,6 +339,29 @@ const launch = () =>
     ],
     env,
   });
+/**
+ * There is no system trash on every test machine. This one moves the file out of its
+ * folder, as the system's does, and is done once `end` is called.
+ */
+async function holdTrash(app: ElectronApplication) {
+  await app.evaluate(({ shell }) => {
+    shell.trashItem = async (filename) => {
+      const fs = process.getBuiltinModule('node:fs/promises');
+      await fs.rename(filename, filename.replace(/[^/]+\/([^/]+)$/, '$1.trashed'));
+      await new Promise<void>((endTrash) => Object.assign(globalThis, { endTrash }));
+    };
+  });
+  return {
+    held: () => app.evaluate(() => 'endTrash' in globalThis),
+    end: () =>
+      app.evaluate(() => {
+        const held = globalThis as unknown as { endTrash?: () => void };
+        const { endTrash } = held;
+        delete held.endTrash;
+        endTrash!();
+      }),
+  };
+}
 /** A change is discarded from its row, after being asked (ADR 107). */
 async function checkDiscard(app: ElectronApplication, page: Page, space: Space, other: Space) {
   const { root } = space;
@@ -345,15 +370,7 @@ async function checkDiscard(app: ElectronApplication, page: Page, space: Space, 
   const committed = await readFile(path.join(root, 'memo.md'), 'utf8');
   await writeFile(path.join(root, 'memo.md'), 'To be discarded\n');
   await refresh.click();
-  // There is no system trash on every test machine. This one moves the file out of the
-  // repository, as the system's does, and is done once `endTrash` is called.
-  await app.evaluate(({ shell }) => {
-    shell.trashItem = async (filename) => {
-      const fs = process.getBuiltinModule('node:fs/promises');
-      await fs.rename(filename, filename.replace(/[^/]+\/([^/]+)$/, '$1.trashed'));
-      await new Promise<void>((endTrash) => Object.assign(globalThis, { endTrash }));
-    };
-  });
+  const trash = await holdTrash(app);
   // The note open in a tab only shows the restored words; nothing says it was gone meanwhile.
   type Heard = { alerted?: string; changed: string[] };
   await page.evaluate(() => {
@@ -386,7 +403,7 @@ async function checkDiscard(app: ElectronApplication, page: Page, space: Space, 
   expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe('To be discarded\n');
   await button.click();
   await dialog.getByRole('button', { name: '破棄', exact: true }).click();
-  await expect.poll(() => app.evaluate(() => 'endTrash' in globalThis)).toBe(true);
+  await expect.poll(trash.held).toBe(true);
   // While the file is away the window hears nothing of its vault. A file removed later in
   // another vault is heard of, by when this one's removal would have been.
   await page.evaluate(() => {
@@ -395,7 +412,7 @@ async function checkDiscard(app: ElectronApplication, page: Page, space: Space, 
   await rm(path.join(other.root, 'memo.md'));
   await expect.poll(async () => (await heard()).changed).toContain(other.scopeId);
   expect((await heard()).changed).not.toContain(space.scopeId);
-  await app.evaluate(() => (globalThis as unknown as { endTrash: () => void }).endTrash());
+  await trash.end();
   await expect(panel.getByRole('status')).toContainText('破棄しました');
   // Said, not shown: nothing pushes the list down.
   await expect(panel.locator('.git-notice[role="status"]')).toHaveCount(0);
@@ -406,6 +423,166 @@ async function checkDiscard(app: ElectronApplication, page: Page, space: Space, 
   expect(await readFile(path.join(root, '..', 'memo.md.trashed'), 'utf8')).toBe(
     'To be discarded\n',
   );
+}
+type Asked = [method: keyof typeof window.irori, ...args: unknown[]];
+/** What the window is told of each request: why it is refused, or that it was done. */
+const answers = (page: Page, requests: Asked[]) =>
+  page.evaluate(
+    (requests) =>
+      Promise.all(
+        requests.map(([method, ...args]) =>
+          (window.irori[method] as (...args: unknown[]) => Promise<unknown>)(...args).then(
+            () => 'done',
+            (error: Error) => error.message,
+          ),
+        ),
+      ),
+    requests,
+  );
+/**
+ * Git, a change to a vault's files and a run never work on them at once: what is asked
+ * for while another is under way is refused, and changes nothing.
+ */
+async function checkOneAtATime(app: ElectronApplication, page: Page, { root, scopeId }: Space) {
+  const outside = path.join(base, 'outside');
+  await mkdir(outside);
+  await mkdir(path.join(root, 'contents'), { recursive: true });
+  await writeFile(path.join(root, 'contents', 'loose.txt'), 'Loose\n');
+  await writeFile(path.join(root, 'held.txt'), 'Held\n');
+  await writeFile(path.join(root, 'extra.md'), 'To be discarded\n');
+  const version = () =>
+    page.evaluate(async (scopeId) => (await window.irori.gitStatus(scopeId)).version, scopeId);
+  const document = await page.evaluate((scopeId) => window.irori.read(scopeId, 'memo.md'), scopeId);
+  const starting: Asked = ['start', { scopeId, agent: 'antigravity', prompt: 'Too early' }];
+  const seen = await version();
+  const recording = '保存・ルーティン・接続処理の完了後に Git 操作ができます。';
+  const rewriting = 'の完了後に、ファイルを書き換える Git 操作ができます。';
+  const gitWork: [request: Asked, refused: string][] = [
+    [['gitStageMany', scopeId, ['extra.md'], true, seen], recording],
+    [['gitCommit', scopeId, 'Too early', seen], recording],
+    [['gitSync', scopeId, 'push', seen], recording],
+    [['gitSync', scopeId, 'pull', seen], rewriting],
+    [['gitSwitchBranch', scopeId, 'drafts', seen], rewriting],
+  ];
+  const waiting = 'Git 操作・保存の完了後に実行してください。';
+  const trash = await holdTrash(app);
+  for (const [work, competing] of [
+    [
+      ['trashEntry', scopeId, 'held.txt'],
+      [...gitWork, [starting, waiting]],
+    ],
+    [
+      ['removeStray', scopeId, 'contents', 'loose.txt'],
+      [...gitWork, [starting, 'クラウド接続の準備中です。完了後に実行してください。']],
+    ],
+    [
+      ['gitDiscard', scopeId, 'extra.md', seen],
+      [
+        [
+          ['save', { ...document, text: 'Too early\n' }],
+          'Git 操作の完了後に保存・登録してください。',
+        ],
+        [
+          ['addLocalFolder', { scopeId, path: outside, contentsRoot: 'contents', name: 'early' }],
+          'Git 操作が終わってから接続してください。',
+        ],
+        [starting, waiting],
+      ],
+    ],
+  ] as [Asked, [Asked, string][]][]) {
+    if (work[0] === 'gitDiscard') work[3] = await version();
+    let ended: string[] | undefined;
+    const done = answers(page, [work]).then((told) => (ended = told));
+    // When a step below fails, the app closes under it: what failed is said, not that.
+    done.catch(() => {});
+    await expect.poll(async () => ended ?? (await trash.held()), `${work[0]} under way`).toBe(true);
+    const state = () => [
+      git(root, 'rev-parse', 'HEAD'),
+      git(root, 'status', '--porcelain', '--branch'),
+      existsSync(path.join(root, 'contents', 'early')),
+    ];
+    const before = state();
+    const told = await answers(
+      page,
+      competing.map(([request]) => request),
+    );
+    for (const [at, [[method], refused]] of competing.entries())
+      expect(told[at], `${method} during ${work[0]}`).toContain(refused);
+    expect(state()).toEqual(before);
+    await trash.end();
+    expect(await done).toEqual(['done']);
+  }
+  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe(document.text);
+  // The system's trash holds what these removed; here it lies inside the vault.
+  await rm(path.join(root, 'loose.txt.trashed'));
+  expect(git(root, 'status', '--porcelain')).toBe('');
+}
+/**
+ * What a repository's own configuration runs is shown before Git runs there: closing the
+ * question or leaving it as it stands refuses, and another program is asked about again.
+ */
+async function checkGitPrograms(app: ElectronApplication, page: Page, root: string) {
+  type Question = Electron.MessageBoxOptions;
+  type Asking = {
+    asking: {
+      questions: Question[];
+      answer?: (response: number) => void;
+      original: Electron.Dialog['showMessageBox'];
+    };
+  };
+  const ran = path.join(base, 'program-ran'),
+    program = path.join(base, 'program.sh');
+  await writeFile(program, `cat\necho "$1" >> '${ran}'\n`);
+  const [scopeId, version] = await page.evaluate(async () => {
+    const { scopeId } = (await window.irori.spaces()).find((space) => space.name === 'Plain')!;
+    return [scopeId, (await window.irori.gitStatus(scopeId)).version];
+  });
+  await app.evaluate(({ dialog }) => {
+    const asking: Asking['asking'] = { questions: [], original: dialog.showMessageBox };
+    Object.assign(globalThis, { asking });
+    dialog.showMessageBox = ((_window: unknown, options: Question) => {
+      asking.questions.push(options);
+      return new Promise(
+        (resolve) => (asking.answer = (response) => resolve({ response, checkboxChecked: false })),
+      );
+    }) as typeof dialog.showMessageBox;
+  });
+  const questions = () => app.evaluate(() => (globalThis as unknown as Asking).asking.questions);
+  await mkdir(path.join(root, '.git/info'), { recursive: true });
+  await writeFile(path.join(root, '.git/info/attributes'), '*.md filter=probe\n');
+  // Refused with the button the dialog stands on, which is also what closing it answers.
+  for (const [word, allowed] of [
+    ['first', false],
+    ['second', true],
+  ] as const) {
+    git(root, 'config', 'filter.probe.clean', `sh '${program}' ${word}`);
+    const before = (await questions()).length;
+    const staging = answers(page, [['gitStageMany', scopeId, ['note.md'], true, version]]);
+    staging.catch(() => {});
+    await expect.poll(async () => (await questions()).length).toBe(before + 1);
+    const question = (await questions())[before];
+    expect(question.message).toBe('この Git リポジトリの設定はプログラムを実行します');
+    expect(question.detail).toContain(path.join(path.basename(root), '.git'));
+    expect(question.detail).toContain(`filter.probe.clean = sh '${program}' ${word}`);
+    expect(question.buttons).toEqual(['許可しない', '許可']);
+    expect([question.defaultId, question.cancelId]).toEqual([0, 0]);
+    expect(existsSync(ran)).toBe(false);
+    await app.evaluate(
+      (_, response) => (globalThis as unknown as Asking).asking.answer!(response),
+      allowed ? 1 : question.cancelId!,
+    );
+    const [answer] = await staging;
+    if (allowed) {
+      expect(answer).toBe('done');
+      expect(await readFile(ran, 'utf8')).toMatch(/^(second\n)+$/);
+    } else {
+      expect(answer).toContain('許可されていないため、Git を実行しませんでした');
+      expect(existsSync(ran)).toBe(false);
+    }
+  }
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (globalThis as unknown as Asking).asking.original;
+  });
 }
 /** irori does not close while Git runs: ended midway, it could leave a lock or half a change. */
 async function checkClosingWaits(app: ElectronApplication, page: Page, push: () => Promise<void>) {
@@ -566,7 +743,11 @@ try {
   await rail.getByRole('button', { name: /^個人KB・AI/ }).click();
   await panel.getByRole('button', { name: 'Push', exact: true }).click();
   const confirmation = panel.getByRole('region', { name: 'Git 操作の確認' });
-  await expect(confirmation).toContainText('origin / main');
+  // The vault, its branch and the commit that is sent are named before anything goes out.
+  await expect(confirmation.locator('strong')).toHaveText('個人KB / main と origin / main');
+  await expect(confirmation.locator('.mono')).toHaveText(
+    git(root, 'rev-parse', 'HEAD').slice(0, 8),
+  );
   expect(git(remote, 'show', 'main:memo.md')).not.toContain('UI saved 日本語');
   await checkClosingWaits(app, page, () =>
     confirmation.getByRole('button', { name: 'Push', exact: true }).click(),
@@ -590,6 +771,7 @@ try {
   await panel.getByRole('button', { name: '更新', exact: true }).click();
   await expect(panel.locator('.git-file').filter({ hasText: 'link.md' })).toHaveCount(0);
   await checkDiscard(app, page, spaces[0], spaces[1]);
+  await checkOneAtATime(app, page, spaces[0]);
   // Off a branch, the commit form says why nothing can be committed (#969).
   git(root, 'checkout', '-q', '--detach');
   await writeFile(path.join(root, 'detached.md'), '# Detached\n');
@@ -1044,8 +1226,8 @@ try {
   await expect(panel.getByRole('heading', { name: 'Git 未設定' })).toBeVisible();
   await panel.getByRole('button', { name: 'Git を始める', exact: true }).click();
   await expect(panel.getByText('Git を始めました。')).toBeVisible();
-  expect(git(plain, 'symbolic-ref', 'HEAD')).toBe('refs/heads/main');
   await expect(panel.locator('.git-file').filter({ hasText: 'note.md' })).toHaveCount(1);
+  await checkGitPrograms(app, page, plain);
 
   // Inside a workspace, cloning a repository that is a vault here already only opens that vault
   // (ADR 025 D2).

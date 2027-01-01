@@ -140,6 +140,10 @@ test('The unsaved words of a deleted note are kept and listed, with nothing open
   // Words beside a file that is there are not lost.
   await files.draft({ ...(await notes.read(scopeId, 'wiki/c.md')), text: '書いた。\n' });
   assert.deepEqual(await notes.lost(scopeId), ['wiki/a.md']);
+  // Nor are they when irori itself puts the folder of that file in the system's trash.
+  await files.trashEntry(scopeId, 'wiki', (folder) => rename(folder, `${root} trash`));
+  assert.equal((await notes.find(scopeId, 'wiki/c.md', '')).draft?.text, '書いた。\n');
+  await rename(`${root} trash`, at('wiki'));
   // A vault whose folder is away has not lost its notes.
   await rename(root, `${root} away`);
   assert.deepEqual(await notes.lost(scopeId), []);

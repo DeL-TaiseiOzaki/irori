@@ -1,14 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { AgentService } from '../src/agents/service';
 import { launch, killTree } from '../src/agents/process';
 import { Rpc } from '../src/agents/rpc';
 import { requireAgentAccess } from '../src/domain/agent-access';
-import { agentIds, agentNames, type AgentAccess } from '../src/domain/types';
+import { agentIds, agentNames, type AgentAccess, type AgentEvent } from '../src/domain/types';
 import { claudeUser } from './fixtures/claude-user';
 
 test(
@@ -126,6 +128,71 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       );
       assert.equal(args.includes('--allow-dangerously-skip-permissions'), bypass);
       assert.equal(JSON.parse(await readFile(path.join(root, 'sandbox.json'), 'utf8')), sandbox);
+    }
+  },
+);
+
+test(
+  'Claude Code writes only once the person allows it: refused, the file is not made',
+  {
+    skip: process.platform === 'win32' ? 'POSIX executable fixture' : false,
+    timeout: 20000,
+  },
+  async (t) => {
+    const base = await mkdtemp(path.join(tmpdir(), 'irori claude refusal '));
+    const previous = process.env.PATH;
+    t.after(async () => {
+      process.env.PATH = previous;
+      await rm(base, { recursive: true, force: true });
+    });
+    const bin = path.join(base, 'bin');
+    const root = path.join(base, 'KB');
+    await mkdir(bin);
+    await mkdir(root);
+    // Given a handed task, the stand-in asks for one Write and does it only when allowed.
+    await writeFile(
+      path.join(bin, 'claude'),
+      `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/claude-your-ai.mjs')).href)}).then(m=>m.run());\n`,
+      { mode: 0o700 },
+    );
+    process.env.PATH = bin + path.delimiter + previous;
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const { scopeId } = await files.register(root, 'KB', 'personal');
+    const file = path.join(root, 'Knowledge_Base', 'from-your-ai.md');
+    for (const allow of [false, true]) {
+      const events: AgentEvent[] = [];
+      let ended!: () => void;
+      const done = new Promise<void>((resolve) => (ended = resolve));
+      const service = new AgentService(files, (event) => {
+        events.push(event);
+        if (event.type === 'permission') service.respond(event.requestId!, allow);
+        if (event.type === 'done') ended();
+      });
+      t.after(() => service.cancel());
+      service.start({
+        scopeId,
+        agent: 'claude',
+        prompt: 'irori: the irori agent handed you this task.',
+      });
+      await done;
+      assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-3)));
+      const asked = events.filter((event) => event.type === 'permission');
+      assert.deepEqual(
+        asked.map((event) => event.target),
+        [file],
+      );
+      const log = (await readFile(path.join(root, 'your-ai-fixture.jsonl'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      assert.deepEqual(log.at(-1), { written: allow }, `allowed: ${allow}`);
+      assert.equal(existsSync(file), allow);
+      const { events: kept } = await service.conversation(scopeId, 'claude');
+      assert.equal(
+        kept.filter((event) => event.decision).at(-1)?.decision,
+        allow ? 'allowed' : 'denied',
+      );
     }
   },
 );

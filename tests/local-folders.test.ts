@@ -332,6 +332,33 @@ test('Another device chooses its own folder for a recorded connection', async (t
   await assert.rejects(cloud.bindLocal(space.scopeId, mountId, folder), /接続を解除/);
 });
 
+test('A vault at another place on this device asks again which folder its connection shows', async (t) => {
+  const { base, space, cloud, folder, files, trash } = await local(t);
+  const { scopeId } = space;
+  const { mountId } = await cloud.addLocal({
+    scopeId,
+    path: folder,
+    contentsRoot: 'contents',
+    name: 'Research',
+  });
+  await cloud.connect(scopeId, mountId);
+  await cloud.close();
+  // Someone else's copy of the vault, by its identity the same one, is opened instead.
+  const root = path.join(base, 'Received KB');
+  await fs.cp(path.join(space.root, '.irori'), path.join(root, '.irori'), { recursive: true });
+  await files.unregister(scopeId);
+  const received = await files.register(root, 'Received', 'team');
+  assert.equal(received.scopeId, scopeId);
+  const there = new CloudService(files, trash);
+  files.cloud = there;
+  t.after(() => there.close());
+  await there.connectAll(scopeId);
+  assert.equal((await there.connections(scopeId))[0].state, 'unconfigured');
+  await assert.rejects(there.connect(scopeId, mountId), /フォルダを選んで/);
+  assert.deepEqual(there.localFolders(scopeId), []);
+  await assert.rejects(lstat(path.join(root, 'contents', 'Research')), { code: 'ENOENT' });
+});
+
 test('Where the system trash refuses an entry of a connected folder, it is deleted for good only once the person agrees', async (t) => {
   const {
     files,

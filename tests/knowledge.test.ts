@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rename, rm, symlink } from 'node:fs/promises';
+import { promises as fs } from 'node:fs';
+import {
+  mkdtemp,
+  mkdir,
+  writeFile,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -68,6 +78,51 @@ test('What a run read and what it made are given back byte for byte, however the
   await writeFile(restarted.blobPath(later.hash), 'x'.repeat(later.size));
   await assert.rejects(restarted.bytes(later), /整合性/);
   assert.equal(await restarted.sourceText(source), note.text);
+});
+test('A file that changes while it is taken in is no material, and nothing of it is registered', async (t) => {
+  const { files, root, space, note, store } = await fixture(t);
+  const { scopeId } = space;
+  const filename = await files.resolve(scopeId, note.path);
+  const read = fs.readFile.bind(fs);
+  // Another program writes in it right after irori has read it.
+  const writing = t.mock.method(fs, 'readFile', async (...args: Parameters<typeof fs.readFile>) => {
+    const bytes = await read(...args);
+    if (args[0] === filename) await writeFile(filename, `${bytes}More.\n`);
+    return bytes;
+  });
+  await assert.rejects(store.capture(note), /変更中/);
+  // Nor does a run begin as if it had read it.
+  const run = { scopeId, agent: 'codex', prompt: 'fixture', notePath: note.path } as const;
+  await assert.rejects(store.begin(randomUUID(), run), /変更中/);
+  writing.mock.restore();
+  assert.deepEqual((await store.history(scopeId)).runs, []);
+  assert.deepEqual(
+    await readdir(files.dataDir).then((names) => names.includes('knowledge')),
+    false,
+  );
+  // Left alone, it is taken in as it is now.
+  const now = await readFile(path.join(root, note.path), 'utf8');
+  assert.equal(await store.sourceText(await store.capture(note)), now);
+});
+test('An output is registered only for a run of its own vault', async (t) => {
+  const { base, files, root, space, store } = await fixture(t);
+  await mkdir(path.join(base, 'Other'));
+  const other = await files.register(path.join(base, 'Other'), 'Other', 'team');
+  const input = { agent: 'codex', prompt: 'fixture' } as const;
+  const elsewhere = await store.begin(randomUUID(), { ...input, scopeId: other.scopeId });
+  await writeFile(path.join(root, 'made.md'), '# Made\n');
+  const made = { scopeId: space.scopeId, path: 'made.md' };
+  for (const [says, runId] of [
+    ['a run nobody knows', randomUUID()],
+    ['a run of another vault', elsewhere.id],
+  ])
+    await assert.rejects(store.artifact(made, runId), Error, says);
+  for (const { scopeId } of [space, other])
+    assert.deepEqual((await store.history(scopeId)).artifacts, []);
+  // A run of this vault takes it.
+  const own = await store.begin(randomUUID(), { ...input, scopeId: space.scopeId });
+  await store.artifact(made, own.id);
+  assert.equal((await store.history(space.scopeId)).artifacts[0].runId, own.id);
 });
 test('Source navigation follows repeated explicit moves, preserving versions and separate reused paths', async (t) => {
   const { files, root, space, note, store } = await fixture(t);
@@ -216,6 +271,43 @@ test('A record is reconnected only to a file of its own vault that is not regist
   await writeFile(index, JSON.stringify({ [version.path]: version.id, duplicate: version.id }));
   await assert.rejects(store.locate(version), /重複/);
   await assert.rejects(store.rebind(version, elsewhere), /重複/);
+});
+test('A record stays where it was when the file it is to be reconnected to changes meanwhile', async (t) => {
+  const { files, root, space, note, store } = await fixture(t);
+  const { scopeId } = space;
+  const version = await store.capture(note);
+  await rename(path.join(root, note.path), path.join(root, 'moved.md'));
+  await writeFile(path.join(root, 'other.md'), note.text);
+  const next = { scopeId, path: 'moved.md' };
+  const filename = await files.resolve(scopeId, next.path);
+
+  // Written in between the two reads that compare it, in the same length.
+  const read = fs.readFile.bind(fs);
+  const writing = t.mock.method(fs, 'readFile', async (...args: Parameters<typeof fs.readFile>) => {
+    const bytes = await read(...args);
+    if (args[0] === filename) await writeFile(filename, 'x'.repeat(version.size));
+    return bytes;
+  });
+  await assert.rejects(store.rebind(version, next), /版が一致/);
+  writing.mock.restore();
+  await writeFile(filename, note.text);
+
+  // The path leads to another file by the time it is to be registered.
+  let asked = 0;
+  const turning = new KnowledgeStore(files.dataDir, (ref) =>
+    files.resolve(ref.scopeId, ref.path === next.path && asked++ ? 'other.md' : ref.path),
+  );
+  await assert.rejects(turning.rebind(version, next), /移動先が変更中/);
+
+  const restarted = new KnowledgeStore(files.dataDir, (ref) =>
+    files.resolve(ref.scopeId, ref.path),
+  );
+  assert.deepEqual(await restarted.locate(version), {
+    state: 'missing',
+    current: { scopeId, path: note.path },
+  });
+  await restarted.rebind(version, next);
+  assert.deepEqual(await restarted.locate(version), { state: 'matching', current: next });
 });
 test("A record keeps a run's changed lines while they are small", async (t) => {
   const { space, store } = await fixture(t);

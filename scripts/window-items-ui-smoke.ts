@@ -154,60 +154,16 @@ try {
   await close();
   await openItems();
   const query = sheet.getByRole('searchbox', { name: '設定を検索' });
-  const find = async (section: string, labels: string[]) => {
-    for (const label of labels) {
-      await query.fill(label);
-      await expect(nav.getByRole('button', { name: section, exact: true })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
-    }
-  };
-  await find('ノートの表示', [
-    '文字の大きさ',
-    '左右の余白',
-    'コード支援',
-    'Fold properties',
-    'Side margins',
-    '日次ノート',
-    '日次ノートの保存パターン',
-    'Default folder for new notes',
-  ]);
-  await find('ファイル一覧', ['隠しファイルを表示', 'Show hidden files', '.env', '.gitignore']);
-  await find('ターミナル', ['既定のローカルシェル', 'Default local shell']);
-  await find('レイアウト', ['パネル幅', 'Reset layout']);
-  await find('アカウント', ['Git の作成者', '環境を復元', 'Restore environment']);
-  // The agent's Schema is separate from a vault's work folder (ADR 097).
-  await find('irori agent', ['irori agent の Schema フォルダ', 'irori agent Schema folder']);
-  await query.fill('作業フォルダ');
-  await expect(nav.getByRole('button', { name: 'irori agent', exact: true })).toHaveCount(0);
-  await find('共通', [
-    '新しい会話のアクセス',
-    'Antigravity',
-    'Access for new vault agent conversations',
-  ]);
-  await find('更新', ['更新を確認', 'Check for updates automatically']);
-  await find('画面に出すもの', [
-    'アクセス',
-    'モデルと思考量',
-    'スキル',
-    '人が書いた行を伝える',
-    '列を追加',
-    'セッションボード',
-    'ブランチ',
-    'バージョン',
-    'Access',
-    'Model and effort',
-    'thinking level',
-    '人の行を伝える',
-    'Skill',
-    'Share human-written lines',
-    'Add a column',
-    'Session board',
-    'Branch',
-    'Version',
-  ]);
+  // A search opens the part that holds what it names; which words find which part is in
+  // tests/settings-search.test.ts.
+  await query.fill('Show hidden files');
+  await expect(nav.getByRole('button', { name: 'ファイル一覧', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(entry).toHaveCount(0);
   await query.fill('');
+  await entry.click();
   await expect(entry).toContainText('4 / 8');
   for (const group of ['入力欄', '会話ヘッダー', '会話の横', 'ステータスバー'])
     await expect(sheet.getByRole('heading', { name: group, exact: true })).toBeVisible();

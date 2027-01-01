@@ -11,6 +11,7 @@ import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { showEveryWindowItem } from '../tests/fixtures/window-items';
 import { runSettings } from '../tests/fixtures/run-settings';
 import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
 // irori mode's threads (ADR 034): the irori agent's conversations run side by side
 // in columns, a closed column's run goes on in a tab, each workspace keeps its own
@@ -48,7 +49,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   if (m.method === 'turn/start') {
     const text = m.params.input.map((part) => part.text ?? '').join('\\n');
     const said = text.trim().split('\\n').at(-1);
-    fs.appendFileSync(log, JSON.stringify({ said }) + '\\n');
+    const files = [...new Set(text.match(/[\\w-]+\\.txt/g))];
+    fs.appendFileSync(log, JSON.stringify({ said, ...(files.length && { files: files.join() }) }) + '\\n');
     send({ id: m.id, result: { turn: { id: 'fixture-turn' } } });
     const hold = /hold:(\\w+)/.exec(said)?.[1];
     const finish = () => {
@@ -132,14 +134,16 @@ delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
   args: [
     ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    ...holdingRequests,
     '.',
   ],
   env,
 });
+const requests = windowRequests(() => app);
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 /** What the fixture was told, in order, in a folder: turns' last lines, or words steered in. */
-const told = async (folder: string, key: 'said' | 'steered' | 'thread' | 'fork') =>
+const told = async (folder: string, key: 'said' | 'steered' | 'thread' | 'fork' | 'files') =>
   (await readFile(path.join(folder, 'codex-turns.jsonl'), 'utf8').catch(() => ''))
     .trim()
     .split('\n')
@@ -281,6 +285,55 @@ try {
       .getByRole('tab', { name: new RegExp(`${name} full`) })
       .click();
     await run.access('full-access');
+  };
+
+  /**
+   * A message edited to be sent again has its own files, and what was in the box keeps its
+   * own (ADR 017 D6). When the new request is refused, the edit stays to be sent, though
+   * the message it replaces has already been set aside.
+   */
+  const refusedEdit = async (panel: Locator, label: string, folder: string) => {
+    const log = panel.getByRole('log');
+    const field = panel.getByLabel(label);
+    const attach = (name: string) =>
+      panel
+        .locator('.composer input[type=file]')
+        .setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(name) });
+    const files = panel.locator('.composer-attachments .attachment-name');
+    const sendIt = () => panel.getByRole('button', { name: '送信', exact: true }).click();
+    const idle = () =>
+      expect(panel.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+    await fresh(panel);
+    await attach('sent.txt');
+    await expect(files).toHaveText(['sent.txt']);
+    await send(panel, label, 'read this');
+    await expect(log).toContainText('reply to read this');
+    await idle();
+    await field.fill('not sent yet');
+    await attach('draft.txt');
+    await expect(files).toHaveText(['draft.txt']);
+    const message = log.locator('.message.user').filter({ hasText: 'read this' });
+    await message.hover();
+    await message.getByRole('button', { name: 'この指示を編集してやり直す' }).click();
+    await expect(files).toHaveText(['sent.txt']);
+    await field.fill('read this again');
+    const rewinds = await requests.asked('rewindConversation');
+    await requests.refuseNext('start', 'The fixture refused to start.');
+    await sendIt();
+    await expect(page.getByText('The fixture refused to start.').first()).toBeVisible();
+    await expect(log.locator('.message.user')).toHaveCount(0);
+    await expect(field).toHaveValue('read this again');
+    await expect(files).toHaveText(['sent.txt']);
+    await sendIt();
+    await expect(log).toContainText('reply to read this again');
+    await idle();
+    expect(await requests.asked('rewindConversation')).toBe(rewinds + 1);
+    await expect(log.locator('.message.user')).toHaveCount(1);
+    await expect(log.locator('.message.user')).toContainText('sent.txt');
+    expect((await said(folder)).slice(-2)).toEqual(['read this', 'read this again']);
+    expect((await told(folder, 'files')).slice(-2)).toEqual(['sent.txt', 'sent.txt']);
+    await expect(field).toHaveValue('not sent yet');
+    await expect(files).toHaveText(['draft.txt']);
   };
 
   const center = (n: number) => column(n).getByRole('combobox', { name: '作業の中心' });
@@ -559,6 +612,7 @@ try {
   await expect(vault).toBeVisible();
   await vault.getByLabel('エージェント', { exact: true }).selectOption('codex');
   await ownAccess(vault, 'エージェントへの指示', roots.Alpha, 'vault');
+  await refusedEdit(vault, 'エージェントへの指示', roots.Alpha);
   // Chosen in the settings for every new conversation, full access carries its warning.
   await page.getByRole('button', { name: /^設定（/ }).click();
   const sheet = page.getByRole('dialog');
@@ -599,7 +653,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'irori mode threads UI passed: two irori agent threads running at once in columns, at most four columns, a closed column’s run kept as a tab, a stopped thread taking a new send after its queued one, a queued instruction sent now joining the running turn, a sent message edited and resent and a run branched into a copy, a request from the routines page kept as it is written, threads, columns and history kept per workspace, a run followed from another window, the first of two columns closing alone and the last hiding the agents, the main part and the agents hidden and shown by their buttons and keys, and each vault conversation keeping its own access. Protocol fixtures only.',
+    'irori mode threads UI passed: two irori agent threads running at once in columns, at most four columns, a closed column’s run kept as a tab, a stopped thread taking a new send after its queued one, a queued instruction sent now joining the running turn, a sent message edited and resent and a run branched into a copy, an edit kept with its own files when its request is refused, a request from the routines page kept as it is written, threads, columns and history kept per workspace, a run followed from another window, the first of two columns closing alone and the last hiding the agents, the main part and the agents hidden and shown by their buttons and keys, and each vault conversation keeping its own access. Protocol fixtures only.',
   );
 } catch (error) {
   // Said here: a run left under way can keep irori from quitting below, which fails in its place.

@@ -13,7 +13,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { giveSkills, pruneGivenSkills } from '../src/agents/given-skills';
+import { giveSkills, pruneGivenSkills, removeGivenSkills } from '../src/agents/given-skills';
 
 const posix = { skip: process.platform === 'win32' && 'POSIX links' };
 
@@ -85,3 +85,26 @@ test(
     assert.deepEqual(await readdir(path.join(data, 'given-skills')), ['conversation-2']);
   },
 );
+
+test('the folder a conversation’s skills are given in goes without the skills it leads to', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori given skills end '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const data = path.join(base, 'data');
+  const alpha = await writeSkill(path.join(base, 'shared'), 'alpha', 'ALPHA');
+  await mkdir(path.join(alpha, 'parts'));
+  await writeFile(path.join(alpha, 'parts', 'one.md'), 'ONE\n');
+  const skills = [{ name: 'alpha', folder: alpha }];
+  // A conversation's run ended, and one irori finds at its next start (junctions on Windows).
+  for (const remove of [
+    () => removeGivenSkills(data, 'conversation'),
+    () => pruneGivenSkills(data, () => false),
+  ]) {
+    const given = await giveSkills(data, 'conversation', skills, new Set(), false);
+    const reached = path.join(given!.skills, 'alpha', 'parts', 'one.md');
+    assert.equal(await readFile(reached, 'utf8'), 'ONE\n');
+    await remove();
+    assert.deepEqual(await readdir(path.join(data, 'given-skills')), []);
+    assert.match(await readFile(path.join(alpha, 'SKILL.md'), 'utf8'), /ALPHA/);
+    assert.equal(await readFile(path.join(alpha, 'parts', 'one.md'), 'utf8'), 'ONE\n');
+  }
+});

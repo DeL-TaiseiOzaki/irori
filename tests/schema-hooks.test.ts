@@ -227,6 +227,50 @@ test('exit codes and JSON output decide as in Claude Code', posix, async (t) => 
 });
 
 test(
+  'of several hooks on one call, one that denies wins over those that allow or ask, in any order',
+  posix,
+  async (t) => {
+    const says = (hookEventName: HookEvent, answer: Record<string, unknown>) =>
+      `printf '%s' '${JSON.stringify({ hookSpecificOutput: { hookEventName, ...answer } })}'`;
+    const permission = (behavior: 'allow' | 'deny') =>
+      says('PermissionRequest', { decision: { behavior } });
+    const tool = (permissionDecision: 'allow' | 'ask' | 'deny') =>
+      says('PreToolUse', { permissionDecision, permissionDecisionReason: permissionDecision });
+    const both = <T>(a: T, b: T) => [
+      [a, b],
+      [b, a],
+    ];
+    for (const commands of both(permission('allow'), permission('deny'))) {
+      const { runner: hooks } = await runner(
+        t,
+        commands.map((command) => ({ event: 'PermissionRequest', command })),
+      );
+      const { decision } = await hooks.run('PermissionRequest', {}, { value: 'Bash' });
+      assert.equal(decision?.behavior, 'deny', commands.join(' then '));
+    }
+    // A guard that cannot run and says so blocks beside one that allows.
+    for (const guards of both(
+      { event: 'PermissionRequest', command: permission('allow') },
+      { event: 'PermissionRequest', command: 'exit 1', onFailure: 'block' },
+    )) {
+      const { runner: hooks } = await runner(t, guards);
+      const { decision } = await hooks.run('PermissionRequest', {}, { value: 'Bash' });
+      assert.equal(decision?.behavior, 'deny', guards.map((guard) => guard.command).join(' then '));
+    }
+    for (const other of ['allow', 'ask'] as const)
+      for (const commands of both(tool(other), tool('deny'))) {
+        const { runner: hooks } = await runner(
+          t,
+          commands.map((command) => ({ event: 'PreToolUse', command })),
+        );
+        const outcome = await hooks.run('PreToolUse', {}, { value: 'Bash' });
+        assert.equal(outcome.blocked, 'deny', commands.join(' then '));
+        assert.equal(outcome.ask, undefined, commands.join(' then '));
+      }
+  },
+);
+
+test(
   'hooks run at once, a command named twice once, and one past its timeout is stopped and named',
   posix,
   async (t) => {
@@ -611,8 +655,15 @@ test(
             Authorization: 'Bearer $TOKEN',
             'X-Other': '${SECRET}',
             'X-Irori': '$IRORI_COMMAND',
+            'X-Askpass': '${IRORI_SSH_ASKPASS}',
+            'X-Askpass-Session': '$IRORI_SSH_ASKPASS_SESSION',
           },
-          allowedEnvVars: ['TOKEN', 'IRORI_COMMAND'],
+          allowedEnvVars: [
+            'TOKEN',
+            'IRORI_COMMAND',
+            'IRORI_SSH_ASKPASS',
+            'IRORI_SSH_ASKPASS_SESSION',
+          ],
           from: 'shared',
         },
         {
@@ -626,7 +677,14 @@ test(
       ],
       {
         cwd: base,
-        env: { ...process.env, TOKEN: 'abc', SECRET: 'hidden', IRORI_COMMAND: 'irori-secret' },
+        env: {
+          ...process.env,
+          TOKEN: 'abc',
+          SECRET: 'hidden',
+          IRORI_COMMAND: 'irori-secret',
+          IRORI_SSH_ASKPASS: 'askpass-address',
+          IRORI_SSH_ASKPASS_SESSION: 'askpass-session',
+        },
         agent: 'codex',
         fields: () => ({}),
         rewake: (words) => woken.push(words),
@@ -664,7 +722,8 @@ test(
     assert.deepEqual(post.context, ['FROM-HTTP'], 'the background hooks added nothing to it');
     assert.equal(heard?.authorization, 'Bearer abc');
     assert.equal(heard?.['x-other'], '', 'an unlisted variable stays out');
-    assert.equal(heard?.['x-irori'], '', "irori's own secret stays out, listed or not");
+    for (const own of ['x-irori', 'x-askpass', 'x-askpass-session'])
+      assert.equal(heard?.[own], '', `irori's own secret stays out, listed or not: ${own}`);
     assert.match((await hooks.run('Stop', {})).notices[0] ?? '', /metadata/);
     const started = Date.now();
     while (!woken.length && Date.now() - started < 5000)

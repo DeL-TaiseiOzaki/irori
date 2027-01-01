@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../src/knowledge/authorship';
 import { personLinesSummary } from '../prompts';
 import { editedPath, toolFile } from '../src/agents/delegation';
+import { AgentService } from '../src/agents/service';
 import { FileService, hash } from '../src/host/files';
 import { until } from './fixtures/remote-hosts';
 
@@ -280,5 +281,110 @@ test(
     assert.deepEqual(read, [notePath], 'one read of a file at a time');
     release();
     assert.match(await until(check), /line 3: "Written on another device\."/);
+  },
+);
+
+test(
+  'Claude Code is told of the person’s lines by each tool that would change them, and goes on with the edit (protocol fixture)',
+  {
+    skip: process.platform === 'win32' ? 'POSIX executable fixture' : false,
+    timeout: 20000,
+  },
+  async (t) => {
+    const base = await mkdtemp(path.join(tmpdir(), 'irori person lines run '));
+    const previous = process.env.PATH;
+    const bin = path.join(base, 'bin');
+    const root = path.join(base, 'KB');
+    for (const folder of [bin, root]) await mkdir(folder);
+    const file_path = path.join(root, 'topic.md');
+    const calls: [tool: string, input: object, told: boolean][] = [
+      ['Edit', { file_path, old_string: 'My own sentence.', new_string: 'Better.' }, true],
+      [
+        'MultiEdit',
+        { file_path, edits: [{ old_string: 'My own sentence.', new_string: 'Better.' }] },
+        true,
+      ],
+      ['Write', { file_path, content: '# Topic\n' }, true],
+      ['Edit', { file_path, old_string: 'Agent paragraph.', new_string: 'Revised.' }, false],
+    ];
+    // As Claude Code does, it asks the hooks that match a tool before the tool runs.
+    const answers = path.join(base, 'answers.json');
+    await writeFile(
+      path.join(bin, 'claude'),
+      `#!/usr/bin/env node
+const send = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
+const calls = ${JSON.stringify(calls)};
+const pending = new Map();
+let hooks = {};
+const ask = (callback_id, input) => new Promise((resolve) => {
+  const request_id = 'fixture-' + (pending.size + 1);
+  pending.set(request_id, resolve);
+  send({ type: 'control_request', request_id, request: { subtype: 'hook_callback', callback_id, input } });
+});
+require('node:readline').createInterface({ input: process.stdin }).on('line', async (line) => {
+  const message = JSON.parse(line);
+  if (message.type === 'control_response') pending.get(message.response.request_id)(message.response.response);
+  if (message.type === 'control_request') {
+    if (message.request.subtype === 'initialize') hooks = message.request.hooks || {};
+    send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: {} } });
+  }
+  if (message.type !== 'user') return;
+  send({ type: 'system', subtype: 'init', session_id: 'fixture-session' });
+  const told = [];
+  for (const [tool_name, tool_input] of calls) {
+    const ids = (hooks.PreToolUse || [])
+      .filter(({ matcher }) => !matcher || new RegExp('^(' + matcher + ')$').test(tool_name))
+      .flatMap((entry) => entry.hookCallbackIds);
+    const outputs = [];
+    for (const id of ids)
+      outputs.push(await ask(id, { hook_event_name: 'PreToolUse', session_id: 'fixture-session', transcript_path: '', cwd: process.cwd(), tool_name, tool_input, tool_use_id: 'toolu-1' }));
+    told.push(outputs);
+  }
+  require('node:fs').writeFileSync(${JSON.stringify(answers)}, JSON.stringify(told));
+  send({ type: 'result', subtype: 'success', result: 'Done', is_error: false, session_id: 'fixture-session', duration_ms: 1, duration_api_ms: 0, num_turns: 1, total_cost_usd: 0, usage: {}, modelUsage: {}, permission_denials: [] });
+}).on('close', () => process.exit(0));
+`,
+      { mode: 0o700 },
+    );
+    process.env.PATH = bin + path.delimiter + previous;
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const { scopeId } = await files.register(root, 'Fixture', 'personal');
+    const text = '# Topic\n\nAgent paragraph.\nMy own sentence.\n';
+    await writeFile(file_path, text);
+    const authorship = new AuthorshipStore(files.dataDir);
+    await authorship.observe({ scopeId, path: 'topic.md' }, text, '# Topic\n\nAgent paragraph.\n');
+    let ended!: (outcome: string | undefined) => void;
+    const outcome = new Promise<string | undefined>((resolve) => (ended = resolve));
+    const service = new AgentService(
+      files,
+      (event) => {
+        if (event.type === 'done') ended(event.outcome);
+      },
+      undefined,
+      authorship,
+    );
+    t.after(async () => {
+      process.env.PATH = previous;
+      await service.cancel();
+      await rm(base, { recursive: true, force: true });
+    });
+    service.start({ scopeId, agent: 'claude', prompt: 'Tidy the topic', access: 'full-access' });
+    assert.equal(await outcome, 'completed');
+    const answered = JSON.parse(await readFile(answers, 'utf8')) as Record<string, unknown>[][];
+    for (const [at, [tool, input, told]] of calls.entries()) {
+      const says = `${tool} ${JSON.stringify(input)}`;
+      assert.equal(answered[at].length, 1, says);
+      const { hookSpecificOutput, ...rest } = answered[at][0];
+      // Nothing beside the notice: no decision, so the edit is the agent's to make or not.
+      assert.deepEqual(rest, {}, says);
+      if (!told) {
+        assert.equal(hookSpecificOutput, undefined, says);
+        continue;
+      }
+      const { additionalContext, ...more } = hookSpecificOutput as { additionalContext: string };
+      assert.match(additionalContext, /topic\.md[^]*line 4: "My own sentence\."/, says);
+      assert.deepEqual(more, { hookEventName: 'PreToolUse' }, says);
+    }
   },
 );

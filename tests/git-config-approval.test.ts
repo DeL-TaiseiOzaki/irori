@@ -1,7 +1,7 @@
 import './fixtures/own-git-config';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -90,4 +90,53 @@ test('Git does not run where the person refused, and asks once when they allow',
   assert.equal(await git.run(root, ['status', '--porcelain']), '');
   assert.equal(await git.run(root, ['status', '--porcelain']), '');
   assert.equal(asked.length, 2);
+});
+
+test('Git asks again, and does not run, once what the person allowed has changed', async (t) => {
+  const { base, root } = await repository(t);
+  const ran = path.join(base, 'ran');
+  const hook = path.join(root, '.git', 'hooks', 'pre-commit');
+  const configured = (command: string) =>
+    execFileSync('git', ['-C', root, 'config', 'core.sshCommand', command]);
+  const hooked = (word: string) =>
+    writeFile(hook, `#!/bin/sh\necho ${word} >> '${ran}'\n`, { mode: 0o755 });
+  for (const [key, value] of [
+    ['user.name', 'Fixture'],
+    ['user.email', 'fixture@example.invalid'],
+    ['commit.gpgsign', 'false'],
+  ])
+    execFileSync('git', ['-C', root, 'config', key, value]);
+  configured('ssh -4');
+  await hooked('first');
+  const asked: string[][] = [];
+  let answer = true;
+  approveGitConfig(
+    new GitConfigApprovals(path.join(base, 'data', 'git.json'), async (_folder, found) => {
+      asked.push(found);
+      return answer;
+    }),
+  );
+  t.after(() => approveGitConfig(undefined));
+  const git = new GitProcess();
+  t.after(() => git.close());
+  const commit = () => git.run(root, ['commit', '--allow-empty', '-m', 'One more']);
+  const commits = () =>
+    execFileSync('git', ['-C', root, 'rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim();
+  await commit();
+  assert.equal(await readFile(ran, 'utf8'), 'first\n');
+
+  answer = false;
+  // The hook keeps its name and its command its key: only what they run is another.
+  await hooked('second');
+  await assert.rejects(commit(), /許可されていない|not allowed/);
+  await hooked('first');
+  configured('ssh -4 -o ProxyCommand=other');
+  await assert.rejects(commit(), /許可されていない|not allowed/);
+  assert.equal(await readFile(ran, 'utf8'), 'first\n');
+  assert.equal(commits(), '1');
+  assert.deepEqual(asked, [
+    ['core.sshcommand = ssh -4', 'hooks/pre-commit'],
+    ['core.sshcommand = ssh -4', 'hooks/pre-commit'],
+    ['core.sshcommand = ssh -4 -o ProxyCommand=other', 'hooks/pre-commit'],
+  ]);
 });

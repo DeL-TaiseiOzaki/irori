@@ -9,7 +9,14 @@ import { AgentService } from '../src/agents/service';
 import { FileService } from '../src/host/files';
 import { ExternalAccessService } from '../src/host/external-access';
 import { externalAgentHost } from '../src/host/external-agent-jobs';
-import type { ExternalJob } from '../src/domain/external-access';
+import type { ExternalConnection, ExternalJob } from '../src/domain/external-access';
+import {
+  agentAccessModes,
+  agentIds,
+  type AgentId,
+  type Space,
+  type StartRun,
+} from '../src/domain/types';
 import { externalJobTitle } from '../prompts/external-job';
 
 test(
@@ -185,3 +192,99 @@ test(
     assert.equal(recorded.filter((event) => event.type === 'prompt').length, 2);
   },
 );
+
+/** `externalAgentHost` over agents that only note what they are asked, and one workspace. */
+function noted(vaults: Space[]) {
+  const workspace = { id: randomUUID(), name: 'Lab', scopeIds: vaults.map((item) => item.scopeId) };
+  const created: [scopeId: string, agent: AgentId][] = [];
+  const started: StartRun[] = [];
+  const host = externalAgentHost({
+    agents: {
+      createConversation: (scopeId, agent) => {
+        created.push([scopeId, agent]);
+        return randomUUID();
+      },
+      startAccepted: async (input) => {
+        started.push(input);
+        return randomUUID();
+      },
+      cancelRun: async () => {},
+    },
+    workspaces: async () => [workspace],
+    vaults: () => vaults,
+    inWorkspace: (_id, request) => request(),
+    canStart: () => {},
+  });
+  /** A job asked for by a connection granted every vault of the workspace. */
+  const ask = (scopeId: string, grant: Pick<ExternalConnection, 'agent' | 'access'>) => {
+    const now = new Date().toISOString();
+    const connection: ExternalConnection = {
+      ...grant,
+      id: randomUUID(),
+      name: 'tool',
+      label: 'Tool',
+      workspaceId: workspace.id,
+      scopeIds: workspace.scopeIds,
+      allowJobs: true,
+      createdAt: now,
+      connectionPath: 'tool.json',
+    };
+    const job: ExternalJob = {
+      id: randomUUID(),
+      scopeId,
+      task: 'Write a plan.',
+      requestKey: 'one',
+      connectionId: connection.id,
+      connectionLabel: connection.label,
+      createdAt: now,
+      updatedAt: now,
+      state: 'starting',
+    };
+    return host.start(job, connection, async () => {});
+  };
+  return { workspace, host, ask, created, started };
+}
+const vaultOf = (name: string, extra: object = {}) =>
+  ({
+    schemaVersion: 1,
+    scopeId: randomUUID(),
+    name,
+    root: `/vaults/${name}`,
+    contents: [],
+    ...extra,
+  }) as Space;
+
+test('a vault on an SSH host is not offered to external tools, and takes no job though it was granted', async () => {
+  const here = vaultOf('here');
+  const far = vaultOf('far', { host: { id: randomUUID(), name: 'box' } });
+  const { workspace, host, ask, created, started } = noted([here, far]);
+  assert.deepEqual(await host.catalog(), {
+    workspaces: [{ id: workspace.id, name: 'Lab', scopeIds: [here.scopeId] }],
+    vaults: [{ scopeId: here.scopeId, name: 'here' }],
+  });
+  // Granted while it was on this computer.
+  const grant = { agent: 'codex', access: 'default' } as const;
+  await assert.rejects(ask(far.scopeId, grant), /can no longer address that vault/);
+  assert.deepEqual([created, started], [[], []]);
+  await ask(here.scopeId, grant);
+  assert.deepEqual(
+    started.map((input) => input.scopeId),
+    [here.scopeId],
+  );
+});
+
+test('a job of an external tool runs with the CLI and the access its connection was given', async () => {
+  const vault = vaultOf('here');
+  const { ask, created, started } = noted([vault]);
+  const grants = agentIds.flatMap((agent) => agentAccessModes.map((access) => ({ agent, access })));
+  for (const grant of grants) await ask(vault.scopeId, grant);
+  assert.deepEqual(
+    started.map(({ agent, access }) => ({ agent, access })),
+    grants,
+  );
+  // Its conversation is that CLI's too.
+  assert.deepEqual(
+    created.map(([, agent]) => agent),
+    grants.map(({ agent }) => agent),
+  );
+});

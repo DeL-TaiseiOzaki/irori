@@ -60,7 +60,7 @@ async function codex(t: TestContext) {
   await files.init();
   const space = await files.register(root, 'KB', 'personal');
   /** One run by a new host; `fresh` runs it in a new conversation. */
-  async function run(access: AgentAccess = 'default', fresh = false) {
+  async function run(access: AgentAccess = 'default', fresh = false, model?: string) {
     const events: AgentEvent[] = [];
     let done!: () => void;
     const completed = new Promise<void>((resolve) => {
@@ -75,6 +75,7 @@ async function codex(t: TestContext) {
       agent: 'codex',
       prompt: 'Protocol fixture only',
       access,
+      ...(model && { model }),
       conversationId: fresh ? service.createConversation(space.scopeId, 'codex') : undefined,
     });
     await completed;
@@ -208,6 +209,34 @@ test(
     const refused = await run('full-access');
     assert.equal(refused.events.at(-1)?.outcome, 'failed');
     assert.ok(refused.events.some((e) => e.type === 'error' && e.text.includes('device.json')));
+  },
+);
+
+test(
+  'A conversation whose model is changed goes on in the same Codex session, which is told the new model',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const { run, heard } = await codex(t);
+    for (const model of ['gpt-first', 'gpt-second']) {
+      const { events } = await run('default', false, model);
+      assert.equal(events.at(-1)?.outcome, 'completed', model);
+    }
+    const threads = await heard(/^thread\//);
+    assert.deepEqual(
+      threads.map((m) => [m.method, m.params.model]),
+      [
+        ['thread/start', 'gpt-first'],
+        ['thread/resume', 'gpt-second'],
+      ],
+    );
+    const turns = await heard(/^turn\/start$/);
+    assert.deepEqual(
+      turns.map((m) => m.params.model),
+      ['gpt-first', 'gpt-second'],
+    );
+    // One thread: what Codex worked out before the change is still before it.
+    assert.equal(turns[0].params.threadId, turns[1].params.threadId);
+    assert.equal(threads[1].params.threadId, turns[0].params.threadId);
   },
 );
 

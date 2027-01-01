@@ -102,6 +102,43 @@ test("what is typed runs in the vault's folder at the terminal's size, and large
   assert((shown.output.match(/x/g) ?? []).length >= 300_000, `${shown.output.length} arrived`);
 });
 
+test("a shell gets the person's own environment without what is irori's alone", async (t) => {
+  const irori = [
+    'IRORI_GOOGLE_CLIENT_ID',
+    'IRORI_GOOGLE_CLIENT_SECRET',
+    'IRORI_BUILD_GOOGLE_CLIENT_ID',
+    'IRORI_BUILD_GOOGLE_CLIENT_SECRET',
+    'ELECTRON_RUN_AS_NODE',
+    'NODE_OPTIONS',
+  ];
+  const { vault, scopeId, shell, terminals } = await fixture(t);
+  const before = { ...process.env };
+  t.after(() => {
+    for (const name of [...irori, 'PERSONS_OWN'])
+      if (before[name] === undefined) delete process.env[name];
+      else process.env[name] = before[name];
+  });
+  for (const name of irori) process.env[name] = `synthetic-${name}`;
+  process.env.PERSONS_OWN = 'kept';
+  const { id } = await terminals.open(scopeId, shell, 80, 24);
+  terminals.write(
+    id,
+    windows
+      ? 'Get-ChildItem Env: | ForEach-Object { $_.Name + "=" + $_.Value } | Set-Content part; Move-Item part seen\r'
+      : 'env > part; mv part seen\r',
+  );
+  let seen: string[] = [];
+  await until('the shell says its environment', async () => {
+    seen = (await readFile(path.join(vault, 'seen'), 'utf8').catch(() => '')).split(/\r?\n/);
+    return seen.length > 1;
+  });
+  assert(seen.includes('PERSONS_OWN=kept'));
+  assert.deepEqual(
+    seen.filter((line) => irori.some((name) => line.includes(name))),
+    [],
+  );
+});
+
 test('Ctrl+C interrupts what runs and the shell goes on, and exit ends the terminal', async (t) => {
   const { scopeId, shell, terminals, shown } = await fixture(t);
   const { id } = await terminals.open(scopeId, shell, 80, 24);

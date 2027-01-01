@@ -10,9 +10,9 @@ import { YourAiService } from '../src/host/you';
 import { SearchService } from '../src/host/search';
 import { SchemaSettingsService } from '../src/host/schema-settings';
 import { spaceFolder } from '../src/host/schema-folder';
-import { AgentService } from '../src/agents/service';
+import { AgentService, type StepRun } from '../src/agents/service';
 import { codexHookTrust } from '../src/agents/hook-bridge';
-import { version } from '../src/agents/process';
+import { forgetVersion, version } from '../src/agents/process';
 import { sharedSchemaId } from '../src/domain/you';
 import type { AgentEvent, AgentId, StartRun } from '../src/domain/types';
 
@@ -54,9 +54,15 @@ async function harness(t: TestContext) {
   const space = await files.register(kb, 'Vault', 'personal');
   const asked: string[] = [];
   let answer = true;
+  let approve = true;
   let setup: AgentService['setup'];
   const approvals: string[][] = [];
-  const execute = async (agent: AgentId, prompt: string, extra: Partial<StartRun> = {}) => {
+  const execute = async (
+    agent: AgentId,
+    prompt: string,
+    extra: Partial<StartRun> = {},
+    step?: StepRun,
+  ) => {
     const events: AgentEvent[] = [];
     let end!: () => void;
     const done = new Promise<void>((resolve) => {
@@ -79,12 +85,12 @@ async function harness(t: TestContext) {
     );
     service.approveConfig = async (found) => {
       approvals.push(found.map((item) => item.label ?? item.root));
-      return true;
+      return approve;
     };
     service.nestedInstructions = (scopeId) => settings.nestedInstructions(scopeId);
     service.setup = setup;
     t.after(() => service.cancel());
-    service.start({ scopeId: space.scopeId, agent, prompt, ...extra });
+    service.start({ scopeId: space.scopeId, agent, prompt, ...extra }, undefined, undefined, step);
     await done;
     return events;
   };
@@ -108,6 +114,10 @@ async function harness(t: TestContext) {
     approvals,
     answer: (value: boolean) => {
       answer = value;
+    },
+    /** What the person says to the configuration that runs without asking. */
+    approve: (value: boolean) => {
+      approve = value;
     },
     /** Offers the runs from now on the `irori` command, answered by `value`. */
     setup: (value: AgentService['setup']) => {
@@ -1142,6 +1152,228 @@ test(
     assert.equal(agy.at(-1)?.outcome, 'completed');
     assert.equal(h.asked.length, 1);
     assert.ok(agy.some((event) => /PostCompact/.test(event.text) && event.type === 'status'));
+  },
+);
+
+test(
+  'instructions a CLI would leave out reach it with the very first request: hidden by an AGENTS.override.md, unknown to an older Claude Code, or longer than the Antigravity CLI keeps',
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    await writeFile(path.join(h.bin, 'agy'), agyStandIn, { mode: 0o700 });
+    const instructions = path.join(h.kb, 'AGENTS.md');
+    const whole = /<folder-instructions>\nNEVER TOUCH THE ARCHIVE\n<\/folder-instructions>/;
+    await writeFile(instructions, 'NEVER TOUCH THE ARCHIVE\n');
+
+    // Codex reads the override alone; this stand-in, as Codex, says nothing of the other.
+    const override = path.join(h.kb, 'AGENTS.override.md');
+    await writeFile(override, 'Only this.\n');
+    await h.execute('codex', 'one');
+    assert.match((await codexTurns(h.lines, h.kb)).at(-1)!, whole);
+    await rm(override);
+    const other = await h.files.register(await mkdtemp(path.join(h.base, 'other ')), 'Other');
+    await writeFile(path.join(other.root, 'AGENTS.md'), 'NEVER TOUCH THE ARCHIVE\n');
+    await h.execute('codex', 'one', { scopeId: other.scopeId });
+    assert.doesNotMatch((await codexTurns(h.lines, other.root)).at(-1)!, whole, 'none hides it');
+
+    // The first Claude Code that reads AGENTS.md is 2.1.277.
+    t.after(() => forgetVersion('claude'));
+    for (const [number, given] of [
+      ['2.1.276', true],
+      ['2.1.277', false],
+    ] as const) {
+      await writeFile(path.join(h.bin, 'claude'), claudeStandIn(number), { mode: 0o700 });
+      forgetVersion('claude');
+      await version('claude');
+      const vault = await h.files.register(await mkdtemp(path.join(h.base, 'claude ')), number);
+      await writeFile(path.join(vault.root, 'AGENTS.md'), 'NEVER TOUCH THE ARCHIVE\n');
+      await writeFile(path.join(vault.root, 'claude-loads-agents'), '');
+      await h.execute('claude', 'one', { scopeId: vault.scopeId });
+      const [record] = await h.lines(path.join(vault.root, 'claude-stand-in.jsonl'));
+      assert.equal(whole.test(record.prompt), given, number);
+    }
+
+    // The Antigravity CLI keeps 24,000 bytes, not characters: 8,000 of three bytes each fit.
+    for (const [text, named] of [
+      ['あ'.repeat(8000), false],
+      ['あ'.repeat(8000) + '.', true],
+    ] as const) {
+      await writeFile(instructions, text);
+      await h.execute('antigravity', 'one');
+      const { prompt } = (await h.lines(path.join(h.kb, 'agy-stand-in.jsonl')))
+        .filter((call) => call.args)
+        .at(-1);
+      assert.equal(
+        prompt.includes(`Read the whole of ${instructions} first and follow all of it.`),
+        named,
+        `${Buffer.byteLength(text)} bytes`,
+      );
+    }
+  },
+);
+
+test(
+  'nothing is sent without a guard hook its CLI cannot run until the person allows it for those hooks and that CLI, a routine step least of all',
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    await writeFile(path.join(h.bin, 'agy'), agyStandIn, { mode: 0o700 });
+    await mkdir(path.join(h.kb, '.claude'));
+    const guard = (event: string, hook: Record<string, unknown>) =>
+      writeFile(
+        path.join(h.kb, '.claude', 'settings.json'),
+        hooksJson({ [event]: [{ hooks: [hook] }] }),
+      );
+    const sent = async () =>
+      (await h.lines(path.join(h.kb, 'agy-stand-in.jsonl'))).filter((m) => m.args).length +
+      (await codexTurns(h.lines, h.kb)).length;
+    const step = { preamble: 'A step.', directories: [], notice: 'Routine', env: {} };
+    /** Runs, and says how it ended with how often the person was asked and a request sent. */
+    const run = async (agent: AgentId, answer: boolean, routine?: StepRun) => {
+      const before = [h.asked.length, await sent()];
+      h.answer(answer);
+      const events = await h.execute(agent, 'go on', {}, routine);
+      return [
+        events.at(-1)?.outcome,
+        h.asked.length - before[0],
+        (await sent()) - before[1],
+      ] as const;
+    };
+    await guard('PreCompact', { type: 'command', command: 'exit 0' });
+    assert.deepEqual(await run('antigravity', false), ['cancelled', 1, 0], 'a no');
+    assert.deepEqual(await run('antigravity', false), ['cancelled', 1, 0], 'a no is asked again');
+    assert.deepEqual(await run('antigravity', true, step), ['failed', 0, 0], 'a step cannot ask');
+    assert.deepEqual(await run('antigravity', true), ['completed', 1, 1], 'a yes');
+    assert.deepEqual(await run('antigravity', false, step), ['completed', 0, 1], 'then a step');
+    // Other hooks are another question.
+    await guard('PreCompact', { type: 'command', command: 'exit 2' });
+    assert.deepEqual(await run('antigravity', true, step), ['failed', 0, 0], 'a step, changed');
+    assert.deepEqual(await run('antigravity', false), ['cancelled', 1, 0], 'changed');
+    // Hooks only Claude Code can run are guards missing on both, each asked for its own CLI.
+    for (const type of ['prompt', 'agent', 'mcp_tool']) {
+      await guard('PreToolUse', { type, prompt: 'Is this safe?' });
+      assert.deepEqual(await run('antigravity', true), ['completed', 1, 1], type);
+      assert.match(h.asked.at(-1)!, new RegExp(`Antigravity CLI[^\\n]*PreToolUse \\(${type}\\)`));
+      assert.deepEqual(await run('codex', false), ['cancelled', 1, 0], `${type}: another CLI`);
+      assert.match(h.asked.at(-1)!, new RegExp(`Codex[^\\n]*PreToolUse \\(${type}\\)`));
+    }
+  },
+);
+
+test(
+  "a no to the Schema's hooks sends nothing and runs none of them, on each CLI irori runs them for",
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    await writeFile(path.join(h.bin, 'agy'), agyStandIn, { mode: 0o700 });
+    const note = (event: string) => ({
+      [event]: [{ hooks: [{ type: 'command', command: `echo ${event} >> hooks-ran` }] }],
+    });
+    await h.settings.write(
+      h.space.scopeId,
+      '.claude/settings.json',
+      hooksJson({ ...note('SessionStart'), ...note('UserPromptSubmit'), ...note('SessionEnd') }),
+      null,
+    );
+    const clis = [
+      ['codex', 'codex-stand-in.jsonl'],
+      ['antigravity', 'agy-stand-in.jsonl'],
+    ] as const;
+    const ran = path.join(h.kb, 'hooks-ran');
+    h.approve(false);
+    for (const [agent, log] of clis) {
+      const events = await h.execute(agent, 'go on');
+      assert.notEqual(events.at(-1)?.outcome, 'completed', agent);
+      assert.equal(existsSync(ran), false, `${agent}: no hook ran`);
+      assert.equal(existsSync(path.join(h.kb, log)), false, `${agent}: nothing was sent`);
+    }
+    assert.equal(h.approvals.length, clis.length, 'each was asked');
+    // Allowed, the same hooks run and the request goes.
+    h.approve(true);
+    for (const [agent, log] of clis) {
+      assert.equal((await h.execute(agent, 'go on')).at(-1)?.outcome, 'completed', agent);
+      assert.equal(await readFile(ran, 'utf8'), 'SessionStart\nUserPromptSubmit\nSessionEnd\n');
+      assert.ok(existsSync(path.join(h.kb, log)), agent);
+      await rm(ran);
+    }
+  },
+);
+
+test(
+  'hooks irori cannot read, the shared Schema’s or the folder’s, send nothing, and the session goes on once they are repaired',
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    await h.you.create();
+    const guard = hooksJson({ PreToolUse: [{ hooks: [{ type: 'command', command: 'exit 0' }] }] });
+    const places = {
+      shared: path.join((await h.you.sharedFolder()).root, '.claude', 'settings.json'),
+      folder: path.join(h.kb, '.claude', 'settings.json'),
+    };
+    for (const file of Object.values(places)) {
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, guard);
+    }
+    assert.equal((await h.execute('codex', 'one')).at(-1)?.outcome, 'completed');
+    for (const [place, file] of Object.entries(places))
+      for (const broken of [
+        guard.slice(0, -4),
+        '{"hooks": []}',
+        '{"hooks": {"PreToolUse": "guard"}}',
+        '{"hooks": {"PreToolUse": [{"hooks": [{"command": "exit 2"}]}]}}',
+      ]) {
+        await writeFile(file, broken);
+        const before = (await codexTurns(h.lines, h.kb)).length;
+        const events = await h.execute('codex', 'go on');
+        assert.equal(events.at(-1)?.outcome, 'failed', `${place}: ${broken}`);
+        assert.match(
+          events.find((event) => event.type === 'error')?.text ?? '',
+          /フックを読めませんでした|Could not read .*hooks/,
+          `${place}: ${broken}`,
+        );
+        assert.equal((await codexTurns(h.lines, h.kb)).length, before, `${place}: ${broken}`);
+        await writeFile(file, guard);
+      }
+    assert.equal((await h.execute('codex', 'two')).at(-1)?.outcome, 'completed');
+    assert.deepEqual(
+      (await codexLog(h.lines, h.kb))
+        .filter((call) => call.method?.startsWith('thread/'))
+        .map((call) => call.method),
+      ['thread/start', 'thread/resume'],
+    );
+  },
+);
+
+test(
+  'a hook that says `continue: false` ends the run where it says it, with its reason shown',
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    const says = `printf '%s' '${JSON.stringify({ continue: false, stopReason: 'ARCHIVE IS CLOSED' })}'`;
+    const settings = path.join(h.kb, '.claude', 'settings.json');
+    await mkdir(path.dirname(settings));
+    // Before the request goes, nothing goes; at a tool call, neither the call nor the turn
+    // goes on; at the turn's end, no other Stop hook keeps it going.
+    for (const [event, turns] of [
+      ['UserPromptSubmit', 0],
+      ['PreToolUse', 1],
+      ['Stop', 1],
+    ] as const) {
+      const again = { hooks: [{ type: 'command', command: 'echo AGAIN >&2; exit 2' }] };
+      const halt = { hooks: [{ type: 'command', command: says }] };
+      await writeFile(
+        settings,
+        hooksJson({ Stop: [again], [event]: event === 'Stop' ? [again, halt] : [halt] }),
+      );
+      const before = (await codexTurns(h.lines, h.kb)).length;
+      const events = await h.execute('codex', 'run schema-hooks');
+      assert.equal(events.at(-1)?.outcome, 'cancelled', event);
+      assert.ok(
+        events.some((item) => /ARCHIVE IS CLOSED/.test(item.text)),
+        event,
+      );
+      assert.equal((await codexTurns(h.lines, h.kb)).length - before, turns, event);
+    }
   },
 );
 

@@ -29,13 +29,16 @@ async function fixture(t: TestContext) {
   return { base, root: space.root, files, id: space.scopeId, space };
 }
 
-/** Makes the disk full halfway through the bytes of a new file at `filename`, until `restore`. */
-function cutOff(t: TestContext, filename: string) {
+/**
+ * Makes the disk full for a new file at `filename`, until `restore`: halfway through its bytes,
+ * or with all of them written and not yet flushed.
+ */
+function cutOff(t: TestContext, filename: string, at: 'writeFile' | 'sync') {
   const open = fs.open.bind(fs);
   return t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
     const handle = await open(...args);
     if (args[0] === filename && args[1] === 'wx')
-      t.mock.method(handle, 'writeFile', async (data: string) => {
+      t.mock.method(handle, at, async (data = '') => {
         await handle.write(data.slice(0, data.length / 2));
         throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
       });
@@ -197,16 +200,18 @@ test('A deleted note whose folders are gone comes back with them', async (t) => 
 
 test('A restore the disk cannot finish keeps the deleted note to be restored', async (t) => {
   const { files, id, root } = await fixture(t);
-  const note = await files.createNote(id, 'Kept');
-  const deleted = await files.trashNote(note);
-  const filename = path.join(root, note.path);
-  const full = cutOff(t, filename);
-  await assert.rejects(files.restoreNote(id, deleted.id), { code: 'ENOSPC' });
-  full.restore();
-  assert.deepEqual(await files.trashedNotes(id), [deleted]);
-  // What the failed write left in its place, if anything, is not in the way of this check.
-  await rm(filename, { force: true });
-  assert.equal((await files.restoreNote(id, deleted.id)).text, note.text);
+  for (const at of ['writeFile', 'sync'] as const) {
+    const note = await files.createNote(id, `Kept ${at}`);
+    const deleted = await files.trashNote(note);
+    const filename = path.join(root, note.path);
+    const full = cutOff(t, filename, at);
+    await assert.rejects(files.restoreNote(id, deleted.id), { code: 'ENOSPC' }, at);
+    full.restore();
+    assert.deepEqual(await files.trashedNotes(id), [deleted], at);
+    // What the failed write left in its place, if anything, is not in the way of this check.
+    await rm(filename, { force: true });
+    assert.equal((await files.restoreNote(id, deleted.id)).text, note.text, at);
+  }
 });
 
 test('A deleted note comes back only in its own vault folder, with the bytes it was deleted with', async (t) => {

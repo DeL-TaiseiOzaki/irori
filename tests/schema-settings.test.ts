@@ -247,6 +247,9 @@ test('The host lists, writes and removes Schema settings only inside the brain',
     const replaced = await service.write(id, script.path, 'print(2)\n', script.hash);
     assert.equal(replaced?.text, 'print(2)\n');
     await assert.rejects(service.write(id, script.path, 'print(3)\n', script.hash), /CONFLICT/);
+    // Nor is a file deleted that changed since it was read.
+    await assert.rejects(service.write(id, script.path, null, script.hash), /CONFLICT/);
+    assert.equal((await service.read(id, script.path)).text, 'print(2)\n');
     await assert.rejects(service.write(id, script.path, 'x', null), /既に|already exists/);
 
     // A new skill with an attached file creates its folders.
