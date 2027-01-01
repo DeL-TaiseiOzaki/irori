@@ -75,6 +75,24 @@ repositories tied to its contents.
    afterwards, since the branch may carry another declaration. Contents
    repositories are not connected to such a vault, so their switch is not
    forwarded.
+8. **A submodule the branch does not have is set aside whole, and put back on the
+   way back** (owner, 2027-01-01). Git leaves such a submodule's folder in the
+   tree as an untracked change, and the switch back was then refused over it. The
+   folder is moved as it is into `irori-set-aside` in the vault's `.git`, with the
+   files Git does not track: a vault's Contents are ignored and nothing else holds
+   them, so Git's own way of clearing a submodule would destroy them. A switch to
+   a branch that has the submodule moves the folder to its place there, and the
+   submodule goes to the recorded commit as decision 4 says. It is a rename; where
+   none can be made (the vault's `.git` is elsewhere, as in a linked worktree, an
+   earlier folder is still set aside, or the system refuses) the switch is refused
+   before anything changes, and nothing is copied or deleted instead. It is refused
+   too, naming the submodule, over uncommitted changes, files Git does not track
+   and does not ignore, and a registered vault or a Contents folder of the vault
+   inside the submodule. A branch with something else at the place gets its own,
+   and the folder stays aside. When a folder cannot be put back, the result says
+   where it is, and the submodule's **Fetch** tries again. A Pull and a merge that
+   take a submodule out do the same, and say where the folder is, since no switch
+   brings it back.
 
 ## Consequences
 
@@ -83,6 +101,12 @@ repositories tied to its contents.
 - Agents switch branches with Git in their shell; no `irori` command is added
   for it. A switch made outside irori in a contents repository's clone does not
   update the vault's record of its branch.
+- A folder set aside belongs to its submodule, not to a branch. When every branch
+  that has the submodule is deleted, the folder stays in `.git/irori-set-aside`;
+  a branch made again at a commit that has the submodule brings it back, and
+  moving the folder by hand to the `path` in the `.json` beside it does too. irori
+  has no list of these folders and never removes one. They go with the vault's
+  `.git`, and take the disk space they took before.
 - Creating, renaming and deleting branches, and switching with uncommitted
   changes carried over or stashed, are not offered.
 - `tests/git.test.ts` lists a repository's branches with HEAD's first and clones
@@ -90,7 +114,8 @@ repositories tied to its contents.
   refusing a branch without the vault's definition, a stale review, uncommitted
   changes, a bad name and a branch that does not exist, and listing the
   branches last fetched without a remote. `tests/git-submodules.test.ts`
-  switches a submodule and records the move in the vault.
+  switches a submodule and records the move in the vault, and switches, pulls and
+  merges over submodules that one side does not have.
   `tests/repository-connections.test.ts` switches a contents repository and
   checks its record. `tests/irori-command.test.ts` parses `clone --branch`;
   `tests/remote-hosts.test.ts` clones into a host's vault on a branch.

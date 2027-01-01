@@ -139,7 +139,31 @@ and when no other branch or remote branch holds the commit it leaves,
 `refs/irori/kept/<commit>` in the submodule does. A commit the branch left did
 not record is not moved from unless another branch holds it. The result names a
 submodule that stays, with any untracked file in the way, and `git submodule
-update` as what puts it there. A submodule switch leaves the vault with the gitlink move to commit.
+update` as what puts it there.
+
+A submodule the branch does not have leaves the tree with everything in its folder
+(ADR 088, decision 8). `src/git/set-aside.ts` renames the folder into
+`.git/irori-set-aside/<folder>-<id>`, with `<folder>-<id>.json` beside it naming the
+submodule, its path, its URL and the commit recorded; an empty folder stands in
+until Git removes it, so a switch cut off there shows the submodule as 未取得 and
+**取得** puts it back. Everything that could refuse is checked before the first
+rename: uncommitted or untracked files, a registered vault or Contents folder
+inside, a `.git` that is not the vault's own folder. After the checkout, and after
+one that failed, each submodule the index has and whose files are not here gets its
+folder back. Where the branch keeps the submodule at another path the folder goes
+there, and its `.git` link and the repository's `core.worktree` are written anew,
+with those of the submodules inside it. A folder is recognised by the submodule's
+name, or by its path and URL; one of the same name whose URL differs and whose
+repository lacks the recorded commit is another repository and stays aside. A Pull
+and a merge do the same, and name where a folder that left is kept. On Windows
+irori's own watcher of the vault is closed while the folders move, since Windows
+moves no folder with a watched one inside. Only the vault's own submodules are
+handled, not those inside a submodule that is switched or pulled itself.
+
+To get a folder back by hand, move it from `.git/irori-set-aside` to the path its
+`.json` names; its link to the repository works again there.
+
+A submodule switch leaves the vault with the gitlink move to commit.
 A contents repository's card switches its clone with `RepositoryGit.switch`
 (HTTPS/SSH transports only) and records the branch in
 `.irori/repositories.json`. For a vault on an SSH host the list and the switch

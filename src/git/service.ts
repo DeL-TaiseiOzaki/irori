@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { FileService, hash, utf8Text } from '../host/files';
 import { unsavedDraft } from '../domain/note-drafts';
 import { textFileByteLimit } from '../domain/viewers';
-import { isMissing, replaceFile } from '../host/local-json';
+import { ifPresent, isMissing, replaceFile } from '../host/local-json';
 import { classify, inContentsFolder, owner, within } from '../domain/scopes';
 import { lineRanges } from '../domain/knowledge';
 import { lineKey, type AuthorshipStore } from '../knowledge/authorship';
@@ -44,6 +44,15 @@ import {
 import { authorMissing, GitError, GitMissingError, GitProcess } from './process';
 import { GitHubCli } from './github';
 import { keepUntracked } from './untracked';
+import {
+  PlaceTaken,
+  putBack,
+  relink,
+  repositoryOf,
+  setAside,
+  setAsides,
+  type LeavingSubmodule,
+} from './set-aside';
 import { t } from '../domain/i18n';
 import {
   formatNote,
@@ -82,6 +91,11 @@ const conflictCodes = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
 const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-color'];
 /** How many changes a status lists; staging takes as many paths at once. */
 const listedChanges = 4000;
+/** What an operation that brings another tree into the vault says when it does not happen. */
+const refusals = {
+  switch: () => t('ブランチを切り替えられません。', 'the branch was not switched.'),
+  sync: () => t('取り込めません。', 'nothing was brought in.'),
+};
 /** A lock file changed more recently than this may be a running Git's, and is not removed. */
 const lockQuiet = 30_000;
 const stale = () =>
@@ -119,6 +133,11 @@ export class GitService {
     private github = new GitHubCli(),
     /** Where a submodule may come from, and the transports Git may use to fetch it. */
     private submoduleRemotes = { accepts: githubCloneURL, protocols: ['https', 'ssh'] },
+    /**
+     * Lets go of what irori itself holds open in the vault's folders, as its watcher does,
+     * while a folder is moved; the function it gives takes it up again.
+     */
+    private letGo?: (scopeId: string) => Promise<() => void>,
   ) {}
   get busy() {
     return this.pending > 0;
@@ -1164,16 +1183,292 @@ export class GitService {
   }
   /** The submodules whose commit differs between two commits of a vault, by path, with both. */
   private async movedSubmodules(s: Repo, from: string, to: string) {
+    const moved = new Map<string, { was: string; oid: string }>();
+    for (const { path: p, now, was, oid } of await this.submoduleChanges(s, from, to))
+      if (now) moved.set(p, { was, oid });
+    return moved;
+  }
+  /** Each path that is a submodule in either of two commits and differs between them. */
+  private async submoduleChanges(s: Repo, from: string, to: string) {
     const raw = (
       await this.git(s, ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', from, to, '--'])
     ).split('\0');
-    const moved = new Map<string, { was: string; oid: string }>();
+    const changes: { path: string; before: boolean; now: boolean; was: string; oid: string }[] = [];
     for (let i = 0; i + 1 < raw.length; i += 2) {
       // `:old-mode new-mode old-oid new-oid status`
-      const [, mode, was, oid] = raw[i].split(' ');
-      if (mode === '160000') moved.set(raw[i + 1], { was, oid });
+      const [old, mode, was, oid] = raw[i].split(' ');
+      const before = old === ':160000';
+      const now = mode === '160000';
+      if (before || now) changes.push({ path: raw[i + 1], before, now, was, oid });
     }
-    return moved;
+    return changes;
+  }
+  /**
+   * The submodules of `from` that `to` does not have at their places: gone, elsewhere, or
+   * another repository there. One that only has another name, or another URL of a repository
+   * that gives the recorded commit, is the same.
+   */
+  private async leaving(s: Repo, from: string, to: string): Promise<LeavingSubmodule[]> {
+    const changes = (await this.submoduleChanges(s, from, to)).filter((change) => change.before);
+    if (!changes.length) return [];
+    const [here, there] = [await this.declaredAt(s, from), await this.declaredAt(s, to)];
+    const leaving: LeavingSubmodule[] = [];
+    for (const { path: p, now, was, oid } of changes) {
+      const before = here.get(p) ?? { name: p, url: '' };
+      if (now) {
+        const after = there.get(p) ?? { name: p, url: '' };
+        if (after.url === before.url) continue;
+        const root = path.join(s.root, p);
+        if (
+          after.name === before.name &&
+          (!(await this.initialized(root)) ||
+            // A remote that cannot be asked says nothing: `follow` names the submodule then.
+            (await this.obtain({ root }, oid).catch(() => true)))
+        )
+          continue;
+      }
+      leaving.push({ ...before, path: p, commit: was });
+    }
+    return leaving;
+  }
+  /** The names and URLs a commit's `.gitmodules` gives its submodules, by path. */
+  private async declaredAt(s: Repo, commit: string) {
+    const entries = new Map(
+      (
+        await this.optional(s, [
+          ...['config', '--blob', `${commit}:.gitmodules`, '-z'],
+          ...['--get-regexp', '^submodule\\..*\\.(path|url)$'],
+        ])
+      )
+        .split('\0')
+        .filter(Boolean)
+        .map((entry) => {
+          const end = entry.indexOf('\n');
+          return [entry.slice(0, end), entry.slice(end + 1)] as const;
+        }),
+    );
+    const found = new Map<string, { name: string; url: string }>();
+    for (const [key, value] of entries) {
+      if (!key.endsWith('.path')) continue;
+      const name = key.slice('submodule.'.length, -'.path'.length);
+      found.set(value.replace(/\/+$/, ''), {
+        name,
+        url: entries.get(`submodule.${name}.url`) ?? '',
+      });
+    }
+    return found;
+  }
+  /**
+   * Brings another tree into the vault with `run`. The submodules `leaving` are set aside
+   * first, or nothing happens; afterwards, whether `run` was done or failed, each submodule of
+   * the tree that stands is put back where that tree has it. Returns the ones put back, which
+   * could not be, and those of `leaving` that the tree does not have.
+   */
+  private async exchange(
+    s: Repo,
+    leaving: LeavingSubmodule[],
+    refusal: keyof typeof refusals,
+    run: () => Promise<unknown>,
+    only?: string,
+  ) {
+    const away = await this.movable(s, leaving, refusal);
+    const directory = await this.gitDirectory(s);
+    const moves = away.length || (!s.prefix && (await setAsides(directory)).length);
+    const takeUp = moves ? await this.letGo?.(s.space.scopeId) : undefined;
+    try {
+      const settle = () =>
+        this.bringBack(s, only).catch(async () => {
+          const held = await this.asideOf(s, away);
+          return {
+            back: new Map<string, { was: string; oid: string }>(),
+            stuck: held.map((m) => this.notBack(s, m.path, m.folder)).join(' '),
+            named: held.map((m) => m.folder),
+          };
+        });
+      for (const submodule of away)
+        try {
+          await setAside(s.root, directory, submodule);
+        } catch (error) {
+          const { stuck } = await settle();
+          throw Error(
+            [this.immovable(s, submodule.path, refusal, error), stuck].filter(Boolean).join('\n'),
+          );
+        }
+      try {
+        await run();
+      } catch (error) {
+        const { stuck } = await settle();
+        if (!stuck) throw error;
+        const [advice, ...detail] = (error as Error).message.split('\n\n');
+        throw Error([`${advice}\n${stuck}`, ...detail].join('\n\n'));
+      }
+      const { back, stuck, named } = await settle();
+      const aside = (await this.asideOf(s, away)).filter((m) => !named.includes(m.folder));
+      return { back, stuck, aside };
+    } finally {
+      takeUp?.();
+    }
+  }
+  /** Those of `submodules` whose folders are set aside now, with their places. */
+  private async asideOf(s: Repo, submodules: LeavingSubmodule[]) {
+    if (!submodules.length) return [];
+    const names = new Set(submodules.map((m) => m.name));
+    return (await setAsides(await this.gitDirectory(s))).filter((m) => names.has(m.name));
+  }
+  private inVault(s: Repo, folder: string) {
+    return path.relative(s.root, folder).replaceAll('\\', '/');
+  }
+  private notBack(s: Repo, p: string, folder: string) {
+    return t(
+      `submodule ${p} のフォルダは元の場所に戻せず、${this.inVault(s, folder)} にあります。${p} を空けてから「取得」を選ぶと戻ります。`,
+      `The folder of the submodule ${p} could not be put back and is at ${this.inVault(s, folder)}. Clear ${p}, then choose Fetch to put it back.`,
+    );
+  }
+  /**
+   * Those of `leaving` with files here, all of which can be set aside without hiding work Git
+   * does not have. Otherwise nothing is moved and the error names the submodule.
+   */
+  private async movable(s: Repo, leaving: LeavingSubmodule[], refusal: keyof typeof refusals) {
+    const away: LeavingSubmodule[] = [];
+    for (const submodule of leaving) {
+      const p = submodule.path;
+      const root = path.join(s.root, p);
+      // One whose files are not here leaves with the branch, as Git does it.
+      if (!(await ifPresent(fs.readdir(root)))?.length) continue;
+      const unsaved =
+        !(await this.initialized(root)) ||
+        (await this.git({ root }, [
+          ...['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'],
+        ]));
+      if (unsaved)
+        throw Error(
+          t(
+            `submodule ${p} に commit していない変更か、Git が記録していないファイルがあるため、${refusals[refusal]()}`,
+            `The submodule ${p} has uncommitted changes or files Git does not track, so ${refusals[refusal]()}`,
+          ),
+        );
+      if (
+        this.files
+          .list()
+          .some((other) => other.scopeId !== s.scopeId && within(root, other.root)) ||
+        s.space.contents.some((folder) => within(root, path.join(s.root, folder)))
+      )
+        throw Error(
+          t(
+            `submodule ${p} の中に登録済みの vault か、この vault の Contents フォルダがあるため、${refusals[refusal]()}`,
+            `The submodule ${p} holds a registered vault or a Contents folder of this vault, so ${refusals[refusal]()}`,
+          ),
+        );
+      away.push(submodule);
+    }
+    // Only the vault's own `.git` keeps a folder for as long as the vault: a linked worktree's goes with it.
+    const own = path.join(s.root, '.git');
+    if (
+      away.length &&
+      (!(await fs.lstat(own)).isDirectory() ||
+        (await fs.realpath(await this.gitDirectory(s))) !== own)
+    )
+      throw Error(this.immovable(s, away[0].path, refusal, { code: 'EXDEV' }));
+    return away;
+  }
+  /** Why a submodule's folder was not set aside. */
+  private immovable(s: Repo, p: string, refusal: keyof typeof refusals, error: unknown) {
+    if (error instanceof PlaceTaken)
+      return t(
+        `submodule ${p} の前のフォルダが ${this.inVault(s, error.folder)} に残っているため、${refusals[refusal]()}`,
+        `An earlier folder of the submodule ${p} is still at ${this.inVault(s, error.folder)}, so ${refusals[refusal]()}`,
+      );
+    if ((error as NodeJS.ErrnoException).code === 'EXDEV')
+      return t(
+        `vault の .git が vault のフォルダと別の場所にあり、submodule ${p} のフォルダを移せないため、${refusals[refusal]()}`,
+        `The vault's .git is kept apart from its folder and the submodule ${p} cannot be moved there, so ${refusals[refusal]()}`,
+      );
+    return t(
+      `submodule ${p} のフォルダを動かせないため、${refusals[refusal]()}中のファイルを使っているアプリがあれば閉じてください。`,
+      `The folder of the submodule ${p} could not be moved, so ${refusals[refusal]()} Close any app that is using its files.`,
+    );
+  }
+  /**
+   * Puts the folders set aside back where the vault's index has their submodules, those not
+   * here yet; with `only`, at that path alone. A folder of another repository stays aside.
+   */
+  private async bringBack(s: Repo, only?: string) {
+    const back = new Map<string, { was: string; oid: string }>();
+    const waiting = s.prefix ? [] : await setAsides(await this.gitDirectory(s));
+    if (!waiting.length) return { back, stuck: '', named: [] };
+    const declared = new Map((await this.declared(s)).map((m) => [m.path, m]));
+    const places = new Set(declared.keys());
+    for (const { path: p } of waiting)
+      try {
+        this.boundary(s, p);
+        places.add(p);
+      } catch {
+        /* not a place in this vault now */
+      }
+    const links = new Map<string, string>();
+    for (const row of (
+      await this.git(s, ['ls-files', '--stage', '-z', '--', ...[...places].map(literal)])
+    ).split('\0')) {
+      const [mode, oid] = row.split(' ');
+      if (mode === '160000') links.set(row.slice(row.indexOf('\t') + 1), oid);
+    }
+    const stuck: string[] = [];
+    const named: string[] = [];
+    for (const [p, oid] of links) {
+      if (only && p !== only) continue;
+      const m = declared.get(p);
+      const aside =
+        waiting.find((held) => held.name === (m?.name ?? p)) ??
+        waiting.find((held) => held.path === p && (!m || held.url === m.url));
+      const root = path.join(s.root, p);
+      if (!aside || (await this.initialized(root))) continue;
+      const was = path.join(s.root, aside.path);
+      try {
+        if (m && m.url !== aside.url && !(await this.holds(s, aside.folder, was, oid))) continue;
+        await this.safePath(s, p, new Set([p]));
+        await putBack(s.root, aside, p);
+      } catch {
+        stuck.push(this.notBack(s, p, aside.folder));
+        named.push(aside.folder);
+        continue;
+      }
+      waiting.splice(waiting.indexOf(aside), 1);
+      if (root !== was)
+        try {
+          await relink((args) => this.git(s, args), was, root);
+        } catch {
+          stuck.push(
+            t(
+              `submodule ${p} のフォルダは戻しましたが、その Git リポジトリ（.git/modules の中）とつなげませんでした。`,
+              `The folder of the submodule ${p} is back, but could not be joined to its Git repository in .git/modules.`,
+            ),
+          );
+          continue;
+        }
+      back.set(p, { was: aside.commit, oid });
+    }
+    return { back, stuck: stuck.join(' '), named };
+  }
+  /** Whether the repository of a folder set aside, which stood at `was`, has the commit. */
+  private async holds(s: Repo, folder: string, was: string, oid: string) {
+    return !!(await this.optional(s, [
+      `--git-dir=${await repositoryOf(folder, was)}`,
+      // Its own setting names the folder that is away.
+      `--work-tree=${s.root}`,
+      ...['rev-parse', '--verify', '-q', `${oid}^{commit}`],
+    ]));
+  }
+  /** Whether a submodule has the commit, after asking its remote when it is not here. */
+  private async obtain(sub: Pick<Space, 'root'>, oid: string) {
+    if (await this.ref(sub, `${oid}^{commit}`)) return true;
+    const branch = await this.optional(sub, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+    const remote =
+      (await this.optional(sub, ['config', '--get', `branch.${branch}.remote`])) || 'origin';
+    if (!/^[\w.][\w.-]*$/.test(remote) || remote === '.' || remote === '..') throw Error('remote');
+    await this.git(sub, ['fetch', '--no-tags', '--no-recurse-submodules', '--', remote], {
+      network: true,
+    });
+    return !!(await this.ref(sub, `${oid}^{commit}`));
   }
   private async checkIncoming(s: Repo, head: string, target: string) {
     const base = (await this.git(s, ['merge-base', head, target])).trim();
@@ -1282,8 +1577,9 @@ export class GitService {
   /**
    * Checks out another branch. One only the remote has is fetched and made here,
    * tracking the remote's. Nothing uncommitted may be in the way, and Git leaves
-   * ignored files as they are. After a vault's switch, its submodules go to the
-   * commits the branch records (`follow`), and a changed declaration is taken in.
+   * ignored files as they are. A submodule the branch does not have is set aside whole
+   * until a branch has it again (`exchange`). After a vault's switch, its submodules go to
+   * the commits the branch records (`follow`), and a changed declaration is taken in.
    */
   async switchBranch(id: GitTarget, branch: string, version: string): Promise<GitStatus> {
     if (!isBranchName(branch))
@@ -1330,6 +1626,7 @@ export class GitService {
         if (!target)
           throw Error(t(`ブランチ ${branch} はありません。`, `There is no branch ${branch}.`));
       }
+      const leaving = s.prefix ? [] : await this.leaving(s, state.head, target);
       const now = await this.snapshot(s);
       if (
         now.head !== state.head ||
@@ -1340,15 +1637,19 @@ export class GitService {
         throw stale();
       const declaration = await this.checkPaths(s, state.head, target);
       if (declaration) await this.checkSwitchedDeclaration(s, target);
-      await this.git(
-        s,
-        tracking
-          ? [...checkout, '--no-guess', '--track', '-c', branch, tracking]
-          : [...checkout, '--no-guess', branch],
+      const { back, stuck } = await this.exchange(s, leaving, 'switch', () =>
+        this.git(
+          s,
+          tracking
+            ? [...checkout, '--no-guess', '--track', '-c', branch, tracking]
+            : [...checkout, '--no-guess', branch],
+        ),
       );
       // Renamed layers, their names and the look apply now, without a restart (ADR 028).
       if (declaration) await this.files.reloadDeclaration(s.space.scopeId);
-      const notice = s.prefix ? undefined : await this.follow(s, state.head, target, true);
+      const moved = s.prefix ? back : await this.movedSubmodules(s, state.head, target);
+      const left = await this.follow(s, new Map([...moved, ...back]), true);
+      const notice = [stuck, left].filter(Boolean).join(' ') || undefined;
       const status = await this.snapshot(s);
       return notice ? { ...status, notice } : status;
     });
@@ -1384,13 +1685,12 @@ export class GitService {
    */
   private async follow(
     s: Repo,
-    from: string,
-    to: string,
+    moved: Map<string, { was: string; oid: string }>,
     switched = false,
   ): Promise<string | undefined> {
     const left: string[] = [];
     const inTheWay: string[] = [];
-    for (const [p, { was, oid }] of await this.movedSubmodules(s, from, to)) {
+    for (const [p, { was, oid }] of moved) {
       const root = path.join(s.root, p);
       if (!oidPattern.test(oid) || !(await this.initialized(root))) continue;
       const sub = { root };
@@ -1403,16 +1703,7 @@ export class GitService {
         if (head === oid) continue;
         const branch = ref.replace(/^refs\/heads\//, '');
         if (dirty || (!branch && !switched)) throw Error('unsafe');
-        if (!(await this.ref(sub, `${oid}^{commit}`))) {
-          const remote =
-            (await this.optional(sub, ['config', '--get', `branch.${branch}.remote`])) || 'origin';
-          if (!/^[\w.][\w.-]*$/.test(remote) || remote === '.' || remote === '..')
-            throw Error('remote');
-          await this.git(sub, ['fetch', '--no-tags', '--no-recurse-submodules', '--', remote], {
-            network: true,
-          });
-          if (!(await this.ref(sub, `${oid}^{commit}`))) throw Error('missing');
-        }
+        if (!(await this.obtain(sub, oid))) throw Error('missing');
         const forward = await this.git(sub, ['merge-base', '--is-ancestor', head, oid]).then(
           () => true,
           () => false,
@@ -1561,35 +1852,50 @@ export class GitService {
             throw stale();
           const target = (await this.git(s, ['rev-parse', '--verify', ref])).trim();
           const declaration = await this.checkIncoming(s, state.head!, target);
-          try {
-            await this.git(s, [
-              'merge',
-              action === 'pull' ? '--ff-only' : '--no-ff',
-              '--no-commit',
-              '--no-autostash',
-              '--no-overwrite-ignore',
-              '--no-edit',
-              target,
-            ]);
-          } catch (error) {
-            if (
-              action !== 'merge' ||
-              (await this.operation(await this.gitDirectory(s))) !== 'merge'
-            ) {
-              if (action === 'pull' && error instanceof GitError)
-                throw Error(
-                  t(
-                    '履歴が分岐しているか、受信内容を適用できません。',
-                    'The history has diverged, or the incoming content cannot be applied.',
-                  ),
-                );
-              throw error;
+          const base = (await this.git(s, ['merge-base', state.head!, target])).trim();
+          // A Pull that is no fast-forward changes nothing, so nothing makes way for it.
+          const applies = !s.prefix && (action === 'merge' || base === state.head);
+          const leaving = applies ? await this.leaving(s, base, target) : [];
+          const { back, stuck, aside } = await this.exchange(s, leaving, 'sync', async () => {
+            try {
+              await this.git(s, [
+                'merge',
+                action === 'pull' ? '--ff-only' : '--no-ff',
+                '--no-commit',
+                '--no-autostash',
+                '--no-overwrite-ignore',
+                '--no-edit',
+                target,
+              ]);
+            } catch (error) {
+              if (
+                action !== 'merge' ||
+                (await this.operation(await this.gitDirectory(s))) !== 'merge'
+              ) {
+                if (action === 'pull' && error instanceof GitError)
+                  throw Error(
+                    t(
+                      '履歴が分岐しているか、受信内容を適用できません。',
+                      'The history has diverged, or the incoming content cannot be applied.',
+                    ),
+                  );
+                throw error;
+              }
             }
-          }
+          });
+          // No switch back brings these: what is only in their folders is found by this.
+          const gone = aside.map(({ path: p, folder }) =>
+            t(
+              `submodule ${p} はこの vault から外れました。フォルダは ${this.inVault(s, folder)} に残しています。`,
+              `The submodule ${p} is no longer in this vault. Its folder is kept at ${this.inVault(s, folder)}.`,
+            ),
+          );
+          let left: string | undefined;
           if (action === 'pull' && !s.prefix) {
-            const left = await this.follow(s, state.head!, target);
-            notice = [notice, left].filter(Boolean).join(' ') || undefined;
+            const moved = await this.movedSubmodules(s, state.head!, target);
+            left = await this.follow(s, new Map([...moved, ...back]));
           }
+          notice = [notice, stuck, ...gone, left].filter(Boolean).join(' ') || undefined;
           // Renamed layers, their names and the look apply now, without a restart (ADR 028).
           if (declaration) await this.files.reloadDeclaration(s.space.scopeId);
         }
@@ -1804,8 +2110,12 @@ export class GitService {
         throw Error(
           t('この vault の submodule ではありません。', 'This is not a submodule of the vault.'),
         );
-      const notice = await this.fetchSubmodules(s, only);
-      if (only && notice) throw Error(notice);
+      // One set aside is put back with what only its folder holds, not fetched anew.
+      const { back, stuck } = await this.exchange(s, [], 'sync', async () => {}, only);
+      const failed = [stuck, await this.fetchSubmodules(s, only)].filter(Boolean).join(' ');
+      if (only && failed) throw Error(failed);
+      const left = await this.follow(s, back, true);
+      const notice = [failed, left].filter(Boolean).join(' ') || undefined;
       return { submodules: await this.listSubmodules(s), notice };
     });
   }
@@ -1837,11 +2147,24 @@ export class GitService {
     const failed: string[] = [];
     const recorded = await this.recorded(s);
     const links = new Set(recorded.map((m) => m.path));
+    const aside = recorded.length ? await setAsides(await this.gitDirectory(s)) : [];
     for (const m of recorded) {
       if (signal?.aborted) return;
       if (only && m.path !== only) continue;
       const root = path.join(s.root, m.path);
       if (await this.initialized(root)) continue;
+      // Git would make a second folder for the repository of one that is set aside.
+      const earlier = aside.find((held) => held.name === m.name);
+      if (earlier) {
+        const at = this.inVault(s, earlier.folder);
+        failed.push(
+          t(
+            `${m.path}（前のフォルダが ${at} にあります）`,
+            `${m.path} (its earlier folder is at ${at})`,
+          ),
+        );
+        continue;
+      }
       try {
         await this.safePath(s, m.path, links);
         const entries = await fs.readdir(root).catch(() => [] as string[]);
