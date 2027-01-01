@@ -497,6 +497,11 @@ export class ConversationStore {
   private states = new Map<string, DeviceState>();
   private damagedStates = new Map<string, Error>();
   /**
+   * What the disk refused of a recovery as irori started: the lines still to write, and
+   * the state without the earlier run. It goes ahead of the conversation's next write.
+   */
+  private unrecovered = new Map<string, { lines: StoredEvent[]; state: DeviceState }>();
+  /**
    * Conversations closed on the board, and those whose failure a later routine run
    * settled, each marked by an empty `<id>.closed` or `.settled` beside the state.
    */
@@ -664,8 +669,27 @@ export class ConversationStore {
         );
     if (active)
       lines.push(storedLine({ runId: active.runId, type: 'error', text: unconfirmedRun() }));
-    await this.append(id, lines);
-    await this.writeState({ ...state, queued: waiting(state), active: undefined });
+    const recovered = { ...state, queued: waiting(state), active: undefined };
+    this.unrecovered.set(id, { lines, state: recovered });
+    try {
+      await this.settleRecovery(id);
+    } catch (error) {
+      if (error instanceof LostHistory) {
+        this.unrecovered.delete(id);
+        throw error;
+      }
+      // The queue was read, whatever the disk refuses to write of it.
+      this.holdState(recovered);
+    }
+  }
+  /** Writes what the disk refused of a recovery, if anything, before anything else is written. */
+  private async settleRecovery(id: string) {
+    const left = this.unrecovered.get(id);
+    if (!left) return;
+    await this.append(id, left.lines);
+    left.lines = [];
+    await this.putState(left.state);
+    this.unrecovered.delete(id);
   }
   /** Written once, by the first irori that tells of failures after a restart (ADR 106). */
   private async sinceWhen() {
@@ -758,6 +782,10 @@ export class ConversationStore {
       );
   }
   private async writeState(state: DeviceState) {
+    await this.settleRecovery(state.conversationId);
+    await this.putState(state);
+  }
+  private async putState(state: DeviceState) {
     const file = path.join(this.stateDir, `${state.conversationId}.json`);
     const value = deviceState.parse(state);
     if (value.queued.length || value.active) await writeLocalJson(file, value);
@@ -1277,7 +1305,11 @@ export class ConversationStore {
       let full = false;
       let skipped = 0;
       let lastText: string | undefined;
-      for (const line of [...(this.buffers.get(id) ?? [])].reverse()) {
+      const unwritten = [
+        ...(this.unrecovered.get(id)?.lines ?? []),
+        ...(this.buffers.get(id) ?? []),
+      ];
+      for (const line of unwritten.reverse()) {
         if (!full && window.take(line)) continue;
         full = true;
         if (line.type === 'text' && line.id === lastText) continue;
@@ -1545,6 +1577,7 @@ export class ConversationStore {
     }
   }
   private async drain(id: string) {
+    await this.settleRecovery(id);
     const lines = this.buffers.get(id);
     if (!lines?.length) return;
     this.buffers.delete(id);
@@ -1852,7 +1885,13 @@ export class ConversationStore {
       await fs.rm(path.join(this.stateDir, `${id}.json`), { force: true });
       await this.unmark(id);
       this.failures.delete(id);
-      for (const map of [this.metas, this.damagedMetas, this.damagedStates, this.states])
+      for (const map of [
+        this.metas,
+        this.damagedMetas,
+        this.damagedStates,
+        this.unrecovered,
+        this.states,
+      ])
         map.delete(id);
       this.buffers.delete(id);
       this.lost.delete(id);

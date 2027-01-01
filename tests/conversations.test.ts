@@ -676,6 +676,76 @@ test('A run a crash interrupted is never sent again, and its instruction is not 
   }
 });
 
+test('A run a crash interrupted leaves its conversation in use when the disk is full as irori starts, and the next write says what the disk refuses', async (t) => {
+  const { open, store, placement, input, file } = await fixture(t);
+  /** The disk refuses lines added to a conversation, or the record of what waits. */
+  const refuse = (what: 'lines' | 'state') => {
+    if (what === 'state') return refuseFilesOf(t, 'conversation-state');
+    const at = fs.open.bind(fs);
+    const refused = t.mock.method(fs, 'open', async (...of: Parameters<typeof at>) => {
+      const handle = await at(...of);
+      t.mock.method(handle, 'appendFile', () => Promise.reject(diskFull()));
+      return handle;
+    });
+    return () => refused.mock.restore();
+  };
+  const next = { runId: randomUUID(), eventId: randomUUID() };
+  const sent = ['the instruction that was sent', 'the words sent now'];
+  type Left = { id: string; of: ConversationStore; item: string };
+  const writes: [name: string, write: (left: Left) => Promise<unknown>, after: string[][]][] = [
+    [
+      'another is queued',
+      ({ id, of }) => of.enqueue(id, placement, input('third')),
+      [sent, ['second', 'third']],
+    ],
+    [
+      'the one that waits is cancelled',
+      ({ id, of, item }) => of.removeQueued(id, item),
+      [sent, []],
+    ],
+    [
+      'the one that waits is sent',
+      ({ id, of, item }) => of.begin(id, placement, next, input('second'), item),
+      [[...sent, 'second'], []],
+    ],
+  ];
+  for (const what of ['lines', 'state'] as const)
+    for (const [name, write, after] of writes) {
+      const says = `${what}: ${name}`;
+      const id = randomUUID();
+      const run = { runId: randomUUID(), eventId: randomUUID() };
+      await store.begin(id, placement, run, input(sent[0]));
+      const [now] = await store.enqueue(id, placement, input(sent[1]));
+      const item = (await store.enqueue(id, placement, input('second')))[1].id;
+      await store.handOver(id, now.id, run.runId);
+      // The host stopped before the message was written.
+      await writeFile(file(id), (await readFile(file(id), 'utf8')).split('\n')[0] + '\n');
+      const messages = async (of: ConversationStore) => {
+        const { events, queued, activeRunId } = await of.read(id);
+        const unconfirmed = events.filter((event) => event.type === 'error');
+        assert.equal(unconfirmed.length, 1, says);
+        assert.match(unconfirmed[0].text, /未確認.*再送していません/, says);
+        return [
+          events.filter((event) => event.role === 'user').map((event) => event.text),
+          queued.map((entry) => entry.prompt),
+          activeRunId,
+        ];
+      };
+      const room = refuse(what);
+      const of = open();
+      assert.deepEqual(await messages(of), [sent, ['second'], undefined], says);
+      const left = { id, of, item };
+      await assert.rejects(write(left), { code: 'ENOSPC' }, says);
+      assert.deepEqual(await messages(of), [sent, ['second'], undefined], says);
+      room();
+      await write(left);
+      const began = name === 'the one that waits is sent';
+      assert.deepEqual(await messages(of), [...after, began ? next.runId : undefined], says);
+      if (began) await of.finish(id, { runId: next.runId, type: 'done', text: '' });
+      assert.deepEqual(await messages(open()), [...after, undefined], says);
+    }
+});
+
 test('Words being handed to a run when irori stops are in the conversation once, marked unless the run had them', async (t) => {
   const { open, store, placement, input, file } = await fixture(t);
   const words = 'the words sent now';
