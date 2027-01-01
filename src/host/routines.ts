@@ -32,6 +32,7 @@ import type { AgentService, StepEnd } from '../agents/service';
 import { agentEnv, killTree, launch } from '../agents/process';
 import { readLocalJson, writeLocalJson } from './local-json';
 import { findExecutable } from './executables';
+import { ancestorWithin } from './path-guard';
 import { readWriteBack, Redactor, unavailableText, type SecretStore } from './keystore';
 // Imported as sha256: several locals here are named `hash`.
 import { hash as sha256, utf8Text, type FileService } from './files';
@@ -596,11 +597,12 @@ export class RoutineService {
     const owner = await this.owner(ownerId);
     if (owner.kind === 'irori' && (await this.host.you.status()).state !== 'ready')
       throw Error(t('irori agent が用意されていません。', 'The irori agent is not set up.'));
-    await fs.mkdir(owner.dir, { recursive: true });
-    if (!within(await fs.realpath(owner.root), await fs.realpath(owner.dir)))
+    // Checked first: making it through a link would leave a folder where the link leads.
+    if (!(await ancestorWithin(await fs.realpath(owner.root), owner.dir)))
       throw Error(
         t('フォルダが持ち主のフォルダの外にあります。', "The folder leaves its owner's."),
       );
+    await fs.mkdir(owner.dir, { recursive: true });
     const base = routineFolderName(title);
     for (let n = 1; n <= 100; n++) {
       const folder = n === 1 ? base : `${base} ${n}`;
