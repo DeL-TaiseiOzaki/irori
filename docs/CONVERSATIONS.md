@@ -44,7 +44,8 @@ file.
 - **この指示を編集してやり直す** on a person's message that started a run puts
   it back in the composer with its files. Sending sets that message and
   everything after it aside (kept in its file, out of the view) and goes
-  on from before it. **ここから分岐** on a run's end copies the conversation
+  on from before it. The host refuses it while the conversation runs or has
+  instructions waiting. **ここから分岐** on a run's end copies the conversation
   through that run into a new one, opened as a tab ([ADR 017](decisions/017-conversation-history.md) D6).
   Files the agent changed are not restored, so a run that changed files stays
   as one folded line, 「やり直し前」 with their count, which opens to the old
@@ -107,6 +108,7 @@ file.
   `done` line holds `native`, where its CLI's session stood (device, checkout
   digest, access, handle and Claude Code's entry or Codex's turn). A rewind
   rewrites the file once, atomically, marking the set-aside lines with `aside`.
+  Keys a later version adds to a line are kept there and in a copy.
 - **Event ids** are given when irori sends an event to the views, so the view and
   the file name the same event.
 - **Details over 1 MiB** (a tool's input or result) are kept to their first

@@ -7,12 +7,13 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   stat,
   writeFile,
   symlink,
 } from 'node:fs/promises';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -200,6 +201,23 @@ test('A checked replacement keeps the mode, refuses when its check fails and lea
   await assert.rejects(writeExclusive(target, 'again'), { code: 'EEXIST' });
   await writeExclusive(path.join(base, 'new.md'), 'new');
   assert.equal(await readFile(path.join(base, 'new.md'), 'utf8'), 'new');
+  // Nor does one that fails remove a file another program put in its place meanwhile.
+  const taken = path.join(base, 'taken.md');
+  const open = fs.open.bind(fs);
+  const replaced = t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
+    const handle = await open(...args);
+    t.mock.method(handle, 'writeFile', async () => {
+      await writeFile(path.join(base, 'theirs.md'), 'theirs');
+      await rename(path.join(base, 'theirs.md'), taken);
+      throw Error('The disk is full');
+    });
+    return handle;
+  });
+  if (process.platform !== 'win32') {
+    await assert.rejects(writeExclusive(taken, 'ours'), /disk is full/);
+    assert.equal(await readFile(taken, 'utf8'), 'theirs');
+  }
+  replaced.mock.restore();
   assert.equal(await ifPresent(readFile(path.join(base, 'absent.md'))), undefined);
   await assert.rejects(ifPresent(readFile(base)), (error) => !isMissing(error));
 });
@@ -241,6 +259,9 @@ test('Folders on the way are made when asked, and a link or a moved folder is re
   await ordinaryFolders('a/b', false, check());
   await writeFile(path.join(root, 'file'), '');
   await assert.rejects(ordinaryFolders('file/c', true, check()), /not a folder/);
+  // Refused on the way, it leaves none of the folders it made.
+  await assert.rejects(ordinaryFolders(`new/inner/${'x'.repeat(300)}`, true, check()));
+  assert.equal(await ifPresent(stat(path.join(root, 'new'))), undefined);
   await assert.rejects(
     ordinaryFolders(
       'a',

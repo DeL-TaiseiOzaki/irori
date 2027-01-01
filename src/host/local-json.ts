@@ -268,14 +268,32 @@ export async function replaceFile(
   }
 }
 
-/** Creates a file that must not exist yet and flushes its bytes before closing it. */
-export async function writeExclusive(filename: string, data: string | Uint8Array, mode?: number) {
+/**
+ * Creates a file that must not exist yet and flushes its bytes before closing it. One that
+ * cannot be written whole is removed, so that its place is free for the next try. Without
+ * `flush` the bytes are not waited for, as where the folder may be a mounted cloud one.
+ */
+export async function writeExclusive(
+  filename: string,
+  data: string | Uint8Array,
+  mode?: number,
+  flush = true,
+) {
   const file = await fs.open(filename, 'wx', mode);
+  let made: number | undefined;
   try {
-    await file.writeFile(data);
-    await file.sync();
-  } finally {
-    await file.close();
+    try {
+      made = (await file.stat()).ino;
+      await file.writeFile(data);
+      if (flush) await file.sync();
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    // A file that took the name meanwhile is another program's.
+    const there = await fs.lstat(filename).catch(() => undefined);
+    if (there && there.ino === made) await fs.unlink(filename).catch(() => {});
+    throw error;
   }
 }
 
@@ -338,7 +356,8 @@ export async function stableHash(
  * `create` is set. Each must be an ordinary folder, not a link or a file, that
  * `resolve` finds where `location` says it is. With `linked`, a link to a folder
  * is followed when `linked` accepts where `resolve` finds it, and the folders
- * after it must be where that folder holds them.
+ * after it must be where that folder holds them. Returns the folders it made;
+ * refused on the way, it leaves none of them.
  */
 export async function ordinaryFolders(
   relative: string,
@@ -350,30 +369,39 @@ export async function ordinaryFolders(
     moved(): Error;
     linked?(prefix: string, actual: string): boolean;
   },
-) {
+): Promise<string[]> {
+  const made: string[] = [];
   let prefix = '';
   // The real path so far, once a link was followed.
   let real: string | undefined;
-  for (const part of relative.split('/').filter(Boolean)) {
-    prefix = prefix ? `${prefix}/${part}` : part;
-    const filename = check.location(prefix);
-    let stat = await fs.lstat(filename).catch((error) => {
-      if (!isMissing(error) || !create) throw error;
-    });
-    if (!stat) {
-      await fs.mkdir(filename);
-      stat = await fs.lstat(filename);
+  try {
+    for (const part of relative.split('/').filter(Boolean)) {
+      prefix = prefix ? `${prefix}/${part}` : part;
+      const filename = check.location(prefix);
+      let stat = await fs.lstat(filename).catch((error) => {
+        if (!isMissing(error) || !create) throw error;
+      });
+      if (!stat) {
+        await fs.mkdir(filename);
+        made.push(filename);
+        stat = await fs.lstat(filename);
+      }
+      if (stat.isSymbolicLink() && check.linked) {
+        const actual = await check.resolve(prefix).catch(() => undefined);
+        if (!actual || !check.linked(prefix, actual) || !(await fs.stat(actual)).isDirectory())
+          throw check.notFolder();
+        real = actual;
+        continue;
+      }
+      if (stat.isSymbolicLink() || !stat.isDirectory()) throw check.notFolder();
+      const expected = real ? path.join(real, part) : filename;
+      if ((await check.resolve(prefix)) !== expected) throw check.moved();
+      if (real) real = expected;
     }
-    if (stat.isSymbolicLink() && check.linked) {
-      const actual = await check.resolve(prefix).catch(() => undefined);
-      if (!actual || !check.linked(prefix, actual) || !(await fs.stat(actual)).isDirectory())
-        throw check.notFolder();
-      real = actual;
-      continue;
-    }
-    if (stat.isSymbolicLink() || !stat.isDirectory()) throw check.notFolder();
-    const expected = real ? path.join(real, part) : filename;
-    if ((await check.resolve(prefix)) !== expected) throw check.moved();
-    if (real) real = expected;
+  } catch (error) {
+    // One that holds something by now is another program's as well.
+    for (const folder of made.reverse()) await fs.rmdir(folder).catch(() => {});
+    throw error;
   }
+  return made;
 }

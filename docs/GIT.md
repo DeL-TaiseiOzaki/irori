@@ -132,8 +132,14 @@ incoming paths (no contents or nested scope) and, when `.irori/scope.json`
 differs, that the branch's declaration exists, keeps the `scopeId` and passes the
 pulled-declaration checks; then runs `git switch --no-guess
 --no-overwrite-ignore`, creating a tracking branch for a remote-only one. A
-changed declaration is reloaded, and a vault switch moves clean submodules as a
-pull does. A submodule switch leaves the vault with the gitlink move to commit.
+changed declaration is reloaded, and a vault switch moves clean submodules to the
+commits the branch records. Unlike a pull it also moves one that is on no branch,
+and takes one back to an older commit or another line: its branch is put there,
+and when no other branch or remote branch holds the commit it leaves,
+`refs/irori/kept/<commit>` in the submodule does. A commit the branch left did
+not record is not moved from unless another branch holds it. The result names a
+submodule that stays, with any untracked file in the way, and `git submodule
+update` as what puts it there. A submodule switch leaves the vault with the gitlink move to commit.
 A contents repository's card switches its clone with `RepositoryGit.switch`
 (HTTPS/SSH transports only) and records the branch in
 `.irori/repositories.json`. For a vault on an SSH host the list and the switch

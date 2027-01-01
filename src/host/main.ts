@@ -94,6 +94,7 @@ import type { NamedLayer } from '../domain/layers';
 import { DraftService } from './drafts';
 import { onDamagedRecord, reportDamaged, writeExclusive, type DamagedRecord } from './local-json';
 import { damagedRecordText } from './damaged-records';
+import { namedError } from './file-errors';
 import { friendlyFsError } from './fs-errors';
 import { UpdateService } from './updates';
 import { platformInstaller } from './update-installers';
@@ -1281,7 +1282,9 @@ app
           defaultPath: path.basename(source.path),
         });
         if (choice.canceled || !choice.filePath) return;
-        await writeExclusive(choice.filePath, bytes, 0o600);
+        await writeExclusive(choice.filePath, bytes, 0o600).catch((error) => {
+          throw namedError(error);
+        });
       },
       sourceText: (source) => knowledge.sourceText(source),
       locateSource: (source) => knowledge.locate(source),

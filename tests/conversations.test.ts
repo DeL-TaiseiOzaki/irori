@@ -24,6 +24,7 @@ import {
   storedLine,
   viewDetails,
 } from '../src/agents/conversations';
+import { AttachmentStore } from '../src/agents/attachments';
 import { DeviceIdentity } from '../src/host/device';
 import type { StartRun } from '../src/domain/types';
 import { isDamaged } from '../src/domain/conversation';
@@ -362,6 +363,55 @@ test('What a later version adds to the first line is kept when this one rewrites
   assert.deepEqual({ title, folder, later }, { title: 'renamed', ...added });
 });
 
+test('What a later version adds to an event is kept when it is set aside, and in a copy', async (t) => {
+  const { dataDir, open, store, owner, placement, input, file } = await fixture(t);
+  const attachments = new AttachmentStore(dataDir);
+  const sent = await attachments.stage('sent.txt', Buffer.from('sent'));
+  const id = randomUUID();
+  const run = { runId: randomUUID(), eventId: randomUUID() };
+  await store.begin(id, placement, run, input('read this', { attachments: [sent] }));
+  store.event(id, { runId: run.runId, type: 'text', text: 'reply' });
+  await store.finish(id, {
+    runId: run.runId,
+    type: 'done',
+    text: '',
+    outcome: 'completed',
+    changes: [{ scopeId: owner.id, path: 'Wiki/Note.md', kind: 'modified' }],
+  });
+  const eventsOf = async (of: string) =>
+    (await lines(file(of))).map((line) => JSON.parse(line) as Record<string, any>);
+  // On the event itself, and on what it holds.
+  const later = { nested: [1, 2] };
+  const written = (await eventsOf(id)).map((event) => ({ ...event, later }) as typeof event);
+  Object.assign(written[0].attachments[0], { later });
+  Object.assign(written[2].changes[0], { later });
+  await writeFile(
+    file(id),
+    jsonLine(await header(file(id))) + written.map((event) => jsonLine(event)).join(''),
+  );
+
+  const copy = randomUUID();
+  await open().fork(id, run.eventId, copy, (refs) => attachments.copy(refs, copy));
+  const copied = await eventsOf(copy);
+  const own = copied[0].attachments[0].id;
+  assert.notEqual(own, sent.id, 'the copy has a file of its own');
+  const [message, ...others] = written;
+  const withOwn = { ...message, attachments: [{ ...message.attachments[0], id: own }] };
+  assert.deepEqual(copied, [withOwn, ...others], 'in the copy');
+
+  await open().rewind(id, run.eventId);
+  const aside = await eventsOf(id);
+  const marks = { aside: aside[0].aside, kept: true };
+  assert.deepEqual(
+    aside,
+    [
+      { ...message, ...marks, changed: [`${owner.id}/Wiki/Note.md`] },
+      ...others.map((event) => ({ ...event, ...marks })),
+    ],
+    'set aside',
+  );
+});
+
 test('A conversation is neither done again from a message nor copied through a run while that run goes on', async (t) => {
   const { dataDir, store, placement, input, file } = await fixture(t);
   const id = randomUUID();
@@ -379,6 +429,29 @@ test('A conversation is neither done again from a message nor copied through a r
   );
   assert.equal(await readFile(file(id), 'utf8'), before);
   assert.deepEqual(await readdir(path.join(dataDir, 'sessions')), [`${id}.jsonl`]);
+});
+
+test('A conversation with instructions waiting is not done again from an earlier message', async (t) => {
+  const { store, placement, input, file } = await fixture(t);
+  const id = randomUUID();
+  const first = { runId: randomUUID(), eventId: randomUUID() };
+  await store.begin(id, placement, first, input('first'));
+  const [item] = await store.enqueue(id, placement, input('goes on from the first'));
+  const end = { runId: first.runId, type: 'done', text: '', outcome: 'completed' } as const;
+  // Being handed to the run as it ends, the instruction may still come back to wait.
+  await store.handOver(id, item.id, first.runId);
+  await store.finish(id, end);
+  const before = await readFile(file(id), 'utf8');
+  const refused = async (what: string) => {
+    await assert.rejects(store.rewind(id, first.eventId), /送信待ちがあるとき/, what);
+    assert.equal(await readFile(file(id), 'utf8'), before, `${what}: nothing was set aside`);
+  };
+  await refused('on its way to a run that ended');
+  await store.returnQueued(id, item);
+  await refused('waiting');
+  assert.deepEqual(await store.queuedItems(id), [item], 'it waits as it did');
+  await store.removeQueued(id, item.id);
+  assert.equal((await store.rewind(id, first.eventId)).prompt, 'first');
 });
 
 test('Pending instructions stay on this device, come back paused and run oldest first across conversations', async (t) => {

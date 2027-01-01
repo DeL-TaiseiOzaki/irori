@@ -1,10 +1,12 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, {
+  chmod,
   copyFile,
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rename,
   rm,
@@ -28,6 +30,8 @@ async function fixture(t: TestContext) {
     const space = await files.register(root, name, 'personal');
     return {
       id: space.scopeId,
+      root,
+      all: async () => (await readdir(root, { recursive: true })).sort(),
       write: async (relative: string, text: string | Buffer) => {
         const file = path.join(root, relative);
         await mkdir(path.dirname(file), { recursive: true });
@@ -173,12 +177,12 @@ test('A move to a vault on another disk copies everything before the original go
   assert.deepEqual([note.text, note.draft?.text], ['# One\n', 'mine']);
 });
 
-test('A move to another disk that fails leaves the original whole, with its draft', async (t) => {
+test('A move to another disk that fails leaves the original whole, with its draft, and nothing of itself in the other vault', async (t) => {
   const { files, a, b } = await fixture(t);
   otherDisk(t);
   await a.write('Knowledge_Base/project/one.md', '# One\n');
   await a.write('Knowledge_Base/project/two.md', '# Two\n');
-  await b.write('Knowledge_Base/.keep', '');
+  const before = await b.all();
   await files.draft({ ...(await files.read(a.id, 'Knowledge_Base/project/one.md')), text: 'mine' });
   const move = (trash: (filename: string) => Promise<void>) =>
     files.moveAcross(a.id, 'Knowledge_Base/project', b.id, 'Knowledge_Base', trash);
@@ -186,6 +190,8 @@ test('A move to another disk that fails leaves the original whole, with its draf
     const note = await files.read(a.id, 'Knowledge_Base/project/one.md');
     assert.deepEqual([note.text, note.draft?.text], ['# One\n', 'mine'], what);
     assert.equal(await a.read('Knowledge_Base/project/two.md'), '# Two\n', what);
+    // Not even the knowledge folder made for it.
+    assert.deepEqual(await b.all(), before, what);
   };
   const full = t.mock.method(fs, 'cp', async (from: string, to: string) => {
     await mkdir(to);
@@ -205,4 +211,51 @@ test('A move to another disk that fails leaves the original whole, with its draf
     /No trash here/,
   );
   await whole('a trash that refuses');
+
+  // A read-only folder in it is copied as one.
+  const locked = path.join(a.root, 'Knowledge_Base/project/locked');
+  await a.write('Knowledge_Base/project/locked/three.md', '# Three\n');
+  await chmod(locked, 0o555);
+  try {
+    await assert.rejects(
+      move(async () => {
+        throw Error('No trash here');
+      }),
+      /No trash here$/,
+    );
+  } finally {
+    await chmod(locked, 0o755);
+  }
+  await whole('a read-only folder in what moves');
+});
+
+test('A note whose move to another disk fails leaves its image and their folders out of the other vault', async (t) => {
+  const { files, a, b } = await fixture(t);
+  otherDisk(t);
+  const bytes = Buffer.from('png bytes');
+  const image = `_assets/image-${createHash('sha256').update(bytes).digest('hex')}.png`;
+  await a.write(`Knowledge_Base/${image}`, bytes);
+  await a.write('Knowledge_Base/note.md', `![x](${image})\n`);
+  const before = await b.all();
+  const move = (trash: (filename: string) => Promise<void>) =>
+    files.moveAcross(a.id, 'Knowledge_Base/note.md', b.id, 'Knowledge_Base', trash);
+  await assert.rejects(
+    move(async () => {
+      throw Error('No trash here');
+    }),
+    /No trash here$/,
+  );
+  assert.deepEqual(await b.all(), before);
+  assert.equal(await a.read('Knowledge_Base/note.md'), `![x](${image})\n`);
+
+  // A trash that took the original and then reports a failure leaves the copy, with its image.
+  await assert.rejects(
+    move(async (filename) => {
+      await rm(filename);
+      throw Error('The trash went away');
+    }),
+    /The trash went away$/,
+  );
+  assert.equal(await b.read('Knowledge_Base/note.md'), `![x](${image})\n`);
+  assert.equal(await b.read(`Knowledge_Base/${image}`), 'png bytes');
 });
