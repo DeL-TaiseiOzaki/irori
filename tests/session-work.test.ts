@@ -251,7 +251,8 @@ test('A conversation whose work folder could not be made has one at the next try
     const id = randomUUID();
     const folder = path.join(base, '.irori-sessions', id);
     const file = await put(id, folder);
-    await assert.rejects(start().acquire(base, id), name);
+    const message = `作業フォルダ .irori-sessions/${id} に、irori の記録にないファイルがあります。`;
+    await assert.rejects(start().acquire(base, id), { message }, name);
     assert.equal(await readFile(path.join(folder, file), 'utf8'), 'keep', name);
   }
 });

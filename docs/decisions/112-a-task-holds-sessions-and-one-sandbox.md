@@ -288,7 +288,8 @@ What follows was settled by whoever built it, where the decisions left it open.
   One whose marker or record the disk refuses is taken back, and the next
   instruction makes it anew. One that irori left without a record, as when it was
   quit in between, is taken as new while it holds nothing but irori's marker. A
-  folder without a record that holds anything else is not irori's to use or remove.
+  folder without a record that holds anything else is not irori's to use or remove:
+  the instruction is refused, naming the folder.
 - **A run is told its own work folder or none.** irori may be started from
   inside a run of another irori, as a test or an agent starts it, and then has
   that run's `IRORI_SESSION_WORK`, `IRORI_SCHEMA_ROOT` and `IRORI_COMMAND` in

@@ -3462,6 +3462,11 @@ export class AgentService {
           holder: placed.id,
           place: remoteCenter ? `remote:${remoteCenter.scopeId}` : 'local',
           legacy: (item) => this.placeOf(item),
+          shown: (folder) =>
+            this.sandboxPath(
+              remoteCenter ? input.scopeId : (input.centerId ?? input.scopeId),
+              folder,
+            ),
           // Kept with the folder: its runs and what goes with it are said in one log,
           // the one the conversation it began with names.
           log: await this.logOf(

@@ -63,6 +63,12 @@ const unsafe = () =>
       'The session work folder cannot be used safely.',
     ),
   );
+/** What is said of a folder that is there without a record and holds more than irori's marker. */
+const workUnrecorded = (folder: string) =>
+  t(
+    `作業フォルダ ${folder} に、irori の記録にないファイルがあります。`,
+    `The work folder ${folder} holds files that irori has no record of.`,
+  );
 /** What a session is told when its work is not the kind its task's Sandbox is. */
 export const workElsewhere = () =>
   t(
@@ -308,6 +314,7 @@ export class SessionWork {
    * were kept is of the kind its unsent state names; holding nothing, of the kind
    * asked for; otherwise of the kind `legacy` knows, and refused when nobody does.
    * `log` is the task whose log the folder's facts are in, when not its own id.
+   * `shown` gives the folder's path inside its vault, for a refusal that names it.
    */
   acquire(
     base: string,
@@ -317,6 +324,7 @@ export class SessionWork {
       place?: string;
       legacy?: (item: KeptWork) => Promise<string | undefined>;
       log?: string;
+      shown?: (folder: string) => Promise<string | undefined>;
     } = {},
   ) {
     return queue.run(async () => {
@@ -339,7 +347,11 @@ export class SessionWork {
         }
       };
       let item: WorkRecord;
-      if (made || (!(await ifPresent(fs.lstat(file))) && (await begun(folder)))) {
+      if (made || !(await ifPresent(fs.lstat(file)))) {
+        if (!made && !(await begun(folder)))
+          throw Error(
+            workUnrecorded((await options.shown?.(folder)) ?? `${sessionWorkNamespace}/${id}`),
+          );
         item = await orUnmake(claim(base, id, this.now()));
       } else {
         item = await this.read(file);
