@@ -270,16 +270,22 @@ export async function replaceFile(
 
 /**
  * Creates a file that must not exist yet and flushes its bytes before closing it. One that
- * cannot be written whole is removed, so that its place is free for the next try.
+ * cannot be written whole is removed, so that its place is free for the next try. Without
+ * `flush` the bytes are not waited for, as where the folder may be a mounted cloud one.
  */
-export async function writeExclusive(filename: string, data: string | Uint8Array, mode?: number) {
+export async function writeExclusive(
+  filename: string,
+  data: string | Uint8Array,
+  mode?: number,
+  flush = true,
+) {
   const file = await fs.open(filename, 'wx', mode);
   let made: number | undefined;
   try {
     try {
       made = (await file.stat()).ino;
       await file.writeFile(data);
-      await file.sync();
+      if (flush) await file.sync();
     } finally {
       await file.close();
     }

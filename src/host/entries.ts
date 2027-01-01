@@ -7,7 +7,7 @@ import { t } from '../domain/i18n';
 import { isSchemaPath } from '../domain/layers';
 import { parentPath } from '../domain/paths';
 import { nameConflict, namedError } from './file-errors';
-import { isMissing, stableHash } from './local-json';
+import { isMissing, stableHash, writeExclusive } from './local-json';
 import type { NewEntry } from '../domain/types';
 
 export function isNewEmptyFile(entry: NewEntry) {
@@ -155,7 +155,7 @@ export async function writeAgain(
     }
   };
   const filename = path.join(await folder(parentPath(rel)), path.posix.basename(rel));
-  await fs.writeFile(filename, text, { flag: 'wx' }).catch((error) => {
+  await writeExclusive(filename, text, undefined, false).catch((error) => {
     if (error.code !== 'EEXIST') throw error;
     throw Error(
       t('CONFLICT: ディスク上の変更を確認してください。', 'CONFLICT: Check the changes on disk.'),
@@ -195,7 +195,7 @@ export async function writeNewEntry(
       uploads.set(upload, { filename, handle, left: entry.size });
       await appendUpload(upload, entry.bytes);
       return { name, upload };
-    } else await fs.writeFile(filename, entry.bytes ?? '', { flag: 'wx' });
+    } else await writeExclusive(filename, entry.bytes ?? '', undefined, false);
   } catch (error) {
     throw namedError(error);
   }

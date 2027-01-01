@@ -16,6 +16,7 @@ import { promises as fs } from 'node:fs';
 import { FileService } from '../src/host/files';
 import { ImageService } from '../src/host/images';
 import { newNoteFilename } from '../src/domain/note-operations';
+import { connectedFixture, connectionRoot } from './fixtures/cloud';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-note-operations-'));
@@ -31,19 +32,37 @@ async function fixture(t: TestContext) {
 
 /**
  * Makes the disk full for a new file at `filename`, until `restore`: halfway through its bytes,
- * or with all of them written and not yet flushed.
+ * or with all of them written and not yet flushed. A file written in one call is cut off halfway.
  */
 function cutOff(t: TestContext, filename: string, at: 'writeFile' | 'sync') {
   const open = fs.open.bind(fs);
-  return t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
+  const write = fs.writeFile.bind(fs);
+  const full = () => Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  const opened = t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
     const handle = await open(...args);
     if (args[0] === filename && args[1] === 'wx')
       t.mock.method(handle, at, async (data = '') => {
         await handle.write(data.slice(0, data.length / 2));
-        throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        throw full();
       });
     return handle;
-  }).mock;
+  });
+  const written = t.mock.method(
+    fs,
+    'writeFile',
+    async (...args: Parameters<typeof fs.writeFile>) => {
+      if (args[0] !== filename) return write(...args);
+      const data = args[1] as string | Uint8Array;
+      await write(filename, data.slice(0, data.length / 2), args[2]);
+      throw full();
+    },
+  );
+  return {
+    restore() {
+      opened.mock.restore();
+      written.mock.restore();
+    },
+  };
 }
 
 test('Create notes in a selected folder or root, keeping the default and existing bytes', async (t) => {
@@ -206,7 +225,7 @@ test('A deleted note whose folders are gone comes back with them', async (t) => 
   assert.equal(await readFile(path.join(root, note.path), 'utf8'), note.text);
 });
 
-test('A restore, a move or a new note the disk cannot finish leaves nothing in its place, so the next try succeeds', async (t) => {
+test('A restore, a move, a new note or a file brought in that the disk cannot finish leaves nothing in its place, so the next try succeeds', async (t) => {
   const { files, id, root } = await fixture(t);
   await mkdir(path.join(root, 'Knowledge_Base/Elsewhere'), { recursive: true });
   const png = Buffer.from(
@@ -275,6 +294,42 @@ test('A restore, a move or a new note the disk cannot finish leaves nothing in i
       assert.equal((await act()).text, text, message);
       assert.equal(await readFile(path.join(root, place), 'utf8'), text, message);
     }
+  }
+  // These are written without a flush, so only the bytes themselves are cut off.
+  const again = await files.createNote(id, 'Again');
+  await rm(path.join(root, again.path));
+  const connected = await connectedFixture(t, { writable: true });
+  for (const [what, filename, text, act] of [
+    [
+      'a note saved again after its file went',
+      path.join(root, again.path),
+      again.text,
+      () => files.save({ ...again, hash: '' }),
+    ],
+    [
+      'a file brought in',
+      path.join(root, 'Knowledge_Base/Notes/Brought.txt'),
+      'Brought in',
+      () =>
+        files.createEntry(id, 'Knowledge_Base/Notes', {
+          kind: 'file',
+          name: 'Brought.txt',
+          bytes: Buffer.from('Brought in'),
+        }),
+    ],
+    [
+      'a new note of a connected folder',
+      path.join(connected.target, 'Idea.md'),
+      '# Idea\n\n',
+      () => connected.cloud.createNote(connected.space.scopeId, connectionRoot, 'Idea'),
+    ],
+  ] as const) {
+    const full = cutOff(t, filename, 'writeFile');
+    await assert.rejects(act(), { code: 'ENOSPC' }, what);
+    full.restore();
+    await assert.rejects(readFile(filename), { code: 'ENOENT' }, what);
+    await act();
+    assert.equal(await readFile(filename, 'utf8'), text, what);
   }
 });
 

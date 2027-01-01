@@ -18,6 +18,7 @@ import {
   ifPresent,
   isMissing,
   readLocalJson,
+  writeExclusive,
   writeLocalFile,
   writeLocalJson,
 } from '../host/local-json';
@@ -1550,13 +1551,14 @@ export class CloudService {
       const filename = newNoteFilename(name);
       const folder = await this.target(scopeId, directory, filename);
       if (!(await fs.stat(folder)).isDirectory()) throw Error('Choose a folder for the new note');
-      await fs
-        .writeFile(path.join(folder, filename), `# ${filename.slice(0, -3)}\n\n`, {
-          flag: 'wx',
-        })
-        .catch((error) => {
-          throw namedError(error);
-        });
+      await writeExclusive(
+        path.join(folder, filename),
+        `# ${filename.slice(0, -3)}\n\n`,
+        undefined,
+        false,
+      ).catch((error) => {
+        throw namedError(error);
+      });
       return this.document(scopeId, inDirectory(directory, filename));
     });
   }
