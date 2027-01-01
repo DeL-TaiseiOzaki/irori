@@ -509,9 +509,30 @@ try {
   await expect(offer).toHaveCount(1);
   await expect.poll(plainText).toBe(unmarked);
 
+  // A page whose last change irori writes says why it does not, for want of a Git email. The
+  // vault's own setting is emptied: one of the machine's would stand in for a missing one.
+  const unnamed = properties.getByText('Git user.email が未設定です。', { exact: true });
+  const toFirstVault = async () => {
+    await page
+      .getByRole('navigation', { name: 'vault' })
+      .getByRole('button', { name: /^プロパティのKB/ })
+      .click();
+    await page.getByRole('button', { name: 'claim', exact: true }).click();
+    await expect(properties.getByLabel('タイトル')).toHaveValue('Claim');
+  };
+  await expect(unnamed).toHaveCount(0);
+  execFileSync('git', ['-C', root, 'config', 'user.email', '']);
+  await toFirstVault();
+  await expect(unnamed).toBeVisible();
+  const stampOf = async () => /^generated: .*$/m.exec(await onDisk(claim))![0];
+  const stamped = await stampOf();
+  await properties.getByLabel('タイトル').fill('Claim, edited');
+  await expect.poll(() => onDisk(claim)).toContain('title: Claim, edited\n');
+  expect(await stampOf()).toBe(stamped);
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a relation picked from the declared names and pages, another type that adds its keys and removes none, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, tags entered one by one without a declaration, a page icon chosen, carried to the tree, tab and links, and removed, and search results selected in their properties.',
+    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a relation picked from the declared names and pages, another type that adds its keys and removes none, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, tags entered one by one without a declaration, a page icon chosen, carried to the tree, tab and links, and removed, search results selected in their properties, and a page that says its last change stays for want of a Git email.',
   );
 } finally {
   await quit(app);

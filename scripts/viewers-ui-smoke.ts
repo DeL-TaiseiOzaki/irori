@@ -3,6 +3,7 @@ import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { read as readWorkbook, write as writeWorkbook } from 'xlsx';
+import { textFileByteLimit } from '../src/domain/viewers';
 import { FileService } from '../src/host/files';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
@@ -33,6 +34,9 @@ await writeFile(
   'def hello():\n    return "こんにちは"\n',
 );
 await writeFile(path.join(root, 'materials', 'blob.dat'), Buffer.from([0xff, 0xfe, 0x00, 0x81]));
+// Text the editor does not take for its length.
+for (const name of ['trace.log', 'minutes.md'])
+  await writeFile(path.join(root, 'materials', name), 'a'.repeat(textFileByteLimit + 1));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
 await files.register(root, '資料のKB', 'personal');
@@ -218,9 +222,19 @@ try {
   await page.screenshot({ path: 'test-results/irori-code-file.png' });
   // Bytes that are not text go to their application, without an error.
   await page.getByRole('button', { name: 'blob.dat', exact: true }).click();
-  await expect.poll(answered).toEqual({ asked: ['外部アプリで開きますか？'], outside: [] });
+  const outward = '外部アプリで開きますか？';
+  await expect.poll(answered).toEqual({ asked: [outward], outside: [] });
   await expect(code).toContainText('def hello():');
   await expect(page.getByRole('alert')).toHaveCount(0);
+  // So does text over 2 MiB, unless its name is one of a note's or its data's, which is said to
+  // be too long (ADR 041). The file on show stays either way.
+  await page.getByRole('button', { name: 'trace.log', exact: true }).click();
+  await expect.poll(answered).toEqual({ asked: [outward, outward], outside: [] });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'minutes', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('2 MiB');
+  await expect(code).toContainText('def hello():');
+  expect(await answered()).toEqual({ asked: [outward, outward], outside: [] });
 
   // An image, and the way out to the external application.
   await page.getByRole('button', { name: 'picture.png', exact: true }).click();
@@ -229,9 +243,7 @@ try {
   await viewer.locator('.image-view img').hover();
   await page.screenshot({ path: 'test-results/irori-viewer-picture.png', animations: 'disabled' });
   await bar.getByRole('button', { name: '外部アプリで開く' }).click();
-  await expect
-    .poll(answered)
-    .toEqual({ asked: ['外部アプリで開きますか？'], outside: ['picture.png'] });
+  await expect.poll(answered).toEqual({ asked: [outward, outward], outside: ['picture.png'] });
 
   // An image changed on disk is read again. An unreadable one uses the existing failure
   // surface and one external-open action; replacing its bytes recovers without closing or
@@ -263,7 +275,7 @@ try {
   expect(alerts).toEqual([]);
   expect(errors).toEqual([]);
   console.log(
-    'Viewers UI passed: Japanese PDF with a bundled CMap and its text layer, zoom, Word pages and links, slides (a template title at its master size, an outlined box left unfilled), a Python file in the editor, sheet values, merges, paging, sheet tabs kept along the lower edge of the grid, a rewritten PDF and workbook kept at the page and sheet on show, an image that cannot be read saying so and recovering, a video played in place, and no script or unsafe link carried into the page. No provider calls.',
+    'Viewers UI passed: Japanese PDF with a bundled CMap and its text layer, zoom, Word pages and links, slides (a template title at its master size, an outlined box left unfilled), a Python file in the editor, text too long for it offered to its application or refused, sheet values, merges, paging, sheet tabs kept along the lower edge of the grid, a rewritten PDF and workbook kept at the page and sheet on show, an image that cannot be read saying so and recovering, a video played in place, and no script or unsafe link carried into the page. No provider calls.',
   );
 } finally {
   await quit(app);
