@@ -6,6 +6,7 @@ import path from 'node:path';
 import { FileService } from '../src/host/files';
 import { YourAiService } from '../src/host/you';
 import { AgentPaths } from '../src/host/agent-paths';
+import { spokenFiles } from '../src/domain/conversation-files';
 import type { WorkspaceProfile } from '../src/domain/types';
 
 const work = '11111111-2222-4333-8444-555555555555';
@@ -178,6 +179,21 @@ test("a path in a reply is found where its writer works, then in the workspace's
   // A connected folder's real place opens through its vault.
   assert.deepEqual(await locate(path.join(drive, 'q3', 'plan.pdf')), [
     { scopeId: lab.scopeId, path: 'contents/Drive/q3/plan.pdf' },
+  ]);
+  // The phone's list of a conversation's files asks for what an edit step named, as the CLI
+  // wrote it: on Windows with `\`.
+  const written = path.join(lab.root, 'plans', 'today.md');
+  const step = { runId: 'r', type: 'tool' as const, text: 'Write', call: '1' };
+  const spoken = spokenFiles(
+    [
+      { ...step, details: JSON.stringify({ file_path: written, content: '#' }) },
+      { ...step, result: true, details: 'File created successfully' },
+    ],
+    lab.scopeId,
+  );
+  assert.deepEqual(spoken, [{ written, from: lab.scopeId, made: true }]);
+  assert.deepEqual(await locate(written, lab.scopeId), [
+    { scopeId: lab.scopeId, path: 'plans/today.md' },
   ]);
   // Nothing there, or outside every folder.
   assert.deepEqual(await locate('missing.md', lab.scopeId), []);
