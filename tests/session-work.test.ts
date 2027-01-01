@@ -1,12 +1,14 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import diskFs, { promises as fs } from 'node:fs';
 import {
   cp,
   lstat,
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   realpath,
   rename,
   rm,
@@ -134,6 +136,7 @@ test('Cleanup and runs touch only a folder irori made: nothing that took its pla
   const preexisting = randomUUID();
   const unmanaged = path.join(path.dirname(linked.path), preexisting);
   await mkdir(unmanaged);
+  await writeFile(path.join(unmanaged, 'draft'), 'keep');
   await assert.rejects(work.acquire(base, preexisting));
   // A link inside goes as a link, and what it leads to stays.
   await symlink(base, path.join(linked.path, 'link'), 'junction');
@@ -142,7 +145,115 @@ test('Cleanup and runs touch only a folder irori made: nothing that took its pla
   await work.cleanup();
   await assert.rejects(lstat(linked.path), { code: 'ENOENT' });
   assert.equal(await readFile(legacy, 'utf8'), 'keep');
-  assert.ok((await lstat(unmanaged)).isDirectory());
+  assert.equal(await readFile(path.join(unmanaged, 'draft'), 'utf8'), 'keep');
+});
+
+test('A conversation whose work folder could not be made has one at the next try, and what anyone put there stays', async (t) => {
+  const full = () => Object.assign(Error('disk full'), { code: 'ENOSPC' });
+  const { work, base, root, advance, start } = await device(t);
+  const records = path.join(root, 'data', 'session-work');
+  /** A folder as irori leaves it when it ends before the record is written; gives its marker. */
+  const unrecorded = async (id: string) => {
+    const before = new Set(await readdir(records).catch(() => []));
+    const session = await work.acquire(base, id);
+    await session.release();
+    for (const name of await readdir(records))
+      if (!before.has(name)) await rm(path.join(records, name));
+    return path.join(session.path, '.gitignore');
+  };
+  /** The record of a folder just made is refused, after `first`. */
+  const refuseRecord = (first = async () => {}) => {
+    const refused = t.mock.method(
+      diskFs,
+      'fsync',
+      (_: number, done: (error: Error) => void) => void first().then(() => done(full())),
+    );
+    return () => refused.mock.restore();
+  };
+  /** The next marker is refused: not made at all, or made and left empty, as a full disk does. */
+  const refuseMarker = (made: boolean) => {
+    const open = fs.open.bind(fs);
+    const write = fs.writeFile.bind(fs);
+    const mocks = [
+      t.mock.method(fs, 'open', async (...input: Parameters<typeof open>) => {
+        if (!made) throw full();
+        const handle = await open(...input);
+        t.mock.method(handle, 'writeFile', () => Promise.reject(full()));
+        return handle;
+      }),
+      t.mock.method(fs, 'writeFile', async (file: string) => {
+        if (made) await write(file, '');
+        throw full();
+      }),
+    ];
+    return () => mocks.forEach((mock) => mock.mock.restore());
+  };
+  const refusals: Record<string, () => () => void> = {
+    'its marker was refused': () => refuseMarker(false),
+    'its marker was made empty': () => refuseMarker(true),
+    'its record was refused': () => refuseRecord(),
+  };
+  const left: Record<string, (id: string) => Promise<unknown>> = {
+    'irori ended before the marker': (id) => mkdir(path.join(base, '.irori-sessions', id)),
+    'irori ended with the marker made empty': async (id) => truncate(await unrecorded(id)),
+    'irori ended within the marker': async (id) => truncate(await unrecorded(id), 30),
+    'irori ended before the record': unrecorded,
+  };
+  const ids = new Map<string, string>();
+  await mkdir(path.join(base, '.irori-sessions'));
+  for (const [name, refuse] of Object.entries(refusals)) {
+    const id = randomUUID();
+    ids.set(name, id);
+    const restore = refuse();
+    await assert.rejects(work.acquire(base, id), { code: 'ENOSPC' }, name);
+    restore();
+    await assert.rejects(lstat(path.join(base, '.irori-sessions', id)), { code: 'ENOENT' }, name);
+  }
+  for (const [name, leave] of Object.entries(left)) {
+    const id = randomUUID();
+    ids.set(name, id);
+    await leave(id);
+  }
+  for (const [name, id] of ids) {
+    const session = await start()
+      .acquire(base, id)
+      .catch((error) => assert.fail(`${name}: ${error}`));
+    await writeFile(path.join(session.path, 'draft'), name);
+    await session.release();
+    // It is this conversation's own from then on: used again, and gone at its time.
+    await (await work.acquire(base, id)).release();
+    assert.equal(await readFile(path.join(session.path, 'draft'), 'utf8'), name);
+  }
+  advance(week);
+  await work.cleanup();
+  assert.deepEqual(await readdir(path.join(base, '.irori-sessions')), []);
+
+  // What is there of anyone's is neither removed nor taken for a folder of irori's.
+  const others: Record<string, (id: string, folder: string) => Promise<string>> = {
+    'a file beside the marker': async (id, folder) => {
+      await unrecorded(id);
+      await writeFile(path.join(folder, 'draft'), 'keep');
+      return 'draft';
+    },
+    'a file that came as the record was refused': async (id, folder) => {
+      const restore = refuseRecord(() => writeFile(path.join(folder, 'draft'), 'keep'));
+      await assert.rejects(work.acquire(base, id), { code: 'ENOSPC' });
+      restore();
+      return 'draft';
+    },
+    "a .gitignore of the person's": async (_id, folder) => {
+      await mkdir(folder);
+      await writeFile(path.join(folder, '.gitignore'), 'keep');
+      return '.gitignore';
+    },
+  };
+  for (const [name, put] of Object.entries(others)) {
+    const id = randomUUID();
+    const folder = path.join(base, '.irori-sessions', id);
+    const file = await put(id, folder);
+    await assert.rejects(start().acquire(base, id), name);
+    assert.equal(await readFile(path.join(folder, file), 'utf8'), 'keep', name);
+  }
 });
 
 test('Cleanup waits for a disconnected custom work folder to return', async (t) => {
