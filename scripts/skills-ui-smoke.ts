@@ -253,10 +253,9 @@ try {
   await rail.getByRole('button', { name: /^スキル検証・AI/ }).click();
   await expect(page.getByLabel('スキル', { exact: true })).toHaveValue('');
 } catch (error) {
-  await (
-    await app.firstWindow()
-  )
-    .screenshot({ path: 'test-results/irori-skills-failure.png' })
+  await app
+    .windows()[0]
+    ?.screenshot({ path: 'test-results/irori-skills-failure.png' })
     .catch(() => {});
   throw error;
 } finally {

@@ -577,10 +577,9 @@ try {
   );
   console.log('Schema settings UI checks passed; no native model or cloud calls.');
 } catch (error) {
-  await (
-    await app.firstWindow()
-  )
-    .screenshot({ path: 'test-results/irori-schema-settings-failure.png' })
+  await app
+    .windows()[0]
+    ?.screenshot({ path: 'test-results/irori-schema-settings-failure.png' })
     .catch(() => {});
   throw error;
 } finally {
