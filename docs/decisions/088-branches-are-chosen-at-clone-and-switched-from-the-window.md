@@ -52,7 +52,11 @@ repositories tied to its contents.
    another vault's, is refused. A changed declaration is read again after the
    switch, so names and layers apply without a restart. Switching the vault
    moves its clean submodules to the commits the branch records, as a Pull
-   does, and says which could not move.
+   does, and says which could not move. An older recorded commit is included: a
+   submodule stays only with uncommitted work, a file Git does not track in the
+   way, a recorded commit that cannot be fetched, or a commit of its own that
+   neither the branch left records nor another of its branches or remote
+   branches keeps (owner, 2027-01-01).
 5. **A submodule's switch is recorded by the vault.** Switching a submodule
    changes the commit the vault sees there; the vault lists it as a change, to
    commit as any submodule move (ADR 022).
