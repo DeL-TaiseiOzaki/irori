@@ -828,8 +828,7 @@ export class RemoteHosts implements RemoteVaults {
     else if (method === 'agentTasks') {
       // A session seen only in a task's row is renamed and archived on its host as well.
       for (const task of taskSummaries.safeParse(value).data ?? [])
-        for (const session of task.sessions)
-          this.keep(this.conversations, session.id, id, scopeId);
+        for (const session of task.sessions) this.keep(this.conversations, session.id, id, scopeId);
     } else if (method === 'queueAgentMessage' || method === 'start') {
       const { conversationId } = args[0] as StartRun;
       if (conversationId) this.keep(this.conversations, conversationId, id, scopeId);
