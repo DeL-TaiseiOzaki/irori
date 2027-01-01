@@ -1393,7 +1393,8 @@ export class ConversationStore {
   }
   /**
    * Puts an instruction handed to a run in progress back at the front of the queue: the
-   * run did not take it after all, so it is the next to start.
+   * run did not take it after all, so it is the next to start. It waits here also when
+   * the disk refuses that; what goes on with it writes it again, or is refused in turn.
    */
   returnQueued(id: string, item: QueuedMessage) {
     return this.queued(id, async () => {
@@ -1402,10 +1403,10 @@ export class ConversationStore {
       // Taken as the only one waiting, it left no state once the run ended.
       const state = this.states.get(id) ?? this.stateOf(await this.meta(id));
       const message = queuedMessage.parse(item);
-      await this.writeState({
+      await this.settleState({
         ...state,
         queued: [message, ...state.queued.filter((entry) => entry.id !== message.id)],
-      });
+      }).catch(() => {});
       return this.waitingNow(id);
     });
   }
@@ -1491,7 +1492,7 @@ export class ConversationStore {
         });
       } catch (error) {
         // The claim is undone, so the instruction stays in the queue it came from.
-        await this.writeState(state).catch(() => {});
+        await this.settleState(state).catch(() => {});
         throw error;
       }
     });

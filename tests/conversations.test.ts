@@ -59,6 +59,20 @@ async function lines(file: string) {
 async function header(file: string) {
   return JSON.parse((await readFile(file, 'utf8')).split('\n')[0]);
 }
+const diskFull = () => Object.assign(Error('disk full'), { code: 'ENOSPC' });
+/** The disk refuses what replaces a file of `folder`, after `taken` such writes, until restored. */
+function refuseFilesOf(t: TestContext, folder: string, taken = 0) {
+  const { rename } = diskFs;
+  let writes = 0;
+  const refusal = t.mock.method(diskFs, 'rename', ((from, to, done) =>
+    path.basename(path.dirname(String(to))) === folder && ++writes > taken
+      ? done(diskFull())
+      : rename(from, to, done)) as typeof rename);
+  return () => {
+    refusal.mock.restore();
+    assert.ok(writes > taken, `a write in ${folder} was refused`);
+  };
+}
 /** What follows a conversation file's first line. */
 const afterHeader = (text: string) => text.slice(text.indexOf('\n') + 1);
 
@@ -456,20 +470,15 @@ test('A conversation with instructions waiting is not done again from an earlier
 
 test('A conversation where nothing waits is done again from an earlier message, also when the disk once refused to note that an instruction was taken or that a run ended', async (t) => {
   const { open, store, placement, input } = await fixture(t);
-  const refused = Object.assign(Error('disk full'), { code: 'ENOSPC' });
   /** The disk refuses what `step` writes of one kind, and takes every later write. */
   const refuse = async (what: 'state' | 'lines' | 'details', step: () => Promise<unknown>) => {
-    const { rename } = diskFs;
-    const folder = { state: 'conversation-state', details: 'sessions' };
-    const refusal =
-      what === 'lines'
-        ? t.mock.method(fs, 'open', () => Promise.reject(refused))
-        : t.mock.method(diskFs, 'rename', ((from, to, done) =>
-            path.basename(path.dirname(String(to))) === folder[what]
-              ? done(refused)
-              : rename(from, to, done)) as typeof rename);
+    const lines =
+      what === 'lines' && t.mock.method(fs, 'open', () => Promise.reject(diskFull())).mock;
+    const restore = lines
+      ? () => lines.restore()
+      : refuseFilesOf(t, what === 'state' ? 'conversation-state' : 'sessions');
     await assert.rejects(step(), { code: 'ENOSPC' });
-    refusal.mock.restore();
+    restore();
   };
   const cases = [
     ['taken', 'state'],
@@ -762,10 +771,11 @@ test('Queue count and byte limits refuse additions without dropping accepted ins
 
 test('An instruction a run did not take goes back to the front of its queue, whatever became of the queue meanwhile', async (t) => {
   const { open, store, placement, input } = await fixture(t);
-  for (const [says, waiting, meanwhile] of [
+  for (const [says, waiting, meanwhile, refused] of [
     ['nothing else waits and no run goes on', 0, 0],
     ['others wait', 2, 0],
     ['the queue was filled again', 19, 1],
+    ['the disk once refuses to note it', 1, 0, true],
   ] as const) {
     const id = randomUUID();
     const [item] = await store.enqueue(id, placement, input('the one sent now'));
@@ -773,7 +783,14 @@ test('An instruction a run did not take goes back to the front of its queue, wha
     await store.handOver(id, item.id, randomUUID());
     for (let i = 0; i < meanwhile; i++) await store.enqueue(id, placement, input(`new ${i}`));
     const others = await store.queuedItems(id);
+    const restore = refused && refuseFilesOf(t, 'conversation-state');
     await store.returnQueued(id, item);
+    if (restore) {
+      restore();
+      assert.deepEqual(await store.queuedItems(id), [item, ...others], says);
+      // Sent at once, it is the next write.
+      await store.promoteQueued(id, item.id);
+    }
     for (const of of [store, open()])
       assert.deepEqual(await of.queuedItems(id), [item, ...others], says);
   }
@@ -945,6 +962,27 @@ test('A failed claim leaves its queued instruction where it was', async (t) => {
   const restarted = open();
   assert.equal(await restarted.pending(placement.owner.id), 1);
   assert.equal((await restarted.nextQueued(placement.owner.id))?.item.id, queued.id);
+
+  // A disk that refuses the message refuses to note that nothing was claimed as well.
+  const other = randomUUID();
+  const [kept] = await store.enqueue(other, placement, input('Keep me too'));
+  const claim = () =>
+    store.begin(
+      other,
+      placement,
+      { runId: randomUUID(), eventId: randomUUID() },
+      input('Keep me too'),
+      kept.id,
+    );
+  const lines = t.mock.method(fs, 'open', () => Promise.reject(diskFull()));
+  const restore = refuseFilesOf(t, 'conversation-state', 1);
+  await assert.rejects(claim(), { code: 'ENOSPC' });
+  restore();
+  lines.mock.restore();
+  const { queued: waiting, activeRunId } = await store.read(other);
+  assert.deepEqual([waiting, activeRunId], [[kept], undefined]);
+  await claim();
+  assert.deepEqual(await store.queuedItems(other), []);
 });
 
 test('Line and paragraph separators and lone carriage returns stay inside their event', async (t) => {
