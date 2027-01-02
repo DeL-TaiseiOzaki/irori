@@ -4,11 +4,13 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
+import { SettingsService } from '../src/host/settings';
 import { WorkspaceService } from '../src/host/workspaces';
 import { YourAiService } from '../src/host/you';
 
 // The published screenshots, retaken from the built app: `tsx scripts/website-screens.ts`
 // after `npm run build`, in the hearth theme, with placeholder notes, not anyone's data.
+// The agents' words are a stand-in's, told from the stories below.
 // - English: the download website's four screens (WebP at twice the window's size, in
 //   website/public/screens/), its og-image.png (the note screen, 1200 wide, cut to 630) and
 //   the English README's two images (PNG, 1440 wide, in docs/images/readme/).
@@ -59,6 +61,128 @@ const lastStep = {
   en: '3. Review the diff together on Friday.',
   ja: '3. 金曜日に差分を一緒に確認する。',
 };
+
+/** What a stand-in agent says and makes when a request is the story's: no model runs. */
+interface Story {
+  asked: string;
+  reply?: string;
+  files?: Record<string, string>;
+  destinations?: Record<string, string>;
+  /** Goes on working, having said this. */
+  working?: string;
+  /** Asks before it runs this, for this reason. */
+  asks?: [command: string, reason: string];
+}
+const stories: Record<Language, Record<'product' | 'research' | 'handbook' | 'irori', Story>> = {
+  en: {
+    product: {
+      asked: 'Summarise this week’s interviews for Monday.',
+      reply: [
+        'The summary is in the Sandbox. Three things came up in every interview:',
+        '',
+        '- The first week has no clear end.',
+        '- People look for decisions in chat before they look in the notes.',
+        '- Nobody knows which checklist is current.',
+        '',
+        'Once you have read it, it goes to `Knowledge_Base/wiki/interview-summary.md`.',
+      ].join('\n'),
+      files: {
+        'interview-summary.md': '# Interview summary\n\nThree conversations, three findings.\n',
+        'quotes.csv': 'who,quote\nA,The first week has no end\n',
+      },
+      destinations: { 'interview-summary.md': 'Knowledge_Base/wiki/interview-summary.md' },
+    },
+    research: {
+      asked: 'Compare the two onboarding flows.',
+      working: 'I have read both flows. Now I am counting the steps of each.',
+    },
+    handbook: {
+      asked: 'Give the leave policy a page of its own.',
+      asks: ['git mv policy.md leave-policy.md', 'Move the leave policy to its own page'],
+    },
+    irori: {
+      asked: 'What did we decide about onboarding?',
+      reply: [
+        'You decided on **one vault per team**, linked across vaults (Product, *Onboarding decision*).',
+        '',
+        'Two things are still open:',
+        '',
+        '1. The interview notes are not in Product yet.',
+        '2. The first-week checklist has no draft. The Product agent can write one.',
+      ].join('\n'),
+    },
+  },
+  ja: {
+    product: {
+      asked: '今週のインタビューを月曜の会議用にまとめて。',
+      reply: [
+        'まとめを Sandbox に置きました。どのインタビューにも出てきた点は 3 つです。',
+        '',
+        '- 最初の 1 週間がいつ終わるのか分かりにくい。',
+        '- 決定を、ノートより先にチャットで探している。',
+        '- どのチェックリストが最新か、誰も知らない。',
+        '',
+        '確認のあと、`Knowledge_Base/wiki/interview-summary.md` に入れます。',
+      ].join('\n'),
+      files: {
+        'interview-summary.md': '# インタビューのまとめ\n\n3 件の会話から 3 つの発見。\n',
+        'quotes.csv': 'who,quote\nA,最初の週の終わりが分からない\n',
+      },
+      destinations: { 'interview-summary.md': 'Knowledge_Base/wiki/interview-summary.md' },
+    },
+    research: {
+      asked: '2 つのオンボーディングの流れを比べて。',
+      working: '両方の流れを読みました。いまは手順の数を数えています。',
+    },
+    handbook: {
+      asked: '休暇の規定を 1 つのページに分けて。',
+      asks: ['git mv policy.md leave-policy.md', '休暇の規定を別のページに移します'],
+    },
+    irori: {
+      asked: 'オンボーディングについて何を決めた？',
+      reply: [
+        '**チームごとに 1 つの vault** を持ち、vault どうしをリンクでつなぐと決めています（Product の「オンボーディングの決定」）。',
+        '',
+        '残っていることは 2 つです。',
+        '',
+        '1. インタビューのノートが、まだ Product にありません。',
+        '2. 初週のチェックリストの下書きがありません。Product のエージェントに頼めます。',
+      ].join('\n'),
+    },
+  },
+};
+/** `codex app-server` as far as the stories need it. */
+const agentOf = (told: Story[]) => `#!${process.execPath}
+if (process.argv.includes('--version')) { console.log('codex-cli 0.167.0'); process.exit(0); }
+const fs = require('node:fs'), path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const stories = ${JSON.stringify(told)};
+const send = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
+const thread = 'story-' + process.pid;
+const say = (delta) => send({ method: 'item/agentMessage/delta', params: { threadId: thread, delta } });
+const end = () => send({ method: 'turn/completed', params: { threadId: thread, turn: { status: 'completed' } } });
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const m = JSON.parse(line);
+  if (!m.method || m.id === undefined) return;
+  if (m.method.startsWith('thread/')) return send({ id: m.id, result: { thread: { id: m.params.threadId || thread } } });
+  if (m.method !== 'turn/start') return send({ id: m.id, result: {} });
+  send({ id: m.id, result: { turn: { id: 'turn' } } });
+  const text = m.params.input.map((part) => part.text || '').join('\\n');
+  const story = stories.find((item) => text.includes(item.asked));
+  if (!story) return end();
+  const command = { type: 'commandExecution', id: 'read', command: 'rg onboarding Knowledge_Base' };
+  send({ method: 'item/started', params: { threadId: thread, item: command } });
+  if (story.working) return say(story.working);
+  if (story.asks) return send({ id: 'ask', method: 'item/commandExecution/requestApproval', params: { threadId: thread, itemId: 'read', command: story.asks[0], reason: story.asks[1] } });
+  send({ method: 'item/completed', params: { threadId: thread, item: { ...command, aggregatedOutput: '', exitCode: 0 } } });
+  for (const [name, body] of Object.entries(story.files || {}))
+    fs.writeFileSync(path.join(process.env.IRORI_SESSION_WORK, name), body);
+  for (const [name, place] of Object.entries(story.destinations || {}))
+    execFileSync('irori', ['destination', name, place], { cwd: process.env.IRORI_SESSION_WORK });
+  say(story.reply);
+  end();
+});
+`;
 
 async function fixture(base: string, language: Language) {
   const home = path.join(base, 'home');
@@ -141,6 +265,8 @@ async function fixture(base: string, language: Language) {
       },
     });
   git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'irori');
+  git('config', 'user.email', 'irori@example.invalid');
   git('add', '-A');
   git('commit', '-q', '-m', 'Start the product vault');
   await writeFile(
@@ -219,16 +345,16 @@ async function take(language: Language) {
     path.join(files.dataDir, 'device-settings.json'),
     JSON.stringify({ theme: 'hearth', language, vaultAgent: true }),
   );
-  // Stand-ins for the CLIs answer only `--version`, so the panel shows them installed but no
-  // model or account this machine happens to have; the machine's own CLIs leave the PATH.
+  await new SettingsService(files.dataDir).save({
+    vaultAgent: true,
+    yourAi: { agent: 'codex', models: {} },
+  });
+  const story = stories[language];
+  // The stand-in tells the stories above, so the panel shows no model or account this
+  // machine happens to have; the machine's own CLIs leave the PATH.
   const bin = path.join(base, 'bin');
   await mkdir(bin);
-  for (const command of ['claude', 'codex'])
-    await writeFile(
-      path.join(bin, command),
-      '#!/bin/sh\n[ "$1" = "--version" ] && { echo 1.0.0; exit 0; }\nexit 1\n',
-      { mode: 0o755 },
-    );
+  await writeFile(path.join(bin, 'codex'), agentOf(Object.values(story)), { mode: 0o755 });
   const env = {
     ...process.env,
     HOME: home,
@@ -257,6 +383,24 @@ async function take(language: Language) {
     });
     page.setDefaultTimeout(10000);
     await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
+    const rail = page.getByRole('navigation', { name: L('vault', 'vaults') });
+    const ask = async (of: string, { asked }: Story, until: string) => {
+      const column = page.getByRole('complementary', { name: of });
+      const agent = column.getByLabel(L('エージェント', 'Agent'), { exact: true });
+      if ((await agent.inputValue()) !== 'codex') await agent.selectOption('codex');
+      await column.locator('.composer textarea').fill(asked);
+      await column.getByRole('button', { name: L('送信', 'Send'), exact: true }).click();
+      await column.locator(until).last().waitFor();
+    };
+    const vaultAgents = [
+      ['Research', story.research, '.message.text'],
+      ['Handbook', story.handbook, '.request-actions'],
+      ['Product', story.product, '.message.done'],
+    ] as const;
+    for (const [name, told, until] of vaultAgents) {
+      await rail.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+      await ask(`${name} agent`, told, until);
+    }
     await page.getByRole('button', { name: 'wiki', exact: true }).click();
     await page.getByRole('button', { name: 'onboarding-decision', exact: true }).click();
     await page.locator('.composer textarea').first().waitFor();
@@ -286,15 +430,15 @@ async function take(language: Language) {
         .click();
     }
 
-    await page
-      .getByRole('navigation', { name: L('vault', 'vaults') })
-      .getByRole('button', { name: 'irori mode', exact: true })
-      .click();
+    await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+    await ask('irori agent', story.irori, '.message.done');
     // The rail button keeps focus, and its tooltip with it.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     if (language === 'en') await save(page, { webp: 'irori-mode', readme: 'en-overview' });
     else await save(page, { readme: 'ja-overview' });
   } finally {
+    // One story is still at work and one waits, which closing the window would ask about.
+    await app.evaluate(({ app }) => app.exit()).catch(() => {});
     await app.close();
     await rm(base, { recursive: true, force: true });
   }

@@ -35,15 +35,15 @@ The Sandbox stays until its time. Send another message to a conversation of a cl
 
 ## When it is deleted
 
-A Sandbox is deleted with its files **seven days** after its last use. Choose from 1 to 365 days in **Settings → Common**.
+A Sandbox is deleted with its files **seven days** after its last use. Choose from 1 to 365 days in **Settings → Sandbox and logs**.
 
-Two days before, the days left are shown in the Sandbox's frame, in irori mode's list and on the home. **Extend** counts the days anew. **Delete now** deletes it at once, after a confirmation. Deleted files cannot be brought back.
+Two days before, the days left are shown in the Sandbox's frame, in irori mode's list and on the home. **Extend** counts the days anew; on the home it is **Extend the Sandbox** in the row's **…** menu. **Delete now** deletes it at once, after a confirmation. Deleted files cannot be brought back.
 
 The conversations, the log and the files you took out stay. irori does not delete a Sandbox while a conversation is running there, or while it holds files an SSH host does not have yet.
 
 ## The log
 
-**Log** in **Sandbox actions** shows what was done for the task, in order: what was asked, how each run ended, the files it changed, where results went, and the summary from when it was closed. The log is Markdown in `~/irori/logs` on this computer. Change the folder in **Settings → Common**.
+**Log** in **Sandbox actions** shows what was done for the task, in order: what was asked, how each run ended, the files it changed, where results went, and the summary from when it was closed. The log is Markdown in `~/irori/logs` on this computer. Change the folder in **Settings → Sandbox and logs**.
 
 ## Where the files are
 

@@ -34,7 +34,7 @@ The files it works on are in the [Sandbox](sandbox.md) of the workspace or the s
 
 For an SSH vault, the irori agent uses a temporary copy in the workspace on this computer and syncs it back after each run. Use ordinary files up to 64 MiB in total, 2,048 entries and 32 levels deep. irori keeps unsent files on this computer and stops if both sides changed.
 
-If a reply points into work or a Markdown or HTML file links directly into work, irori asks once for a correction. If it cannot verify the corrected file, the run fails.
+If a reply points to a file in work whose destination was never stated, or a Markdown or HTML file links directly into work, irori asks once for a correction. If it cannot verify the corrected file, the run fails.
 
 ## Manage instructions and conversations
 

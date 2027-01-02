@@ -58,7 +58,7 @@ Let go on the title bar of another irori window, where its tabs are, and the tab
 
 ## Change the order of the columns
 
-Put the files, the page, the web pages, each agent column and the session board in any order. Drag a column by the grip that appears at its top edge under the pointer, or by an empty part of its bar. A line shows where it will go. Press Esc to put it back.
+Put the files, the page, the web pages and each agent column in any order. Drag a column by the grip that appears at its top edge under the pointer, or by an empty part of its bar. A line shows where it will go. Press Esc to put it back.
 
 Click the grip, or focus it and press Enter, for **Move left**, **Move right** and **Reset the column order**. An unsent instruction, a running conversation, your place in a note and an open web page all stay as they are.
 

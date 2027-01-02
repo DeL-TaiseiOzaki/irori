@@ -17,6 +17,7 @@ Open **Settings** in the app to see its parts listed at the left, in framed grou
 | Agents | Shared | Access for new vault agent conversations, the shared Schema and the CLIs on this device |
 | Agents | irori agent | Its Schema folder and screen |
 | Agents | vault agent | Vault agent availability, model and effort for new conversations, and each vault's Schema |
+| Agents | Sandbox and logs | The days until a Sandbox is deleted, and the folder of the logs ([Tasks and the Sandbox](sandbox.md)) |
 | Agents | External tools | File access and agent requests for local CLI and MCP tools, and recent jobs ([External tools (irori-cli)](external-tools.md)) |
 | Agents | Remote control | Control from a phone, paired devices ([Remote control (phone)](remote-control.md)) |
 | Automation | Routines | The JavaScript and Python runtimes |
@@ -51,11 +52,12 @@ irori's window shows what a note and a conversation need. A conversation's model
 | Instruction box | Skill | On | No skill goes with a request |
 | Instruction box | Share human-written lines | Off | The agent receives no information about which lines you wrote |
 | Column header | Add a column | Off | The button for adding another conversation column is hidden |
-| Side pane | Session board | On | The list of sessions is hidden, and so is **Sessions** in irori mode |
+| Side pane | Sessions in irori mode | On | **Sessions** in irori mode is hidden |
+| Side pane | Sandbox | On | The [Sandbox](sandbox.md) is hidden; the files in it stay |
 | Status bar | Branch | Off | — |
 | Status bar | Version | Off | **Updates** names it |
 
-Each lane header always offers **Files**, **Page**, **Agents** and **Terminal**. The terminal opens in that vault's folder. ``Ctrl+` `` toggles the focused lane's terminal. Once the irori agent is set up, the title bar in irori mode, Routines and the irori agent screen opens a separate terminal in the agent's folder. It keeps running while you visit a vault. For a vault on an SSH host it is `ssh` to that host, in the vault's folder there ([vaults on SSH hosts](ssh-hosts.md)).
+Each lane header always offers **Files**, **Agents**, **Page** and **Terminal**. Its **Sandbox** is the switch above: press it to show or hide the frame. The terminal opens in that vault's folder. ``Ctrl+` `` toggles the focused lane's terminal. Once the irori agent is set up, the title bar in irori mode, Routines and the irori agent screen opens a separate terminal in the agent's folder. It keeps running while you visit a vault. For a vault on an SSH host it is `ssh` to that host, in the vault's folder there ([vaults on SSH hosts](ssh-hosts.md)).
 
 **Show all** puts every item on the window, and **Back to default** returns to the list above. The choice is part of the environment saved to GitHub.
 

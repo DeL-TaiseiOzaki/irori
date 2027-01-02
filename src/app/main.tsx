@@ -809,7 +809,7 @@ function App() {
   const groupChanges = useRef(0);
   // The workspaces open as tabs, by each tab's key, and where each was left: its level,
   // vault and note. A workspace may be open in several tabs (ADR 067); `shownTab` is the
-  // key of the one on show, or of the last one on show while the start screen is.
+  // key of the one on show, or of the last one on show while the home is.
   const [workspaceTabs, setWorkspaceTabs] = useState<WorkspaceTab[]>([]);
   const [shownTab, setShownTab] = useState<string>();
   const tabViews = useRef<Record<string, TabPlace>>({});
@@ -1402,7 +1402,7 @@ function App() {
   // Your AI: its folder on this device, and whether it is working. While it
   // works, the brains handed to it are held, as a brain's own run holds it.
   // Do not show a previous tab's files or offer setup before the host switches
-  // this window to its workspace (ADR 044). The start screen has none.
+  // this window to its workspace (ADR 044). The home has none.
   const shownWorkspace = startup ? null : (workspace?.id ?? null);
   const [youRevision, setYouRevision] = useAgentFolderRevision(shownWorkspace);
   const youRead = useResource(
@@ -4711,14 +4711,14 @@ function App() {
     // The vault chosen above is not on show in this render yet: its columns are named.
     if (options.ai) openDock(vaultAgent ? 'vault' : 'irori', space.scopeId);
   }
-  // Home is reachable from anywhere: it shows the start screen, where another workspace
+  // The home is reachable from anywhere: there another workspace
   // opens as a tab. Agents go on running; open terminals close once the person agrees.
   function leaveWorkspace() {
     if (gitBusy || connecting || goingHome) return;
     if (terminalsOpen || iroriTerminal) setLeaving({ kind: 'home' });
     else void leave({ kind: 'home' });
   }
-  /** Brings another tab on show; from the start screen, at once. */
+  /** Brings another tab on show; from the home, at once. */
   function showTab(tab: WorkspaceTab) {
     if (gitBusy || connecting || goingHome || sending) return;
     if (startup) void openWorkspace(tab, tab.key);

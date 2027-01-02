@@ -12,7 +12,7 @@ Your notes, and the AI agents that carry them forward, in one window.
 
 [日本語](README.md) | **English**
 
-<img src="docs/images/readme/en-note-and-ai.png" alt="irori with a vault's files on the left, a note in the middle and the AI panel on the right." width="860">
+<img src="docs/images/readme/en-note-and-ai.png" alt="irori with a vault's files on the left, an agent in the middle, and a note above the Sandbox on the right." width="860">
 
 </div>
 
