@@ -235,6 +235,11 @@ What holds for one place, beyond the parts above.
   CLI's own sub-agent. What is folded into one row is a `LogFold`, whose line is quiet and
   whose content is set apart by a rule. A time that runs is `takenWords` (`0:42`) and is not
   read aloud.
+- **A session's name and state** ([ADR 118](decisions/118-a-sessions-name-and-what-it-says.md)).
+  The column's header is two lines in the bar's height: the name (`--type-body`, 600), and
+  the CLI and the state in `--type-caption`. A card is the name, a line with the state in
+  words, the time and the CLI, and at most two lines of what the session says. The question
+  it waits on takes `--attn-tx`, a failure `--danger-tx`, its message the secondary ink.
 - **Replies** ([ADR 099](decisions/099-replies-as-a-page.md)). A reply is set as a page:
   headings by level, formulas, figures, tables, and code with its language and a copy
   button (`src/app/reply/`). Sizes are in `em` of the log's text. A patch takes the diff

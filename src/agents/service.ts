@@ -190,6 +190,7 @@ import {
   unlinkClaudeSkills,
   type LinkedSkill,
 } from './claude-skills';
+import { claudeTitle } from './claude-title';
 import { giveSkills, pruneGivenSkills, removeGivenSkills, type GivenSkills } from './given-skills';
 import { spaceFolder } from '../host/schema-folder';
 import { t } from '../domain/i18n';
@@ -1643,6 +1644,19 @@ export class AgentService {
     const parent = meta?.handedBy?.conversationId;
     if (!parent) return sandbox;
     return (await this.conversations.taskOf(parent).catch(() => undefined)) ?? parent;
+  }
+  /**
+   * Names the conversation as its CLI names the session (ADR 118). Claude Code alone
+   * names its own; with the others the first line of the first instruction stays.
+   */
+  private async nameSession(run: Run) {
+    if (run.binding.agent !== 'claude' || !run.nativeHandle) return;
+    const folder = accountFolderVariables.claude;
+    const title = await claudeTitle(
+      run.accountEnv?.[folder] ?? process.env[folder] ?? path.join(os.homedir(), '.claude'),
+      run.nativeHandle,
+    );
+    if (title) await this.conversations.nameFromCli(run.conversationId!, loggedName(title));
   }
   /**
    * A run's entry in the work log (ADR 112 decision 9): who was asked what, how it
@@ -4256,6 +4270,10 @@ export class AgentService {
           );
         }
       }
+      if (run.recorded)
+        await this.nameSession(run).catch((error) =>
+          console.warn('The name of a session could not be read', String(error)),
+        );
       // A run that had a conversation is logged; one refused ends as soon as before.
       if (run.recorded)
         await this.logRun(run, input, done.outcome ?? outcome, changes ?? []).catch((error) =>

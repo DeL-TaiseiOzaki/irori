@@ -2,8 +2,9 @@
 // with a long command and two sub-agents of its own (ADR 117): one the call waits for, and
 // one in the background, whose call answers at once and which Claude Code says has ended
 // later. Given a folder, the turn waits before each part for the part's file there. No model
-// runs.
-import { existsSync } from 'node:fs';
+// runs. `IRORI_FIXTURE_TITLE` is what it calls its session (ADR 118).
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -12,7 +13,18 @@ export function run(go) {
     for (let n = 0; go && n < 2400 && !existsSync(path.join(go, part)); n++)
       await new Promise((resolve) => setTimeout(resolve, 50));
   };
-  const session = 'fixture-session';
+  const session = '5e551017-0000-4000-8000-000000000001';
+  // Claude Code names its session in the session's own file.
+  const name = process.env.IRORI_FIXTURE_TITLE;
+  if (name) {
+    const config = process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), '.claude');
+    const folder = path.join(config, 'projects', 'fixture');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      path.join(folder, `${session}.jsonl`),
+      JSON.stringify({ type: 'ai-title', aiTitle: name, sessionId: session }) + '\n',
+    );
+  }
   const send = (value) => process.stdout.write(JSON.stringify(value) + '\n');
   let next = 0;
   const message = (type, content, parent = null) =>

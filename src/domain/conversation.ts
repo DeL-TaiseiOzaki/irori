@@ -120,6 +120,7 @@ export const conversationMeta = z.looseObject({
   title: z.string().min(1).max(200),
   /** What its last run was asked, cut short: the board's second line after a restart. */
   request: z.string().max(400).optional(),
+  /** Until the person or a routine names it, the CLI's own name may take its place (ADR 118). */
   titleSource: z.enum(['first-message', 'person', 'migration', 'routine']),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),

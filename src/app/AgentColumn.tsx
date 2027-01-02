@@ -477,6 +477,7 @@ export function AgentColumn({
     const row = rows.data?.find((item) => item.id === id);
     return row && !isDamaged(row) ? row.title : t('新しい会話', 'New conversation');
   };
+  const shownTitle = titleOf(target?.id ?? '');
   const strip = useTabInView(ready, target?.id, tabs.map((tab) => titleOf(tab.id)).join('\n'));
   const agentInfo = infos.find((info) => info.id === agent);
   // The CLI that runs: this device's, or for a vault on an SSH host the one there, which its run reports on.
@@ -1252,46 +1253,52 @@ export function AgentColumn({
         ) : (
           <span title={schemaTitle}>{mark}</span>
         )}
-        <label className="agent-picker">
-          <select
-            aria-label={t('エージェント', 'Agent')}
-            value={pendingAgent ?? agent}
-            disabled={sending || changingAgent || gitBusy || !reading.ready}
-            onChange={async (e) => {
-              const next = e.target.value as AgentId;
-              if (next === agent) return;
-              setPendingAgent(next);
-              try {
-                if (!(await composer.flush())) return;
-                await onAgent(next, shownBlank);
-                // Vault drafts and staged files are separate for each CLI.
-                setKeptDraft(
-                  !irori && (composer.text || (!editing && attachments.items.length))
-                    ? { from: agent, to: next }
-                    : undefined,
-                );
-              } catch (error) {
-                report(error);
-              } finally {
-                setPendingAgent(undefined);
-              }
-            }}
-          >
-            {agentIds.map((id) => (
-              <option key={id} value={id}>
-                {agentNames[id]}
-              </option>
-            ))}
-          </select>
-          <Icon name="chevronDown" size={12} className="agent-picker-caret" />
-        </label>
-        {shownState && (
-          <span className={`agent-state ${shownState}`} role="status">
-            <i />
-            {runStateWords(shownState, queued.length)}
+        <div className="agent-session">
+          <span className="agent-session-name" title={shownTitle}>
+            {shownTitle}
           </span>
-        )}
-        <span className="agent-header-space" />
+          <span className="agent-session-meta">
+            <label className="agent-picker">
+              <select
+                aria-label={t('エージェント', 'Agent')}
+                value={pendingAgent ?? agent}
+                disabled={sending || changingAgent || gitBusy || !reading.ready}
+                onChange={async (e) => {
+                  const next = e.target.value as AgentId;
+                  if (next === agent) return;
+                  setPendingAgent(next);
+                  try {
+                    if (!(await composer.flush())) return;
+                    await onAgent(next, shownBlank);
+                    // Vault drafts and staged files are separate for each CLI.
+                    setKeptDraft(
+                      !irori && (composer.text || (!editing && attachments.items.length))
+                        ? { from: agent, to: next }
+                        : undefined,
+                    );
+                  } catch (error) {
+                    report(error);
+                  } finally {
+                    setPendingAgent(undefined);
+                  }
+                }}
+              >
+                {agentIds.map((id) => (
+                  <option key={id} value={id}>
+                    {agentNames[id]}
+                  </option>
+                ))}
+              </select>
+              <Icon name="chevronDown" size={12} className="agent-picker-caret" />
+            </label>
+            {shownState && (
+              <span className={`agent-state ${shownState}`} role="status">
+                <i />
+                {runStateWords(shownState, queued.length)}
+              </span>
+            )}
+          </span>
+        </div>
         <IconButton
           label={t('新しい会話', 'New conversation')}
           icon={<Icon name="squarePen" size={16} />}

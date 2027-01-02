@@ -40,6 +40,14 @@ function Dot({ state, queued }: { state: SessionState | SubAgent['state']; queue
   return <i className={`session-dot ${state}`} role="img" aria-label={stateWords(state, queued)} />;
 }
 
+/** So on a card, in the fewest words: how long it has run, or how long ago it changed. */
+function shortElapsed(item: SessionCard, now: number) {
+  const running = item.state === 'running' || item.state === 'waiting';
+  const words = sinceWords(running ? (item.startedAt ?? item.changedAt) : item.changedAt, now);
+  if (words === t('今', 'now')) return running ? '' : words;
+  return running ? words : t(`${words}前`, `${words} ago`);
+}
+
 /** How long the run on show has gone on, or when an ended one last changed. */
 function elapsedWords(item: SessionCard, now: number) {
   const running = item.state === 'running' || item.state === 'waiting';
@@ -131,6 +139,8 @@ export const SessionBoard = memo(function SessionBoard({
       item.request !== item.title && conversationTitle(item.request) !== item.title
         ? item.request
         : undefined;
+    // What it says of itself: the question it waits on, why it failed, or its newest message.
+    const says = item.ask ?? item.error ?? (item.says && plainMarkdown(item.says));
     // Its last run's sub-agents, while that run is on show or is news.
     const subAgents = item.state === 'queued' || item.state === 'idle' ? [] : item.subAgents;
     // The run stops with it; a queue waits, kept, for the conversation's next opening.
@@ -167,8 +177,20 @@ export const SessionBoard = memo(function SessionBoard({
               <span className="session-card-title">{item.title}</span>
               <Dot state={item.state} queued={item.queued} />
             </span>
-            {latest && <span className="session-card-request">{latest}</span>}
-            <span className="session-card-foot">{agentNames[item.agent]}</span>
+            <span className="session-card-foot">
+              {item.state !== 'idle' && (
+                <span className={`session-card-state ${item.state}`}>
+                  {stateWords(item.state, item.queued)}
+                </span>
+              )}
+              {shortElapsed(item, now) && <span>{shortElapsed(item, now)}</span>}
+              <span className="session-card-cli">{agentNames[item.agent]}</span>
+            </span>
+            {says ? (
+              <span className={`session-card-says ${item.state}`}>{says}</span>
+            ) : (
+              latest && <span className="session-card-request">{latest}</span>
+            )}
           </button>
           <button
             className="session-close"

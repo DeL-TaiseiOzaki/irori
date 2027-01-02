@@ -9,6 +9,7 @@ import { FileService } from '../src/host/files';
 import { logItems } from '../src/domain/agent-log';
 import { agentPart, agentRows } from '../src/domain/quiet-log';
 import { stepView } from '../src/domain/agent-steps';
+import { isDamaged } from '../src/domain/conversation';
 import type { AgentEvent } from '../src/domain/types';
 
 const posixOnly = {
@@ -51,7 +52,11 @@ async function runWith(t: TestContext, agent: 'codex' | 'claude', script: string
   await completed;
   assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-3)));
   const read = async () => (await service.conversation(scopeId, agent, conversationId)).events;
-  return { events, read, service };
+  const name = async () => {
+    const [row] = await service.conversationList(scopeId);
+    return !isDamaged(row) && row.title;
+  };
+  return { events, read, service, name };
 }
 
 /** How many deltas the fixture streams for each of its two replies. */
@@ -317,6 +322,30 @@ test(
       ['Bash', true],
       ['Read', false],
     ]);
+  },
+);
+
+test(
+  'a session is called as Claude Code calls it once its turn has ended, in the folder of the account it ran with',
+  posixOnly,
+  async (t) => {
+    const config = await mkdtemp(path.join(tmpdir(), 'irori claude config '));
+    const named = { CLAUDE_CONFIG_DIR: config, IRORI_FIXTURE_TITLE: '文言の点検' };
+    const before = Object.keys(named).map((key) => [key, process.env[key]] as const);
+    Object.assign(process.env, named);
+    t.after(async () => {
+      for (const [key, value] of before)
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      await rm(config, { recursive: true, force: true });
+    });
+    const fixture = pathToFileURL(path.resolve('tests/fixtures/claude-sub-agents.mjs')).href;
+    const { name } = await runWith(
+      t,
+      'claude',
+      `#!/usr/bin/env node\nimport(${JSON.stringify(fixture)}).then((m) => m.run());\n`,
+    );
+    assert.equal(await name(), '文言の点検');
   },
 );
 

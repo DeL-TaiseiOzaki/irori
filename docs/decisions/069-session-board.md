@@ -9,7 +9,8 @@ Adds a meaning to the Identity role of
 [ADR 053](053-priority-and-colour-roles.md).
 
 > The steps of a session are in its details, and a sub-agent is a row of the session itself,
-> since [ADR 117](117-a-session-shows-what-is-said.md).
+> since [ADR 117](117-a-session-shows-what-is-said.md). A card's state is in words, over what
+> the session says, since [ADR 118](118-a-sessions-name-and-what-it-says.md).
 
 ## Context
 
