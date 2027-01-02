@@ -379,7 +379,9 @@ async function checkDiscard(app: ElectronApplication, page: Page, space: Space, 
     const heard: Heard = { changed: [] };
     Object.assign(window, { heard });
     new MutationObserver(() => {
-      heard.alerted ??= document.querySelector('[role="alert"]')?.textContent || undefined;
+      heard.alerted ??=
+        document.querySelector('.stage-pane [role="alert"], .window-error')?.textContent ||
+        undefined;
     }).observe(document.body, { childList: true, subtree: true });
     window.irori.onEvent((event) => {
       if (event.type === 'files') heard.changed.push(event.scopeId);

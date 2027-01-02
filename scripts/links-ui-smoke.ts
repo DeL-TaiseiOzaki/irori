@@ -164,8 +164,8 @@ try {
   await expect.poll(() => readFile(typing, 'utf8')).toContain('item one [見本](../見本.md) next\n');
 
   // The link box of the selection toolbar picks with the same rows.
-  await editor.getByText('First paragraph plain text here.').click();
-  await page.keyboard.press('Home');
+  // Pressed at its start: the editor passes over a key that moves the caret right after a press.
+  await editor.getByText('First paragraph plain text here.').click({ position: { x: 1, y: 8 } });
   for (let at = 0; at < 'First paragraph '.length; at++) await page.keyboard.press('ArrowRight');
   for (let at = 0; at < 'plain'.length; at++) await page.keyboard.press('Shift+ArrowRight');
   await page.locator('.milkdown-toolbar [data-toolbar-item="link"]').click();

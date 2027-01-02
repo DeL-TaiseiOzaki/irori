@@ -421,6 +421,9 @@ try {
         ),
     )
     .toBe(true);
+  // A runner's small screen has folded the files away beside the agent and the page.
+  const files = page.getByRole('button', { name: 'ツリー', exact: true });
+  if ((await files.getAttribute('aria-pressed')) === 'false') await files.click();
   await page.getByRole('button', { name: 'オントロジー', exact: true }).first().click();
   // The four declared types, and the three ends that name none.
   await expect(

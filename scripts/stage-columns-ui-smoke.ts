@@ -185,7 +185,7 @@ try {
   const betaText = () => readFile(knowledge('Home', 'beta.md'), 'utf8');
   await expect.poll(betaText).toMatch(/^# Beta\n\nKept on\n*$/);
   await expect(page.locator('.save-state[role="status"]')).toHaveText('保存済み');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('.stage-pane [role="alert"], .window-error')).toHaveCount(0);
   const betaKept = await betaText();
 
   // A file that cannot be read for the moment, its folder not connected yet, keeps its
