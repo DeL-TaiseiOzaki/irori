@@ -141,7 +141,8 @@ const listed = (files: string[], more?: number) => [
 ];
 
 /** A text as quoted lines, with the line ends a Markdown file has. */
-export const quoted = (text: string) => text.split(/\r\n?|\n/).map((line) => (line ? `> ${line}` : '>'));
+export const quoted = (text: string) =>
+  text.split(/\r\n?|\n/).map((line) => (line ? `> ${line}` : '>'));
 const unquoted = (lines: string[] = []) =>
   lines
     .filter((line) => line.startsWith('>'))
