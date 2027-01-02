@@ -145,7 +145,6 @@ const icons = {
   book: BookOpen,
   schema: ScrollText,
   layers: Layers,
-  sandbox: Box,
   graph: Network,
   map: Map,
   menu: Menu,

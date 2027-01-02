@@ -239,13 +239,18 @@
 }
 /* The vault's open conversations, each running beside the others (ADR 020),
    in the stage's tab style: the one on show has weight and a line. */
-.conversation-tabs {
+.conversation-strip {
   flex: none;
   display: flex;
   padding: 0 var(--spacing-2);
+  box-shadow: inset 0 -1px 0 var(--hair);
+}
+.conversation-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
   overflow-x: auto;
   scrollbar-width: none;
-  box-shadow: inset 0 -1px 0 var(--hair);
 }
 .conversation-tab {
   position: relative;
@@ -329,6 +334,10 @@
 .conversation-tab.failed > button:not(:where(.astryx-button))[role='tab'] > i {
   background: var(--danger-tx);
   animation: none;
+}
+.conversation-strip > .conversation-tab-add {
+  flex: none;
+  align-self: center;
 }
 .conversation-tab > .conversation-tab-close {
   flex: none;

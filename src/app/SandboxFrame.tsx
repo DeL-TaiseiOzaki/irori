@@ -41,12 +41,18 @@ const openedAtFirst = 40;
 const baseName = (file: string) => file.slice(file.lastIndexOf('/') + 1);
 const inEnglish = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
+/** The file on show beside the Sandbox: one of a vault by its path, or a task's own. */
+export interface OpenedFile {
+  scopeId: string;
+  path?: string;
+  task?: string;
+  file?: string;
+}
 interface RowActions {
   vaults: Space[];
   /** The vault on show, whose name a destination need not say. */
   here?: string;
-  /** The file on show beside the Sandbox. */
-  selected?: { scopeId: string; task: string; file: string };
+  opened?: OpenedFile;
   busy: boolean;
   onOpen: (held: PlacedTask, file: string) => void;
   /** Opens a result where it is now. */
@@ -57,7 +63,7 @@ interface RowActions {
 
 /** A Sandbox's files, each with where its agent said it will go, and what was taken out. */
 function SandboxFiles({ held, ...actions }: { held: HeldSandbox } & RowActions) {
-  const { vaults, here, selected, busy, onOpen, onOpenResult, onTake, onError } = actions;
+  const { vaults, here, opened, busy, onOpen, onOpenResult, onTake, onError } = actions;
   const list = useRef<HTMLDivElement>(null);
   const keys = useRowKeys(list);
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -139,9 +145,10 @@ function SandboxFiles({ held, ...actions }: { held: HeldSandbox } & RowActions) 
           const words = to && placeWords(to, vaults, here);
           const open = file.directory && isOpen(file);
           const isSelected =
-            selected?.scopeId === held.scopeId &&
-            selected.task === held.task.id &&
-            selected.file === file.path;
+            opened?.scopeId === held.scopeId &&
+            (opened.path !== undefined
+              ? held.task.path !== undefined && opened.path === `${held.task.path}/${file.path}`
+              : opened.task === held.task.id && opened.file === file.path);
           return (
             <div key={file.path} className="tree-item">
               <button
@@ -210,11 +217,7 @@ function SandboxFiles({ held, ...actions }: { held: HeldSandbox } & RowActions) 
           const name = baseName(file ?? taken!.path);
           return (
             <div key={`${taken!.at}:${taken!.path}`} className="tree-item">
-              <button
-                type="button"
-                className="tree-row muted"
-                onClick={() => onOpenResult(taken!)}
-              >
+              <button type="button" className="tree-row muted" onClick={() => onOpenResult(taken!)}>
                 <Icon name={fileIcon(name)} size={15} className="tree-icon" />
                 <span className="filename" title={file ?? name}>
                   {name}
@@ -296,7 +299,7 @@ export const SandboxFrame = memo(function SandboxFrame({
   places,
   vaults,
   here,
-  selected,
+  opened,
   revisions,
   onOpen,
   onOpenResult,
@@ -310,7 +313,7 @@ export const SandboxFrame = memo(function SandboxFrame({
   /** The vaults a result may go to, the one on show first. */
   vaults: Space[];
   here?: string;
-  selected?: RowActions['selected'];
+  opened?: OpenedFile;
   revisions: ScopeRevisions;
   onOpen: RowActions['onOpen'];
   onOpenResult: RowActions['onOpenResult'];
@@ -355,7 +358,7 @@ export const SandboxFrame = memo(function SandboxFrame({
   const rows: RowActions = {
     vaults,
     here,
-    selected,
+    opened,
     busy,
     onOpen,
     onOpenResult,

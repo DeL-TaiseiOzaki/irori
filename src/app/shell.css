@@ -390,6 +390,15 @@
 }
 .lane-page-part {
   flex: 1 1 0;
+}
+.lane-page-part.sandbox-only {
+  flex: 0 1 280px;
+}
+.lane-page-paper {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--stage);
   color: var(--ink);
 }

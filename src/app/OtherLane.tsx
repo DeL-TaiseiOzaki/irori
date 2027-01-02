@@ -6,7 +6,9 @@ import type { CloudConnection, Entry, Space } from '../domain/types';
 import { LaneFiles, type Listing } from './BrainPanel';
 import type { Explorer } from './EntryActions';
 import { Button } from './controls';
+import { Icon } from './Icon';
 import { LaneHeader } from './LaneHeader';
+import { PageFrame } from './PageFrame';
 import { useResource } from './useResource';
 
 const host = window.irori;
@@ -26,6 +28,8 @@ export function OtherLane({
   held,
   explorer,
   page,
+  sandbox,
+  onSandbox,
   agents,
   agentName,
   onParts,
@@ -45,6 +49,9 @@ export function OtherLane({
   explorer?: Explorer;
   /** The page its focused stage column shows, read only. */
   page: ReactNode;
+  /** The Sandbox of its session, while Sandboxes are on show; it stands under the page. */
+  sandbox?: ReactNode;
+  onSandbox: () => void;
   /** Its agent columns. */
   agents: ReactNode;
   agentName: string;
@@ -76,13 +83,17 @@ export function OtherLane({
     if (!next.page && !next.agents) next[part === 'page' ? 'agents' : 'page'] = true;
     onParts(next);
   };
-  const places = orderColumns(['files', 'page', 'main'], order);
+  // With no page open there, its Sandbox stands alone.
+  const pageOn = parts.page && (!!page || !sandbox || !parts.agents);
+  const places = orderColumns(['files', 'main', 'page'], order);
   const at = (column: ColumnKey) => ({ order: places.indexOf(column) });
   return (
     <section className="lane other-lane" aria-label={space.name} data-lane={space.scopeId}>
       <LaneHeader
         space={space}
-        parts={parts}
+        parts={{ ...parts, page: pageOn }}
+        sandbox={!!sandbox}
+        onSandbox={onSandbox}
         order={order}
         agentName={agentName}
         onFiles={() => toggle('files')}
@@ -107,25 +118,46 @@ export function OtherLane({
             />
           </div>
         )}
-        {parts.page && (
+        {(pageOn || sandbox) && (
           <div
-            className="lane-part lane-page-part"
+            className={`lane-part lane-page-part${pageOn ? '' : ' sandbox-only'}`}
             style={at('page')}
-            onPointerDownCapture={(event) => {
-              if (!(event.target as HTMLElement).closest('button, a')) onFocus();
-            }}
           >
-            <div className="lane-page-bar">
-              <Button label={t('ここで編集', 'Edit here')} variant="ghost" onClick={onFocus} />
-            </div>
-            <div className="lane-page">{page}</div>
+            <PageFrame
+              shown={pageOn}
+              sandbox={sandbox}
+              page={
+                <div
+                  className="lane-page-paper"
+                  onPointerDownCapture={(event) => {
+                    if (!(event.target as HTMLElement).closest('button, a')) onFocus();
+                  }}
+                >
+                  <div className="lane-page-bar">
+                    <Button
+                      label={t('ここで編集', 'Edit here')}
+                      variant="ghost"
+                      onClick={onFocus}
+                    />
+                  </div>
+                  <div className="lane-page">
+                    {page || (
+                      <div
+                        className="lane-hint"
+                        role="img"
+                        aria-label={t('ページ未選択', 'No page open')}
+                      >
+                        <Icon name="file" size={24} />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              }
+            />
           </div>
         )}
         {parts.agents && (
-          <div
-            className={`lane-part lane-agents-part${parts.page ? '' : ' wide'}`}
-            style={at('main')}
-          >
+          <div className={`lane-part lane-agents-part${pageOn ? '' : ' wide'}`} style={at('main')}>
             {agents}
           </div>
         )}

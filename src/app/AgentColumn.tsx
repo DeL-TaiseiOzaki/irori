@@ -230,6 +230,7 @@ export function AgentColumn({
   onShow,
   onCloseTab,
   onNew,
+  onJoin,
   onDeleted,
   onSources,
   onOwner,
@@ -300,6 +301,8 @@ export function AgentColumn({
   onShow: (tab: Tab, replace: boolean) => void;
   onCloseTab: (id: string) => void;
   onNew: (replace: boolean) => Promise<string | undefined>;
+  /** Starts one more session of the task of the conversation on show (ADR 112). */
+  onJoin: (task: string) => Promise<string | undefined>;
   onDeleted: (id: string) => void;
   onSources: (update: (all: SourceRef[]) => SourceRef[]) => void;
   onOwner: (owner: ColumnOwner) => void;
@@ -1347,52 +1350,75 @@ export function AgentColumn({
           </span>
         )}
       </header>
-      {ready && tabs.length > 1 && (
-        <div
-          ref={strip}
-          className="conversation-tabs"
-          role="tablist"
-          aria-label={t('開いている会話', 'Open conversations')}
-        >
-          {tabs.map((tab) => {
-            const title = titleOf(tab.id);
-            const state = stateOf(tab.id);
-            const current = tab.id === target?.id;
-            return (
-              <div
-                key={tab.id}
-                className={`conversation-tab ${current ? 'current' : ''} ${state ?? ''}`}
-              >
-                <button
-                  role="tab"
-                  aria-selected={current}
-                  title={`${title} · ${agentNames[tab.agent]}`}
-                  disabled={sending}
-                  onClick={() => {
-                    if (current) return;
-                    void composer.flush().then((saved) => {
-                      if (!saved) return;
-                      setHistoryOpen(false);
-                      onShow(tab, false);
-                    });
-                  }}
+      {ready && (tabs.length > 1 || !!started) && (
+        <div className="conversation-strip">
+          <div
+            ref={strip}
+            className="conversation-tabs"
+            role="tablist"
+            aria-label={t('開いている会話', 'Open conversations')}
+          >
+            {tabs.map((tab) => {
+              const title = titleOf(tab.id);
+              const state = stateOf(tab.id);
+              const current = tab.id === target?.id;
+              return (
+                <div
+                  key={tab.id}
+                  className={`conversation-tab ${current ? 'current' : ''} ${state ?? ''}`}
                 >
-                  {state && <i role="img" aria-label={runStateWords(state)} />}
-                  <span>{title}</span>
-                </button>
-                {state !== 'waiting' && state !== 'running' && (
                   <button
-                    className="conversation-tab-close"
-                    aria-label={t(`${title} のタブを閉じる`, `Close the ${title} tab`)}
+                    role="tab"
+                    aria-selected={current}
+                    title={`${title} · ${agentNames[tab.agent]}`}
                     disabled={sending}
-                    onClick={() => onCloseTab(tab.id)}
+                    onClick={() => {
+                      if (current) return;
+                      void composer.flush().then((saved) => {
+                        if (!saved) return;
+                        setHistoryOpen(false);
+                        onShow(tab, false);
+                      });
+                    }}
                   >
-                    <Icon name="close" size={11} />
+                    {state && <i role="img" aria-label={runStateWords(state)} />}
+                    <span>{title}</span>
                   </button>
-                )}
-              </div>
-            );
-          })}
+                  {state !== 'waiting' && state !== 'running' && (
+                    <button
+                      className="conversation-tab-close"
+                      aria-label={t(`${title} のタブを閉じる`, `Close the ${title} tab`)}
+                      disabled={sending}
+                      onClick={() => onCloseTab(tab.id)}
+                    >
+                      <Icon name="close" size={11} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {started && (
+            <IconButton
+              className="conversation-tab-add"
+              label={t('同じ Sandbox で新しい会話', 'New conversation in the same Sandbox')}
+              icon={<Icon name="plus" size={14} />}
+              disabled={sending}
+              onClick={() => {
+                setHistoryOpen(false);
+                void composer
+                  .flush()
+                  .then(async (saved) => {
+                    const id = saved && (await onJoin(started.task ?? started.id));
+                    // It works where the task's Sandbox is.
+                    if (id && irori)
+                      shared.setCenterChoice((all) => ({ ...all, [id]: started.centerId ?? '' }));
+                    textarea.current?.focus();
+                  })
+                  .catch(report);
+              }}
+            />
+          )}
         </div>
       )}
       {irori && ready && reading.ready && (
@@ -1404,10 +1430,7 @@ export function AgentColumn({
                   '作業の中心を変えるには、新しい会話を始めてください。',
                   'Start a new conversation to change where you work.',
                 )
-              : t(
-                  '一時ファイルは会話ごとに分け、最終利用から 7 日後に削除します。成果物は Knowledge または Contents に保存します。',
-                  'Temporary session files expire after 7 days of inactivity. Deliverables belong in Knowledge or Contents.',
-                )
+              : undefined
           }
         >
           <span>{t('作業の中心', 'Work in')}</span>

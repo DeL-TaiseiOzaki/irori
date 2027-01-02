@@ -544,7 +544,7 @@ test(
   'a new conversation in a task works in the task’s Sandbox, and so does a copy of one',
   fixtureOptions,
   async (t) => {
-    const { home, space, service, serve, run, asked, sandbox } = await desk(t);
+    const { home, space, vault, service, serve, run, asked, sandbox } = await desk(t);
     const first = service.createConversation(space.scopeId, 'codex');
     await run(first, `Draft the report\n${make('report.md')}`);
     const joined = await service.createTaskConversation(space.scopeId, 'codex', first);
@@ -631,6 +631,23 @@ test(
       [plain, twin],
     );
     assert.deepEqual((await readdir(logs.usual)).sort(), [first + '.md', plain + '.md'].sort());
+    // And so is a new conversation opened beside one that has no file yet: the first file
+    // of either begins the task of both.
+    const talk = service.createConversation(space.scopeId, 'codex');
+    await run(talk, 'Only talk');
+    const next = await service.createTaskConversation(space.scopeId, 'codex', talk);
+    await run(next, `Now write it\n${make('next.md')}`);
+    assert.ok((await stat(path.join(await sandbox(talk), 'next.md'))).isFile());
+    const both = (await service.taskList(space.scopeId)).find((task) => task.id === talk)!;
+    assert.deepEqual(both.sessions.map((session) => session.id).sort(), [talk, next].sort());
+    // Another vault's conversation is not one to begin a task beside.
+    const apart = service.createConversation(space.scopeId, 'codex');
+    await run(apart, 'Only talk here');
+    const far = await vault('Far');
+    await assert.rejects(
+      service.createTaskConversation(far.scopeId, 'codex', apart),
+      /This task no longer exists|このタスクはありません/,
+    );
     // Deleting the conversation that began a task leaves the task and its other sessions.
     await service.deleteConversation(first);
     const left = (await service.taskList(space.scopeId)).find((task) => task.id === first)!;

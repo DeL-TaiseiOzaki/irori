@@ -244,6 +244,7 @@ export function FilesFrame({
   file,
   revisions,
   sandbox,
+  above,
   onOpen,
   onEdit,
   onOpenPath,
@@ -255,6 +256,8 @@ export function FilesFrame({
   revisions: ScopeRevisions;
   /** The Sandbox of the session on show; without it the files stand alone. */
   sandbox?: ReactNode;
+  /** A page that stands there in place of the file, as a task's log does. */
+  above?: ReactNode;
   /** A row of a tree chosen: it is read here, or goes to its application. */
   onOpen: (space: Space, entry: Entry) => void;
   /** Opens the file on show in its vault, to edit it. */
@@ -269,23 +272,30 @@ export function FilesFrame({
   const space = file && spaces.find((item) => item.scopeId === file.scopeId);
   const layout = usePanelLayout(
     'irori-mode-frame',
-    space ? ['frame-file', 'frame-list'] : ['frame-list'],
+    above || space ? ['frame-file', 'frame-list'] : ['frame-list'],
     { 'frame-list': '40%' },
   );
   return (
     <PaneGroup className="files-frame" orientation="vertical" {...layout}>
-      {file && space && (
+      {(above || (file && space)) && (
         <>
           <Pane id="frame-file" className="frame-file-pane" minSize={160}>
-            <FileReader
-              space={space}
-              file={file}
-              revision={scopeRevision(revisions, file.scopeId)}
-              onEdit={onEdit}
-              onOpenPath={onOpenPath}
-              onClose={onClose}
-              onError={onError}
-            />
+            {above ? (
+              <div className="frame-file on-stage">{above}</div>
+            ) : (
+              file &&
+              space && (
+                <FileReader
+                  space={space}
+                  file={file}
+                  revision={scopeRevision(revisions, file.scopeId)}
+                  onEdit={onEdit}
+                  onOpenPath={onOpenPath}
+                  onClose={onClose}
+                  onError={onError}
+                />
+              )
+            )}
           </Pane>
           <PaneSeparator
             className="section-handle"

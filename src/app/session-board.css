@@ -95,15 +95,6 @@
 .session-lane > h3 > button:not(:where(.astryx-button)):hover {
   color: var(--tx-2);
 }
-.session-lane-chevron {
-  transition: transform var(--quick) var(--ease);
-}
-.session-lane
-  > h3
-  > button:not(:where(.astryx-button))[aria-expanded='true']
-  .session-lane-chevron {
-  transform: rotate(90deg);
-}
 .session-lane.attention > h3 {
   color: var(--attn-tx);
 }

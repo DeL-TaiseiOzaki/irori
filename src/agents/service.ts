@@ -1353,22 +1353,35 @@ export class AgentService {
   /**
    * An id for the owner's next conversation as a session of a task: it works in the
    * task's Sandbox beside the sessions already there (ADR 112 decision 2). The task
-   * is one this device keeps a used Sandbox of. Where the conversation works is
-   * settled by its first instruction, which is refused when the Sandbox is not there.
+   * is one this device keeps a used Sandbox of, or the one a conversation of the owner
+   * begins with its first file, which then begins it for both, as with a copy. Where the
+   * conversation works is settled by its first instruction, which is refused when the
+   * Sandbox is not there.
    */
   async createTaskConversation(scopeId: string, agent: AgentId, task: string, workspace?: string) {
     this.root(scopeId);
     const id = task.toLowerCase();
     const used = await this.usedWork(id);
-    if (!used.length) throw Error(noTask());
+    const history = this.historyOf(scopeId, workspace);
+    if (!used.length) {
+      const begun = (await this.metasOf(id)).some(
+        (meta) => meta.owner.id === scopeId && (!history || meta.workspace === history),
+      );
+      if (!begun) throw Error(noTask());
+      const made = this.conversations.reserve(scopeId, agent, history, id);
+      this.beforeSandbox.add(made);
+      return made;
+    }
     const places = await Promise.all(used.map((item) => this.placeOf(item)));
     // A vault's own agent does not work in the copy a host keeps for the person's device.
     if (places.includes('hosted')) throw Error(taskOfDevice());
     // A folder nobody is known to have worked in may be a copy of a host's: nothing joins it.
     if (!places.some(Boolean)) throw Error(workUnplaced());
     await this.taskRecord(used[0]);
-    return this.conversations.reserve(scopeId, agent, this.historyOf(scopeId, workspace), id);
+    return this.conversations.reserve(scopeId, agent, history, id);
   }
+  /** Conversations asked for beside one that had no Sandbox yet. */
+  private readonly beforeSandbox = new Set<string>();
   /** Gives up the copy of an SSH host a run took out: only the run that has it does. */
   private freeWork(run: Run) {
     for (const [id, holder] of this.lent) if (holder === run.id) this.lent.delete(id);
@@ -1492,8 +1505,12 @@ export class AgentService {
     const kept = base
       ? (await this.scratch.under(base)).find((item) => item.id === joining)
       : undefined;
-    // Its Sandbox is in another work folder, or is gone.
-    if (!kept) throw Error((await this.scratch.find(joining)).length ? workElsewhere() : noTask());
+    // Its Sandbox is in another work folder, or is gone: unless there was none yet.
+    if (!kept) {
+      if ((await this.scratch.find(joining)).length) throw Error(workElsewhere());
+      if (this.beforeSandbox.has(id)) return joining;
+      throw Error(noTask());
+    }
     const kind = await this.placeOf(kept);
     if (!kind) throw Error(workUnplaced());
     if (kind !== place) throw Error(workElsewhere());

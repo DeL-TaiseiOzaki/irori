@@ -1,0 +1,17 @@
+/* A vault's right frame: its page, on paper, above the Sandbox (`PageFrame.tsx`). */
+.page-frame {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.page-frame-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+/* The pane library wraps each classed element in its own [data-panel] element. */
+.page-frame.sandbox-alone > [data-panel]:has(> .page-frame-page),
+.page-frame.sandbox-alone > .section-handle {
+  display: none;
+}

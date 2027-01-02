@@ -51,7 +51,8 @@ export const windowItemLabels: Record<WindowItem, readonly [string, string]> = {
   skill: ['スキル', 'Skill'],
   personLines: ['人が書いた行を伝える', 'Share human-written lines'],
   columns: ['列を追加', 'Add a column'],
-  sessions: ['セッションボード', 'Session board'],
+  sessions: ['irori mode のセッション一覧', 'Sessions in irori mode'],
+  sandbox: ['Sandbox', 'Sandbox'],
   branch: ['ブランチ', 'Branch'],
   version: ['バージョン', 'Version'],
 };

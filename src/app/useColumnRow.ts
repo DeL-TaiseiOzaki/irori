@@ -11,8 +11,10 @@ export interface RowColumn {
   id: string;
   min: number;
   max?: number;
-  /** What it takes until the person drags it; `half` shares the page's room with it. */
+  /** What it takes until the person drags it; `half` shares the room left with it. */
   width: number | 'half';
+  /** What the width a person gave it is kept under, where one column has several. */
+  as?: string;
 }
 
 /** The columns a person folds away without closing them. */
@@ -33,9 +35,9 @@ const read = (key: string): Record<string, number> => {
  * The widths of a vault screen's columns (ADR 102). The pane library moves room between
  * neighbours only, which no longer says what gives way once any column stands anywhere. So
  * the row keeps what the person chose, a width for each column and which are folded, and
- * lays the whole row out from that whenever a column comes, goes, folds or moves: the page
- * takes what is left, or without it the web pages and the agents. A drag of a handle is the
- * library's own, and is read back as the person's choice.
+ * lays the whole row out from that whenever a column comes, goes, folds or moves: the agents
+ * take what is left (ADR 113 decision 9), or without them the page or the web pages. A drag
+ * of a handle is the library's own, and is read back as the person's choice.
  *
  * Whether the files are folded is kept apart for a row with its agents and one without them.
  */
@@ -84,6 +86,13 @@ export function useColumnRow({
     const brain = filesFolded.current[state()] ? 0 : files;
     layoutStorage.setItem(record(), JSON.stringify({ ...others, brain }));
   }
+  const nameOf = ({ key, as }: RowColumn) => as ?? key;
+  /** The columns that take the room the others leave. */
+  function takers() {
+    const keys = latest.current.columns.map(({ key }) => key);
+    const agents = keys.filter((key) => !['files', 'page', 'web'].includes(key));
+    return agents.length ? agents : [folded('page') ? 'web' : 'page'];
+  }
   const folded = (key: ColumnKey) =>
     key === 'page'
       ? pageFolded.current
@@ -124,28 +133,24 @@ export function useColumnRow({
     if (Object.keys(laidOut()).join() !== columns.map((column) => column.id).join()) return false;
     load();
     // A row never empties: the page comes back when nothing else is left to read.
-    if (columns.every(({ key }) => ['files', 'page', 'sessions'].includes(key)))
-      pageFolded.current = false;
+    if (columns.every(({ key }) => ['files', 'page'].includes(key))) pageFolded.current = false;
     const total = element.clientWidth - (columns.length - 1);
-    const wants = ({ key, width, min }: RowColumn) => {
-      if (compact && width !== 'half') return min;
-      const share = chosen.current[key];
-      return share ? (share / 100) * total : width === 'half' ? undefined : width;
+    const wants = (column: RowColumn) => {
+      if (compact && column.width !== 'half') return column.min;
+      const share = chosen.current[nameOf(column)];
+      return share ? (share / 100) * total : column.width === 'half' ? undefined : column.width;
     };
-    const others = columns
-      .filter(({ key }) => key !== 'page' && !folded(key))
-      .reduce((sum, column) => sum + (wants(column) ?? 0), 0);
+    const rest = takers();
+    const given = columns.filter(({ key }) => !rest.includes(key) && !folded(key)).map(wants);
+    const left = total - given.reduce<number>((sum, width) => sum + (width ?? 0), 0);
+    const half = left / (given.filter((width) => width === undefined).length + 1);
     const rooms = columns.map((column): ColumnRoom => {
       const { key, id, min, max } = column;
       if (folded(key)) return { id, width: 0, min: 0, max: 0 };
-      if (key === 'page') return { id, width: min, min, max, rest: true };
-      return {
-        id,
-        width: wants(column) ?? (total - others) / 2,
-        min,
-        max,
-        rest: pageFolded.current && key !== 'files' && key !== 'sessions',
-      };
+      const takes = rest.includes(key);
+      // One that takes the rest gives way to the widths the person gave the others.
+      const width = takes && rest.length === 1 ? min : (wants(column) ?? half);
+      return { id, width, min, max, rest: takes };
     });
     group.setLayout(fitColumns(rooms, total));
     return true;
@@ -162,7 +167,7 @@ export function useColumnRow({
       settleSoon(tries - 1);
     });
   }
-  const signature = columns.map(({ id, min }) => `${id}/${min}`).join();
+  const signature = columns.map(({ id, min, as }) => `${id}/${min}/${as ?? ''}`).join();
   useLayoutEffect(() => queueMicrotask(settleSoon), [signature, beside, compact]);
   // The library squeezes a column that folds out of a row too narrow for it, and leaves it
   // so: with room again it comes back.
@@ -219,20 +224,21 @@ export function useColumnRow({
     };
     if (size('files') !== undefined) filesFolded.current[state()] = size('files')! < 0.01;
     pageFolded.current = size('page') !== undefined && size('page')! < 0.01;
-    // Without the page the others are wider than they were given: only their proportion is
-    // the person's, or the page would come back to no room.
-    const wide = columns.filter(
-      ({ key }) => pageFolded.current && !['files', 'page', 'sessions'].includes(key),
-    );
+    // What takes the rest is wider than it was given: several such columns keep the
+    // proportion the person chose, and one alone has no width of its own.
+    const rest = takers();
+    const wide = columns.filter(({ key }) => rest.includes(key));
     const width = elementRef.current?.clientWidth || Infinity;
-    const wanted = ({ key, width: first }: RowColumn) =>
-      chosen.current[key] ?? (first === 'half' ? (size(key) ?? 0) : (first / width) * 100);
+    const wanted = (column: RowColumn) =>
+      chosen.current[nameOf(column)] ??
+      (column.width === 'half' ? (size(column.key) ?? 0) : (column.width / width) * 100);
     const taken = wide.reduce((sum, { key }) => sum + (size(key) ?? 0), 0);
     const given = wide.reduce((sum, column) => sum + wanted(column), 0);
     for (const column of columns) {
       const share = layout[column.id];
-      if (!(share > 0.01) || column.key === 'page') continue;
-      chosen.current[column.key] = wide.includes(column) ? (share / taken) * given : share;
+      if (!(share > 0.01)) continue;
+      if (!wide.includes(column)) chosen.current[nameOf(column)] = share;
+      else if (wide.length > 1) chosen.current[nameOf(column)] = (share / taken) * given;
     }
     keep();
   }
