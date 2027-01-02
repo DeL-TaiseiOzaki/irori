@@ -4814,6 +4814,8 @@ export class AgentService {
     // Only the hand-off stops: the person's own runs in that vault go on.
     const stop = () => void started.cancel().catch(() => {});
     signal.addEventListener('abort', stop);
+    // Stopped while this started, or while its host answered that it took the task.
+    if (signal.aborted) stop();
     try {
       const ended = await started.result.catch((error): HandOffResult => ({
         outcome: 'failed',

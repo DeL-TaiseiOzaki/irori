@@ -788,6 +788,27 @@ test(
 );
 
 test(
+  'a routine stopped as its step begins ends, and the step’s program does not start',
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, start, ended, host, root } = await setup(t);
+    const ref = await routine('soon', {
+      'routine.yaml': 'name: Soon\nsteps:\n  - run: work.js\n',
+      'work.js': `require('node:fs').writeFileSync('ran', '');\nsetTimeout(() => {}, 3000);\n`,
+    });
+    // The step is shown as running before its files are read again and its program starts.
+    const { emit } = host;
+    host.emit = (run) => {
+      if (run.steps[0].state === 'running') void routines.stop(ref);
+      return emit(run);
+    };
+    const run = await ended(ref, await start(ref));
+    assert.deepEqual([run.state, run.steps[0].state], ['stopped', 'stopped']);
+    assert.equal(existsSync(path.join(root, 'ran')), false);
+  },
+);
+
+test(
   'a step’s kept output and an agent’s report are the last 16 KiB, whatever their letters, from a whole letter on',
   fixtureOptions,
   async (t) => {

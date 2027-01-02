@@ -324,6 +324,27 @@ test(
 );
 
 test(
+  'stopping the irori agent while a host still answers that it took the task stops the hand-off there too (protocol fixture)',
+  farHostOnly,
+  async (t) => {
+    const { far, remote, service, run, id } = await handing(t);
+    const handOff = remote.handOff.bind(remote);
+    let work!: Awaited<ReturnType<typeof longWorkIn>>;
+    remote.handOff = async (...task) => {
+      const started = await handOff(...task);
+      work = await longWorkIn(far.code);
+      await service.cancel(id);
+      return started;
+    };
+    const { done, mine } = await run(`Hand over.\nrun: irori call vault-code '${longWork}'`);
+    await done;
+    assert.equal(mine().at(-1)?.outcome, 'cancelled');
+    await work.ended();
+    assert.equal(existsSync(work.late), false);
+  },
+);
+
+test(
   'a person’s turn hands a vault on a host its task as a sub-session: the report comes in a turn of its own, and it stops with its conversation (protocol fixture)',
   farHostOnly,
   async (t) => {
