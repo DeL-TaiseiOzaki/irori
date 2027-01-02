@@ -20,8 +20,8 @@ export function AccessWords({ agent, access }: { agent: AgentId; access?: AgentA
 
 /**
  * The instructions that wait in a conversation, in the order they run, each with the access it
- * runs with: above the composer that sends to that conversation, in a column and in irori mode,
- * since a send lets a held queue go on, oldest first (ADR 034).
+ * runs with: above the composer that sends to that conversation, since a send lets a held
+ * queue go on, oldest first (ADR 034).
  */
 export function MessageQueue({
   agent,

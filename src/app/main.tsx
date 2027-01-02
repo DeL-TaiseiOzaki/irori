@@ -33,6 +33,7 @@ import {
   insertTab,
   onlyIn,
   reorderTab,
+  type IroriFrame,
   type OpenTab,
   openTab,
   profileOf,
@@ -167,7 +168,6 @@ import {
   Group as PaneGroup,
   Panel as Pane,
   Separator as PaneSeparator,
-  usePanelRef,
 } from 'react-resizable-panels';
 import {
   lazy,
@@ -295,8 +295,9 @@ import { WebPagesLayer, WebPane, type Handed } from './WebPane';
 import { Settings } from './Settings';
 import { SchemaDialog } from './SchemaDialog';
 import { sharedSchemaId } from '../domain/you';
-import { Overview, type OverviewView } from './Overview';
-import { VaultFiles, type OverviewFile } from './VaultFiles';
+import { Overview } from './Overview';
+import { FilesFrame, type FileOnShow } from './FilesFrame';
+import { SessionColumn } from './SessionColumn';
 import { YourAiScreen } from './YourAiScreen';
 import { useAgentFolderRevision } from './IroriAgentFolder';
 import { StatusBar } from './StatusBar';
@@ -307,7 +308,6 @@ import { OtherLane } from './OtherLane';
 import {
   forgetColumn,
   orderColumns,
-  placeBeside,
   placeColumn,
   renameColumn,
   type ColumnKey,
@@ -409,13 +409,10 @@ function savedAgentChoice(): AgentChoice {
   return { last: 'codex', brains: {} };
 }
 /**
- * irori mode's own columns (ADR 034): `you` first, then `you-2` to `you-4`. Its first
- * column and the dock's first column show the same irori agent conversation.
+ * irori mode's dialogue (ADR 113), by the name its column had (ADR 034): it shows the
+ * conversation a dock's first column shows, the irori agent's or a vault's.
  */
-const yourFirst = 'you';
-const yourColumnLimit = 4;
-/** The vault agents' list, which stands in irori mode where that first column does. */
-const vaultAgentsPane = 'vault-agents';
+const dialogueColumn = 'you';
 /** The session board's width beside the agents' columns, and the least it takes (ADR 069). */
 const boardWidth = 212;
 const boardMinimum = 176;
@@ -423,14 +420,9 @@ const boardMaximum = 360;
 /** The least room of an agent column and of the web pages in a vault's screen (ADR 102). */
 const agentMinimum = 280;
 const webMinimum = 320;
-/** Where a column stands (ADR 102): irori mode's first is placed as a vault's first is. */
-const placeKey = (columnId: string): ColumnKey =>
-  columnId === yourFirst || columnId === vaultAgentsPane ? 'main' : columnId.replace(/^you-/, '');
-const isYourColumn = (columnId: string) =>
-  columnId === yourFirst || columnId.startsWith(`${yourFirst}-`);
-/** A column's number: 1 for the first, the dock's or irori mode's. */
+/** A column's number: 1 for the first, the dock's or irori mode's dialogue. */
 const columnNumber = (columnId: string) =>
-  columnId === 'main' || columnId === yourFirst ? 1 : Number(columnId.replace(/^you-/, ''));
+  columnId === 'main' || columnId === dialogueColumn ? 1 : Number(columnId);
 /**
  * Where a column keeps an owner's conversation and tabs: the first under the
  * owner's key. The irori agent's key names the workspace, so each workspace keeps
@@ -451,7 +443,7 @@ async function loadRunningRows(scopeId: string, workspaceId?: string) {
  * it is among, since each vault keeps its own (ADR 021 D2), so another vault's
  * column of the same number starts without them.
  */
-const sourcesAt = (columnId: string, scopeId = '') => `${scopeId}#${columnId}`;
+const sourcesAt = (columnId: string, scopeId = '') => `${scopeId}#${columnNumber(columnId)}`;
 /** A column's open tabs; the conversation on show is always among them. */
 function openTabs(tabs: Record<string, Tab[]>, shown: Record<string, Tab>, key: string) {
   const open = tabs[key] ?? [];
@@ -483,8 +475,8 @@ const noGroups: VaultGroup[] = [];
 /** What a dock column asks of the window; each identity stays the same across renders. */
 interface DockActions {
   report: (error: unknown) => void;
-  /** irori mode's own: its main part beside the irori agent's columns. */
-  toggleYourMain: () => void;
+  /** Gives irori mode's dialogue back to the irori agent. */
+  showIroriAgent: () => void;
   chooseYour: (choice: ReturnType<typeof currentYourAi>) => void;
   remember: (scopeId: string, agent: AgentId) => void;
   newConversation: (
@@ -520,7 +512,6 @@ interface DockActions {
 const DockColumnView = memo(function DockColumnView({
   column,
   owner,
-  onShowMain,
   shared,
   active,
   you,
@@ -549,7 +540,6 @@ const DockColumnView = memo(function DockColumnView({
 }: {
   column: DockColumn;
   owner: ColumnOwner;
-  onShowMain?: () => void;
   shared: DockShared;
   active?: Space;
   you?: YourAi;
@@ -585,6 +575,7 @@ const DockColumnView = memo(function DockColumnView({
   act: DockActions;
 }) {
   const irori = owner === 'irori';
+  const inDialogue = column.id === dialogueColumn;
   const scopeId = irori ? you?.id : active?.scopeId;
   const ownerKey = irori ? yourKey : active?.scopeId;
   const key = scopeId && ownerKey ? slot(column.id, ownerKey) : '';
@@ -621,7 +612,7 @@ const DockColumnView = memo(function DockColumnView({
       space={irori ? undefined : active}
       you={you}
       brains={workspaceScopeIds}
-      defaultCenterId={isYourColumn(column.id) ? undefined : active?.scopeId}
+      defaultCenterId={inDialogue ? undefined : active?.scopeId}
       workspaceId={workspaceId}
       target={target}
       tabs={key ? openTabs(tabs, shown, key) : noTabs}
@@ -636,13 +627,13 @@ const DockColumnView = memo(function DockColumnView({
       skillProblems={irori ? noProblems : skillProblems}
       instructionFile={irori ? undefined : instructionFileOf(roots, columnAgent)}
       sources={sources}
-      ownerChoice={vaultAgent && !isYourColumn(column.id)}
+      // The dialogue shows a vault's agent for one of its sessions; its mark leads back.
+      ownerChoice={inDialogue ? !irori : vaultAgent}
       vaultAgentName={agentWord(active)}
-      onShowMain={onShowMain}
       closesDock={alone}
       canSplit={canSplit}
       seed={seed}
-      onShowSchema={isYourColumn(column.id) ? act.showYou : undefined}
+      onShowSchema={inDialogue ? act.showYou : undefined}
       // The conversation owns its selection. A new one follows the most recent
       // pair unless the vault has a fixed choice for this CLI (ADR 059 D2).
       onModel={(next, effort) => {
@@ -705,12 +696,15 @@ const DockColumnView = memo(function DockColumnView({
         act.setSources((all) => ({ ...all, [at]: update(all[at] ?? []) }));
       }}
       onOwner={(next) =>
-        act.setColumns((all) =>
-          all.map((item) => (item.id === column.id ? { ...item, owner: next } : item)),
-        )
+        inDialogue
+          ? act.showIroriAgent()
+          : act.setColumns((all) =>
+              all.map((item) => (item.id === column.id ? { ...item, owner: next } : item)),
+            )
       }
-      onSplit={() => act.splitColumn({ ...column, owner })}
-      onClose={() => act.closeColumn(column)}
+      // irori mode has one dialogue, which is always there.
+      onSplit={inDialogue ? undefined : () => act.splitColumn({ ...column, owner })}
+      onClose={inDialogue ? undefined : () => act.closeColumn(column)}
       onStatus={(status) =>
         act.setColumnStatus((all) =>
           all[column.id]?.sending === status.sending && all[column.id]?.queued === status.queued
@@ -725,7 +719,28 @@ const DockColumnView = memo(function DockColumnView({
 });
 const noTabs: Tab[] = [];
 const firstColumns: DockColumn[] = [{ id: 'main', owner: 'vault' }];
-const firstYourColumns: DockColumn[] = [{ id: yourFirst, owner: 'irori' }];
+const iroriDialogue: DockColumn = { id: dialogueColumn, owner: 'irori' };
+const vaultDialogue: DockColumn = { id: dialogueColumn, owner: 'vault' };
+
+/** The skills of a vault's agent, and what is wrong with the packages that were not read. */
+function useVaultSkills(space: Space | undefined, online: boolean, refresh: number) {
+  const read = useResource(() => host.skills(space!.scopeId), [space?.scopeId], {
+    enabled: !!space && online,
+    refresh,
+  });
+  const problems = useMemo(
+    () =>
+      read.error
+        ? [{ directory: '.agents/skills', message: read.error }]
+        : (read.data?.problems ?? noProblems),
+    [read.error, read.data],
+  );
+  return {
+    skills: read.data?.skills ?? noSkills,
+    retired: read.data?.retired ?? noRetired,
+    problems,
+  };
+}
 function App() {
   // Interface text is chosen while rendering, so a language change re-renders
   // the whole tree from here; component state, drafts and the editor are kept.
@@ -829,28 +844,23 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   // The palette opened from the Overview searches every brain.
   const [searchAll, setSearchAll] = useState(false);
-  // The workspace's map, routines, one vault, or the irori agent's Schema.
+  // irori mode, the routines, one vault, or the irori agent's Schema.
   const [level, setLevel] = useState<'overview' | 'routines' | 'brain' | 'you'>('brain');
   const levelNow = useRef(level);
   levelNow.current = level;
-  // Moving between the Overview and a brain is a zoom: the Overview grows away
-  // around the chosen brain while the brain's islands settle in, and back.
+  // Moving between irori mode and a vault is a zoom: irori mode grows away while the
+  // vault's islands settle in, and back.
   const [scene, setScene] = useState<{
     leaving: 'overview' | 'brain';
-    origin?: { x: number; y: number };
   }>();
   const sceneTimer = useRef<number | undefined>(undefined);
-  function goToLevel(next: typeof level, origin?: { x: number; y: number }) {
+  function goToLevel(next: typeof level) {
     const from = levelNow.current;
     if (from === next) return;
     window.clearTimeout(sceneTimer.current);
     const moving = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (moving && from === 'overview' && next === 'brain') {
-      const box = document.querySelector('.app-body > .overview')?.getBoundingClientRect();
-      setScene({
-        leaving: 'overview',
-        origin: origin && box ? { x: origin.x - box.left, y: origin.y - box.top } : undefined,
-      });
+      setScene({ leaving: 'overview' });
       sceneTimer.current = window.setTimeout(() => setScene(undefined), 560);
     } else if (moving && from === 'brain' && next === 'overview') {
       setScene({ leaving: 'brain' });
@@ -859,9 +869,10 @@ function App() {
     levelNow.current = next;
     setLevel(next);
   }
-  const [overviewView, setOverviewView] = useState<OverviewView>('map');
-  // The file irori mode's files view shows (ADR 068); each place to look at counts up.
-  const [overviewFile, setOverviewFile] = useState<OverviewFile>();
+  // What irori mode's right frame shows, closed without one, and the file read in it
+  // (ADR 068, ADR 113); each place to look at counts up.
+  const [iroriFrame, setIroriFrame] = useState<IroriFrame>();
+  const [iroriFile, setIroriFile] = useState<FileOnShow>();
   const fileTargets = useRef(0);
   const [trashOpen, setTrashOpen] = useState(false);
   const [searchTarget, setSearchTarget] = useState<Navigation>();
@@ -975,9 +986,8 @@ function App() {
   );
   // The agent dock's columns (ADR 021), kept per vault while irori runs, as the vault's
   // conversations and tabs in them are: another vault, Container or Corpus shows its
-  // own, in this workspace or another. irori mode's are kept per workspace (ADR 034
-  // D2). The first stays while the dock is open; a column shows the irori agent while
-  // the vault agent is off.
+  // own, in this workspace or another. The first stays while the dock is open; a column
+  // shows the irori agent while the vault agent is off.
   const [columnSets, setColumnSets] = useState<Record<string, DockColumn[]>>({});
   const columns = columnSets[active?.scopeId ?? ''] ?? firstColumns;
   /** Changes the dock's columns of a vault, the one on show unless another is named. */
@@ -1125,22 +1135,11 @@ function App() {
   // The vault panel owns connection errors. Only a reachable host can tell a
   // broken skill package or note declaration from an offline vault, and the
   // vault's reads start again once its host connects.
-  const vaultOnline =
-    !active?.host ||
-    !!remoteHosts?.some((item) => item.id === active.host?.id && item.state === 'connected');
-  const skillRead = useResource(() => host.skills(active!.scopeId), [active?.scopeId], {
-    enabled: !!active && vaultOnline,
-    refresh: skillRevision,
-  });
-  const skills = skillRead.data?.skills ?? noSkills;
-  const skillsRetired = skillRead.data?.retired ?? noRetired;
-  const skillProblems = useMemo(
-    () =>
-      skillRead.error
-        ? [{ directory: '.agents/skills', message: skillRead.error }]
-        : (skillRead.data?.problems ?? noProblems),
-    [skillRead.error, skillRead.data],
-  );
+  const online = (space?: Space) =>
+    !space?.host ||
+    !!remoteHosts?.some((item) => item.id === space.host?.id && item.state === 'connected');
+  const vaultOnline = online(active);
+  const vaultSkills = useVaultSkills(active, vaultOnline, skillRevision);
   const notesRead = useResource(() => host.notesDeclaration(active!.scopeId), [active?.scopeId], {
     enabled: !!active && hasLayer(active, 'Knowledge_Base') && vaultOnline,
     refresh: revision,
@@ -1248,8 +1247,8 @@ function App() {
     Record<string, { sending: boolean; queued: number }>
   >({});
   const sending = Object.values(columnStatus).some((status) => status.sending);
-  // Back from the Overview, the columns read their conversations again: the
-  // Overview may have sent to them, queued for them or answered them meanwhile.
+  // Back from irori mode, the columns read their conversations again: its dialogue may
+  // have sent to them, queued for them or answered them meanwhile.
   const [reload, setReload] = useState(0);
   const shownLevel = useRef(level);
   useEffect(() => {
@@ -1260,7 +1259,7 @@ function App() {
       setReload((value) => value + 1);
     shownLevel.current = level;
   }, [level]);
-  // The Overview changed an owner's queues; the columns showing them read them again.
+  // An owner's queues changed outside its columns; those showing them read them again.
   const [queueSignal, setQueueSignal] = useState<DockShared['queueSignal']>({ n: 0 });
   // Conversations on show in a column: their queues are the column's to send.
   const displayed = useRef(new Map<string, number>());
@@ -1411,37 +1410,38 @@ function App() {
     refresh:
       skillRevision + scopeRevision(revisions, sharedSchemaId) + scopeRevision(revisions, you?.id),
   });
+  const withShared = ({ skills, retired }: ReturnType<typeof useVaultSkills>) => [
+    ...skills,
+    ...(sharedSkillRead.data?.skills ?? [])
+      .filter((skill) => ![...skills, ...retired].some((own) => own.name === skill.name))
+      .map((skill) => ({ ...skill, shared: true })),
+  ];
   const composerSkills = useMemo(
-    () => [
-      ...skills,
-      ...(sharedSkillRead.data?.skills ?? [])
-        .filter((skill) => ![...skills, ...skillsRetired].some((own) => own.name === skill.name))
-        .map((skill) => ({ ...skill, shared: true })),
-    ],
-    [skills, skillsRetired, sharedSkillRead.data],
+    () => withShared(vaultSkills),
+    [vaultSkills.skills, vaultSkills.retired, sharedSkillRead.data],
   );
   // The irori agent keeps its conversations per workspace (ADR 017 D4), and so does
   // every view of them: its columns' conversations and tabs are kept under this key.
   const yourKey = you && workspace ? `${you.id}@${workspace.id}` : undefined;
-  // irori mode's columns, kept per workspace while irori runs (ADR 034).
-  const [yourColumnSets, setYourColumnSets] = useState<Record<string, DockColumn[]>>({});
-  const yourColumns = (workspace && yourColumnSets[workspace.id]) ?? firstYourColumns;
-  /** Adds a column beside `after` with a new conversation, up to the limit. */
-  function splitYourColumn(after: DockColumn) {
-    if (!workspace || yourColumns.length >= yourColumnLimit) return;
-    const used = yourColumns.map((column) => columnNumber(column.id));
-    const id = `${yourFirst}-${Math.max(1, ...used) + 1}`;
-    const at = yourColumns.findIndex((column) => column.id === after.id);
-    forgetPlace(placeKey(id));
-    setYourColumnSets((all) => ({
-      ...all,
-      [workspace.id]: [
-        ...yourColumns.slice(0, at + 1),
-        { id, owner: 'irori' },
-        ...yourColumns.slice(at + 1),
-      ],
-    }));
-  }
+  // irori mode's dialogue shows one conversation at a time (ADR 113 decision 6): with the
+  // agent of the vault named here, or without one with the irori agent.
+  const [dialogueId, setDialogueId] = useState<string>();
+  const dialogueVault = workspaceSpaces.find((space) => space.scopeId === dialogueId);
+  const dialogueKey = dialogueVault?.scopeId ?? yourKey;
+  // Beside the routines it can be put away.
+  const [dialogueShown, setDialogueShown] = useState(true);
+  const inIrori = level === 'overview' || level === 'routines';
+  const dialogueRead = inIrori ? dialogueVault : undefined;
+  const dialogueSkills = useVaultSkills(dialogueRead, online(dialogueRead), skillRevision);
+  const dialogueComposerSkills = useMemo(
+    () => withShared(dialogueSkills),
+    [dialogueSkills.skills, dialogueSkills.retired, sharedSkillRead.data],
+  );
+  const dialogueRoots = useResource(
+    () => host.entries(dialogueRead!.scopeId, ''),
+    [dialogueRead?.scopeId],
+    { enabled: !!dialogueRead, refresh: scopeRevision(revisions, dialogueRead?.scopeId) },
+  );
   /** Two columns exchange the words and files not sent yet, as one takes the other's place. */
   function swapComposers(first: DraftKey, beside: DraftKey, root?: string) {
     void swapDrafts(first, beside, root).catch(report);
@@ -1452,77 +1452,8 @@ function App() {
     if (you && workspace)
       swapComposers(iroriDraft(you.id, workspace.id), iroriDraft(you.id, workspace.id, columnId));
   }
-  /**
-   * Closes a column; its conversation's run goes on, and comes back as a tab. The
-   * first closes alone too, as a vault's does: the one beside it takes its place
-   * with its conversation and tabs. The last one hides the agents beside the map.
-   */
-  function closeYourColumn(column: DockColumn) {
-    if (!workspace) return;
-    const others = yourColumns.filter((item) => item.id !== column.id);
-    if (column.id !== yourFirst) {
-      setYourColumnSets((all) => ({ ...all, [workspace.id]: others }));
-      setColumnStatus(({ [column.id]: _, ...rest }) => rest);
-      return;
-    }
-    const next = others[0];
-    if (!next) return hideYourAgents();
-    takePlace(placeKey(next.id));
-    if (yourKey) {
-      const from = slot(next.id, yourKey);
-      setShown(({ [from]: moved, [yourKey]: _, ...rest }) =>
-        moved ? { ...rest, [yourKey]: moved } : rest,
-      );
-      setTabs(({ [from]: moved, ...rest }) => ({ ...rest, [yourKey]: moved ?? [] }));
-      swapIroriDrafts(next.id);
-    }
-    setColumnStatus(({ [next.id]: moved, [yourFirst]: _, ...rest }) =>
-      moved ? { ...rest, [yourFirst]: moved } : rest,
-    );
-    setYourColumnSets((all) => ({
-      ...all,
-      [workspace.id]: [{ ...column }, ...others.filter((item) => item.id !== next.id)],
-    }));
-  }
-  // irori mode shows its map (or files, or routines) and the irori agent's columns
-  // beside it; either can be hidden, never both, as a vault's page and agents can
-  // (ADR 089 D2). The main part folds to nothing and comes back as wide as it was.
-  const [yourAgents, setYourAgents] = useState(true);
-  const [islandChoice, setIsland] = useState<'you' | 'brains'>('you');
-  const island = vaultAgent ? islandChoice : 'you';
-  const [yourMainHidden, setYourMainHidden] = useState(false);
-  const yourMainPanel = usePanelRef();
-  // Where the agents sit beside the main part: the map, the files and the routines.
-  const yourBeside =
-    level === 'routines' || (overviewView !== 'columns' && workspaceSpaces.length > 0);
-  function hideYourAgents() {
-    yourMainPanel.current?.expand();
-    setYourMainHidden(false);
-    setYourAgents(false);
-  }
-  function toggleYourAgents() {
-    if (yourAgents) hideYourAgents();
-    else setYourAgents(true);
-  }
-  // Hiding the main part with the agents hidden brings them back first.
-  const hideYourMainOnOpen = useRef(false);
-  useEffect(() => {
-    if (!yourAgents || !hideYourMainOnOpen.current) return;
-    hideYourMainOnOpen.current = false;
-    requestAnimationFrame(() => yourMainPanel.current?.collapse());
-  }, [yourAgents]);
-  function toggleYourMain() {
-    if (!yourAgents) {
-      hideYourMainOnOpen.current = true;
-      return setYourAgents(true);
-    }
-    const pane = yourMainPanel.current;
-    if (!pane) return;
-    if (pane.isCollapsed()) pane.expand();
-    else pane.collapse();
-  }
-  // Words for irori mode's first column, from the routines page's request.
-  const [yourSeed, setYourSeed] = useState<ComposerSeed>();
+  // Words for the dialogue's box, from the routines page or a web page, and whose box.
+  const [dialogueSeed, setDialogueSeed] = useState<ComposerSeed & { vault?: string }>();
   const [reviewSeed, setReviewSeed] = useState<
     ComposerSeed & { scopeId: string; owner: ColumnOwner }
   >();
@@ -1560,7 +1491,9 @@ function App() {
     const key = workspaceId ? yourKey : scopeId;
     if (!key) return;
     // The first tab slot is shared. Extra columns in any vault may show the irori agent.
-    const docks = workspaceId ? [...yourColumns, ...Object.values(columnSets).flat()] : columns;
+    const docks = workspaceId
+      ? [...firstColumns, ...Object.values(columnSets).flat()]
+      : (columnSets[scopeId] ?? firstColumns);
     const open = new Set(docks.flatMap(({ id }) => tabsOf(slot(id, key)).map((tab) => tab.id)));
     const missing: Tab[] = [];
     for (const { id, agent, activeRunId, running } of rows) {
@@ -1579,6 +1512,19 @@ function App() {
   useEffect(() => {
     if (active && tabRows.data?.length) restoreRunningTabs(tabRows.data, active.scopeId);
   }, [tabRows.data]);
+  // And those of the vault in irori mode's dialogue, when it is another.
+  const dialogueRows = useResource(
+    () => loadRunningRows(dialogueRead!.scopeId),
+    [dialogueRead?.scopeId],
+    {
+      enabled: !!dialogueRead && dialogueRead.scopeId !== active?.scopeId,
+      refresh: dialogueRead ? (tabRevisions[dialogueRead.scopeId] ?? 0) : 0,
+    },
+  );
+  useEffect(() => {
+    if (dialogueRead && dialogueRows.data?.length)
+      restoreRunningTabs(dialogueRows.data, dialogueRead.scopeId);
+  }, [dialogueRows.data]);
   // Every workspace shares the irori agent's ID. Only this workspace's runs hold its vaults.
   const yourRows = useResource(
     () => loadRunningRows(you!.id, workspace!.id),
@@ -1595,7 +1541,7 @@ function App() {
   useEffect(() => {
     if (you && workspace && yourRows.data?.length)
       restoreRunningTabs(yourRows.data, you.id, workspace.id);
-  }, [yourRows.data, yourColumns]);
+  }, [yourRows.data]);
   // A Schema setting belongs to its brain; another brain shows its note instead, and
   // without the vault agent there is no Schema to show (ADR 021).
   useEffect(() => {
@@ -2279,7 +2225,7 @@ function App() {
           incoming.outcome === 'completed' &&
           !displayed.current.has(incoming.conversationId)
         )
-          void sendNextQueuedNow.current(incoming.scopeId, incoming.conversationId, true);
+          void sendNextQueuedNow.current(incoming.scopeId, incoming.conversationId);
       }
     });
   }, []);
@@ -2574,16 +2520,14 @@ function App() {
         fold();
       }
     }
-    // And Ctrl/⌘+Shift+A and P the agents and the main part beside them in irori mode.
-    if (
-      e.shiftKey &&
-      !e.altKey &&
-      !e.defaultPrevented &&
-      !startup &&
-      (level === 'overview' || level === 'routines') &&
-      yourBeside
-    ) {
-      const fold = { KeyA: toggleYourAgents, KeyP: toggleYourMain }[e.code];
+    // And Ctrl/⌘+Shift+P irori mode's right frame, and A the dialogue beside the routines.
+    if (e.shiftKey && !e.altKey && !e.defaultPrevented && !startup) {
+      const fold =
+        level === 'overview' && e.code === 'KeyP'
+          ? () => toggleFrame(iroriFrame ?? 'files')
+          : level === 'routines' && e.code === 'KeyA'
+            ? () => setDialogueShown((shown) => !shown)
+            : undefined;
       if (fold) {
         e.preventDefault();
         fold();
@@ -2833,11 +2777,11 @@ function App() {
   }
   /**
    * Sends the next queued instruction of a conversation that is not on show: its
-   * run ended while the person looked at another conversation, brain or the
-   * Overview, or the Overview lets its queue go on. The conversation on show sends
-   * its own queue from its column. A queue that cannot go on waits for the person.
+   * run ended while the person looked at another conversation, vault or irori mode.
+   * The conversation on show sends its own queue from its column. A queue that
+   * cannot go on waits for the person.
    */
-  async function sendNextQueued(scopeId: string, conversationId: string, follows = false) {
+  async function sendNextQueued(scopeId: string, conversationId: string) {
     if (draining.current.has(conversationId)) return;
     draining.current.add(conversationId);
     try {
@@ -2846,7 +2790,7 @@ function App() {
       if ((open.doc?.scopeId === scopeId && open.external) || !(await save()))
         return board.hold(conversationId);
       await launch(scopeId, conversationId, () =>
-        host.startNextQueued(scopeId, conversationId, workspace?.id, follows),
+        host.startNextQueued(scopeId, conversationId, workspace?.id, true),
       );
     } catch (error) {
       board.hold(conversationId);
@@ -2884,30 +2828,8 @@ function App() {
     showUnseen(scopeId, value.queued, shown);
   }
   /**
-   * Sends to a brain's vault agent from irori mode: always a new conversation of that
-   * vault, as a hand-off begins one, which its card then shows. The conversation a card
-   * showed before is continued from its column (ADR 106). Says which it is.
-   */
-  async function sendToBrain(scopeId: string, message: string) {
-    if (!(await save())) throw Error(noteNotSaved());
-    const agentId = agentFor(scopeId);
-    const conversationId = await host.createConversation(scopeId, agentId);
-    await launch(scopeId, conversationId, () =>
-      host.start({
-        scopeId,
-        agent: agentId,
-        conversationId,
-        access: conversationAccess(agentId, undefined, undefined, agentAccess),
-        ...runOf(undefined, undefined, modelFor(scopeId, agentId), effortFor(scopeId, agentId)),
-        prompt: message,
-      }),
-    );
-    return conversationId;
-  }
-  /**
-   * Shows an owner's conversation from the Overview or the routines page: a vault's
-   * in its first column, the irori agent's in irori mode's first column, and only
-   * when it is this workspace's (ADR 017 D4).
+   * Puts an owner's conversation in its first column, which irori mode's dialogue shows
+   * too. The irori agent's has to be this workspace's (ADR 017 D4).
    */
   async function showOwnerConversation(scopeId: string, id: string | null, next: AgentId) {
     if (scopeId !== you?.id) {
@@ -2922,19 +2844,12 @@ function App() {
     chooseYour({ ...yourChoice, agent: next });
     showConversation(yourKey, id, next);
   }
-  /**
-   * Lets a conversation's held queue go on from the Overview, when it is the one the person
-   * saw there (`shown`); the brain's others stay held.
-   */
-  async function resumeQueue(
-    scopeId: string,
-    conversationId: string,
-    shown: readonly QueuedMessage[],
-  ) {
-    if (!(await save())) throw Error(noteNotSaved());
-    await onlyShown(scopeId, { id: conversationId, agent: agentFor(scopeId) }, shown);
-    await sendNextQueued(scopeId, conversationId);
-    queueChanged(scopeId);
+  /** Shows a conversation in irori mode's dialogue, whichever agent of the workspace has it. */
+  async function showInDialogue(scopeId: string, id: string | null, next: AgentId) {
+    await showOwnerConversation(scopeId, id, next);
+    setDialogueId(scopeId === you?.id ? undefined : scopeId);
+    setDialogueShown(true);
+    if (levelNow.current !== 'routines') goToLevel('overview');
   }
   useEffect(() => {
     if (!arriving) return;
@@ -2951,10 +2866,11 @@ function App() {
   /** Where the workspace on show is, to come back to (ADR 037 D6). */
   const placeOnShow = (): TabPlace => ({
     level,
-    overviewView,
+    iroriFrame,
+    dialogue: dialogueVault?.scopeId,
     scopeId: active?.scopeId,
     lanes: lanes.length > 1 ? lanes : undefined,
-    overviewFile: overviewFile && { scopeId: overviewFile.scopeId, path: overviewFile.path },
+    iroriFile: iroriFile && { scopeId: iroriFile.scopeId, path: iroriFile.path },
   });
   /**
    * Brings a tab on show where it was left: the tab `key` names, or else the workspace's
@@ -2986,8 +2902,9 @@ function App() {
     setScene(undefined);
     levelNow.current = left?.level ?? 'brain';
     setLevel(left?.level ?? 'brain');
-    setOverviewView(left?.overviewView ?? 'map');
-    setOverviewFile(left?.overviewFile);
+    setIroriFrame(left?.iroriFrame);
+    setDialogueId(left?.dialogue);
+    setIroriFile(left?.iroriFile);
     setView('note');
     // A tab left with a vault beside (ADR 038) comes back with it as a lane.
     setLaneIds(
@@ -3402,41 +3319,6 @@ function App() {
   // The stage's own columns keep their widths per set of columns (ADR 052).
   const stagePanes = useMemo(() => stageSet.columns.map((column) => column.id), [stageSet.columns]);
   const stageLayout = usePanelLayout('irori-stage-columns', stagePanes);
-  // Its columns are the irori agent's, or the vault agents' list, with the session board.
-  const yourPanes = useMemo(
-    () => [
-      ...(island === 'you' ? yourColumns.map((column) => column.id) : [vaultAgentsPane]),
-      ...(boardShown ? ['sessions'] : []),
-    ],
-    [yourColumns, island, boardShown],
-  );
-  // irori mode follows the same order (ADR 102): its main part stands as a vault's page does,
-  // on one side of the agents, and its columns as a vault's.
-  const yourRow = useMemo(() => {
-    const usual = yourPanes.map(placeKey);
-    const agents = orderColumns(usual, columnOrder);
-    const agentsFirst = orderColumns(['page', 'main'], columnOrder)[0] === 'main';
-    const main = yourMainHidden ? [] : ['page'];
-    return {
-      agents,
-      agentsFirst,
-      shown: agentsFirst ? [...agents, ...main] : [...main, ...agents],
-      usual: !agentsFirst && agents.join() === usual.join(),
-    };
-  }, [yourPanes, columnOrder, yourMainHidden]);
-  const yourLayout = usePanelLayout(
-    'irori-your-columns',
-    yourPanes,
-    { sessions: boardWidth },
-    undefined,
-    useMemo(
-      () =>
-        [...yourPanes].sort(
-          (a, b) => yourRow.agents.indexOf(placeKey(a)) - yourRow.agents.indexOf(placeKey(b)),
-        ),
-      [yourPanes, yourRow],
-    ),
-  );
   // The vault panel folds to nothing and comes back as wide as it was.
   const [brainHidden, setBrainHidden] = useState(false);
   // A run, a send, queued work or a connection holds what changes the brain on show.
@@ -3515,7 +3397,8 @@ function App() {
   }
   /**
    * Puts what was taken from a web page (ADR 100) in the box of the agent beside it: the
-   * vault's first column, or irori mode's. The person writes what it is for and sends it.
+   * vault's first column, or irori mode's dialogue. The person writes what it is for and
+   * sends it.
    */
   function handToAgent({ text = '', files }: Handed): Promise<boolean> {
     if (level === 'brain') {
@@ -3527,15 +3410,14 @@ function App() {
       }
       return draftReview(active.scopeId, text, files);
     }
-    setIsland('you');
-    setYourAgents(true);
-    if (you?.state !== 'ready' || yourSeed) return Promise.resolve(false);
+    if ((!dialogueVault && you?.state !== 'ready') || dialogueSeed) return Promise.resolve(false);
     return new Promise((resolve) =>
-      setYourSeed({
+      setDialogueSeed({
+        vault: dialogueVault?.scopeId,
         text,
         files,
         placed: (saved) => {
-          setYourSeed(undefined);
+          setDialogueSeed(undefined);
           resolve(saved);
         },
       }),
@@ -3549,17 +3431,14 @@ function App() {
     void chooseWindowItems({ sessions: on }).catch(report);
   }
   /**
-   * The board's key takes it off where it shows, or brings it back there, opening the
-   * agents it stands beside first as Ctrl/⌘+Shift+P does for the page. irori mode's
-   * columns view has no place for it, so the key changes nothing there.
+   * The sessions' key takes them off where they show, or brings them back there: irori
+   * mode's column, or a vault's board, opening the agents it stands beside first as
+   * Ctrl/⌘+Shift+P does for the page.
    */
   function toggleBoard() {
     const on = currentWindowItems().sessions;
-    const brain = level === 'brain';
-    if (on && (brain ? panel : yourBeside && yourAgents)) return showBoard(false);
-    if (!brain && !yourBeside) return;
-    if (brain && !panel) openDock();
-    if (!brain && !yourAgents) setYourAgents(true);
+    if (on && (level !== 'brain' || panel)) return showBoard(false);
+    if (level === 'brain' && !panel) openDock();
     if (!on) showBoard(true);
   }
   function toggleDock() {
@@ -3643,7 +3522,6 @@ function App() {
    * its room from the page, or in a lane beside it (ADR 089).
    */
   function splitColumn(after: DockColumn, scopeId = active?.scopeId ?? '') {
-    if (isYourColumn(after.id)) return splitYourColumn(after);
     const used = (columnSets[scopeId] ?? firstColumns)
       .map((column) => Number(column.id))
       .filter(Number.isFinite);
@@ -3656,7 +3534,6 @@ function App() {
     }, scopeId);
   }
   function closeColumn(column: DockColumn, scopeId = active?.scopeId ?? '') {
-    if (isYourColumn(column.id)) return closeYourColumn(column);
     const here = scopeId === active?.scopeId;
     const columns = columnSets[scopeId] ?? firstColumns;
     const at = (id: string) => sourcesAt(id, scopeId);
@@ -3720,8 +3597,8 @@ function App() {
    * number had, unless one is open under that number elsewhere.
    */
   function forgetPlace(key: ColumnKey) {
-    const open = [...Object.values(columnSets), ...Object.values(yourColumnSets)].flat();
-    if (columnOrder.includes(key) && !open.some((column) => placeKey(column.id) === key))
+    const open = Object.values(columnSets).flat();
+    if (columnOrder.includes(key) && !open.some((column) => column.id === key))
       keepOrder(forgetColumn(columnOrder, key));
   }
   /** The column that goes on as the first one stays where it stands: only its name changes. */
@@ -3729,32 +3606,30 @@ function App() {
     if (columnOrder.includes(key)) keepOrder(renameColumn(columnOrder, key, 'main'));
   }
   function showOverview() {
-    if (!workspaceSpaces.length) return;
-    showMain('overview');
+    if (workspaceSpaces.length) goToLevel('overview');
   }
-  // Navigation to a map, file or routine should reveal it even if the main pane was folded.
-  function showMain(next: 'overview' | 'routines') {
-    yourMainPanel.current?.expand();
-    goToLevel(next);
+  /** Opens irori mode's right frame on its files or the web pages, or closes it. */
+  function toggleFrame(frame: IroriFrame) {
+    setIroriFrame(iroriFrame === frame ? undefined : frame);
   }
   /**
-   * Shows a file in irori mode's files view (ADR 068), so the irori agent's columns
-   * stay in view while it is read. From the routines page, irori mode comes back.
+   * Shows a file in irori mode's right frame (ADR 068), so the dialogue stays in view
+   * while it is read. From the routines page, irori mode comes back.
    */
   function readInIrori(scopeId: string, path: string, at?: Omit<PreviewTarget, 'n'>) {
     fileTargets.current += 1;
-    setOverviewFile({ scopeId, path, target: at && { ...at, n: fileTargets.current } });
-    setOverviewView('files');
-    showMain('overview');
+    setIroriFile({ scopeId, path, target: at && { ...at, n: fileTargets.current } });
+    setIroriFrame('files');
+    goToLevel('overview');
   }
-  /** A row chosen in the files view's trees: read here, or opened in its application. */
+  /** A row chosen in the right frame's trees: read there, or opened in its application. */
   function openInIrori(space: Space, entry: Entry) {
     if (entry.blocked) setStatus(entry.blocked);
     else if (!opensInIrori(entry.path))
       void host.openExternal(space.scopeId, entry.path).catch(report);
     else readInIrori(space.scopeId, entry.path);
   }
-  /** Opens a file in its vault, at the place it names: the files view's **vault で編集**, or a path. */
+  /** Opens a file in its vault, at the place it names: the right frame's **vault で編集**, or a path. */
   function openInVault(scopeId: string, path: string, at?: Omit<PreviewTarget, 'n'>) {
     const space = workspaceSpaces.find((item) => item.scopeId === scopeId);
     if (!space) return;
@@ -3804,19 +3679,18 @@ function App() {
     reorderTab: (tab: WorkspaceTab, index: number) =>
       setWorkspaceTabs((all) => reorderTab(all, tab.key, index)),
     showOverview,
-    showRoutines: () => showMain('routines'),
-    // A column stands after another, or first, in every vault and in irori mode (ADR 102).
+    showRoutines: () => goToLevel('routines'),
+    // A column stands after another, or first, in every vault (ADR 102).
     moveColumn: (column: ColumnKey, after?: ColumnKey) =>
       keepOrder(placeColumn(columnOrder, rowColumns.usual, column, after)),
-    moveYourColumn: (column: ColumnKey, after?: ColumnKey) =>
-      keepOrder(placeBeside(columnOrder, yourRow.shown, 'page', column, after)),
     resetColumns: () => keepOrder([]),
     // The web pages open where the person is: beside the vault's page, or in irori mode.
     showWeb: () => {
       if (level === 'brain' && active) toggleWeb();
+      else if (level === 'overview') toggleFrame('web');
       else {
-        setOverviewView('web');
-        showMain('overview');
+        setIroriFrame('web');
+        goToLevel('overview');
       }
     },
     // The vault on show, chosen again in the rail, folds its panel away or brings it back,
@@ -3868,7 +3742,7 @@ function App() {
       }
       if (!workspaceSpaces.some((item) => item.scopeId === target.scopeId)) return;
       const at = target.line ? { line: target.line } : undefined;
-      // From irori mode a file is read beside the columns; elsewhere it opens in its vault.
+      // From irori mode a file is read beside the dialogue; elsewhere it opens in its vault.
       if (
         (levelNow.current === 'overview' || levelNow.current === 'routines') &&
         opensInIrori(target.path)
@@ -3878,8 +3752,8 @@ function App() {
     },
     keepPage: (page: WrittenPage) => keepPage(page).catch(report),
     openInIrori,
-    closeOverviewFile: () => setOverviewFile(undefined),
-    editOverviewFile: (file: OverviewFile) =>
+    closeIroriFile: () => setIroriFile(undefined),
+    editIroriFile: (file: FileOnShow) =>
       openInVault(
         file.scopeId,
         file.path,
@@ -3918,9 +3792,8 @@ function App() {
       setWebOpen(false);
       keepOrder([]);
       closeDock();
-      setYourAgents(true);
-      yourMainPanel.current?.expand();
-      setYourMainHidden(false);
+      setDialogueShown(true);
+      setIroriFrame(undefined);
       applyLaneParts(firstParts);
     },
     createIn: (space: Space, directory: string, kind: CreateKind) => {
@@ -4126,7 +3999,7 @@ function App() {
       const card = counted.find((item) => onScreen.includes(item.id)) ?? counted[0];
       if (card) openSession(card);
     },
-    toggleYourMain,
+    showIroriAgent: () => setDialogueId(undefined),
     hideBoard: () => showBoard(false),
     chooseVault,
     environmentRestored,
@@ -4308,26 +4181,21 @@ function App() {
       pathOpener,
     ],
   );
-  // irori mode's columns are on show where the Overview and the routines page are.
-  const yourShared = useMemo<DockShared>(
-    () => ({ ...dockShared, hidden: level !== 'overview' && level !== 'routines' }),
-    [dockShared, level],
-  );
-  // The irori agent's conversations the map follows for hand-off lines: those on show
-  // in irori mode's columns, and those running in this workspace.
-  const yourWatched = useMemo(
-    () => [
-      ...new Set([
-        ...(yourKey
-          ? yourColumns.flatMap((column) => shown[slot(column.id, yourKey)]?.id ?? [])
-          : []),
-        ...(yourRows.data ?? []).map((row) => row.id),
-      ]),
-    ],
-    [yourKey, yourColumns, shown, yourRows.data],
+  // irori mode's dialogue is on show where irori mode and the routines page are. The note
+  // open in a vault is out of sight there, and goes with none of its instructions.
+  const dialogueShared = useMemo<DockShared>(
+    () => ({
+      ...dockShared,
+      doc: undefined,
+      docLayer: undefined,
+      referenceDocument: undefined,
+      personLineCount: 0,
+      hidden: !inIrori,
+    }),
+    [dockShared, inIrori],
   );
   // The session board (ADR 069): every conversation of the workspace that is doing
-  // something, as a card right of the agents' columns.
+  // something, as a card in irori mode's column and right of a vault's agents.
   const boardOwners = useMemo<BoardOwner[]>(
     () => [
       ...(you?.state === 'ready' ? [{ scopeId: you.id, irori: true }] : []),
@@ -4358,15 +4226,7 @@ function App() {
           if (owner) add(slot(column.id, owner));
         }
       }
-    } else if (
-      (level === 'overview' || level === 'routines') &&
-      yourBeside &&
-      yourAgents &&
-      island === 'you' &&
-      yourKey
-    ) {
-      for (const column of yourColumns) add(slot(column.id, yourKey));
-    }
+    } else if (level === 'overview' || (level === 'routines' && dialogueShown)) add(dialogueKey);
     return ids;
   }, [
     level,
@@ -4376,11 +4236,9 @@ function App() {
     columnSets,
     active?.scopeId,
     vaultAgent,
-    yourBeside,
-    yourAgents,
-    island,
     yourKey,
-    yourColumns,
+    dialogueKey,
+    dialogueShown,
     shown,
   ]);
   // The board follows runs in a store of its own, so the window does not draw again
@@ -4398,27 +4256,23 @@ function App() {
       visible={onScreen}
     />
   );
-  /** Shows a card's conversation in a column, going where its owner's columns are. */
+  /** Shows a card's conversation: in irori mode's dialogue, or in a vault's columns from there. */
   function openSession(card: Pick<SessionCard, 'id' | 'scopeId' | 'agent'>) {
     board.acknowledge(card.id);
+    if (level !== 'brain') {
+      void showInDialogue(card.scopeId, card.id, card.agent).catch(report);
+      return;
+    }
     if (you && card.scopeId === you.id) {
       void showOwnerConversation(card.scopeId, card.id, card.agent)
-        .then(() => {
-          if (level === 'brain') return openDock('irori');
-          // The vaults side by side have no place for the irori agent.
-          if (!yourBeside) setOverviewView('map');
-          setIsland('you');
-          setYourAgents(true);
-          if (level !== 'overview' && level !== 'routines') goToLevel('overview');
-        })
+        .then(() => openDock('irori'))
         .catch(report);
       return;
     }
     const space = workspaceSpaces.find((item) => item.scopeId === card.scopeId);
     if (!space) return;
     void showOwnerConversation(card.scopeId, card.id, card.agent).catch(report);
-    if (level === 'brain' && active?.scopeId === card.scopeId)
-      openDock(vaultAgent ? 'vault' : 'irori');
+    if (active?.scopeId === card.scopeId) openDock(vaultAgent ? 'vault' : 'irori');
     else void enterBrain(space, { ai: true }).catch(report);
   }
   /**
@@ -4457,15 +4311,6 @@ function App() {
       onReset: act.resetColumns,
     };
   }, [rowColumns, brainHidden, stageHidden]);
-  const yourMoves = useMemo<ColumnMoves>(
-    () => ({
-      shown: yourRow.shown,
-      usual: yourRow.usual,
-      onMove: act.moveYourColumn,
-      onReset: act.resetColumns,
-    }),
-    [yourRow],
-  );
   const sessionBoard = boardShown && (
     <LiveSessionBoard
       store={board}
@@ -4477,95 +4322,51 @@ function App() {
       onHide={act.hideBoard}
     />
   );
-  const sessionPane = boardShown && (
-    <ColumnPane
-      key="sessions"
-      column="sessions"
-      place={yourRow.agents.indexOf('sessions')}
-      id="sessions"
-      className="session-board-pane"
-      // The board keeps its width as irori mode's side widens; the columns take it.
-      groupResizeBehavior="preserve-pixel-size"
-      defaultSize={boardWidth}
-      minSize={boardMinimum}
-      maxSize={boardMaximum}
-    >
-      <ColumnGrip column="sessions" {...yourMoves} />
-      {sessionBoard}
-    </ColumnPane>
+  const sessionColumn = boardShown && (
+    <SessionColumn
+      store={board}
+      workspaceId={workspace.id}
+      spaces={workspaceSpaces}
+      youId={you?.state === 'ready' ? you.id : undefined}
+      revisions={revisions}
+      current={onScreen}
+      onOpen={act.openSession}
+      onClose={act.closeSession}
+      onHide={act.hideBoard}
+      onError={act.report}
+    />
   );
-  // One row for both of its tabs, so a switch leaves the session board where it is.
-  const yourDock = (vaultAgents: ReactNode) => (
-    <PaneGroup
-      className={island === 'you' ? 'agent-dock your-dock' : 'agent-dock'}
-      orientation="horizontal"
-      {...yourLayout}
-    >
-      {island !== 'you' && (
-        <ColumnPane
-          key={vaultAgentsPane}
-          column="main"
-          place={yourRow.agents.indexOf('main')}
-          id={vaultAgentsPane}
-          className="overview-agents"
-          minSize={agentMinimum}
-        >
-          <ColumnGrip column="main" {...yourMoves} />
-          {vaultAgents}
-        </ColumnPane>
-      )}
-      {island === 'you' &&
-        yourColumns.map((column, index) => (
-          <ColumnPane
-            key={column.id}
-            column={placeKey(column.id)}
-            place={yourRow.agents.indexOf(placeKey(column.id))}
-            id={column.id}
-            className="dock-column-pane"
-            minSize={agentMinimum}
-          >
-            <ColumnGrip column={placeKey(column.id)} {...yourMoves} />
-            <DockColumnView
-              column={column}
-              owner="irori"
-              onShowMain={
-                index === 0 && yourBeside && yourMainHidden ? act.toggleYourMain : undefined
-              }
-              shared={yourShared}
-              active={active}
-              you={you}
-              shown={shown}
-              tabs={tabs}
-              agentChoice={agentChoice}
-              yourChoice={yourChoice}
-              accessChoice={accessChoice}
-              preferredAccess={agentAccess}
-              vaultModels={vaultModels}
-              modelChoice={modelChoice}
-              effortChoice={effortChoice}
-              skills={noSkills}
-              skillsRetired={noRetired}
-              skillProblems={noProblems}
-              sources={noSources}
-              vaultAgent={vaultAgent}
-              workspaceScopeIds={workspaceScopeIds}
-              workspaceId={workspace?.id}
-              yourKey={yourKey}
-              canSplit={yourColumns.length < yourColumnLimit}
-              alone={yourColumns.length === 1}
-              seed={column.id === yourFirst ? yourSeed : undefined}
-              act={act}
-            />
-          </ColumnPane>
-        ))}
-      {sessionPane}
-      {columnHandles(yourRow.agents, {
-        label: (left, right) =>
-          left === 'sessions' || right === 'sessions'
-            ? t('セッションボードの幅', 'Session board width')
-            : t('列の幅', 'Column width'),
-      })}
-    </PaneGroup>
+  // A vault's agent is here as its first column has it: its conversation, its tabs, and the
+  // words and references not sent yet.
+  const dialogue = (
+    <DockColumnView
+      key={dialogueVault?.scopeId ?? 'irori'}
+      column={dialogueVault ? vaultDialogue : iroriDialogue}
+      owner={dialogueVault ? 'vault' : 'irori'}
+      shared={dialogueShared}
+      active={dialogueVault}
+      you={you}
+      shown={shown}
+      tabs={tabs}
+      agentChoice={agentChoice}
+      yourChoice={yourChoice}
+      accessChoice={accessChoice}
+      preferredAccess={agentAccess}
+      vaultModels={vaultModels}
+      modelChoice={modelChoice}
+      effortChoice={effortChoice}
+      skills={dialogueComposerSkills}
+      skillsRetired={dialogueSkills.retired}
+      skillProblems={dialogueSkills.problems}
+      roots={dialogueRoots.data && { entries: dialogueRoots.data }}
+      sources={(dialogueVault && sources[sourcesAt('main', dialogueVault.scopeId)]) ?? noSources}
+      vaultAgent={vaultAgent}
+      workspaceScopeIds={workspaceScopeIds}
+      workspaceId={workspace?.id}
+      yourKey={yourKey}
+      seed={dialogueSeed?.vault === dialogueVault?.scopeId ? dialogueSeed : undefined}
+      act={act}
+    />
   );
   // What the rail shows of each brain's AI; the same function while nothing changed.
   const aiState = useMemo(() => (scopeId: string) => owners[scopeId], [owners]);
@@ -4637,13 +4438,10 @@ function App() {
     [active, gitDetailTarget, revision, act, language, running, unsavedHere],
   );
   /** Shows a brain, from the rail or the Overview: its note, or its vault agent. */
-  async function enterBrain(
-    space: Space,
-    options: { ai?: boolean; entry?: Entry; origin?: { x: number; y: number } } = {},
-  ) {
+  async function enterBrain(space: Space, options: { ai?: boolean; entry?: Entry } = {}) {
     const selected = options.entry ? await open(space, options.entry) : await selectSpace(space);
     if (!selected) return;
-    goToLevel('brain', options.origin);
+    goToLevel('brain');
     // The vault chosen above is not on show in this render yet: its columns are named.
     if (options.ai) openDock(vaultAgent ? 'vault' : 'irori', space.scopeId);
   }
@@ -5187,8 +4985,8 @@ function App() {
   const stageTop = !(gitReview || view === 'graph' || view === 'records' || view === 'schema');
   // One place shows the web pages at a time: the vault's screen or irori mode (ADR 100).
   const webBeside = level === 'brain' && webOpen && !!active;
-  const webInIrori = level === 'overview' && overviewView === 'web';
-  const webShown = webBeside || (webInIrori && !yourMainHidden);
+  const webInIrori = level === 'overview' && iroriFrame === 'web';
+  const webShown = webBeside || webInIrori;
   const errorOnStage = level === 'brain' && !stageHidden && stageTop;
   return (
     <div
@@ -5235,73 +5033,48 @@ function App() {
           workspace && (
             <Overview
               routines={level === 'routines'}
-              scene={
-                scene?.leaving === 'overview'
-                  ? { kind: 'leave', origin: scene.origin }
-                  : scene?.leaving === 'brain'
-                    ? { kind: 'return' }
-                    : undefined
-              }
+              scene={scene && (scene.leaving === 'overview' ? 'leave' : 'return')}
               workspace={workspace}
               spaces={workspaceSpaces}
-              view={overviewView}
               revisions={revisions}
-              agentFor={agentFor}
-              preferredAccess={agentAccess}
-              vaultAgent={vaultAgent}
-              owners={owners}
-              onView={setOverviewView}
-              onConnect={(space) => showConnections(space)}
-              onSend={sendToBrain}
-              sessions={board}
-              onOpen={(space, id, next) =>
-                act.openSession({ id, scopeId: space.scopeId, agent: next })
-              }
-              onResume={resumeQueue}
-              onStop={(scopeId, conversationId) => host.cancel(scopeId, conversationId)}
               you={you}
-              onShowYou={act.showYou}
-              yourDock={yourDock}
-              yourColumnCount={yourColumns.length}
-              agentsFirst={yourRow.agentsFirst}
-              moves={yourMoves}
-              mainPanel={yourMainPanel}
-              parts={{ main: !yourMainHidden, agents: yourAgents }}
-              onMainHidden={setYourMainHidden}
-              onToggleMain={toggleYourMain}
-              onToggleAgents={toggleYourAgents}
-              island={island}
-              onIslandChange={setIsland}
-              board={boardShown ? { width: boardWidth, minimum: boardMinimum } : undefined}
-              yourWatched={yourWatched}
+              board={board}
+              sessions={sessionColumn}
+              dialogue={dialogue}
+              dialogueShown={dialogueShown}
+              onToggleDialogue={() => setDialogueShown(!dialogueShown)}
+              frame={iroriFrame}
+              onToggleFrame={toggleFrame}
               files={
-                <VaultFiles
+                <FilesFrame
                   spaces={workspaceSpaces}
-                  file={overviewFile}
+                  file={iroriFile}
                   revisions={revisions}
                   onOpen={act.openInIrori}
-                  onEdit={act.editOverviewFile}
+                  onEdit={act.editIroriFile}
                   onOpenPath={act.openPath}
-                  onClose={act.closeOverviewFile}
+                  onClose={act.closeIroriFile}
                   onError={report}
                 />
               }
               web={
                 webInIrori && (
                   <WebPane
-                    agentName="irori agent"
-                    reader={iroriReader}
+                    agentName={dialogueVault ? agentWord(dialogueVault) : 'irori agent'}
+                    reader={dialogueVault ? { scopeId: dialogueVault.scopeId } : iroriReader}
                     nameReader={nameReader}
                     onHand={handToAgent}
                     onError={report}
                   />
                 )
               }
-              onAskYou={(text) =>
-                setYourSeed({ text, fresh: true, placed: () => setYourSeed(undefined) })
-              }
+              onAskYou={(text) => {
+                setDialogueId(undefined);
+                setDialogueShown(true);
+                setDialogueSeed({ text, fresh: true, placed: () => setDialogueSeed(undefined) });
+              }}
               onShowConversation={(scopeId, id, next) =>
-                void showOwnerConversation(scopeId, id, next).catch(report)
+                void showInDialogue(scopeId, id, next).catch(report)
               }
               routineChoices={() => ({
                 ...Object.fromEntries(
@@ -5325,7 +5098,6 @@ function App() {
                   },
                 }),
               })}
-              onEnter={(space, options) => void enterBrain(space, options)}
               onError={report}
             />
           )}
@@ -6072,7 +5844,7 @@ function App() {
                               roots={roots}
                               git={gitRead.data}
                               connections={connections}
-                              skills={skills}
+                              skills={vaultSkills.skills}
                               schemaLayer={vaultAgent}
                               daily={dailyAvailable}
                               locked={connecting || gitBusy}
@@ -6161,8 +5933,8 @@ function App() {
                         modelChoice={modelChoice}
                         effortChoice={effortChoice}
                         skills={composerSkills}
-                        skillsRetired={skillsRetired}
-                        skillProblems={skillProblems}
+                        skillsRetired={vaultSkills.retired}
+                        skillProblems={vaultSkills.problems}
                         roots={roots}
                         sources={sources[sourcesAt(column.id, active?.scopeId)] ?? noSources}
                         vaultAgent={vaultAgent}
@@ -6562,7 +6334,7 @@ function App() {
             const navigation = hit.line
               ? { query, line: hit.line, preview: hit.preview }
               : undefined;
-            // A search from irori mode reads the hit beside the columns (ADR 068).
+            // A search from irori mode reads the hit beside the dialogue (ADR 068).
             if (levelNow.current === 'overview' || levelNow.current === 'routines') {
               readInIrori(scopeId, hit.path, navigation && { line: hit.line, search: navigation });
               setSearchOpen(false);

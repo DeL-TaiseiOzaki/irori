@@ -59,7 +59,6 @@ export class DraftService {
         ...((key.kind === 'composer' || key.kind === 'irori-composer') && key.column
           ? [key.column]
           : []),
-        ...(key.kind === 'composer' && key.fresh ? ['new'] : []),
         // The vault's own commit message keeps the identity it had before submodules.
         ...((key.kind === 'git-commit' || key.kind === 'git-review') && key.repository
           ? [key.repository]

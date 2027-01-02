@@ -5,7 +5,6 @@ import {
   fitColumns,
   forgetColumn,
   orderColumns,
-  placeBeside,
   placeColumn,
   renameColumn,
   type ColumnRoom,
@@ -114,30 +113,4 @@ test('columns keep the widths the person gave, the page takes the rest, and a na
     ]);
     assert.deepEqual(Object.fromEntries(pixels), wanted, what);
   }
-});
-
-test('beside a part that stands at either end, a column across it takes the others along', () => {
-  const usual = ['page', 'main', '2', 'sessions'];
-  // Among the agents the main part stays where it is.
-  const inner = placeBeside([], usual, 'page', '2', 'page');
-  assert.deepEqual(orderColumns(usual, inner), ['page', '2', 'main', 'sessions']);
-  // An agent taken left of it: all of them stand there, that one first.
-  const left = placeBeside([], usual, 'page', 'sessions', undefined);
-  assert.deepEqual(orderColumns(usual, left), ['sessions', 'main', '2', 'page']);
-  const back = placeBeside(left, ['sessions', 'main', '2', 'page'], 'page', 'main', 'page');
-  assert.deepEqual(orderColumns(usual, back), ['page', 'sessions', '2', 'main']);
-  // The part itself goes from one end to the other, past all of them.
-  const moved = placeBeside([], usual, 'page', 'page', 'main');
-  assert.deepEqual(orderColumns(usual, moved), ['main', '2', 'sessions', 'page']);
-  assert.deepEqual(
-    orderColumns(usual, placeBeside(moved, ['main', '2', 'sessions', 'page'], 'page', 'page')),
-    usual,
-  );
-  // With the part folded away, the columns move among themselves.
-  assert.deepEqual(orderColumns(usual, placeBeside([], usual.slice(1), 'page', '2')), [
-    'page',
-    '2',
-    'main',
-    'sessions',
-  ]);
 });

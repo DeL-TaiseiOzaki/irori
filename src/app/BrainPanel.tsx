@@ -892,8 +892,8 @@ function ContentsTrees({
 }
 
 /**
- * A vault's knowledge and contents trees: the vault beside (ADR 038) and irori
- * mode's files view (ADR 068). Without an explorer they only open files.
+ * A vault's knowledge and contents trees: the vault beside (ADR 038) and irori mode's
+ * right frame (ADR 113). Without an explorer they only open files.
  */
 export function VaultSections({
   space,

@@ -3,6 +3,9 @@ export function baseName(path: string) {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
+/** A note's name as it is shown: its file name without `.md`. */
+export const noteLabel = (path: string) => baseName(path).replace(/\.md$/i, '');
+
 /** The folder a slash-separated path is in; '' at the top. */
 export function parentPath(path: string) {
   return path.slice(0, Math.max(path.lastIndexOf('/'), 0));

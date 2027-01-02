@@ -161,8 +161,8 @@ test('A window has alone only what no other window has open', () => {
 test('A dragged tab reaches the host as its workspace, a place there is, a name and a screen point, and nothing else', () => {
   const workspace = '0b5e8f8e-5b0e-4c43-9a59-1c4d4b6e2f10';
   const vault = '7f1d2c3b-4a5e-4f60-8b7a-9c0d1e2f3a4b';
-  const place = { level: 'brain', overviewView: 'columns', scopeId: vault, side: vault };
-  // irori mode's files view goes along with the file it showed (ADR 068).
+  const place = { level: 'brain', dialogue: vault, scopeId: vault, side: vault };
+  // irori mode's right frame goes along with the file it showed (ADR 113).
   const reading = { scopeId: vault, path: 'Knowledge_Base/Note.md' };
   const moved = (change: object) => ({ id: workspace, place: { ...place, ...change } });
   const at = { x: -1280, y: 40 };
@@ -172,13 +172,15 @@ test('A dragged tab reaches the host as its workspace, a place there is, a name 
       [
         [{ id: workspace }],
         [moved({}), at],
-        [moved({ overviewView: 'files', overviewFile: reading })],
+        [moved({ level: 'overview', iroriFrame: 'files', iroriFile: reading })],
       ],
       [
         [moved({ level: 'settings' })],
         [moved({ scopeId: '../vault' })],
-        [moved({ overviewFile: { path: 'Note.md' } })],
-        [moved({ overviewFile: { ...reading, line: 3 } })],
+        [moved({ dialogue: '../vault' })],
+        [moved({ iroriFrame: 'map' })],
+        [moved({ iroriFile: { path: 'Note.md' } })],
+        [moved({ iroriFile: { ...reading, line: 3 } })],
         [{ id: workspace, profile: { name: 'other' } }],
         [{ id: workspace }, { x: 10.5, y: 0 }],
       ],

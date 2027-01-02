@@ -19,7 +19,6 @@ import {
   DraftController,
   composerDraft,
   iroriDraft,
-  newConversationDraft,
   draftKey,
   sameDraft,
   type DraftBackend,
@@ -90,7 +89,6 @@ test('Every column, CLI, vault, repository, conflict file and form keeps a draft
     'another CLI': composerDraft(scopeId, 'codex'),
     'the second column': composerDraft(scopeId, 'claude', 2),
     'another CLI in the second column': composerDraft(scopeId, 'codex', 2),
-    'a new conversation in irori mode': newConversationDraft(scopeId, 'claude'),
     'another vault': composerDraft(team.scopeId, 'claude'),
     // The irori agent has no vault behind it.
     'the irori agent': iroriDraft(you, one),

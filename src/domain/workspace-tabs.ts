@@ -99,19 +99,24 @@ export function tabActivity(
 }
 
 export const tabLevels = ['overview', 'routines', 'brain', 'you'] as const;
-export const overviewViews = ['map', 'columns', 'files', 'web'] as const;
+/** What irori mode's right frame holds: the workspace's files, or the web pages (ADR 113). */
+export const iroriFrames = ['files', 'web'] as const;
+export type IroriFrame = (typeof iroriFrames)[number];
 /** Where a tab was left, to come back to (ADR 037 D6). */
 export type TabPlace = {
   level: (typeof tabLevels)[number];
-  overviewView: (typeof overviewViews)[number];
+  /** What irori mode's right frame showed; absent while it was closed. */
+  iroriFrame?: IroriFrame;
+  /** The vault whose agent irori mode's dialogue showed; absent for the irori agent. */
+  dialogue?: string;
   /** The vault on show. */
   scopeId?: string;
   /** The vault beside, when one was open (ADR 038); a tab kept before lanes. */
   side?: string;
   /** The vault lanes, left to right, when there were two or more (ADR 089). */
   lanes?: string[];
-  /** The file irori mode's files view showed (ADR 068). */
-  overviewFile?: { scopeId: string; path: string };
+  /** The file irori mode's right frame showed (ADR 068). */
+  iroriFile?: { scopeId: string; path: string };
 };
 /**
  * A tab dragged out of its window, on its way to a window of its own (ADR 063) or to
