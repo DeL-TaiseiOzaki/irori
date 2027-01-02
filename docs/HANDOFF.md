@@ -1,6 +1,6 @@
 # irori continuation handoff
 
-The threads still open, as of 2027-01-02 after 0.3.124. What changed is in the
+The threads still open, as of 2027-01-02 after 0.3.125. What changed is in the
 [release notes](releases/) and pull requests, not here; [STATUS](STATUS.md) says
 where each kind of record is kept, and [HANDOFF-HISTORY](HANDOFF-HISTORY.md)
 holds the handoff entries up to 0.3.45.
@@ -133,6 +133,12 @@ requests are on GitHub and are not listed here.
   in the setup guide; a
   picture's size known before it is carried from an SSH host
   ([ADR 108](decisions/108-a-page-never-has-the-keyboard-unasked.md)).
+
+- **Left from hooks and Windows paths** (0.3.123, 0.3.124; "Good to know" of their release
+  notes): the phone shows no Stop for a conversation whose background hook alone still runs,
+  which needs a change to the protocol the mobile app shares; and a hook's rule on a file of
+  a Windows network share does not match, as how Claude Code writes such a rule was not
+  looked up.
 
 ## Not yet verified
 

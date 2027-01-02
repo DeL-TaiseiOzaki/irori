@@ -1081,6 +1081,12 @@ export class RoutineService {
       }
     }
     const signal = active.abort.signal;
+    // Stopped since the step began, while its files were read: nothing is started that
+    // the stop, which was told once, would not end.
+    if (signal.aborted) {
+      record.state = 'stopped';
+      return false;
+    }
     return new Promise<boolean>((resolve) => {
       const child = launch(command, args, active.owner.root, env);
       const out = new StringDecoder('utf8');

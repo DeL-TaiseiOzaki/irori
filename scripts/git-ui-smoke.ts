@@ -557,8 +557,9 @@ async function checkGitPrograms(app: ElectronApplication, page: Page, root: stri
     ['first', false],
     ['second', true],
   ] as const) {
-    git(root, 'config', 'filter.probe.clean', `sh '${program}' ${word}`);
+    // The window reads the repository by itself too, and may be the first to ask.
     const before = (await questions()).length;
+    git(root, 'config', 'filter.probe.clean', `sh '${program}' ${word}`);
     const staging = answers(page, [['gitStageMany', scopeId, ['note.md'], true, version]]);
     staging.catch(() => {});
     await expect.poll(async () => (await questions()).length).toBe(before + 1);
@@ -1288,6 +1289,8 @@ try {
   const listed = () => page.evaluate(async () => (await window.irori.spaces()).length);
   const before = await listed();
   await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
+  // Pressed before the form knows the folder a clone goes into, which it can do without.
+  await requests.hold('setupCheck');
   await adding.getByRole('radio', { name: 'GitHub から取得' }).click();
   await adding
     .getByRole('textbox', { name: 'GitHub リポジトリ URL' })
@@ -1296,6 +1299,7 @@ try {
   await expect(adding).toHaveCount(0);
   await expect(page.locator('.brain-names strong')).toHaveText('新しい vault');
   expect(await listed()).toBe(before);
+  await requests.release();
   expect(errors).toEqual([]);
   console.log(
     'Git UI checks passed with real disposable Git repositories and a fake gh; no live GitHub or model calls.',

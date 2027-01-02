@@ -155,7 +155,8 @@ export function RegisterSpace({
             url: githubCloneURL(address) ? '' : missingValue('url'),
             branch: cloneBranchProblem(branch),
           }),
-          parent: parent.trim() ? '' : missingValue('parent'),
+          // Until the default folder is known the field is empty, and the host still takes it.
+          parent: chosenParent === undefined || parent.trim() ? '' : missingValue('parent'),
           // Without an address there is no name yet: the address says so.
           name: validFolderName(cloneName) || (cloning && !url.trim()) ? '' : missingValue('name'),
           ...(creating && publishing && { repository: repositoryNameProblem(publishValue.name) }),
