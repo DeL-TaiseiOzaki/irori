@@ -434,7 +434,8 @@ export interface BoardInput {
  */
 export const queueHeld = (live?: SessionLive) => live?.outcome !== 'completed' || !!live.held;
 
-function stateOf(
+/** The state a conversation is shown in: the host's row, and what this device saw of its runs. */
+export function stateOf(
   row: SessionRow,
   live: SessionLive | undefined,
   seen: number | undefined,

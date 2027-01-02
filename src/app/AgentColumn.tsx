@@ -505,11 +505,6 @@ export function AgentColumn({
     setPrompt,
     field: textarea,
   });
-  // Any vault handed over in this workspace can be the center, including one on SSH.
-  const handedSpaces = useMemo(
-    () => (irori ? spaces.filter((item) => brains.includes(item.scopeId)) : undefined),
-    [irori, spaces, brains],
-  );
   // The list refreshes on the first run, even when the column showing it never changed tabs.
   const row = irori && target ? rows.data?.find((item) => item.id === target.id) : undefined;
   // A run started elsewhere, as in another window, may have changed the conversation's
@@ -524,6 +519,18 @@ export function AgentColumn({
     settleAccountChoice(target.id, listedAccount || undefined, queued.length > 0);
   }, [listedAccount]);
   const started = row && !isDamaged(row) ? row : savedRun?.id === target?.id ? savedRun : undefined;
+  // Any vault handed over in this workspace can be the center, including one on SSH. A
+  // conversation begun on the home with some of them chosen has those alone (ADR 113).
+  const only = started?.chosen?.join();
+  const handedSpaces = useMemo(
+    () =>
+      irori
+        ? spaces.filter(
+            ({ scopeId: id }) => brains.includes(id) && (!only || only.split(',').includes(id)),
+          )
+        : undefined,
+    [irori, spaces, brains, only],
+  );
   const centerId = started
     ? started.centerId
     : target && irori
@@ -1662,8 +1669,8 @@ export function AgentColumn({
               <span className="context-chip">
                 <Icon name="agent" size={12} />
                 {t(
-                  `vault ${brains.length}`,
-                  `${brains.length} vault${brains.length === 1 ? '' : 's'}`,
+                  `vault ${handedSpaces?.length}`,
+                  `${handedSpaces?.length} vault${handedSpaces?.length === 1 ? '' : 's'}`,
                 )}
               </span>
             ) : (

@@ -266,7 +266,8 @@ import './shell.css';
 import './stage.css';
 import './agent-panel.css';
 import './views.css';
-import { Startup, RegisterSpace } from './Startup';
+import { Home, type HomeDestination } from './Home';
+import { RegisterSpace } from './RegisterSpace';
 import { SshQuestions, useRemoteHosts } from './RemoteHosts';
 import { appIcon } from './branding';
 import { Icon } from './Icon';
@@ -2957,10 +2958,14 @@ function App() {
     overviewFile: overviewFile && { scopeId: overviewFile.scopeId, path: overviewFile.path },
   });
   /**
-   * Brings a tab on show where it was left: the tab `key` names, or else the workspace's
-   * first tab, or else a new tab of it after the one on show.
+   * Brings a tab on show where it was left, or `at` the place the home says: the tab `key`
+   * names, or else the workspace's first tab, or else a new tab of it after the one on show.
    */
-  async function openWorkspace(profile: WorkspaceProfile, key?: string) {
+  async function openWorkspace(
+    profile: WorkspaceProfile,
+    key?: string,
+    at?: Partial<TabPlace> & Pick<TabPlace, 'level'>,
+  ) {
     const before = key
       ? workspaceTabs.find((tab) => tab.key === key)
       : workspaceTabs.find((tab) => tab.id === profile.id);
@@ -2971,9 +2976,12 @@ function App() {
     // The tab on show remembers where it was left.
     if (shownTab && workspaceTabs.some((tab) => tab.key === shownTab))
       tabViews.current[shownTab] = placeOnShow();
-    const left = tabViews.current[tabKey];
+    const was = tabViews.current[tabKey];
     // A workspace opened anew comes back with the lanes this device last showed of it.
-    const kept = left ? undefined : lanesToOpen(currentKeptLanes(profile.id), profile.scopeIds);
+    const kept = was ? undefined : lanesToOpen(currentKeptLanes(profile.id), profile.scopeIds);
+    const left: TabPlace | undefined = at
+      ? { ...(was ?? { overviewView: 'map', lanes: kept?.lanes }), ...at }
+      : was;
     setBrainMode('files');
     setGitReview(false);
     setSources({});
@@ -3029,6 +3037,25 @@ function App() {
       setConnecting(false);
       bump();
     }
+  }
+  /** Opens a conversation from the home where it belongs: on a vault's screen, or in irori mode (ADR 113). */
+  function openFromHome(profile: WorkspaceProfile, to: HomeDestination) {
+    board.acknowledge(to.id);
+    const irori = to.owner === 'irori';
+    if (irori) chooseYour({ ...yourChoice, agent: to.agent });
+    else remember(to.scopeId, to.agent);
+    showConversation(irori ? `${to.scopeId}@${profile.id}` : to.scopeId, to.id, to.agent);
+    if (to.vault) openDock(to.owner, to.vault);
+    else {
+      setIsland('you');
+      setYourAgents(true);
+    }
+    void openWorkspace(
+      profile,
+      undefined,
+      // The irori agent's columns stand beside the map, and not beside the vaults side by side.
+      to.vault ? { level: 'brain', scopeId: to.vault } : { level: 'overview', overviewView: 'map' },
+    );
   }
   /** The open tabs take their workspaces' newest profiles; a workspace no longer saved stays as it was. */
   function renewTabs(profiles: WorkspaceProfile[]) {
@@ -4951,15 +4978,22 @@ function App() {
       <div className="app app-start">
         {boardFeed}
         <TitleBar onError={report}>{(workspaceTabs.length > 0 || tabOver) && tabStrip}</TitleBar>
-        <Startup
+        <Home
           spaces={spaces}
           refresh={refreshSpaces}
+          you={you}
+          infos={infos}
+          board={board}
           vaultAgent={vaultAgent}
           onVaultAgent={act.chooseVault}
           agentAccess={agentAccess}
           onAgentAccess={chooseAccess}
+          agentFor={agentFor}
+          onAgent={remember}
           onRestored={act.environmentRestored}
           onOpen={(profile) => void openWorkspace(profile)}
+          onShow={openFromHome}
+          launch={launch}
           open={[...workspaceTabs, ...otherTabs]}
           here={workspaceTabs}
           onCloseTabs={(ids, then) =>

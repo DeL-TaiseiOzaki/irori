@@ -42,6 +42,7 @@ export const uiSmokeGroups = [
     'scripts/schema-settings-ui-smoke.ts',
     'scripts/overview-ui-smoke.ts',
     'scripts/your-ai-ui-smoke.ts',
+    'scripts/home-ui-smoke.ts',
     'scripts/viewers-ui-smoke.ts',
     'scripts/web-pages-ui-smoke.ts',
     'scripts/web-page-reading-ui-smoke.ts',
