@@ -269,7 +269,7 @@ function device(t: TestContext, far: Awaited<ReturnType<typeof farHost>>, answer
     launcher: far.launcher,
     payload: far.payload,
     language: () => 'en',
-    sandboxDays: async () => 7,
+    sandboxDays: async () => ({ device: 'here', days: 7 }),
     onEvent: (event) => heard.push([link.seq!, event]),
     ask: async (question, params) => {
       // Of web pages nobody is asked: the device answers by itself.

@@ -291,6 +291,34 @@ test('The days a folder is kept are a setting, and its time can be counted anew'
   assert.deepEqual(await start().cleanup(), [one.id]);
 });
 
+test('A folder a version before kept for good gets its days from when it is first met', async (t) => {
+  const { work, base, advance, start } = await device(t);
+  const session = await work.acquire(base, randomUUID());
+  await session.release();
+  const records = path.join(path.dirname(base), 'data', 'session-work');
+  const [name] = await readdir(records);
+  const file = path.join(records, name);
+  const before = { ...JSON.parse(await readFile(file, 'utf8')), protected: true };
+  await writeFile(file, JSON.stringify(before));
+  advance(10 * week);
+  assert.deepEqual(await start().cleanup(), []);
+  advance(week - 1);
+  assert.deepEqual(await start().cleanup(), []);
+  assert.ok((await lstat(session.path)).isDirectory());
+  advance(1);
+  assert.deepEqual(await start().cleanup(), [session.id]);
+});
+
+test('A host several devices attach to keeps folders as long as the longest of them asks', async (t) => {
+  const { work, start } = await device(t);
+  assert.equal(await work.chooseDays(30, 'desk'), 30);
+  assert.equal(await work.chooseDays(2, 'laptop'), 30);
+  assert.equal(await start().days(), 30);
+  // Each device changes its own days alone, and is counted once.
+  assert.equal(await start().chooseDays(3, 'desk'), 3);
+  assert.equal(await start().chooseDays(1, 'desk'), 2);
+});
+
 test('The person deletes a folder at once, unless a session works there', async (t) => {
   const { work, base, start } = await device(t);
   const id = randomUUID();
@@ -314,6 +342,15 @@ test('The person deletes a folder at once, unless a session works there', async 
   await mkdir(other.path);
   await start().remove(other.id);
   assert.ok((await lstat(other.path)).isDirectory());
+  // A task has a second folder once its vault works elsewhere: only the one meant goes.
+  const elsewhere = path.join(path.dirname(base), 'elsewhere');
+  await mkdir(elsewhere);
+  const [kept, meant] = [await work.acquire(base, id), await work.acquire(elsewhere, id)];
+  await meant.release();
+  await start().remove(id, {}, meant.path);
+  await assert.rejects(lstat(meant.path), { code: 'ENOENT' });
+  assert.ok((await lstat(kept.path)).isDirectory());
+  await kept.release();
 });
 
 test('SSH copies keep unsent work on disconnect, retry and concurrent changes', async (t) => {

@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { t } from '../domain/i18n';
 import { sandboxFileLimit, type SandboxFile, type TaskSandbox } from '../domain/task';
-import { copiedTree, type CopiedTree } from '../host/copy-across';
+import { copiedTree, heldDigest, type CopiedTree } from '../host/copy-across';
 
 // The files of a task's Sandbox as the person sees and takes them (ADR 113 decision 10).
 // What irori and a CLI keep there by themselves, at the top under a name that starts with
@@ -84,11 +84,13 @@ const hidden = (tree: CopiedTree): boolean =>
   tree.directory && tree.entries.some((item) => item.name.startsWith('.') || hidden(item));
 
 /**
- * Removes what was taken out of a Sandbox. A folder that holds what a copy leaves behind,
- * as a link or a hidden file, stays: only what is saved elsewhere goes. The folders it was
- * in go with it once nothing is left in them.
+ * Removes what was taken out of a Sandbox, where it still holds what was saved (`saved`, its
+ * `heldDigest`): what an agent changed or added meanwhile is nowhere else, and then all of it
+ * stays. So does a folder that holds what a copy leaves behind, as a link or a hidden file.
+ * The folders it was in go with it once nothing is left in them.
  */
-export async function removeTaken(source: string, sandbox: string) {
+export async function removeTaken(source: string, sandbox: string, saved: string) {
+  if ((await heldDigest(source).catch(() => undefined)) !== saved) return false;
   const info = await fs.lstat(source);
   if (info.isDirectory()) {
     const tree = await copiedTree(source, path.basename(source));

@@ -2867,8 +2867,12 @@ function App() {
     showConversation(yourKey, id, next);
   }
   /** Shows a conversation in irori mode's dialogue, whichever agent of the workspace has it. */
+  const dialogueAsked = useRef(0);
   async function showInDialogue(scopeId: string, id: string | null, next: AgentId) {
+    const asked = ++dialogueAsked.current;
     await showOwnerConversation(scopeId, id, next);
+    // Another was asked for while the host looked this one up.
+    if (asked !== dialogueAsked.current) return;
     setDialogueId(scopeId === you?.id ? undefined : scopeId);
     setDialogueShown(true);
     if (levelNow.current !== 'routines') goToLevel('overview');
@@ -2932,6 +2936,8 @@ function App() {
     setIroriFrame(left?.iroriFrame);
     setDialogueId(left?.dialogue);
     setIroriFile(left?.iroriFile);
+    setIroriTask(undefined);
+    setTaskView(undefined);
     setView('note');
     // A tab left with a vault beside (ADR 038) comes back with it as a lane.
     setLaneIds(
@@ -3906,7 +3912,8 @@ function App() {
           iroriFile?.scopeId === held.scopeId && held.task.path !== undefined
             ? moved(iroriFile.path, `${held.task.path}/${file}`)
             : undefined;
-        const next = level === 'brain' ? ofTask(taskView) : (ofTask(iroriTask) ?? inFrame);
+        const onPage = level === 'brain' ? view === 'task' && taskView : iroriTask;
+        const next = ofTask(onPage || undefined) ?? (level === 'brain' ? undefined : inFrame);
         if (next) act.openPath(next);
         const { full } = placeWords(placed, workspaceSpaces);
         setStatus(t(`取り出しました: ${full}`, `Taken out: ${full}`));
@@ -4561,6 +4568,7 @@ function App() {
         here={space?.scopeId}
         opened={space ? openedHere : openedInIrori}
         revisions={revisions}
+        unseen={space ? level !== 'brain' : level !== 'overview'}
         onOpen={act.openSandboxFile}
         onOpenResult={act.openPath}
         onLog={act.showTaskLog}
@@ -4584,7 +4592,14 @@ function App() {
         onClose={onClose}
       />
     ) : (
-      <SandboxFileView key={key} held={held} file={file} onClose={onClose} onError={act.report} />
+      <SandboxFileView
+        key={key}
+        held={held}
+        file={file}
+        unseen={here ? level !== 'brain' : level !== 'overview'}
+        onClose={onClose}
+        onError={act.report}
+      />
     );
   };
   const sessionColumn = boardShown && (

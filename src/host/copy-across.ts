@@ -1,8 +1,10 @@
 import path from 'node:path';
+import { createHash, type Hash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { t } from '../domain/i18n';
 import { broughtChunkBytes } from '../domain/connections';
 import type { Entry, NewEntry } from '../domain/types';
+import { stableHash } from './local-json';
 
 /**
  * A file or folder as a copy between two places that share no file system carries it
@@ -96,6 +98,62 @@ export interface CopyTarget {
   discard(upload: string): Promise<void>;
 }
 
+const below = (inner: string, name: string) => (inner ? `${inner}/${name}` : name);
+/** One thing a digest counts: where it is below the top, what it is, and what a file holds. */
+const heldLine = (inner: string, kind: 'folder' | 'file' | 'other', hash = '') =>
+  JSON.stringify([inner, kind, hash]);
+
+/**
+ * What a file or folder holds, in one digest: the same for two that hold the same, whatever
+ * they are called themselves. An alias counts as one, which no copy has.
+ */
+export async function heldDigest(target: string): Promise<string> {
+  const digest = createHash('sha256');
+  const walk = async (at: string, inner: string) => {
+    const info = await fs.lstat(at);
+    if (info.isFile()) {
+      const { hash } = await stableHash(at, () =>
+        Error(t('ファイルが書き換えられています。', 'The file is being changed.')),
+      );
+      digest.update(heldLine(inner, 'file', hash));
+    } else if (info.isDirectory()) {
+      digest.update(heldLine(inner, 'folder'));
+      for (const name of (await fs.readdir(at)).sort())
+        await walk(path.join(at, name), below(inner, name));
+    } else digest.update(heldLine(inner, 'other'));
+  };
+  await walk(target, '');
+  return digest.digest('hex');
+}
+
+/** A copy's source that knows, once it was copied, the `heldDigest` of what it gave. */
+export function digestedSource(source: CopySource): CopySource & { digest(): string } {
+  const given = new Map<string, { hash: Hash; size: number }>();
+  return {
+    tree: source.tree,
+    async piece(inner, offset, length) {
+      const bytes = await source.piece(inner, offset, length);
+      const file = given.get(inner) ?? { hash: createHash('sha256'), size: 0 };
+      if (offset !== file.size) throw Error('A copy reads each file once, in order.');
+      file.hash.update(bytes);
+      file.size += bytes.length;
+      given.set(inner, file);
+      return bytes;
+    },
+    digest() {
+      const digest = createHash('sha256');
+      const walk = (item: CopiedTree, inner: string) => {
+        if (!item.directory)
+          return digest.update(heldLine(inner, 'file', given.get(inner)?.hash.digest('hex')));
+        digest.update(heldLine(inner, 'folder'));
+        for (const child of item.entries) walk(child, below(inner, child.name));
+      };
+      walk(source.tree, '');
+      return digest.digest('hex');
+    },
+  };
+}
+
 /**
  * Writes a copy into `directory` of its target under free names, a file piece by
  * piece, and returns the entry it made at the top. A file that fails partway is
@@ -116,8 +174,7 @@ export async function writeCopy(
   const place = async (item: CopiedTree, inner: string, folder: string): Promise<Entry> => {
     if (item.directory) {
       const made = await target.create(folder, { kind: 'folder', name: item.name, brought: true });
-      for (const child of item.entries)
-        await place(child, inner ? `${inner}/${child.name}` : child.name, made.path);
+      for (const child of item.entries) await place(child, below(inner, child.name), made.path);
       return made;
     }
     const first = await read(inner, 0, item.size);

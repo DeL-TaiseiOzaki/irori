@@ -271,10 +271,11 @@ of it is confirmed by the owner.
   time.
 - A row's state is its card's (ADR 118). A task takes the state that most needs
   the person. **あと N 日** shows once `endsSoon` says so.
-- An irori agent's session with one vault as its centre opens on that vault's
-  screen, another in irori mode. A vault agent's opens in the workspace used
-  last that has the vault, or in one made for it. While vault agents are off, a
-  sub-session opens what handed it.
+- An irori agent's session with one vault as its centre opens on that vault's screen,
+  another in irori mode. A vault agent's opens in the workspace used last that has the
+  vault, or in one made for it. While vault agents are off, a sub-session opens what
+  handed it, and a session begun with the vault's agent opens in irori mode, whose
+  dialogue shows either kind.
 - What a row's menu does is done to every session of it. Renaming a task with one
   session renames that session too.
 

@@ -251,6 +251,13 @@ try {
   await expect(teamAgent).toBeVisible();
   await teamAgent.getByRole('button', { name: '停止' }).click();
   await expect(teamAgent.getByRole('button', { name: '停止' })).toHaveCount(0);
+
+  // With the vaults' own agents off again, what one of them said is in irori mode's dialogue.
+  await page.evaluate(() => window.irori.saveDeviceSettings({ vaultAgent: false }));
+  await goHome();
+  await row('dialog を出して').locator('.start-session-open').first().click();
+  await expect(iroriMode).toBeVisible();
+  await expect(teamAgent.locator('.message.user')).toHaveText('dialog を出して');
   expect(errors).toEqual([]);
 } finally {
   await quit(app);

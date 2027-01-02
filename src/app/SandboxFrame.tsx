@@ -304,6 +304,7 @@ export const SandboxFrame = memo(function SandboxFrame({
   here,
   opened,
   revisions,
+  unseen,
   onOpen,
   onOpenResult,
   onLog,
@@ -322,6 +323,8 @@ export const SandboxFrame = memo(function SandboxFrame({
   here?: string;
   opened?: OpenedFile;
   revisions: ScopeRevisions;
+  /** Another screen is over it. */
+  unseen: boolean;
   onOpen: RowActions['onOpen'];
   onOpenResult: RowActions['onOpenResult'];
   onLog: (held: PlacedTask) => void;
@@ -335,7 +338,7 @@ export const SandboxFrame = memo(function SandboxFrame({
   useLanguage();
   const far = places.some(({ scopeId }) => vaults.some((v) => v.scopeId === scopeId && v.host));
   const [again, setAgain] = useState(0);
-  const read = useSandboxes(conversationId, places, revisions, far, again, joined);
+  const read = useSandboxes(conversationId, places, revisions, far, again, joined, unseen);
   const { busy, run } = useAction({ onError, after: () => setAgain((value) => value + 1) });
   const [renaming, setRenaming] = useState(false);
   const [taking, setTaking] = useState<{ held: HeldSandbox; file: string }>();

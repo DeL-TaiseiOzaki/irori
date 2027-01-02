@@ -87,6 +87,7 @@ import { broughtChunkBytes, entryNameError } from '../domain/connections';
 import {
   copiedPiece,
   copiedTree,
+  digestedSource,
   writeCopy,
   type CopySource,
   type CopyTarget,
@@ -372,6 +373,7 @@ app
     /** The window that shows each question of `ssh`: the one in front when it is first read. */
     const askedIn = new Map<string, BrowserWindow>();
     let remoteControl: RemoteControlService | undefined;
+    const identity = new DeviceIdentity(files.dataDir);
     const remote = new RemoteHosts({
       dataDir: files.dataDir,
       launcher: sshLauncher,
@@ -382,7 +384,7 @@ app
         packaged: app.isPackaged,
       }),
       language: currentLanguage,
-      sandboxDays: () => agents.sandboxDays(),
+      sandboxDays: async () => ({ device: await identity.id(), days: await agents.sandboxDays() }),
       localScopes: () => files.list().map((space) => space.scopeId),
       emit: (event) => {
         // A phone follows a vault agent on a host as the windows do (ADR 110).
@@ -458,7 +460,6 @@ app
     // and those kept as folders in the data directory become files in ~/irori/sessions
     // (ADR 081), once and before any run; a failure leaves the old records to try again
     // next start.
-    const identity = new DeviceIdentity(files.dataDir);
     const sessions = sessionsFolder(agentRecord?.root ?? you.defaultFolderNow());
     // Without the irori agent's record its conversations cannot be told apart: they wait.
     if (agentRecord) {
@@ -1778,7 +1779,7 @@ app
       sandboxDays: () => agents.sandboxDays(),
       chooseSandboxDays: async (days) => {
         const chosen = await agents.chooseSandboxDays(days);
-        void remote.keepSandboxes(chosen);
+        void remote.keepSandboxes();
         return chosen;
       },
       openTaskLog: async (...args) => {
@@ -2157,8 +2158,9 @@ app
             'A file of this Sandbox cannot be taken out to another computer.',
           ),
         );
-      const saved = await saveAcross(await remote.copySource(scopeId, `${kept.path}/${file}`), to);
-      await remote.tookOut(scopeId, task, file, saved);
+      const source = digestedSource(await remote.copySource(scopeId, `${kept.path}/${file}`));
+      const saved = await saveAcross(source, to);
+      await remote.tookOut(scopeId, task, file, saved, source.digest());
       return saved;
     }
     /** A file or folder of a vault's knowledge or contents as a copy reads it, wherever the vault is. */

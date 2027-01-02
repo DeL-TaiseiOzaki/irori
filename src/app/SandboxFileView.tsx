@@ -22,11 +22,14 @@ const ignore = () => {};
 export function SandboxFileView({
   held,
   file,
+  unseen,
   onClose,
   onError,
 }: {
   held: PlacedTask;
   file: string;
+  /** Another screen is over it. */
+  unseen: boolean;
   onClose: () => void;
   onError: (error: unknown) => void;
 }) {
@@ -45,7 +48,7 @@ export function SandboxFileView({
       };
     },
     [scopeId, workspaceId, task.id, file],
-    { interval: 5000 },
+    { interval: 5000, unseen },
   );
   const { data } = read;
   const text = useMemo(

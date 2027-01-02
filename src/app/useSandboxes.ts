@@ -31,6 +31,8 @@ export function useSandboxes(
   again = 0,
   /** The task it was opened in, while it has no instruction yet. */
   joined?: string,
+  /** Its frame is mounted and another screen is over it. */
+  unseen = false,
 ) {
   return useResource<SessionSandboxes>(
     async () => {
@@ -63,6 +65,7 @@ export function useSandboxes(
       enabled: !!conversationId,
       refresh: places.reduce((sum, { scopeId }) => sum + scopeRevision(revisions, scopeId), again),
       interval: far ? askAgain : readAgain,
+      unseen,
     },
   );
 }

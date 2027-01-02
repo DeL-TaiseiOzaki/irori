@@ -41,12 +41,18 @@ export function useHomeSessions() {
   useEffect(() => {
     let live = true;
     let reading: Promise<void> | undefined;
+    let following: Promise<void> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = (): Promise<void> => {
       clearTimeout(timer);
       timer = undefined;
-      // What changed while a read was on its way may not be in it: one more follows.
-      if (reading) return reading.then(() => (live ? read() : undefined));
+      // What changed while a read was on its way may not be in it: one more follows, for all
+      // that asked meanwhile.
+      if (reading)
+        return (following ??= reading.then(() => {
+          following = undefined;
+          return live ? read() : undefined;
+        }));
       reading = host
         .homeSessions()
         .then(

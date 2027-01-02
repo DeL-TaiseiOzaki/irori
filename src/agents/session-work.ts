@@ -40,6 +40,11 @@ const record = z.object({
    * handed it, also once that agent's conversation is deleted (ADR 112 decision 9).
    */
   log: z.uuid().optional(),
+  /**
+   * Kept past its time by a version before ADR 112 decision 7. Cleanup counts its days from
+   * when it first meets it here, so that it goes as any folder does, announced and not at once.
+   */
+  protected: z.boolean().optional(),
   /** Cleanup has said what goes with the folder: it says so once for one going. */
   told: z.literal(true).optional(),
 });
@@ -263,15 +268,33 @@ export class SessionWork {
     this.records = path.join(dataDir, 'session-work');
     this.settings = path.join(dataDir, 'sandbox.json');
   }
-  /** How many days a folder is kept after its last use: a setting of the device. */
+  /**
+   * How many days a folder is kept after its last use: a setting of the device. On an SSH
+   * host it is the longest of those the devices that attach to it have.
+   */
   async days() {
-    const kept = z
-      .object({ days: sandboxDays })
-      .safeParse(await readLocalJson(this.settings, null).catch(() => null));
-    return kept.success ? kept.data.days : sandboxDaysDefault;
+    const { days, devices } = await this.chosen();
+    return Math.max(...Object.values(devices ?? {}), days ?? 0) || sandboxDaysDefault;
   }
-  async chooseDays(days: number) {
-    await writeLocalJson(this.settings, { days: sandboxDays.parse(days) });
+  private async chosen() {
+    const kept = z
+      .object({
+        days: sandboxDays.optional(),
+        devices: z.record(z.string(), sandboxDays).optional(),
+      })
+      .safeParse(await readLocalJson(this.settings, null).catch(() => null));
+    return kept.success ? kept.data : {};
+  }
+  /** `device` is the one whose days these are, on a host that several attach to. */
+  async chooseDays(days: number, device?: string) {
+    sandboxDays.parse(days);
+    await queue.run(async () => {
+      const { devices } = await this.chosen();
+      await writeLocalJson(
+        this.settings,
+        device === undefined ? { days } : { devices: { ...devices, [device]: days } },
+      );
+    });
     return this.days();
   }
 
@@ -408,6 +431,7 @@ export class SessionWork {
           if (known !== options.place) throw Error(workElsewhere());
         }
         item.lastUse = this.now();
+        delete item.protected;
         // Used again: what goes with it at a later time is said then.
         delete item.told;
       }
@@ -524,6 +548,11 @@ export class SessionWork {
         if (active.has(file)) return;
         try {
           const item = await this.read(file);
+          if (item.protected) {
+            const { protected: _before, ...rest } = item;
+            await writeLocalJson(file, { ...rest, lastUse: this.now() });
+            return;
+          }
           if (item.pending || this.now() - item.lastUse < lifetime) return;
           if (await this.removeFolder(file, item, hears)) gone.push(item.id);
         } catch (error) {
@@ -554,13 +583,16 @@ export class SessionWork {
   /**
    * Removes a task's folders at once, as the person asks, also with files an SSH host
    * does not have yet. Refused while a session works in one; one that is no longer the
-   * folder this device made is left alone.
+   * folder this device made is left alone. With `only`, the folder at that path and no other:
+   * a task has another one where its vault's work folder was changed.
    */
-  async remove(id: string, hears: Going = {}) {
-    await this.each(id, async (file) => {
-      if (active.has(file)) throw Error(workInUse());
+  async remove(id: string, hears: Going = {}, only?: string) {
+    const meant = (item: WorkRecord) => only === undefined || directory(item) === only;
+    await this.each(id, async (file, item) => {
+      if (meant(item) && active.has(file)) throw Error(workInUse());
     });
     await this.each(id, async (file, item) => {
+      if (!meant(item)) return;
       if (active.has(file)) throw Error(workInUse());
       await this.removeFolder(file, item, hears);
     });

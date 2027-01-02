@@ -210,7 +210,10 @@ try {
     'the primary against the dialog',
   ).toBeGreaterThan(3);
   await register.click();
-  // The button keeps its word: the vault opens at once, in a workspace of its name.
+  // The button keeps its word: the vault opens at once, in a workspace of its name, with its
+  // files and its agent. Its home is the page with nothing open.
+  await expect(page.getByLabel('エージェントへの指示')).toBeVisible();
+  await page.getByRole('button', { name: 'ページ', exact: true }).click();
   await expect(page.getByRole('button', { name: '新規作成', exact: true })).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: 'ワークスペース' }).getByText('プロダクト'),
@@ -484,7 +487,6 @@ try {
     )
     .toBe(true);
   await expect(page.locator('.literal-block').filter({ hasText: '<br' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const realResults: unknown[] = [];
   if (process.env.IRORI_UI_REAL_AGENTS === '1') {
     for (const agent of ['codex', 'claude']) {
@@ -630,7 +632,6 @@ if (process.env.IRORI_UI_REAL_AGENTS !== '1') {
             .evaluate((element) => element.getBoundingClientRect().width),
         )
         .toBeGreaterThan(chosenWidth - 12);
-      await window.getByRole('button', { name: 'エージェント', exact: true }).click();
       await window.getByRole('button', { name: '履歴', exact: true }).click();
       const history = window.getByRole('region', { name: '履歴' });
       const earlier = history.locator('.history-row').filter({ hasText: '以前の会話' });
@@ -638,10 +639,9 @@ if (process.env.IRORI_UI_REAL_AGENTS !== '1') {
         await expect(earlier).toHaveCount(2);
         await expect(earlier.filter({ hasText: 'Claude Code' })).toHaveCount(1);
         await history.getByRole('button', { name: '以前の会話 の操作' }).last().click();
-        await window.getByRole('menuitem', { name: '削除' }).click();
-        await history.getByRole('button', { name: '削除する', exact: true }).click();
+        await window.getByRole('menuitem', { name: 'ゴミ箱に移す' }).click();
       }
-      // Deleted in the first run, it stays deleted; the migration does not run twice.
+      // In the trash since the first run, it stays there; the migration does not run twice.
       await expect(earlier).toHaveCount(1);
       if (cycle === 2) await window.screenshot({ path: 'test-results/irori-session-recovery.png' });
       expect(errors).toEqual([]);
@@ -653,8 +653,8 @@ if (process.env.IRORI_UI_REAL_AGENTS !== '1') {
     nativeProviderResume: 'not exercised',
     checks: [
       'saved handles migrated into conversations on restart',
-      'conversation deleted through the history list',
-      'deletion persists through a second restart without migrating again',
+      'conversation moved to the trash through the history list',
+      'it stays there through a second restart without migrating again',
       'the other conversation retained',
     ],
     errors,

@@ -9,7 +9,7 @@ import { languages } from '../domain/i18n';
 import { remotePath, sentFileName, type RemoteHostAbout } from '../domain/remote-hosts';
 import { githubCloneURL, isBranchName } from '../domain/git';
 import { broughtChunkBytes } from '../domain/connections';
-import { resultPlace, sandboxDays } from '../domain/task';
+import { deviceDays, resultPlace } from '../domain/task';
 import type { VaultRead } from '../host/vault-reads';
 import type { HandOffResult } from '../agents/remote-vaults';
 import { waitingLogId } from './log-outbox';
@@ -320,8 +320,8 @@ export const hostOperations = {
   waitingLog: z.tuple([z.array(id).max(200)]),
   takenLog: z.tuple([z.array(waitingLogId).max(10_000)]),
   /** What of a Sandbox here the device saved on another computer leaves it. */
-  tookOut: z.tuple([id, id, z.string().min(1).max(4096), resultPlace]),
-  chooseSandboxDays: z.tuple([sandboxDays]),
+  tookOut: z.tuple([id, id, z.string().min(1).max(4096), resultPlace, z.hash('sha256')]),
+  chooseSandboxDays: z.tuple([deviceDays]),
   openWork: z.tuple([id, id]),
   closeWork: z.tuple([
     id,
@@ -375,7 +375,7 @@ export const attachRequest = z.object({
    * How many days a Sandbox is kept: the device's setting holds on its hosts too. Not said
    * by a login that only looks at what runs here, nor by a version before the setting.
    */
-  sandboxDays: sandboxDays.optional(),
+  sandboxDays: deviceDays.optional(),
   /** The last event this device got, to be sent what came after it. */
   resume: z.number().int().min(0).optional(),
 });

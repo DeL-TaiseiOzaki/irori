@@ -9,6 +9,7 @@ import {
   type KeptWork,
 } from './session-work';
 import { removeTaken, sandboxEntry, sandboxFiles } from './sandbox';
+import { heldDigest } from '../host/copy-across';
 import { TaskStore, taskTitle, type TaskRecord } from './tasks';
 import {
   WorkLog,
@@ -19,7 +20,7 @@ import {
   logsFolder,
 } from './work-log';
 import type { SentLogEntry } from '../remote/log-outbox';
-import { sessionWorkNamespace } from '../domain/paths';
+import { parentPath, sessionWorkNamespace } from '../domain/paths';
 import {
   loggedFileLimit,
   type RunLogEntry,
@@ -51,6 +52,7 @@ import type {
   AgentInfo,
   AgentAnswers,
   Delegate,
+  Entry,
   Question,
   QuestionOption,
   RequestDecision,
@@ -1026,8 +1028,9 @@ export class AgentService {
   sandboxDays() {
     return this.scratch.days();
   }
-  chooseSandboxDays(days: number) {
-    return this.scratch.chooseDays(days);
+  /** `device` is the one that says so, to an SSH host that several attach to. */
+  chooseSandboxDays(days: number, device?: string) {
+    return this.scratch.chooseDays(days, device);
   }
 
   /**
@@ -1817,19 +1820,23 @@ export class AgentService {
     const placed = await this.changeSandbox(kept, async (folder) => {
       const source = await sandboxEntry(folder, file);
       if (!this.saveResult) throw Error('Saving a result is not available here.');
+      const held = await heldDigest(source.path);
       const saved = await this.saveResult(source.path, to);
-      await removeTaken(source.path, folder);
+      await removeTaken(source.path, folder, held);
       return saved;
     });
     await this.noteTaken(scopeId, kept.item, { file, to: placed, by: 'person' });
     this.taskTold(kept);
     return placed;
   }
-  /** What of a vault's Sandbox was saved on another computer leaves it, as `takeOut` does here. */
-  async tookOut(scopeId: string, task: string, file: string, to: ResultPlace) {
+  /**
+   * What of a vault's Sandbox was saved on another computer leaves it, as `takeOut` does here.
+   * `saved` is the digest of what was saved there.
+   */
+  async tookOut(scopeId: string, task: string, file: string, to: ResultPlace, saved: string) {
     const kept = await this.keptTask(scopeId, task);
     await this.changeSandbox(kept, async (folder) =>
-      removeTaken((await sandboxEntry(folder, file)).path, folder),
+      removeTaken((await sandboxEntry(folder, file)).path, folder, saved),
     );
     await this.noteTaken(scopeId, kept.item, { file, to, by: 'person' });
     this.taskTold(kept);
@@ -1879,7 +1886,7 @@ export class AgentService {
     if (kept.item.busy || this.lent.has(kept.item.id)) throw Error(workInUse());
     const vault = remoteCopy(kept.place);
     if (vault) await this.remote!.removeWork(vault, kept.item.id);
-    await this.scratch.remove(kept.item.id, this.going);
+    await this.scratch.remove(kept.item.id, this.going, kept.item.path);
     this.taskTold(kept);
   }
   /** What was done for a task, from the log on this device. */
@@ -2019,8 +2026,15 @@ export class AgentService {
           : `Name the vault: ${destinationUsage}`,
       );
     const wanted = path.posix.normalize(absolute ? (rooted(space) ?? '') : posix);
-    const folder = wanted.endsWith('/');
-    const inVault = folder ? wanted + path.posix.basename(name) : wanted;
+    const called = path.posix.basename(name);
+    // A folder that is there already is where the result goes, written with a slash or not,
+    // unless it is the result itself, saved there first and named afterwards.
+    const into =
+      wanted.endsWith('/') ||
+      (path.posix.basename(wanted) !== called &&
+        !(await fs.stat(path.join(scratch.path, name)).catch(() => undefined))?.isDirectory() &&
+        (await this.isFolder(space.scopeId, wanted)));
+    const inVault = into ? path.posix.join(wanted, called) : wanted;
     const layer = /^\.\.?(\/|$)/.test(inVault) ? 'hidden' : classify(space, inVault);
     if (
       (layer !== 'Knowledge_Base' && layer !== 'contents') ||
@@ -2048,6 +2062,16 @@ export class AgentService {
         : run.binding.scopeId,
     );
     return destinationNamed(name, space.name, inVault);
+  }
+  /** Whether a place in a vault is a folder that is there. */
+  private async isFolder(scopeId: string, at: string) {
+    if (this.remoteVault(scopeId))
+      return (await this.remote!.entries(scopeId, parentPath(at)).catch((): Entry[] => [])).some(
+        (entry) => entry.directory && entry.path === at,
+      );
+    const space = this.files.list().find((item) => item.scopeId === scopeId);
+    const info = space && (await fs.stat(path.join(space.root, at)).catch(() => undefined));
+    return !!info?.isDirectory();
   }
   /**
    * Whether a file or folder came to a place, or changed there, since a time. What a command

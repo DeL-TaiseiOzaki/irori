@@ -240,7 +240,7 @@ test(
       launcher: () => far.launcher,
       payload: far.payload,
       language: () => 'en',
-      sandboxDays: async () => 7,
+      sandboxDays: async () => ({ device: 'here', days: 7 }),
       localScopes: () => [],
       emit: () => {},
       ask: async () => true,

@@ -36,7 +36,7 @@ test('an SSH host whose vaults are still listed is not removed, and one without 
     launcher: never,
     payload: { bundle: never, nodeVersion: 'test', node: never },
     language: () => 'en',
-    sandboxDays: async () => 7,
+    sandboxDays: async () => ({ device: 'here', days: 7 }),
     localScopes: () => [],
     emit: () => {},
     ask: never,

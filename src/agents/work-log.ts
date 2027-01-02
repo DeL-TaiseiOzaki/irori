@@ -328,6 +328,21 @@ function entryOf(heading: string, under: string[]): WorkLogEntry {
   });
 }
 
+/** Whether two paths are one folder on the disk. */
+async function sameFolder(a: string, b: string) {
+  const [one, other] = await Promise.all(
+    [a, b].map(async (folder) => ({
+      real: await fs.realpath(folder).catch(() => folder),
+      info: await fs.stat(folder, { bigint: true }).catch(() => undefined),
+    })),
+  );
+  return (
+    one.real === other.real ||
+    // A file system that numbers no files gives each the number 0.
+    (!!one.info?.ino && one.info.ino === other.info?.ino && one.info.dev === other.info.dev)
+  );
+}
+
 export class WorkLog {
   private readonly queue = new SerialQueue();
 
@@ -357,6 +372,8 @@ export class WorkLog {
       const from = await this.folder();
       if (path.resolve(from) === path.resolve(to)) return;
       await fs.mkdir(to, { recursive: true, mode: 0o700 });
+      // One folder by two names, through a link or in another case: nothing to take along.
+      if (await sameFolder(from, to)) return writeLocalJson(setting, { folder: to });
       const moved: string[] = [];
       for (const id of await this.ids(from)) {
         const [source, target] = [from, to].map((folder) => path.join(folder, `${id}.md`));

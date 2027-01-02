@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DependencyList } from 'react';
+import { useEffect, useMemo, useRef, useState, type DependencyList } from 'react';
 import { sameStructure } from '../domain/structural';
 import { errorText } from './ErrorMessage';
 
@@ -8,9 +8,16 @@ import { errorText } from './ErrorMessage';
 export function useResource<T>(
   load: () => Promise<T>,
   dependencies: DependencyList,
-  { enabled = true, delay = 0, interval = 0, refresh = 0 } = {},
+  { enabled = true, delay = 0, interval = 0, refresh = 0, unseen = false } = {},
 ) {
   const request = useMemo(() => ({ load }), [...dependencies, enabled, delay, interval]);
+  // What is mounted and out of sight is not polled, as in a hidden window.
+  const unseenNow = useRef(unseen);
+  unseenNow.current = unseen;
+  const wake = useRef(() => {});
+  useEffect(() => {
+    if (!unseen) wake.current();
+  }, [unseen]);
   const [result, setResult] = useState<{ request?: object; data?: T; error?: string }>({});
   useEffect(() => {
     if (!enabled) return;
@@ -45,19 +52,21 @@ export function useResource<T>(
       }
     }
     function poll() {
-      if (document.hidden) due = true;
+      if (document.hidden || unseenNow.current) due = true;
       else void update();
     }
     function shown() {
-      if (document.hidden || !due) return;
+      if (document.hidden || unseenNow.current || !due) return;
       due = false;
       void update();
     }
+    wake.current = shown;
     if (interval) document.addEventListener('visibilitychange', shown);
     if (delay) timer = setTimeout(update, delay);
     else void update();
     return () => {
       live = false;
+      wake.current = () => {};
       clearTimeout(timer);
       if (interval) document.removeEventListener('visibilitychange', shown);
     };

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { dispatchHost, type HostHandlers } from '../domain/host-requests';
+import type { DeviceDays } from '../domain/task';
 import type { AgentEvent, Space } from '../domain/types';
 import type { RemoteFolders, RemoteHostAbout } from '../domain/remote-hosts';
 import { t } from '../domain/i18n';
@@ -690,8 +691,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       );
       return { unsafe, saved };
     },
-    tookOut: (scopeId, task, file, to) => agents.tookOut(scopeId, task, file, to),
-    chooseSandboxDays: (days) => agents.chooseSandboxDays(days),
+    tookOut: (...args) => agents.tookOut(...args),
+    chooseSandboxDays: ({ days, device }) => agents.chooseSandboxDays(days, device),
     openWork: (scopeId, conversationId) => hostedWork.open(scopeId, conversationId),
     closeWork: (scopeId, token, files) => hostedWork.close(scopeId, token, files ?? undefined),
     removeWork: (scopeId, conversationId) => hostedWork.remove(conversationId),
@@ -764,10 +765,10 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
 
   return {
     about,
-    /** How many days a Sandbox is kept here: as the device that attaches has it set. */
-    keepSandboxes(days: number) {
+    /** How many days a Sandbox is kept here, as far as the device that attaches has a say. */
+    keepSandboxes({ days, device }: DeviceDays) {
       void agents
-        .chooseSandboxDays(days)
+        .chooseSandboxDays(days, device)
         .catch((error) => console.warn('The days of a Sandbox were not kept', String(error)));
     },
     /** Whether an agent run, or a hook one left in the background, is in progress here. */

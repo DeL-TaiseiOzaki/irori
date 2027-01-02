@@ -373,6 +373,12 @@ test('the logs go along to a folder the person chooses, and back into what is th
   assert.equal((await again.read(first)).entries.length, 2);
   assert.equal((await again.read(second)).entries.length, 2);
   assert.deepEqual(await readdir(chosen), []);
+  // Another name of the folder they are in takes nothing away.
+  const alias = path.join(root, 'alias');
+  await symlink(log.usual, alias, 'junction');
+  await again.move(alias);
+  assert.equal((await again.read(first)).entries.length, 2);
+  assert.ok((await readdir(log.usual)).includes(`${first}.md`));
   // A device that only keeps what it sends on has no such choice.
   await assert.rejects(new WorkLog(log.usual).move(chosen), /one place/);
 });

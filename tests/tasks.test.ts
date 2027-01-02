@@ -1970,6 +1970,20 @@ test(
       'report.md',
       to.path,
     ]);
+    // What changed while it was being saved is nowhere else, and stays.
+    await run(id, `Write another\n${make('late.md')}`);
+    const late = path.join(await sandbox(id), 'late.md');
+    const save = service.saveResult!;
+    service.saveResult = async (source, place) => {
+      const saved = await save(source, place);
+      await writeFile(late, 'more');
+      return saved;
+    };
+    const there = { scopeId: space.scopeId, path: 'contents/late.md' };
+    await service.takeOut(space.scopeId, id, 'late.md', there);
+    service.saveResult = save;
+    assert.equal(await readFile(path.join(space.root, there.path), 'utf8'), 'made\n');
+    assert.equal(await readFile(late, 'utf8'), 'more');
     // The folder a file was alone in goes with it.
     await run(
       id,
@@ -2011,6 +2025,23 @@ test(
     assert.deepEqual(await service.taskList(space.scopeId), []);
   },
 );
+
+test('a destination that is a folder takes the result into it', fixtureOptions, async (t) => {
+  const { space, service, run } = await desk(t);
+  const id = service.createConversation(space.scopeId, 'codex');
+  const say = (file: string, to: string) => run(id, `Draft\nrun: irori destination ${file} ${to}`);
+  await mkdir(path.join(space.root, 'contents', 'reports'), { recursive: true });
+  await say('plan.md', 'contents/reports');
+  await say('chart.png', 'contents/charts');
+  // A folder of the same name is the one that is to be made anew, not one to go into.
+  await say('reports', 'contents/reports');
+  const [task] = await service.taskList(space.scopeId);
+  assert.deepEqual(Object.fromEntries(task.results!.map(({ file, to }) => [file, to?.path])), {
+    'plan.md': 'contents/reports/plan.md',
+    'chart.png': 'contents/charts',
+    reports: 'contents/reports',
+  });
+});
 
 test('a result an agent saves where it said is taken out by that', fixtureOptions, async (t) => {
   const { space, service, run } = await desk(t);

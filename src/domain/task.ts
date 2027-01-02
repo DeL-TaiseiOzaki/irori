@@ -108,6 +108,9 @@ export type TaskSandbox = z.infer<typeof taskSandbox>;
 /** The days a Sandbox is kept after its last use (ADR 112 decision 7). */
 export const sandboxDaysDefault = 7;
 export const sandboxDays = z.number().int().min(1).max(365);
+/** A device's choice, as it tells an SSH host that other devices attach to as well. */
+export const deviceDays = z.object({ device: z.string().min(1).max(80), days: sandboxDays });
+export type DeviceDays = z.infer<typeof deviceDays>;
 const day = 24 * 60 * 60 * 1000;
 /** The person is reminded two days before, or half the time before when that is shorter. */
 export const remindedBefore = (days: number) => Math.min(2, days / 2) * day;

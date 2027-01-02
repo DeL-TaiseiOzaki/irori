@@ -208,7 +208,18 @@ export function Home({
     const space = spaces.find((item) => item.scopeId === scopeId)!;
     return workspaceOf([space], space.name, true);
   }
+  // A vault in no workspace gets one as its session is opened: a second press waits for none.
+  const showing = useRef(false);
   async function show(session: HomeSession) {
+    if (showing.current) return;
+    showing.current = true;
+    try {
+      await goTo(session);
+    } finally {
+      showing.current = false;
+    }
+  }
+  async function goTo(session: HomeSession): Promise<void> {
     if (session.irori) {
       const profile = profiles.find((item) => item.id === session.workspace)!;
       const center = !session.chosen && session.centerId;
@@ -228,13 +239,14 @@ export function Home({
     }
     // With the vaults' own agents off, what one was handed is seen from who handed it.
     const parent = !vaultAgent && listed.find((item) => item.id === session.handedBy);
-    if (parent) return show(parent);
+    if (parent) return goTo(parent);
     onShow(await homeOf(session.scopeId), {
       owner: 'vault',
       scopeId: session.scopeId,
       id: session.id,
       agent: session.agent,
-      vault: session.scopeId,
+      // Its screen then has the irori agent in every column: irori mode shows the vault's.
+      vault: vaultAgent ? session.scopeId : undefined,
     });
   }
   /** Begins a session in its workspace and goes there, its first run under way. */

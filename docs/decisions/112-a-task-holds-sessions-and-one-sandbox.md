@@ -310,18 +310,20 @@ What follows was settled by whoever built it, where the decisions left it open.
 What decisions 1, 4 and 6 to 9 left open was settled by whoever built it, on 2027-01-02.
 The owner has not confirmed any of it.
 
-- **The agent declares a destination with `irori destination`** (decision 4), for a file as
-  it is or will be called in its work folder. The place is in the Knowledge or the Contents
-  of a vault at hand; in Contents only inside a folder that is connected and can be changed,
-  since irori shows nothing else there (ADR 071). Anything else is refused with what can be
-  named instead. Naming one begins the task, before its first file. The task's record keeps
-  up to 200 results: the file, where it is to go, and where and when it was taken out.
-- **Taking out is a move.** The file or folder goes to the place under the first free name,
-  and a folder it leaves empty goes too. A folder that holds links or hidden files is saved
-  without them and stays in the Sandbox as well. An open page
-  follows its file. A file the agent saves itself at the place it declared counts as taken
-  out. With no destination named, a note is offered Knowledge and any other file the first
-  connected folder of Contents that can be changed.
+- **The agent declares a destination with `irori destination`** (decision 4), for a file
+  as it is or will be called in its work folder. The place is in the Knowledge or the
+  Contents of a vault at hand; in Contents only inside a folder that is connected and can
+  be changed, since irori shows nothing else there (ADR 071). Anything else is refused
+  with what can be named instead. A folder that is there already takes the result into it.
+  Naming one begins the task, before its first file. The task's record keeps up to 200
+  results: the file, where it is to go, and where and when it was taken out.
+- **Taking out is a move.** The file or folder goes to the place under the first free
+  name, and a folder it leaves empty goes too. A folder that holds links or hidden files
+  is saved without them and stays in the Sandbox as well, and so does one that changed
+  while it was being saved. An open page follows its file. A file the agent saves itself
+  at the place it declared counts as taken out. With no destination named, a note is
+  offered Knowledge and any other file the first connected folder of Contents that can be
+  changed.
 - **Closing** opens a dialog with what is still in the Sandbox. irori asks the task's
   latest session where those files should go, in a turn of its own; the person confirms or
   changes each, the files move, and the task is closed. The same session is then asked for
@@ -330,18 +332,21 @@ The owner has not confirmed any of it.
   (`prompts/task-closing.ts`), so every CLI's agent gets them. When that session cannot run,
   the task closes without proposals or a summary. The Sandbox stays until its time. The next
   message to one of its sessions opens the task again.
-- **The days** (decision 7) are a setting of the device, 1 to 365, 7 by default, and hold on
-  its SSH hosts as well: a device says them when it attaches and when they change. There is
-  no exception to the deletion but a session at work there, a copy an SSH host does not have
-  yet, and a folder that is not the one irori made. The protection of ADR 097 decision 7 is
-  gone; its check of a reply stays. **延長** counts the days anew. **今すぐ消す** deletes at
-  once, for a vault on an SSH host there too, and is refused while a session works there.
+- **The days** (decision 7) are a setting of the device, 1 to 365, 7 by default, and hold
+  on its SSH hosts as well: a device says them when it attaches and when they change, and
+  a host that several devices attach to goes by the longest. There is no exception to the
+  deletion but a session at work there, a copy an SSH host does not have yet, and a folder
+  that is not the one irori made. The protection of ADR 097 decision 7 is gone; its check
+  of a reply stays. A folder an earlier version kept by it gets its days from when this
+  version first meets it, so that it is announced as any other. **延長** counts the days
+  anew. **今すぐ消す** deletes at once, for a vault on an SSH host there too, and is refused
+  while a session works there.
 - **The reminder** (decision 8) comes two days before, or half the days before when they are
   fewer than four: in the Sandbox's frame, in irori mode's column and on the home, each with
   **延長**.
-- **The log** is read from the Sandbox's menu as a page, and by an agent with `irori log`, as
-  far as `irori sessions` reaches. Where it is kept is a setting of the device; logs already
-  written stay where they are.
+- **The log** is read from the Sandbox's menu as a page, and by an agent with `irori log`,
+  as far as `irori sessions` reaches. Where it is kept is a setting of the device; logs
+  already written go along, and join what is there.
 - **The board: what the sessions of a task know of each other** (the owner's idea of
   2027-01-01). irori writes `.sessions/board.md` in the Sandbox of a task that has several
   sessions: for each of the twelve latest its name, its CLI, its state, what it was last
@@ -358,7 +363,8 @@ The owner has not confirmed any of it.
 ## Consequences
 
 - The work folder is no longer hidden scratch of one conversation but a visible place of
-  one task. `session-work.ts` keys its record by task; the `protected` flag is gone.
+  one task. `session-work.ts` keys its record by task; no new folder is kept past its time
+  by the `protected` flag.
 - A result left in a Sandbox past its time is lost. The stated destination, the
   closing skill, the reminder and the log's list of what was deleted are what
   stand against that, in place of today's protection of a folder.

@@ -166,7 +166,7 @@ export async function hub(
     launcher: () => far.launcher,
     payload: far.payload,
     language: () => 'en',
-    sandboxDays: async () => 7,
+    sandboxDays: async () => ({ device: 'here', days: 7 }),
     localScopes: () => files.list().map((space) => space.scopeId),
     emit: (event) => events.push(event),
     ask: async (host, question, params) => {
