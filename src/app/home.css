@@ -415,6 +415,11 @@
 .start-put > li:hover {
   background: var(--raised);
 }
+/* A session dragged onto a task it can go on in. */
+.start-session-line[data-over] {
+  background: var(--act-soft);
+  box-shadow: inset 0 0 0 1px var(--act);
+}
 .start-session ul .start-session-line {
   min-height: 34px;
   /* Its mark stands under its task's. */
@@ -555,6 +560,35 @@ strong.start-session-name {
   min-height: 34px;
   padding-left: var(--spacing-2);
   border-radius: var(--radius-element);
+}
+/* The tasks a session can be added to, in a dialog of its own. */
+.join-task ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1-5);
+  max-height: 264px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.join-task-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  width: 100%;
+  padding: var(--spacing-2-5) var(--spacing-3);
+  border-radius: var(--radius-container);
+  background: var(--stage-2);
+  color: var(--ink);
+  text-align: left;
+}
+.join-task-choice:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--rule-2);
+}
+/* Inside the row: the list scrolls, and would cut a ring around it. */
+.join-task-choice:focus-visible {
+  outline-offset: -2px;
 }
 
 /* Too narrow for two sides: the sessions go under the vaults, and the page scrolls. */

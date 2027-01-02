@@ -15,6 +15,8 @@ When you open a page, it stands above the Sandbox in the same frame. Drag the li
 
 The **+** beside a conversation's tabs starts a new conversation in the same task. All of them use the same Sandbox, so one can go on with a file another made.
 
+You can also add a conversation you have begun, as long as it has made no file. Under **Sessions** on the [home](conversations.md#section-2), drag its row onto the task's, or choose **Add to a task…** in its **…** menu. From your next message it works in that task's Sandbox, and the agent is given the conversation so far. The task must be of the same vault, or of the same workspace for the irori agent's conversations. Add a running conversation once it has ended.
+
 irori keeps a page for the agents that says what each conversation of the task was asked, what it answered and what it noted. You do not have to explain it again when you change conversations.
 
 ## Take a file out

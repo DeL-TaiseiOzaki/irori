@@ -25,6 +25,8 @@ Write what you want done under **New session** and send it: the session starts, 
 
 You can also drag a row onto **Archive** or **Trash** below the list. Press either one to see what it holds and to **Put back** a session. A session in the trash is deleted after 30 days; choose **Delete for good** to remove it sooner.
 
+Drag a session that is in no task onto a task's row to [add it to that task](sandbox.md#section-2), or choose **Add to a task…** in its **…** menu.
+
 ## Organize history
 
 Rename, pin, or archive conversations, or move them to the trash. **By note** groups them by linked note, and **This note** shows those begun on the open note, sent about it, or that changed it.

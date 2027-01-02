@@ -42,7 +42,7 @@ requests are on GitHub and are not listed here.
   released, so each step ships as its own preview. Built: routines and
   hand-offs that do not wait (ADR 114, 0.3.103 and 0.3.104), a task with its
   Sandbox and its log (ADR 112, the host part in 0.3.114 and the rest in
-  0.5.5), and the three screens (ADR 113, 0.5.5) but for the proposals of its
+  0.5.5), and the three screens (ADR 113, 0.5.5 and 0.5.6) but for the proposals of its
   decision 7.
   Each record lists under "Assumed, to confirm" what the owner has not
   confirmed; the [prototype](prototypes/session-centric/index.html) marks the

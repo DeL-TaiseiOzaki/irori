@@ -1767,6 +1767,7 @@ app
       agentTasks: (scopeId, workspaceId) =>
         agents.listedTasks(agents.taskList(scopeId, workspaceId)),
       createTaskConversation: (...args) => agents.createTaskConversation(...args),
+      joinTask: (...args) => agents.joinTask(...args),
       renameTask: (...args) => agents.renameTask(...args),
       taskSandbox: (...args) => agents.taskSandbox(...args),
       taskFileBytes: (...args) => agents.taskFileBytes(...args),

@@ -1298,6 +1298,13 @@ export interface HostAPI {
     taskId: string,
     workspaceId?: string,
   ): Promise<string>;
+  /** Has a conversation that is in no task go on as one more session of a task, in its Sandbox. */
+  joinTask(
+    scopeId: string,
+    conversationId: string,
+    taskId: string,
+    workspaceId?: string,
+  ): Promise<void>;
   /** The name the person gives a task; until then it is named from the request it began with. */
   renameTask(scopeId: string, taskId: string, title: string, workspaceId?: string): Promise<void>;
   /** A task with the files its Sandbox holds now (ADR 113 decision 10). */

@@ -358,6 +358,7 @@ test('the window asks for tasks by ids, and a vault host answers for its vaults'
   for (const [method, taken] of [
     ['agentTasks', 1],
     ['createTaskConversation', 3],
+    ['joinTask', 3],
     ['renameTask', 3],
   ] as const) {
     assert.ok(forwardedAgent.includes(method));
@@ -650,6 +651,64 @@ test(
     assert.deepEqual(left.sessions.map((session) => session.id).sort(), [joined, copy].sort());
     assert.equal(left.title, 'Draft the report');
     assert.ok((await stat(path.join(await sandbox(first), 'report.md'))).isFile());
+  },
+);
+
+test(
+  'a conversation already begun goes on in a task, where its own work is',
+  fixtureOptions,
+  async (t) => {
+    const { space, vault, you, service, run, asked, sandbox, home } = await desk(t);
+    const task = service.createConversation(space.scopeId, 'codex');
+    await run(task, `Draft the report\n${make('report.md')}`);
+    const talk = service.createConversation(space.scopeId, 'codex');
+    await run(talk, 'Only talk');
+    const join = (id: string, to = task, scopeId = space.scopeId) =>
+      service.joinTask(scopeId, id, to);
+    await join(talk);
+    const [listed] = await service.taskList(space.scopeId);
+    assert.deepEqual(listed.sessions.map((session) => session.id).sort(), [task, talk].sort());
+    await run(talk, 'Read it\nrun: cat "$IRORI_SESSION_WORK/report.md"');
+    const request = (await asked()).at(-1)!;
+    assert.equal(request.work, await sandbox(task));
+    assert.match(request.message, /Other sessions of the same task/);
+    const logged = (await new WorkLog(path.join(home, 'irori', 'logs')).read(task)).entries.at(-1)!;
+    assert.ok(logged.type === 'run' && logged.session.id === talk);
+
+    // One in a task already, or with files of its own, stays where it is.
+    const inTask = /in a task already|すでにタスクに入っています/;
+    await assert.rejects(join(talk), inTask);
+    const other = service.createConversation(space.scopeId, 'codex');
+    await run(other, `Draft another\n${make('other.md')}`);
+    await assert.rejects(join(other), inTask);
+    // So does one whose work is elsewhere, and one of no such task.
+    const apart = service.createConversation(space.scopeId, 'codex');
+    await run(apart, 'Only talk');
+    await assert.rejects(join(apart, randomUUID()), /no longer exists|このタスクはありません/);
+    const far = await vault('Far');
+    const abroad = service.createConversation(far.scopeId, 'codex');
+    await run(abroad, 'Only talk', { scopeId: far.scopeId });
+    const elsewhere = /not where this conversation works|作業場所にありません/;
+    await assert.rejects(join(abroad, task, far.scopeId), elsewhere);
+    // The irori agent's works in the vault it is centred on.
+    const workspace = randomUUID();
+    const yours = { scopeId: you.id, workspace, brains: [space.scopeId] };
+    const centred = service.createConversation(you.id, 'codex', workspace);
+    await run(centred, 'Only talk', { ...yours, centerId: space.scopeId });
+    await service.joinTask(you.id, centred, task, workspace);
+    const loose = service.createConversation(you.id, 'codex', workspace);
+    await run(loose, 'Only talk', yours);
+    await assert.rejects(service.joinTask(you.id, loose, task, workspace), elsewhere);
+    // Nothing moves under a run.
+    const busy = run(apart, 'Work\nrun: sleep 1');
+    await until(async () =>
+      (await service.conversationList(space.scopeId)).some(
+        (row) => row.id === apart && 'running' in row && row.running,
+      ),
+    );
+    await assert.rejects(join(apart), /Stop|停止/);
+    await busy;
+    await join(apart);
   },
 );
 
