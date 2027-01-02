@@ -1,6 +1,6 @@
 # irori continuation handoff
 
-The threads still open, as of 2027-01-02 after 0.3.125. What changed is in the
+The threads still open, as of 2027-01-02 after 0.5.0. What changed is in the
 [release notes](releases/) and pull requests, not here; [STATUS](STATUS.md) says
 where each kind of record is kept, and [HANDOFF-HISTORY](HANDOFF-HISTORY.md)
 holds the handoff entries up to 0.3.45.
