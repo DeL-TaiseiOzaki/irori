@@ -85,14 +85,23 @@ const hidden = (tree: CopiedTree): boolean =>
 
 /**
  * Removes what was taken out of a Sandbox. A folder that holds what a copy leaves behind,
- * as a link or a hidden file, stays: only what is saved elsewhere goes.
+ * as a link or a hidden file, stays: only what is saved elsewhere goes. The folders it was
+ * in go with it once nothing is left in them.
  */
-export async function removeTaken(source: string) {
+export async function removeTaken(source: string, sandbox: string) {
   const info = await fs.lstat(source);
   if (info.isDirectory()) {
     const tree = await copiedTree(source, path.basename(source));
     if (hidden(tree) || carried(tree) !== (await held(source))) return false;
   }
   await fs.rm(source, { recursive: true });
+  for (let at = path.dirname(source); at !== sandbox; at = path.dirname(at))
+    if (
+      !(await fs.rmdir(at).then(
+        () => true,
+        () => false,
+      ))
+    )
+      break;
   return true;
 }

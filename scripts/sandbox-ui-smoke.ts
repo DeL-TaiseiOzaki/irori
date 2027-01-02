@@ -137,13 +137,14 @@ try {
   await expect(stage.getByRole('navigation', { name: '場所' })).toContainText('2027-q2.svg');
   await stat(path.join(drive, '2027-q2.svg'));
   // Carried to a folder of the files by hand.
-  await row('data/cleaned.csv').dragTo(
-    page.locator('.brain-panel:not(.sandbox-frame) [data-entry="Knowledge_Base"]'),
-  );
+  await row('data/cleaned.csv').dragTo(page.locator('.brain-panel [data-entry="Knowledge_Base"]'));
   await expect(taken).toHaveCount(2);
   await stat(path.join(root, 'Knowledge_Base/cleaned.csv'));
   // Or to a place the person writes.
-  await sandbox.getByRole('button', { name: 'data を取り出す' }).click();
+  await sandbox
+    .getByRole('button', { name: '四半期の売上.md を取り出す' })
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '別の場所へ取り出す…' }).click();
   const taking = page.getByRole('dialog', { name: '取り出す' });
   await taking.getByLabel('取り出す先').fill('AGENTS.md');
   await taking.getByRole('button', { name: '取り出す', exact: true }).click();

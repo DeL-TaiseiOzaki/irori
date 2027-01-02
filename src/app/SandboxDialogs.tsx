@@ -311,7 +311,11 @@ export function CloseTaskDialog({
                       }
                     >
                       <option value="leave">{t('取り出さない', 'Leave it')}</option>
-                      {words && <option value="named">{words.short}</option>}
+                      {words && (
+                        <option value="named">
+                          {row.named!.scopeId === here ? row.named!.path : words.full}
+                        </option>
+                      )}
                       <option value="other">{t('別の場所…', 'Elsewhere…')}</option>
                     </select>
                   </div>

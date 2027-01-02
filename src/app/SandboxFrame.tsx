@@ -381,7 +381,7 @@ export const SandboxFrame = memo(function SandboxFrame({
     !own?.files.length &&
     !task?.results?.some((result) => result.taken);
   return (
-    <section className="brain-panel sandbox-frame chrome" aria-label="Sandbox">
+    <section className="sandbox-frame chrome" aria-label="Sandbox">
       <header className="sandbox-bar">
         <Icon name="sandbox" size={15} className="sandbox-icon" />
         <strong>Sandbox</strong>

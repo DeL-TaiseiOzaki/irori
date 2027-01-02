@@ -1745,7 +1745,7 @@ export class AgentService {
       const source = await sandboxEntry(folder, file);
       if (!this.saveResult) throw Error('Saving a result is not available here.');
       const saved = await this.saveResult(source.path, to);
-      await removeTaken(source.path);
+      await removeTaken(source.path, folder);
       return saved;
     });
     await this.noteTaken(scopeId, kept.item, { file, to: placed, by: 'person' });
@@ -1756,7 +1756,7 @@ export class AgentService {
   async tookOut(scopeId: string, task: string, file: string, to: ResultPlace) {
     const kept = await this.keptTask(scopeId, task);
     await this.changeSandbox(kept, async (folder) =>
-      removeTaken((await sandboxEntry(folder, file)).path),
+      removeTaken((await sandboxEntry(folder, file)).path, folder),
     );
     await this.noteTaken(scopeId, kept.item, { file, to, by: 'person' });
     this.taskTold(kept);
