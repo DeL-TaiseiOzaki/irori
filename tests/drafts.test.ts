@@ -18,6 +18,7 @@ import { DraftService } from '../src/host/drafts';
 import {
   DraftController,
   composerDraft,
+  homeDraft,
   iroriDraft,
   draftKey,
   sameDraft,
@@ -102,6 +103,8 @@ test('Every column, CLI, vault, repository, conflict file and form keeps a draft
     'review notes of a repository inside': { ...review, repository },
     'review notes of another repository': { ...review, repository: 'projects/another' },
     'review notes of another vault': { ...review, scopeId: team.scopeId },
+    // The home's box has no vault either, whichever agent its session goes to (ADR 113).
+    "the home's new session": homeDraft(agent),
     'the Schema forms of a vault': { kind: 'schema', scopeId },
     'the Schema forms of no vault': { kind: 'schema', scopeId: agent },
   };

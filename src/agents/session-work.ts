@@ -194,6 +194,11 @@ export async function sandboxUsed(folder: string, visits = 2000) {
   return false;
 }
 
+/** Who is told of the folders that go. */
+interface Going {
+  before?: (item: KeptWork) => Promise<void>;
+  gone?: (id: string) => Promise<void>;
+}
 /** A work folder this device keeps: a task's Sandbox once it is used. */
 export interface KeptWork {
   id: string;
@@ -307,6 +312,10 @@ export class SessionWork {
   async under(base: string): Promise<KeptWork[]> {
     const real = await ifPresent(fs.realpath(base));
     return real ? this.kept((item) => item.base === real) : [];
+  }
+  /** Every folder kept that is there. */
+  all() {
+    return this.kept(() => true);
   }
   /** The folders kept by one id that are there, whichever work folder holds each. */
   find(id: string) {

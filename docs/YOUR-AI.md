@@ -199,7 +199,7 @@ agent sets up the person's vaults.
   apply (`parseIroriCommand`, `irori help`). The host carries them out in
   `AgentSetup` (`src/host/agent-setup.ts`).
 - Since 0.1.91 ([ADR 030](decisions/030-moving-in-with-the-irori-agent.md)) also
-  what the person does in a vault's settings and the start screen:
+  what the person does in a vault's settings and the home:
   `irori disconnect <vault> <name>`, `irori set <vault>` (`--name`,
   `--category`, `--knowledge-label`, `--contents-label`), `irori layer <vault>
   knowledge|contents <folder> [--also]`, `irori workspace <name> [<vault>...]

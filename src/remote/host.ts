@@ -258,7 +258,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     agentConversation: (scopeId, agent, conversationId) =>
       agents.conversation(scopeId, agent, conversationId),
     createConversation: (scopeId, agent) => agents.createConversation(scopeId, agent),
-    agentTasks: (scopeId) => agents.taskList(scopeId),
+    homeSessions: (scopeId) => agents.homeSessions(scopeId),
+    agentTasks: (scopeId) => agents.listedTasks(agents.taskList(scopeId)),
     createTaskConversation: (scopeId, agent, task) =>
       agents.createTaskConversation(scopeId, agent, task),
     renameTask: (scopeId, task, title) => agents.renameTask(scopeId, task, title),
@@ -275,6 +276,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       agents.archiveConversation(conversationId, archived),
     setConversationClosed: (conversationId, closed) =>
       agents.setConversationClosed(conversationId, closed),
+    trashConversation: (conversationId, trashed) =>
+      agents.trashConversation(conversationId, trashed),
     deleteConversation: (conversationId) => agents.deleteConversation(conversationId),
     queueAgentMessage: (input) => agents.queueMessage(input),
     removeQueuedMessage: (conversationId, queuedId) =>

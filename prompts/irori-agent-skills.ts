@@ -103,7 +103,7 @@ fits what they told you. "You" below is the irori agent.
 
 ## Workspaces
 A workspace is a named set of vaults on this computer; the person opens one
-from the start screen, and irori mode shows its vaults together. You:
+from the home, and irori mode shows its vaults together. You:
 \`irori workspace\`. A vault can be in several. Groups in the left rail are
 the person's.
 
@@ -262,7 +262,7 @@ If a step fails, say why, carry on with what does not depend on it, and ask.
 ## 5. Report
 Run \`irori list\`. Mark the plan file done or failed for each line. Tell the
 person, briefly: each vault with its folder, layers and connections; the
-workspaces, and that they open them from the start screen; what is left for
+workspaces, and that they open them from the home; what is left for
 them (turning the vault agent on, entering secrets, pressing 実行); and what
 did not come over. Never delete or change the old tool's files or settings,
 such as \`.obsidian/\`, unless the person asked for exactly that.

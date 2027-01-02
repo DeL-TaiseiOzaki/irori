@@ -11,8 +11,8 @@ import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 
 // The environment kept on the GitHub account (ADR 026): one device saves its
 // vaults, workspaces, preferences and the irori agent's routines (ADR 043) from
-// the start screen's settings, before opening any workspace, and a new device
-// restores them from the start screen. A's routine secret goes along sealed with a
+// the home's settings, before opening any workspace, and a new device
+// restores them from the home. A's routine secret goes along sealed with a
 // passphrase (ADR 047) and is sealed again with B's key.
 // gh is a stand-in answering from a folder. It starts signed out: device A signs
 // in from the settings, and its unset Git author is taken from the account (ADR 062).
@@ -178,7 +178,7 @@ try {
   await expect(account).toContainText('環境を保存：');
   await quit(app);
 
-  // Device B starts empty and restores from the start screen, read in Japanese like device A.
+  // Device B starts empty and restores from the home, read in Japanese like device A.
   // Its first-run guide is put aside, as "Set up later" does (ADR 080).
   await chooseJapanese(path.join(base, 'device-b'));
   await new SettingsService(path.join(base, 'device-b')).save({
@@ -222,9 +222,9 @@ try {
   // The window had these choices on before the restore.
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.locator('html')).toHaveAttribute('data-text-size', 'large');
-  const card = page.locator('.workspace-card').filter({ hasText: 'Lab' });
-  await expect(card).toContainText('Research');
-  await card.click();
+  const lab = page.getByRole('group', { name: 'Lab' });
+  await expect(lab.getByRole('checkbox', { name: 'Research' })).toBeVisible();
+  await lab.locator('.workspace-card').click();
   await expect(page.getByRole('navigation', { name: 'vault' })).toContainText('Research');
   await page.getByRole('button', { name: /^設定/ }).click();
   const restored = page.locator('.settings-sheet');

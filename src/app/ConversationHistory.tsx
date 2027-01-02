@@ -15,8 +15,9 @@ const host = window.irori;
 
 /**
  * One owner's conversations (ADR 017 D5): pinned first, then by last update, with
- * archived ones apart. Rows open, rename, pin, archive and delete; grouping by
- * linked note and the open note's conversations narrow the list.
+ * archived ones apart. Rows open, rename, pin, archive and go to the trash, which the
+ * home keeps (ADR 113); grouping by linked note and the open note's conversations
+ * narrow the list.
  */
 export function ConversationHistory({
   rows,
@@ -56,11 +57,16 @@ export function ConversationHistory({
     onError,
     after: onChanged,
   });
+  /** One that cannot be read has nothing to bring back: it is deleted at once. */
   async function remove(id: string) {
     if (await act(() => host.deleteConversation(id))) {
       setDeleting(undefined);
       onDeleted(id);
     }
+  }
+  /** Into the trash, where the home gives it back or deletes it for good. */
+  async function discard(id: string) {
+    if (await act(() => host.trashConversation(id, true))) onDeleted(id);
   }
   async function rename() {
     const target = renaming;
@@ -195,12 +201,10 @@ export function ConversationHistory({
           />
           <DropdownMenuItem
             icon={<Icon name="trash" size={14} />}
-            label={t('削除', 'Delete')}
-            variant="destructive"
-            onClick={() => setDeleting(row.id)}
+            label={t('ゴミ箱に移す', 'Move to trash')}
+            onClick={() => void discard(row.id)}
           />
         </DropdownMenu>
-        {deleting === row.id && confirmation(row.id)}
       </li>
     );
   };

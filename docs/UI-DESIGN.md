@@ -107,7 +107,7 @@ scales in `em`.
 | `--type-strong`  | 14 px | A pane's name, a section's title                          |
 | `--type-title`   | 17 px | A dialog's or a view's title                              |
 | `--type-heading` | 20 px | A page's heading                                          |
-| `--type-display` | 24 px | A vault's name, the start screen                          |
+| `--type-display` | 24 px | A vault's name                                            |
 
 Weights are 400, 500 and 600, with 700 kept for a heading inside a stage view or a note
 and for a diff's marks. Figtree for the interface, Noto Sans JP or the system's Japanese
@@ -202,6 +202,14 @@ What holds for one place, beyond the parts above.
   (Windows, Linux), the workspace tabs and empty space that moves the window. The
   system's controls are laid over its end in `windowChrome` colours; nothing else goes
   there.
+- **The home** ([ADR 113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md)).
+  Drawn on the chrome, with no rail and no status bar: the brand line, two sides and the
+  footer. The left has the box of a new session and, under it, the vaults as chips of one
+  workspace each; the right has the sessions as rows with a hairline between, and the
+  archive and the trash at its foot. Each side scrolls inside, so the box and the two bins
+  stay in sight. The box is the agent's column's composer (`.composer`), a row's mark is a
+  session card's. A tool of a row shows when it is pointed at or has the focus. What can
+  be dragged onto a bin is also in the row's menu. Nothing there says what a part is for.
 - **Lane header.** Files, Agents, Page, Sandbox and Terminal in one group. A narrow lane
   keeps them as icons. The vault panel is `collapsible` to 0 px and comes back from the rail
   or Ctrl/⌘+Shift+E; the page folds with Ctrl/⌘+Shift+P, the agents with Ctrl/⌘+Shift+A.

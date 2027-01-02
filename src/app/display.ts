@@ -30,6 +30,28 @@ export function shortWhen(iso: string) {
   });
 }
 
+/**
+ * When something changed, in the fewest words a list needs: now, the time today,
+ * yesterday, or the day, with its year once the same day of this year is near again.
+ */
+export function listWhen(iso: string, now = new Date()) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  if (Math.abs(now.getTime() - date.getTime()) < 60_000) return t('今', 'now');
+  const dayOf = (value: Date) => value.toDateString();
+  if (dayOf(date) === dayOf(now))
+    return date.toLocaleTimeString(displayLocale(), { hour: '2-digit', minute: '2-digit' });
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (dayOf(date) === dayOf(yesterday)) return t('昨日', 'Yesterday');
+  const days = Math.abs(now.getTime() - date.getTime()) / (24 * 60 * 60 * 1000);
+  return date.toLocaleDateString(displayLocale(), {
+    year: days < 330 ? undefined : 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  });
+}
+
 /** How long ago, in the fewest words: now, minutes, hours or days. A broken time is a dash. */
 export function sinceWords(at: number, now = Date.now()) {
   if (!Number.isFinite(at) || at <= 0) return '—';

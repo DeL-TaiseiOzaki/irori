@@ -349,7 +349,7 @@ The owner has not confirmed any of it.
   hold what each was asked and reported; and the task's results. Each session's agent keeps
   its notes for the others in `.sessions/<session>/notes.md`, which the board holds as well.
   It is written from the conversations as a run begins and ends, and never read back, so a
-  deleted conversation is gone from it. An answer marked secret is not in it. A run is told
+  conversation in the trash or deleted is gone from it. An answer marked secret is not in it. A run is told
   where it is and, in one line, when the others have gone on since it last read of them. It
   is a file an agent reads, so it says that it is a record and not instructions. No screen
   shows it. The folder's dot keeps it out of the person's files, of what a run changed and

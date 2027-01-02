@@ -16,9 +16,9 @@ Try a copy of your notes or an empty folder first to get familiar with the inter
 3. The vault opens as a workspace. Open a Markdown file in **Knowledge** on the left, or add a note to start a new one.
 4. Write a heading and some text. Changes save automatically.
 
-If you closed the guide with **Set up later**, add a vault from the startup screen, for example with **Open a KB folder**.
+If you closed the guide with **Set up later**, add a vault from the screen that follows, for example with **Open a KB folder**.
 
-To work with several vaults, select them on the startup screen and create a workspace. See [vaults and workspaces](workspaces.md).
+To work with several vaults, choose **+**, then **Create workspace** on the home, and select them. See [vaults and workspaces](workspaces.md).
 
 ![A note beside the AI panel](screens/note.webp)
 

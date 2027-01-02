@@ -280,7 +280,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The start screen under the tabs takes the window's rest. */
+/* The home under the tabs takes the window's rest. */
 .app.app-start > .start {
   flex: 1;
   height: auto;
@@ -1412,7 +1412,7 @@ label:focus-within > .file-button {
   width: 84px;
 }
 /* What a choice means, under it; one that lets agents act without asking waits on
-   the person. The start screen's own paragraphs have no margin; these keep theirs. */
+   the person. The home's own paragraphs have no margin; these keep theirs. */
 .settings-body .settings-note {
   margin: var(--spacing-3) 0 0;
   font-size: var(--type-label);

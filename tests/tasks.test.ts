@@ -20,6 +20,7 @@ import { pathToFileURL } from 'node:url';
 import { AgentService } from '../src/agents/service';
 import type { RemoteVaults } from '../src/agents/remote-vaults';
 import type { WorkFile } from '../src/agents/work-snapshot';
+import { newMeta, sessionHeader } from '../src/agents/conversations';
 import { YourAiService } from '../src/host/you';
 import { SessionWork, sandboxUsed } from '../src/agents/session-work';
 import { TaskStore } from '../src/agents/tasks';
@@ -2122,6 +2123,177 @@ test(
     );
     await until(
       async () => (await service.taskLog(space.scopeId, first)).entries.at(-1)?.type === 'summary',
+    );
+  },
+);
+
+/** Conversations as a device keeps them, of these owners: none has run. */
+async function keep(home: string, metas: Partial<Parameters<typeof newMeta>[0]>[]) {
+  const sessions = path.join(home, 'irori', 'sessions');
+  await mkdir(sessions, { recursive: true });
+  const at = '2026-12-01T00:00:00.000Z';
+  return Promise.all(
+    metas.map(async (meta) => {
+      const made = newMeta({
+        id: randomUUID(),
+        owner: { kind: 'vault', id: randomUUID(), name: 'KB' },
+        agent: 'codex',
+        model: null,
+        title: 'Kept',
+        titleSource: 'person',
+        createdAt: at,
+        linkedNote: null,
+        ...meta,
+      });
+      await writeFile(path.join(sessions, made.id + '.jsonl'), sessionHeader(made));
+      return made;
+    }),
+  );
+}
+const exists = (file: string) =>
+  stat(file).then(
+    () => true,
+    () => false,
+  );
+
+test(
+  'a conversation in the trash is in no list but the home’s until it is put back or asked again',
+  fixtureOptions,
+  async (t) => {
+    const { space, service, run } = await desk(t);
+    const id = service.createConversation(space.scopeId, 'codex');
+    await run(id, `Draft the report\n${make('report.md')}`);
+    const shown = async () => ({
+      history: (await service.conversationList(space.scopeId)).length,
+      tasks: (await service.listedTasks(service.taskList(space.scopeId))).length,
+      onShow: (await service.conversation(space.scopeId, 'codex')).id,
+    });
+    const before = await shown();
+    assert.deepEqual(before, { history: 1, tasks: 1, onShow: id });
+    await service.trashConversation(id, true);
+    assert.deepEqual(await shown(), { history: 0, tasks: 0, onShow: undefined });
+    const home = await service.homeSessions();
+    assert.deepEqual(
+      home.sessions.map((row) => [row.id, Date.now() - Date.parse(row.trashed!) < 60000]),
+      [[id, true]],
+    );
+    // Its task is still there, with its Sandbox.
+    assert.deepEqual(
+      home.tasks.map((task) => [task.id, task.scopeId]),
+      [[id, space.scopeId]],
+    );
+    await service.trashConversation(id, false);
+    assert.deepEqual(await shown(), before);
+    await service.trashConversation(id, true);
+    await run(id, 'Go on');
+    assert.deepEqual(await shown(), before);
+    // What is at work, or has an instruction waiting, does not go there.
+    await service.queueMessage({
+      scopeId: space.scopeId,
+      agent: 'codex',
+      conversationId: id,
+      prompt: 'Later',
+    });
+    await assert.rejects(service.trashConversation(id, true), /queued instructions|送信待ち/);
+    assert.deepEqual(await shown(), before);
+  },
+);
+
+test(
+  'deleted for good from the trash, the last session of a task takes its Sandbox, and the log stays',
+  fixtureOptions,
+  async (t) => {
+    const { home, data, space, service, run, sandbox } = await desk(t);
+    const first = service.createConversation(space.scopeId, 'codex');
+    await run(first, `Draft the report\n${make('report.md')}`);
+    const joined = await service.createTaskConversation(space.scopeId, 'codex', first);
+    await run(joined, 'Check it');
+    for (const id of [first, joined]) await service.trashConversation(id, true);
+    await service.deleteConversation(first);
+    assert.ok(await exists(path.join(await sandbox(first), 'report.md')), 'one session is left');
+    await service.deleteConversation(joined);
+    assert.equal(await exists(await sandbox(first)), false);
+    assert.deepEqual(await service.homeSessions(), { sessions: [], tasks: [] });
+    assert.deepEqual(await readdir(path.join(data, 'tasks')), []);
+    const { entries } = await new WorkLog(path.join(home, 'irori', 'logs')).read(first);
+    assert.deepEqual(
+      entries.map((entry) => entry.type),
+      ['run', 'run', 'deleted'],
+    );
+    // A Sandbox in use is not deleted: another session's, or one somebody works in now.
+    const work = new SessionWork(data);
+    const held = await work.acquire((await realpath(space.root)) + '/contents/work', randomUUID());
+    await assert.rejects(work.remove(held.id), /Sandbox/);
+    assert.ok(await exists(held.path));
+    await held.release();
+    await work.remove(held.id.toUpperCase());
+    assert.equal(await exists(held.path), false);
+  },
+);
+
+test(
+  'the trash keeps a conversation for 30 days, and what it handed on goes with it',
+  fixtureOptions,
+  async (t) => {
+    const { home, you, space, serve } = await desk(t);
+    const ago = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const vault = { kind: 'vault', id: space.scopeId, name: 'KB' } as const;
+    const irori = { kind: 'irori-agent', id: you.id, name: 'irori agent' } as const;
+    const [from, recent] = await keep(home, [
+      { owner: irori, trashed: ago(31) },
+      { owner: irori, trashed: ago(29) },
+    ]);
+    const handedBy = { conversationId: from.id };
+    const [, apart] = await keep(home, [
+      { owner: vault, handedBy, trashed: ago(31) },
+      { owner: vault, handedBy: { conversationId: recent.id } },
+    ]);
+    const service = serve();
+    service.startWorkCleanup();
+    const left = async () => (await service.homeSessions()).sessions.map((row) => row.id).sort();
+    await until(async () => (await left()).length === 2);
+    assert.deepEqual(await left(), [recent.id, apart.id].sort());
+    // Put in the trash or taken out, a session takes those it handed work to with it.
+    const inTrash = async () =>
+      (await service.homeSessions()).sessions.filter((row) => row.trashed).length;
+    await service.trashConversation(recent.id, false);
+    assert.equal(await inTrash(), 0);
+    await service.trashConversation(recent.id, true);
+    assert.equal(await inTrash(), 2);
+  },
+);
+
+test(
+  'the home lists the sessions and tasks of every vault and workspace, each with its vaults',
+  fixtureOptions,
+  async (t) => {
+    const { home, you, space, vault, serve, run, service } = await desk(t);
+    const other = await vault('Other');
+    const [workspace, second] = [randomUUID(), randomUUID()];
+    const owner = { kind: 'irori-agent', id: you.id, name: 'irori agent' } as const;
+    const [centred, chosen] = await keep(home, [
+      { owner, workspace, centerId: space.scopeId, vaults: [other.scopeId, space.scopeId] },
+      { owner, workspace: second, chosen: [other.scopeId, space.scopeId] },
+    ]);
+    const id = service.createConversation(space.scopeId, 'codex');
+    await run(id, `Draft\n${make('draft.md')}`);
+    const yours = serve().createConversation(you.id, 'codex', workspace);
+    const { sessions, tasks } = await serve().homeSessions();
+    assert.ok(!sessions.some((row) => row.id === yours), 'one not begun is in no list');
+    const of = (wanted: string) => sessions.find((row) => row.id === wanted)!;
+    assert.equal(sessions.length, 3);
+    for (const [row, scopeId, irori, place, vaults] of [
+      [of(id), space.scopeId, undefined, undefined, [space.scopeId]],
+      [of(centred.id), you.id, true, workspace, [space.scopeId, other.scopeId]],
+      [of(chosen.id), you.id, true, second, [other.scopeId, space.scopeId]],
+    ] as const)
+      assert.deepEqual(
+        [row.scopeId, row.irori, row.workspace, row.vaults],
+        [scopeId, irori, place, vaults],
+      );
+    assert.deepEqual(
+      tasks.map((task) => [task.id, task.scopeId, task.workspace]),
+      [[id, space.scopeId, undefined]],
     );
   },
 );

@@ -3,7 +3,7 @@ import { laneLimit } from './lanes';
 import { agentIds } from './types';
 import type { HostRequests } from './host-bridge';
 import { sourceDestination, sourceRef, sourceVersion } from './knowledge';
-import { agentEffort, agentModel, startInput } from './conversation';
+import { agentEffort, agentModel, handedVaultLimit, startInput } from './conversation';
 import { searchQuery } from './search';
 import { draftKey, draftValue, draftRevision } from './drafts';
 import { noteDraft } from './note-drafts';
@@ -430,7 +430,13 @@ export const hostArguments = {
   agentCommands: z.tuple([id, z.enum(agentIds), accountId.optional()]),
   agentConversations: z.tuple([id, id.optional()]),
   agentConversation: z.tuple([id, z.enum(agentIds), id.optional(), id.optional()]),
-  createConversation: z.tuple([id, z.enum(agentIds), id.optional()]),
+  createConversation: z.tuple([
+    id,
+    z.enum(agentIds),
+    id.optional(),
+    z.array(id).max(handedVaultLimit).optional(),
+  ]),
+  homeSessions: z.tuple([id.optional()]),
   agentTasks: z.tuple([id, id.optional()]),
   createTaskConversation: z.tuple([id, z.enum(agentIds), id, id.optional()]),
   renameTask: z.tuple([id, id, z.string().max(1000), id.optional()]),
@@ -451,6 +457,7 @@ export const hostArguments = {
   pinConversation: z.tuple([id, z.boolean()]),
   archiveConversation: z.tuple([id, z.boolean()]),
   setConversationClosed: z.tuple([id, z.boolean()]),
+  trashConversation: z.tuple([id, z.boolean()]),
   deleteConversation: z.tuple([id]),
   queueAgentMessage: z.tuple([startInput]),
   removeQueuedMessage: z.tuple([id, id]),

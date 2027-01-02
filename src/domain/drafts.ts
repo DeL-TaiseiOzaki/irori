@@ -21,6 +21,8 @@ export const draftKey = z.discriminatedUnion('kind', [
       column: z.string().min(1).max(64).optional(),
     })
     .strict(),
+  // The home's box, whose words begin a conversation in any workspace (ADR 113).
+  z.object({ scopeId: z.uuid(), kind: z.literal('home') }).strict(),
   // What is typed in one owner's Schema forms and not yet in its files (ADR 107).
   z.object({ scopeId: z.uuid(), kind: z.literal('schema') }).strict(),
   z
@@ -49,6 +51,7 @@ export const draftKey = z.discriminatedUnion('kind', [
 export type DraftKey =
   | { scopeId: string; kind: 'composer'; agent: AgentId; column?: number }
   | { scopeId: string; kind: 'irori-composer'; workspace: string; column?: string }
+  | { scopeId: string; kind: 'home' }
   | { scopeId: string; kind: 'schema' }
   | { scopeId: string; kind: 'git-commit'; repository?: string }
   | { scopeId: string; kind: 'git-review'; repository?: string }
@@ -71,6 +74,8 @@ export const iroriDraft = (scopeId: string, workspace: string, column?: string):
   workspace,
   ...(column ? { column } : {}),
 });
+/** The draft of the home's box: one for the device, kept under the irori agent's id. */
+export const homeDraft = (scopeId: string): DraftKey => ({ scopeId, kind: 'home' });
 /** Whether two keys name one draft, whatever order their fields were written in. */
 export function sameDraft(a: DraftKey, b: DraftKey) {
   const fields = (key: DraftKey) => [

@@ -133,8 +133,15 @@ export const conversationMeta = z.looseObject({
     .optional(),
   /** For the irori agent: the vaults its hand-offs reached. */
   vaults: z.array(z.uuid()).max(1000),
+  /**
+   * For the irori agent: the vaults the person chose for it on the home, which alone are
+   * handed to it (ADR 113). Absent, every vault of its workspace is.
+   */
+  chosen: z.array(z.uuid()).max(handedVaultLimit).optional(),
   pinned: z.boolean(),
   archived: z.boolean(),
+  /** When it was put in the trash, which keeps it for `trashDays` (ADR 113). */
+  trashed: z.iso.datetime().optional(),
   forkedFrom: z.looseObject({ conversationId: z.uuid(), eventId: z.uuid() }).nullable(),
   /** A routine's agent step (ADR 016): the routine's run and the step's index. */
   routine: z.looseObject({ runId: z.uuid(), step: z.number().int().min(0) }).optional(),
@@ -227,6 +234,8 @@ export interface ConversationSummary {
   notes?: string[];
   pinned: boolean;
   archived: boolean;
+  /** The vaults the person chose for it on the home; every one of its workspace when absent. */
+  chosen?: string[];
   /** A routine's agent step or the irori agent's hand-off. */
   origin?: 'routine' | 'hand-off';
   /** For a hand-off: the irori agent's conversation that handed it (ADR 069). */

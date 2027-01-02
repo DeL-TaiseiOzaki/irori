@@ -39,7 +39,7 @@ test('a vault name becomes a folder name the new-folder rules accept', () => {
 
 test('a clone goes into a folder named after the repository', () => {
   assert.equal(repositoryFolder('team/knowledge'), 'knowledge');
-  // The guide and the start screen name a vault's folder; contents name a connection's.
+  // The guide and the home name a vault's folder; contents name a connection's.
   for (const named of [repositoryFolder, contentsFolder]) {
     assert.equal(named('https://github.com/team/knowledge.git'), 'knowledge');
     assert.equal(named('git@github.com:team/kb.git'), 'kb');

@@ -840,7 +840,7 @@ test('workspace makes, fills, renames, groups and deletes a workspace, and its v
   const context = { workspaceId };
   const made = await setup.run(['workspace', 'Thesis', 'Lab', 'Notes'], base, context);
   assert.match(made, /^Made the workspace "Thesis" holds Lab, Notes\./);
-  assert.match(made, /from the start screen/);
+  assert.match(made, /from the home/);
   for (const [argv, said] of [
     [['workspace', 'Thesis', 'Notes', '--leave'], /^The workspace "Thesis" holds Lab\./],
     [

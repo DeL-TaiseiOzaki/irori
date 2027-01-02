@@ -140,13 +140,13 @@ try {
   const panel = page.getByRole('region', { name: '一つ目のKB のターミナル' });
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
 
-  // File > New Window opens a second window at the start screen.
+  // File > New Window opens a second window at the home.
   const [next] = await Promise.all([
     app.waitForEvent('window'),
     app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById('new-window')!.click()),
   ]);
   next.on('pageerror', (error) => errors.push(String(error)));
-  await expect(next.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
+  await expect(next.getByRole('heading', { name: '新規セッション' })).toBeVisible();
   expect(await windowCount()).toBe(2);
   // The workspace open in the first window cannot be removed from the second, and says why.
   const inUse = next.getByRole('button', { name: '最初の作業 の登録を削除' });
@@ -480,14 +480,14 @@ try {
     expect(await windowCount()).toBe(1);
   }
 
-  // A window at its start screen takes a tab let go on its title bar, and the window it
+  // A window at its home takes a tab let go on its title bar, and the window it
   // came from keeps its other tab.
   const [empty] = await Promise.all([
     app.waitForEvent('window'),
     app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById('new-window')!.click()),
   ]);
   empty.on('pageerror', (error) => errors.push(String(error)));
-  await expect(empty.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
+  await expect(empty.getByRole('heading', { name: '新規セッション' })).toBeVisible();
   await place(empty);
   const secondAt = (await tabOf(strip, '次の作業').boundingBox())!;
   await page.mouse.move(secondAt.x + secondAt.width / 2, secondAt.y + secondAt.height / 2);

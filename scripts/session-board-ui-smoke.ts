@@ -500,7 +500,7 @@ try {
     [width, height],
   );
 
-  // What ends while the start page is on show, and what starts to wait while another
+  // What ends while the home is on show, and what starts to wait while another
   // workspace is, stands so everywhere on return: on the board, the rail and the status bar.
   await startNew(page);
   await send(page, '離れて終わる\nrun: wait-for away');

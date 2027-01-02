@@ -55,7 +55,7 @@ export function UpdateNotice({
   quiet = false,
 }: {
   host: UpdateHost;
-  /** Among the start screen footer's quiet buttons, the check is one of them. */
+  /** Among the home footer's quiet buttons, the check is one of them. */
   quiet?: boolean;
 }) {
   const state = useUpdateState(host);
