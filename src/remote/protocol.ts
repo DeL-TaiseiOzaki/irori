@@ -368,8 +368,11 @@ export const attachRequest = z.object({
   /** The version of the vault host this device carries. */
   version: z.string().min(1).max(80),
   language: z.enum(languages),
-  /** How many days a Sandbox is kept: the device's setting holds on its hosts too. */
-  sandboxDays,
+  /**
+   * How many days a Sandbox is kept: the device's setting holds on its hosts too. Not said
+   * by a login that only looks at what runs here, nor by a version before the setting.
+   */
+  sandboxDays: sandboxDays.optional(),
   /** The last event this device got, to be sent what came after it. */
   resume: z.number().int().min(0).optional(),
 });

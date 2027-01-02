@@ -21,7 +21,7 @@ import {
 import { ownLayer } from '../src/domain/scopes';
 import type { ScopeDeclaration } from '../src/domain/types';
 import { connectedFolders, type ConnectedFolder } from './connected-folders';
-import { workFolder } from './work-folder';
+import { workFolder, type SharedWork } from './work-folder';
 import { vaultCommandPreamble } from './irori-command';
 import { messageRhythm, replyFormat } from './reply';
 
@@ -38,7 +38,7 @@ export type VaultLayout = Pick<
   /** The session's temporary work directory, and the days it is kept after its last use. */
   work?: { folder: string; days: number };
   /** Other sessions of the same task work there too (ADR 112). */
-  sharedWork?: boolean;
+  sharedWork?: SharedWork;
 };
 
 const folder = (name: string) => JSON.stringify(`${name}/`);

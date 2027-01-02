@@ -87,7 +87,7 @@ export const sandboxEmpty = async (folder: string) =>
   (await fs.readdir(folder)).every((name) => name === '.gitignore');
 
 /** Make just one level. Never accept a link where a directory should be. */
-async function ensureDirectory(folder: string) {
+export async function ensureDirectory(folder: string) {
   try {
     await fs.mkdir(folder, { mode: 0o700 });
     return true;

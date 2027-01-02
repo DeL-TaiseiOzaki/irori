@@ -66,7 +66,7 @@ import type { EffortLevel, SDKUserMessage, Settings } from '@anthropic-ai/claude
 import { promises as fs, readFileSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import writeFileAtomic from 'write-file-atomic';
-import { agentIds, agentNames } from '../domain/types';
+import { agentIds, agentNames, type RunOutcome } from '../domain/types';
 import { defaultAgentAccess, requireAgentAccess } from '../domain/agent-access';
 import { antigravityWorkspace, runAntigravity } from './antigravity';
 import { codexServer, initializeCodex, refuseCodex } from './codex';
@@ -159,6 +159,7 @@ import {
   askDestinations,
   askSummary,
   backgroundHookFeedback,
+  boardChanged,
   closingAsked,
   destinationNamed,
   destinationUnconnected,
@@ -167,6 +168,7 @@ import {
   hookToolFeedback,
   stopHookContinue,
   type FolderSchemaPrompt,
+  type SharedWork,
 } from '../../prompts';
 import { claudeSettingsFile } from '../domain/schema-settings';
 import {
@@ -210,6 +212,7 @@ import {
   type LinkedSkill,
 } from './claude-skills';
 import { claudeTitle } from './claude-title';
+import { boardFolder, writeBoard } from './task-board';
 import { giveSkills, pruneGivenSkills, removeGivenSkills, type GivenSkills } from './given-skills';
 import { spaceFolder } from '../host/schema-folder';
 import { t } from '../domain/i18n';
@@ -431,8 +434,10 @@ type Run = {
   /** What it changes in its folders, listed when it ends (ADR 105). */
   watch?: RunWatch;
   scratch?: Awaited<ReturnType<SessionWork['acquire']>>;
-  /** Other sessions of the run's task work in its scratch folder too (ADR 112). */
-  sharedWork?: boolean;
+  /** Set when other sessions of the run's task work in its scratch folder too (ADR 112). */
+  sharedWork?: SharedWork;
+  /** The task's board says what this session has not read of the others. */
+  boardNews?: true;
   /**
    * The work folder the run asks for, by its task's id or its conversation's; then
    * whether the folder held a file before the run, and what a run that found it
@@ -1673,6 +1678,60 @@ export class AgentService {
   private async metasOf(id: string) {
     return (await this.conversations.sessionsOf(new Set([id]))).get(id) ?? [];
   }
+  /** What each session last read on its task's board, by its conversation: told once more after a restart. */
+  private boardRead = new Map<string, string>();
+  /**
+   * Writes the page a task's sessions know each other by (ADR 112), from their
+   * conversations; nothing for a task of one session. `ending` is the run that ends now.
+   */
+  private async taskBoard(
+    id: string,
+    folder: string,
+    ending?: { id: string; outcome: RunOutcome | undefined },
+  ) {
+    const metas = await this.metasOf(id);
+    if (metas.length < 2) return undefined;
+    const record = await this.tasks.get(id);
+    const vault = (scopeId: string) =>
+      this.remoteVault(scopeId)?.name ??
+      this.files.list().find((space) => space.scopeId === scopeId)?.name;
+    return writeBoard(
+      folder,
+      record?.title ?? metas.at(-1)!.title,
+      metas.map((meta) => {
+        const of = meta.owner.kind === 'vault' ? vault(meta.owner.id) : 'irori agent';
+        return {
+          id: meta.id,
+          title: meta.title,
+          agent: agentNames[meta.agent] + (of ? ` (${of})` : ''),
+          updatedAt: meta.updatedAt,
+          running: !!this.conversationRun(meta.id),
+          ...(ending?.id === meta.id && { ending: ending.outcome ?? 'completed' }),
+          events: async () => (await this.conversations.read(meta.id)).events,
+        };
+      }),
+      (record?.results ?? []).flatMap(({ file, to, taken }) => {
+        const at = taken ?? to;
+        if (!at) return [];
+        const place = [vault(at.scopeId), JSON.stringify(at.path)].filter(Boolean).join(': ');
+        return { ...(file && { file }), place, saved: !!taken };
+      }),
+    );
+  }
+  /** Tells a run where its task's board is, and whether it says something new. */
+  private async openBoard(run: Run) {
+    const id = run.conversationId!;
+    const board = await this.taskBoard(run.scratch!.id, run.scratch!.path).catch((error) => {
+      console.warn('The task board could not be written', String(error));
+      return undefined;
+    });
+    if (!board) return;
+    run.sharedWork = { board: board.file, notes: board.notes(id) };
+    const others = board.others(id);
+    if (this.boardRead.get(id) === others || run.closing) return;
+    run.boardNews = true;
+    this.boardRead.set(id, others);
+  }
   /** A task with what its Sandbox holds now. */
   async taskSandbox(scopeId: string, task: string, workspace?: string): Promise<TaskSandbox> {
     const kept = await this.keptTask(scopeId, task, workspace);
@@ -1893,7 +1952,11 @@ export class AgentService {
   private async summarize(scopeId: string, kept: UsedWork, log: string) {
     // A vault's SSH host has sent its log on: its session knows what it did.
     const entries = this.sendLog ? '' : await this.workLog.text(log, closingLogLimit);
-    const answer = await this.askSession(kept, askSummary(entries));
+    const board = await this.taskBoard(kept.item.id, kept.files).catch(() => undefined);
+    const answer = await this.askSession(
+      kept,
+      askSummary(entries, board && clipStart(board.text, closingLogLimit)),
+    );
     if (!answer?.reply) return;
     await this.log(scopeId, log, {
       type: 'summary',
@@ -2768,7 +2831,11 @@ export class AgentService {
     }
     // Files being put back are not what this run finds, half of them, as its start.
     await Promise.all(this.puts);
-    const watch = await RunWatch.open(folders, run.scratch?.path, [this.conversations.folder]);
+    const watch = await RunWatch.open(folders, run.scratch?.path, [
+      this.conversations.folder,
+      // What irori and the sessions of a task tell each other there is no result of a run.
+      ...(run.scratch ? [path.join(run.scratch.path, boardFolder)] : []),
+    ]);
     for (const other of this.runs.values()) {
       if (other === run || !other.watch || other.id === run.holder || other.holder === run.id)
         continue;
@@ -3254,7 +3321,7 @@ export class AgentService {
             readOnly: this.files.cloud?.linkedPaths?.(scopeId, false),
           }),
           ...(work && { work: { folder: work, days: await this.scratch.days() } }),
-          ...(run.sharedWork && { sharedWork: true }),
+          ...(run.sharedWork && { sharedWork: run.sharedWork }),
         },
         commands,
       ),
@@ -4002,8 +4069,8 @@ export class AgentService {
         // Whatever is given to a closed task goes on with it, but for what closes it.
         if (!run.closing && (await this.tasks.setClosed(run.scratch.id, false)))
           this.tasksChanged?.(input.centerId ?? input.scopeId);
-        const sessions = await this.conversations.sessionsOf(new Set([run.scratch.id]));
-        run.sharedWork = !!sessions.get(run.scratch.id)?.some((meta) => meta.id !== placed.id);
+        if ((await this.metasOf(run.scratch.id)).some((meta) => meta.id !== placed.id))
+          run.sharedWork = {};
       }
       if (you) {
         if (!run.scratch)
@@ -4037,6 +4104,8 @@ export class AgentService {
           conversationId: run.scratch.id,
         };
       }
+      // A copy of a host's is laid out by now, with what the sessions before this one left.
+      if (run.sharedWork) await this.openBoard(run);
       // The web pages this agent may read (ADR 101), while the person is there to let it.
       const pages = this.pages;
       const reader =
@@ -4198,6 +4267,7 @@ export class AgentService {
             run.sharedWork,
           ),
         );
+      if (run.boardNews) promptParts.push(boardChanged(run.sharedWork!.board!));
       if (input.notePath) {
         await this.files.resolve(input.scopeId, input.notePath);
         promptParts.push(selectedNote(input.notePath));
@@ -4616,6 +4686,12 @@ export class AgentService {
       }
       // The turn that gave them never reached the agent: they go with the next.
       if (run.passing?.length) this.background.get(run.conversationId!)?.putBack(run.passing);
+      // What this session came to, for the others of its task: before a host's copy goes back.
+      if (run.sharedWork && run.scratch && !run.closing)
+        await this.taskBoard(run.scratch.id, run.scratch.path, {
+          id: run.conversationId!,
+          outcome: run.cancelled ? 'cancelled' : outcome,
+        }).catch((error) => console.warn('The task board could not be written', String(error)));
       if (syncWork) {
         try {
           await syncWork();

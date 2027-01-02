@@ -111,14 +111,14 @@ export async function listedFiles(folder: string, limit = loggedFileLimit, visit
 }
 
 /** A name as Markdown shows it as it is: its marks are escaped. */
-const plain = (text: string) => text.replace(/[\\`*_[\]<>~|&#]/g, '\\$&');
+export const plain = (text: string) => text.replace(/[\\`*_[\]<>~|&#]/g, '\\$&');
 const unplain = (text: string) => text.replace(/\\([\\`*_[\]<>~|&#])/g, '$1');
 
 /**
  * A path or an id as a code span, which shows it as it is whatever marks it holds.
  * A span is one line: a character that would break it is written as U+FFFD.
  */
-function span(text: string) {
+export function span(text: string) {
   const clean = text.replace(/[\u0000-\u001f\u007f]/g, '\ufffd');
   const longest = Math.max(0, ...(clean.match(/`+/g) ?? []).map((run) => run.length));
   const ticks = '`'.repeat(longest + 1);
@@ -141,7 +141,7 @@ const listed = (files: string[], more?: number) => [
 ];
 
 /** A text as quoted lines, with the line ends a Markdown file has. */
-const quoted = (text: string) => text.split(/\r\n?|\n/).map((line) => (line ? `> ${line}` : '>'));
+export const quoted = (text: string) => text.split(/\r\n?|\n/).map((line) => (line ? `> ${line}` : '>'));
 const unquoted = (lines: string[] = []) =>
   lines
     .filter((line) => line.startsWith('>'))
