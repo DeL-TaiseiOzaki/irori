@@ -41,6 +41,15 @@ export function sinceWords(at: number, now = Date.now()) {
   return t(`${Math.floor(hours / 24)}日`, `${Math.floor(hours / 24)}d`);
 }
 
+/** How long something has taken, to the second: `0:42`, `12:05`, `1:02:05`. */
+export function takenWords(ms: number) {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  const two = (value: number) => String(value).padStart(2, '0');
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return `${hours ? `${hours}:${two(minutes)}` : minutes}:${two(seconds % 60)}`;
+}
+
 /** Sends on Enter; Shift+Enter breaks the line, and Enter that ends IME composition only confirms it. */
 export const sendOnEnter =
   (send: () => void) => (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {

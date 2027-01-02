@@ -75,11 +75,11 @@ await plant('以前の会話', '2025-01-02T00:00:00.000Z', [
 ]);
 // A conversation of 399 events, one short of the window a column keeps: the next
 // run's events push the oldest out, and the log must keep its nodes meanwhile. Its
-// first run took eight steps, so the window reaches into that group of steps.
+// first run took eight steps, which its details hold.
 await plant(
   '長い会話',
   '2025-01-01T00:00:00.000Z',
-  Array.from({ length: 98 }, (_, n) => {
+  Array.from({ length: 133 }, (_, n) => {
     const run = randomUUID();
     return [
       { runId: run, role: 'user' as const, type: 'status' as const, text: `長い会話 ${n + 1}` },
@@ -95,7 +95,7 @@ await plant(
       {
         runId: run,
         type: 'text' as const,
-        text: n === 97 ? `返事 ${n + 1}[^1]\n\n[^1]: 脚注` : `返事 ${n + 1}`,
+        text: n === 132 ? `返事 ${n + 1}[^1]\n\n[^1]: 脚注` : `返事 ${n + 1}`,
       },
       { runId: run, type: 'done' as const, text: '完了', outcome: 'completed' as const },
     ];
@@ -294,40 +294,51 @@ try {
   ]);
   await page.screenshot({ path: 'test-results/irori-conversations.png' });
 
-  // The long conversation: its log keeps its nodes, and the details the person
-  // opened, while a new run's events push the oldest out of the window.
+  // The long conversation: its log keeps its nodes while a new run's events push the oldest
+  // out of the window, and lists none of the steps.
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
   await row(page, '長い会話').locator('.history-open').click();
   await expect(history(page)).toHaveCount(0);
-  await expect(panel(page).locator('.message.user')).toHaveCount(98);
+  await expect(panel(page).locator('.message.user')).toHaveCount(133);
   await expect(panel(page).locator('.message.user').first()).toHaveText('長い会話 1');
+  await expect(panel(page).locator('details.step')).toHaveCount(0);
   // A long log's footnote does not make the window itself scroll.
   await expect(panel(page).locator('[data-footnotes]')).toHaveCount(1);
   expect(
     await page.evaluate(() => document.scrollingElement!.scrollHeight - window.innerHeight),
   ).toBe(0);
-  const steps = panel(page).locator('details.step');
-  await expect(steps).toHaveCount(105);
-  // The last step of the first run's group: its first steps leave with the window.
-  await steps.nth(7).locator('summary').click();
-  await expect(steps.nth(7)).toHaveJSProperty('open', true);
+  // A run's details (ADR 117) take the log's place, each step opening to its call, and the
+  // log is where it was on the way back.
+  const openDetails = panel(page).getByRole('button', { name: '作業の詳細', exact: true });
+  await panel(page).getByRole('log').hover();
+  await page.mouse.wheel(0, -1_000_000);
+  await expect(panel(page).locator('.message.user').first()).toBeInViewport();
+  const place = async () => Math.round((await openDetails.nth(1).boundingBox())!.y);
+  const before = await place();
+  await openDetails.first().click();
+  const work = panel(page).getByRole('region', { name: '作業の詳細' });
+  await expect(work.locator('.message.user')).toHaveText('長い会話 1');
+  await expect(work.locator('details.step')).toHaveCount(8);
+  await expect(work.getByRole('button', { name: '会話に戻る' })).toBeFocused();
+  await expect(panel(page).getByRole('log')).toBeHidden();
+  await work.locator('details.step').nth(7).locator('summary').click();
+  await expect(work.locator('details.step').nth(7).locator('pre')).toContainText('note-7.md');
+  await page.screenshot({ path: 'test-results/irori-work-details.png' });
+  await page.keyboard.press('Escape');
+  await expect(work).toHaveCount(0);
+  await expect(openDetails.first()).toBeFocused();
+  await expect.poll(place).toBe(before);
   const keptMessage = (await panel(page).locator('.message.user').nth(1).elementHandle())!;
-  const openedStep = (await steps.nth(7).elementHandle())!;
+  // Sent from the details, an instruction brings the conversation back.
+  await openDetails.nth(1).click();
   await send(page, '窓を滑らせる');
+  await expect(work).toHaveCount(0);
   await expect(panel(page).locator('.message.user').last()).toHaveText('窓を滑らせる');
   await expect(endOf(page, '窓を滑らせる')).toHaveCount(1);
   await expect(panel(page).locator('.message.text').last()).toContainText('の応答');
   await expect(panel(page).getByText(/以前の \d+ 件を省略/)).toBeVisible();
   await expect(panel(page).locator('.message.user').first()).toHaveText('長い会話 2');
-  // The window reached into the first group of steps, which kept its later steps.
-  await expect(steps.first()).not.toContainText('note-0.md');
-  await expect(steps.first()).toContainText('note-');
   expect(await keptMessage.evaluate((element) => element.isConnected)).toBe(true);
-  expect(
-    await openedStep.evaluate(
-      (element) => element.isConnected && (element as HTMLDetailsElement).open,
-    ),
-  ).toBe(true);
 
   // Fix a different starting choice for each CLI on this device.
   const defaults = async () => {

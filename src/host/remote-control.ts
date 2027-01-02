@@ -1238,7 +1238,7 @@ export class RemoteControlService {
           },
         ]),
       ],
-      earlier: value.earlier + dropped,
+      earlier: value.earlier + (value.earlierSteps ?? 0) + dropped,
       ...(value.activeRunId && { activeRunId: value.activeRunId }),
       requests: (value.requests ?? []).map((event) => remoteEventOf(event)),
       queued: value.queued.map((item) => ({

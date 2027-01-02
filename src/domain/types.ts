@@ -254,6 +254,10 @@ export interface AgentEvent {
   call?: string;
   /** A tool event carrying the call's result rather than the call. */
   result?: boolean;
+  /** On a step a CLI's own sub-agent took: the call that started that sub-agent (ADR 117). */
+  parent?: string;
+  /** When irori recorded it, as an ISO time: how long a step or a sub-agent takes. */
+  at?: string;
   /** Bytes the saved `details` had before being kept to their first 1 MiB. */
   cut?: number;
   /**

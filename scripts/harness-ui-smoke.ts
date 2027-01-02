@@ -272,10 +272,16 @@ try {
   await run.access('default');
   await send('ordinary request');
   await expect(page.locator('.message.done').last()).toContainText('完了');
-  // A step names its file as the vault does, with its whole path on hover.
-  const step = page.locator('.step', { hasText: 'Read' }).last().locator('.step-target');
+  // The run's steps are in its details. One names its file as the vault does, with its whole
+  // path on hover.
+  const openDetails = page.getByRole('button', { name: '作業の詳細', exact: true });
+  const details = page.getByRole('region', { name: '作業の詳細' });
+  await expect(page.locator('.step')).toHaveCount(0);
+  await openDetails.last().click();
+  const step = details.locator('.step', { hasText: 'Read' }).last().locator('.step-target');
   await expect(step).toHaveText('note.md');
   await expect(step).toHaveAttribute('title', path.join(root, 'note.md'));
+  await details.getByRole('button', { name: '会話に戻る' }).click();
   expect(await readFile(path.join(root, 'note.md'), 'utf8')).toContain('Fixture Antigravity edit');
   // The person's line from earlier in the conversation is counted and the line
   // the Antigravity fixture appended is not; a line the person types and saves is.
@@ -434,6 +440,9 @@ try {
   // What a step saw or made shows small under it: the file it viewed, and a tool's own
   // picture, which is kept with the conversation and leaves the step's details.
   await send('look fixture');
+  await expect(page.locator('.message.user').last()).toHaveText('look fixture');
+  await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await openDetails.last().click();
   const seen = page.locator('.step-pictures img');
   await expect(seen).toHaveCount(2);
   await expect(seen.first()).toHaveJSProperty('naturalWidth', 1);

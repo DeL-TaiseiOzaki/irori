@@ -69,6 +69,7 @@ import { noteNotSaved } from '../domain/note-operations';
 import { useLanguage } from './useLanguage';
 import { useResource } from './useResource';
 import { useWindowItems } from './useWindowItems';
+import { WorkDetails, type WorkShown } from './WorkDetails';
 import { AgentLog } from './AgentLog';
 import { ReferencePicker } from './ReferencePicker';
 import { PathBase, PathOpenerContext, type PathOpener } from './path-links';
@@ -406,6 +407,9 @@ export function AgentColumn({
   const effort =
     conversationRun(effortChoice, last(savedRun?.effort), startWith.effort) || undefined;
   const [historyOpen, setHistoryOpen] = useState(false);
+  // The details of a run's work, in the log's place (ADR 117), while its conversation is on show.
+  const [workOf, setWork] = useState<WorkShown & { of: string }>();
+  const work = workOf?.of === of && !historyOpen ? workOf : undefined;
   const [referencePicker, setReferencePicker] = useState<{ doc?: Document }>();
   const [retry, setRetry] = useState(0);
   // A conversation that could not be read while its vault's host was away is read
@@ -700,8 +704,19 @@ export function AgentColumn({
       const batch = pending.current;
       pending.current = [];
       change(of, ({ events, omitted }) => {
-        const { events: next, dropped } = trimConversation(appendConversationEvents(events, batch));
-        return { events: next, omitted: { ...omitted, earlier: omitted.earlier + dropped } };
+        const {
+          events: next,
+          dropped,
+          droppedSteps,
+        } = trimConversation(appendConversationEvents(events, batch));
+        return {
+          events: next,
+          omitted: {
+            ...omitted,
+            earlier: omitted.earlier + dropped,
+            steps: omitted.steps + droppedSteps,
+          },
+        };
       });
     };
     // One state update per frame while the log is on show; nothing while the islands or
@@ -743,16 +758,22 @@ export function AgentColumn({
         const arrived = pending.current;
         pending.current = [];
         awaited = false;
-        const { events: next, dropped } = trimConversation(
-          mergeHeldEvents(withRequests(value), arrived),
-        );
+        const {
+          events: next,
+          dropped,
+          droppedSteps,
+        } = trimConversation(mergeHeldEvents(withRequests(value), arrived));
         const ended = arrived.filter((event) => event.type === 'done').at(-1);
         if (value.summary) accountStarted(target.id);
         settleAccountChoice(target.id, value.account, value.queued.length > 0);
         change(of, {
           ready: true,
           events: next,
-          omitted: { earlier: value.earlier + dropped, damaged: value.damaged },
+          omitted: {
+            earlier: value.earlier + dropped,
+            steps: (value.earlierSteps ?? 0) + droppedSteps,
+            damaged: value.damaged,
+          },
           queued: value.queued,
           access: value.access,
           account: value.account,
@@ -933,14 +954,19 @@ export function AgentColumn({
         setMessageEdit(target.id, { ...editing, eventId: undefined });
         // Read again: the host keeps on show what of it changed files (ADR 106).
         const left = await host.agentConversation(scopeId, target.agent, target.id, workspaceId);
-        const { events, dropped } = trimConversation(left.events);
+        const { events, dropped, droppedSteps } = trimConversation(left.events);
         change(of, {
           events,
-          omitted: { earlier: left.earlier + dropped, damaged: left.damaged },
+          omitted: {
+            earlier: left.earlier + dropped,
+            steps: (left.earlierSteps ?? 0) + droppedSteps,
+            damaged: left.damaged,
+          },
         });
       }
       // Behind this conversation's run or its queue; its other conversations run beside it
       // (ADR 020). A queue left by a stop or a failure goes on with this send (ADR 034).
+      setWork(undefined);
       if (shownRunning || queued.length) {
         const waiting = await host.queueAgentMessage(input);
         // One added just before this one was holds them both: the queue shows them.
@@ -1038,8 +1064,9 @@ export function AgentColumn({
       blocked,
       // Its session goes on, and its agent is told that it was stopped.
       stopSubSession: (task: string) => void host.stopSubSession(task).catch(shared.report),
+      openWork: (runId: string, agent?: string) => setWork({ of, runId, agent }),
     }),
-    [blocked, shared.report],
+    [blocked, shared.report, of],
   );
   /**
    * Sends one queued instruction now, ahead of the others (ADR 056): the run in
@@ -1465,12 +1492,12 @@ export function AgentColumn({
           )}
         </div>
       )}
-      {!historyOpen && omitted.earlier > 0 && (
+      {!historyOpen && !work && omitted.earlier > 0 && (
         <div className="hint">
           {t(`以前の ${omitted.earlier} 件を省略`, `${omitted.earlier} earlier events omitted`)}
         </div>
       )}
-      {!historyOpen && omitted.damaged > 0 && (
+      {!historyOpen && !work && omitted.damaged > 0 && (
         <div className="hint" role="alert">
           {t(`読み込めない行 ${omitted.damaged}`, `${omitted.damaged} unreadable lines`)}
         </div>
@@ -1495,7 +1522,7 @@ export function AgentColumn({
         />
       )}
       <div
-        hidden={historyOpen}
+        hidden={historyOpen || !!work}
         className="conversation"
         role="log"
         aria-label={
@@ -1537,6 +1564,23 @@ export function AgentColumn({
           </PathBase.Provider>
         </PathOpenerContext.Provider>
       </div>
+      {work && (
+        <PathOpenerContext.Provider value={shared.paths}>
+          <PathBase.Provider value={scopeId}>
+            <WorkDetails
+              shown={work}
+              events={events}
+              omitted={omitted.steps}
+              activeRun={shownRunning ? events.at(-1)?.runId : undefined}
+              brains={handedSpaces}
+              subSessions={subSessions?.of === of ? subSessions.list : undefined}
+              onShow={(shown) => setWork({ of, ...shown })}
+              onClose={() => setWork(undefined)}
+              onError={report}
+            />
+          </PathBase.Provider>
+        </PathOpenerContext.Provider>
+      )}
       {referencePicker && !irori && space && (
         <ReferencePicker
           key={space.scopeId}

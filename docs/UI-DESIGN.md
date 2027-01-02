@@ -228,6 +228,13 @@ What holds for one place, beyond the parts above.
   is one menu, `RunSettings`; do not add a select to the box. Full access is the
   attention colour on that menu's button. The person's message is the neutral compact
   bubble, a request or an error a banner, a card the bordered clickable card.
+- **A session's log** ([ADR 117](decisions/117-a-session-shows-what-is-said.md)). It shows
+  what is said and asked. A step is never listed there: the live line (`LiveLine`) is the
+  newest one, and the rest open in the log's place (`WorkDetails`). Whom a turn asked is a
+  row of `TaskList`: a vault's tile and name, or the grey `users` mark and no name for the
+  CLI's own sub-agent. What is folded into one row is a `LogFold`, whose line is quiet and
+  whose content is set apart by a rule. A time that runs is `takenWords` (`0:42`) and is not
+  read aloud.
 - **Replies** ([ADR 099](decisions/099-replies-as-a-page.md)). A reply is set as a page:
   headings by level, formulas, figures, tables, and code with its language and a copy
   button (`src/app/reply/`). Sizes are in `em` of the log's text. A patch takes the diff

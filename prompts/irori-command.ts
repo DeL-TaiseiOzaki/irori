@@ -14,7 +14,7 @@
 import { brainColors, brainGlyphs } from '../src/domain/brains';
 import type { Ontology, OntologyFinding } from '../src/domain/ontology';
 import type { SessionHeader, SessionLine } from '../src/agents/session-files';
-import { replyFormat } from './reply';
+import { messageRhythm, replyFormat } from './reply';
 
 /**
  * The irori agent's `irori` command, said on a session's first request that has
@@ -25,6 +25,7 @@ export const iroriCommandPreamble = [
   "Inside a vault, `irori move` and `irori trash` keep links, comments and records in step where `mv` and `rm` break them; hand such work to the vault's agent, whose own `irori` command does the same.",
   "A routine's secrets go only to its programs, inside irori; you never see them. Never ask the person for a secret's value: they enter it on the routines page.",
   replyFormat,
+  messageRhythm,
 ].join('\n');
 
 /** The line a session that already heard `iroriCommandPreamble` gets instead. */

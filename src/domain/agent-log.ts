@@ -105,6 +105,26 @@ export function runTasks(
   return [...tasks.entries()].map(([id, task]) => ({ id, ...task }));
 }
 
+/**
+ * A sub-agent of a run as one row (ADR 117): a vault agent it handed work to, or the CLI's
+ * own.
+ */
+export interface AgentRow {
+  /** The call that started it, or the hand-off's task: what its steps name. */
+  id: string;
+  runId: string;
+  /** Its vault; none for the CLI's own. */
+  scopeId?: string;
+  /** What it was asked, in one line. */
+  label: string;
+  state: TaskState;
+  /** When it began and ended, where the record says. */
+  startedAt?: string;
+  endedAt?: string;
+  /** Its newest step, while it works and its CLI tells of them. */
+  now?: AgentEvent;
+}
+
 export interface LogStep {
   key: string;
   event: AgentEvent;
@@ -126,7 +146,19 @@ export type LogItem =
       /** What ended it: the answer, or the request's saved record, saying what was decided. */
       closed?: AgentEvent;
     }
-  | { kind: 'message'; key: string; event: AgentEvent }
+  | {
+      kind: 'message';
+      key: string;
+      event: AgentEvent;
+      /** On a run's end: the run took steps, which its details hold (ADR 117). */
+      steps?: boolean;
+    }
+  /** In a conversation: who was asked, a row each, folded once all of it is over (ADR 117). */
+  | { kind: 'agents'; key: string; runId: string; rows: AgentRow[]; past: boolean }
+  /** In a conversation: what an ended turn said and asked before its reply, as one row. */
+  | { kind: 'interim'; key: string; count: number; items: LogItem[] }
+  /** In a conversation: what the turn in progress is doing now. */
+  | { kind: 'live'; key: string; runId: string; event?: AgentEvent; at?: string }
   /** What a rewind replaced and yet stays (ADR 106): its events, and the files they changed. */
   | { kind: 'redone'; key: string; events: AgentEvent[]; files: string[] };
 

@@ -29,6 +29,7 @@ import {
   type ConversationSummary,
   type QueuedMessage,
 } from '../domain/conversation';
+import { isStep, isSubAgentCall } from '../domain/log-step';
 import { readLocalJson, writeLocalFile, writeLocalJson } from '../host/local-json';
 import { SerialQueue } from '../host/serial-queue';
 import type { DeviceIdentity } from '../host/device';
@@ -51,9 +52,14 @@ const metaLimit = 64 * 1024;
 const queueLimit = MiB;
 /** How many instructions a conversation's queue takes in. */
 const queueCount = 20;
-/** The newest events a view is sent; the file keeps all of them. */
+/**
+ * The newest events a view is sent, those a conversation shows and the steps of its work
+ * each up to this many and this size (ADR 117); the file keeps all of them.
+ */
 const viewEvents = 1000;
 const viewBytes = 8 * MiB;
+/** How much of a file is read past the last step a view gets, for what came before the steps. */
+const viewReach = 32 * MiB;
 /** A conversation's file is read from its end this many bytes at a time. */
 const chunkSize = 256 * 1024;
 /** How many conversations keep the count of the lines before their view window. */
@@ -92,6 +98,8 @@ export const storedEvent = z.object({
   hook: z.literal(true).optional(),
   call: z.string().max(400).optional(),
   result: z.literal(true).optional(),
+  /** The call that started the CLI's own sub-agent which took this step (ADR 117). */
+  parent: z.string().max(400).optional(),
   /** Files the person attached to the message. */
   attachments: z.array(attachmentRef).max(attachmentLimit).optional(),
   changes: z.array(runChange).max(runChangeLimit).optional(),
@@ -306,7 +314,10 @@ export const jsonLine = (value: unknown) =>
 /** A line that parsed as an event, as it was written: with the keys a later version added. */
 const asWritten = (raw: string) => JSON.parse(raw) as StoredEvent;
 /** An event as `events.jsonl` keeps it. */
-export function storedLine(event: AgentEvent, at = new Date().toISOString()): StoredEvent {
+export function storedLine(
+  event: AgentEvent,
+  at = event.at ?? new Date().toISOString(),
+): StoredEvent {
   const details = event.details === undefined ? undefined : cutBytes(event.details, detailLimit);
   return storedEvent.parse({
     id: event.id ?? randomUUID(),
@@ -322,6 +333,7 @@ export function storedLine(event: AgentEvent, at = new Date().toISOString()): St
     hook: event.hook || undefined,
     call: event.call,
     result: event.result || undefined,
+    parent: event.parent,
     attachments: event.attachments?.length ? event.attachments : undefined,
     changes: event.changes?.length ? event.changes : undefined,
     about: event.about,
@@ -396,7 +408,10 @@ async function* linesBackward(
   }
 }
 
-/** What a stored line says of itself without being parsed: its id and kind, when it has the shape of one. */
+/**
+ * What a stored line says of itself without being parsed: its id and kind, and whether it
+ * is a step of the work, when it has the shape of an event.
+ */
 const lineShape = (line: string) => {
   line = line.trimEnd();
   if (line[0] !== '{' || !line.endsWith('}')) return undefined;
@@ -406,6 +421,11 @@ const lineShape = (line: string) => {
     ? {
         id: id[1],
         type: type[1],
+        // A sub-agent's step names its call after its words, wherever its details end.
+        step:
+          type[1] === 'tool' &&
+          (!isSubAgentCall(/"text":"([^"\\]*)/.exec(line)?.[1] ?? '') ||
+            /"(?:parent|delegate)":["{]/.test(line)),
         // Left out of the view: set aside, and not kept in it.
         aside: /"aside":"[0-9a-f-]{36}"/.test(line) && !line.includes('"kept":true'),
       }
@@ -415,28 +435,45 @@ const lineShape = (line: string) => {
 /**
  * The newest events as a view gets them, taken newest first. Lines of one streamed
  * reply join into its event; an older event is taken while fewer than `viewEvents`
- * are kept and those kept are within `viewBytes`, so the event crossing the byte
- * limit stays, as it did when the file was read from its start.
+ * of its sort are kept and those are within `viewBytes`, so the event crossing the
+ * byte limit stays, as it did when the file was read from its start. Once the steps
+ * are full the ones before them are only counted, so that the messages before a long
+ * stretch of work are still found.
  */
 class ViewWindow {
   private kept: StoredEvent[] = [];
-  private bytes = 0;
+  private sizes = { shown: { count: 0, bytes: 0 }, steps: { count: 0, bytes: 0 } };
+  /** Steps left out between events that are kept. */
+  skipped = 0;
+  get full() {
+    return this.isFull(this.sizes.steps);
+  }
+  private isFull(size: { count: number; bytes: number }) {
+    return size.count >= viewEvents || size.bytes > viewBytes;
+  }
   /** False when the window is complete and `line` begins an older event. */
   take(line: StoredEvent) {
     const oldest = this.kept.at(-1);
     if (line.type === 'text' && oldest?.type === 'text' && oldest.id === line.id) {
       oldest.text = line.text + oldest.text;
-      this.bytes += Buffer.byteLength(line.text);
+      this.sizes.shown.bytes += Buffer.byteLength(line.text);
       return true;
     }
-    if (this.kept.length >= viewEvents || this.bytes > viewBytes) return false;
+    const step = isStep(line);
+    if (step && this.full) {
+      this.skipped++;
+      return true;
+    }
+    const size = step ? this.sizes.steps : this.sizes.shown;
+    if (this.isFull(size)) return false;
     // Copy the shortened string: a slice can keep the full tool output alive.
     const details =
       line.details && line.details.length > viewDetails
         ? structuredClone(line.details.slice(0, viewDetails))
         : line.details;
     this.kept.push({ ...line, details });
-    this.bytes += Buffer.byteLength(line.text) + (details?.length ?? 0);
+    size.count++;
+    size.bytes += Buffer.byteLength(line.text) + (details?.length ?? 0);
     return true;
   }
   get events() {
@@ -445,7 +482,7 @@ class ViewWindow {
 }
 
 function viewEvent(line: StoredEvent, meta: ConversationMeta): AgentEvent {
-  const { at: _at, role, details, native: _native, aside: _aside, kept, ...rest } = line;
+  const { role, details, native: _native, aside: _aside, kept, ...rest } = line;
   return {
     ...rest,
     ...(kept && { redone: true }),
@@ -476,6 +513,7 @@ export interface OpenConversation {
   meta: ConversationMeta;
   events: AgentEvent[];
   earlier: number;
+  earlierSteps: number;
   damaged: number;
   queued: QueuedMessage[];
   activeRunId?: string;
@@ -528,7 +566,7 @@ export class ConversationStore {
    */
   private counted = new Map<
     string,
-    { offset: number; events: number; damaged: number; lastText?: string }
+    { offset: number; events: number; steps: number; damaged: number; lastText?: string }
   >();
   private scanned?: Promise<void>;
   private loaded?: Promise<void>;
@@ -1005,7 +1043,19 @@ export class ConversationStore {
     let damaged = 0;
     const result = await this.withEvents(id, async (handle, size, first) => {
       let start = size;
+      let full: number | undefined;
       for await (const { line, offset } of linesBackward(handle, first, size)) {
+        // Past the steps a view gets, the messages before them are looked for a while longer.
+        if (window.full) {
+          full ??= start;
+          if (full - offset > viewReach) break;
+          const shape = line === undefined ? undefined : lineShape(line);
+          if (shape?.step) {
+            if (!shape.aside) window.skipped++;
+            start = offset;
+            continue;
+          }
+        }
         let parsed: StoredEvent | undefined;
         if (line !== undefined)
           try {
@@ -1021,7 +1071,7 @@ export class ConversationStore {
       // A count kept for a file that has since been replaced by a shorter one starts over.
       const cached = this.counted.get(id);
       const kept = cached && cached.offset <= start ? cached : undefined;
-      const count = kept ? { ...kept } : { offset: first, events: 0, damaged: 0 };
+      const count = kept ? { ...kept } : { offset: first, events: 0, steps: 0, damaged: 0 };
       // A reply can straddle the window's edge or the counted part's. An unwritten reply
       // that did not fit the window joins its lines here, also past damaged ones: the
       // window then has nothing from the file. The newest line counted here is kept, so
@@ -1039,7 +1089,8 @@ export class ConversationStore {
         oldest = shape;
         newest ??= shape.type === 'text' && shape.id !== lastText ? shape.id : '';
         if (shape.type === 'text' && shape.id === lastText) continue;
-        count.events++;
+        if (shape.step) count.steps++;
+        else count.events++;
         lastText = shape.type === 'text' ? shape.id : undefined;
       }
       // The oldest line here may continue the reply the counted part ends with.
@@ -1051,7 +1102,11 @@ export class ConversationStore {
       if (this.counted.size > countedLimit) this.counted.delete(this.counted.keys().next().value!);
       return count;
     });
-    return { earlier: result?.events ?? 0, damaged: damaged + (result?.damaged ?? 0) };
+    return {
+      earlier: result?.events ?? 0,
+      earlierSteps: (result?.steps ?? 0) + window.skipped,
+      damaged: damaged + (result?.damaged ?? 0),
+    };
   }
   private async append(id: string, lines: StoredEvent[]) {
     if (!lines.length) return;
@@ -1304,6 +1359,7 @@ export class ConversationStore {
       const window = new ViewWindow();
       let full = false;
       let skipped = 0;
+      let skippedSteps = 0;
       let lastText: string | undefined;
       const unwritten = [
         ...(this.unrecovered.get(id)?.lines ?? []),
@@ -1313,15 +1369,17 @@ export class ConversationStore {
         if (!full && window.take(line)) continue;
         full = true;
         if (line.type === 'text' && line.id === lastText) continue;
-        skipped++;
+        if (isStep(line)) skippedSteps++;
+        else skipped++;
         lastText = line.type === 'text' ? line.id : undefined;
       }
-      const { earlier, damaged } = await this.readWindow(id, window, lastText);
+      const { earlier, earlierSteps, damaged } = await this.readWindow(id, window, lastText);
       const state = this.states.get(id);
       return {
         meta,
         events: window.events.map((line) => viewEvent(line, meta)),
         earlier: earlier + skipped,
+        earlierSteps: earlierSteps + skippedSteps,
         damaged,
         queued: structuredClone(waiting(state)),
         activeRunId: state?.active?.runId,

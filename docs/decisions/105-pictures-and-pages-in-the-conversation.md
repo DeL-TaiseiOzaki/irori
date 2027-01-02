@@ -12,6 +12,9 @@ decisions 1, 3 and 5 of [ADR 098](098-html-preview.md) and decision 3 of
 > [ADR 109](109-a-run-is-taken-back-and-loose-ends-of-0.3.97.md): a reply's page can be
 > kept as a file, and all a run changed can be taken back.
 
+> A step's own pictures are in the details of the turn, not in the conversation, since
+> [ADR 117](117-a-session-shows-what-is-said.md).
+
 ## Context
 
 Agents answer with charts, reports and things to try. irori showed them as

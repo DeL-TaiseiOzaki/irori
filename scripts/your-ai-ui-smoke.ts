@@ -169,7 +169,7 @@ try {
   await island.getByRole('button', { name: '送信', exact: true }).click();
   const request = island.getByRole('group', { name: 'エージェントからの質問' });
   await expect(request).toContainText('Product agent から');
-  const handOffs = island.getByRole('list', { name: 'vault への依頼' });
+  const handOffs = island.getByRole('list', { name: '依頼' });
   await expect(handOffs).toContainText('Write a note in Product');
   await expect(handOffs).toContainText('要対応');
   await expect(island).toContainText('Handed the note to the Product agent');
@@ -254,12 +254,24 @@ try {
   // conversation, and the irori agent reads it in a turn of its own.
   await request.getByRole('radio', { name: 'From your AI' }).click();
   await expect(island.getByRole('group', { name: '許可の要求' })).toHaveCount(0);
-  await expect(island.locator('.message.report')).toContainText(
+  await expect(island).toContainText('Read the report of the Product agent.');
+  // The report is a row that opens to its words.
+  await island.locator('.log-fold.report > summary', { hasText: 'Product agent から' }).click();
+  await expect(island.locator('.log-fold.report')).toContainText(
     'Wrote Knowledge_Base/from-your-ai.md.',
   );
-  await expect(island).toContainText('Read the report of the Product agent.');
+  // All have reported and the session went on: whom it asked is one row too, and a row in it
+  // opens that vault agent's part of the work.
+  await island.locator('.log-fold > summary', { hasText: '依頼 1 件' }).click();
   await expect(handOffs).toContainText('完了');
   await expect(handOffs.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await handOffs.getByRole('button', { name: /Write a note in Product/ }).click();
+  const details = island.getByRole('region', { name: '作業の詳細' });
+  await expect(details.locator('.work-part').first()).toContainText('Write a note in Product');
+  await expect(details.locator('.work-part').last()).toContainText(
+    'Wrote Knowledge_Base/from-your-ai.md.',
+  );
+  await details.getByRole('button', { name: '会話に戻る' }).click();
   await expect(island.getByRole('group', { name: 'エージェントからの質問' })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/irori-sub-session-report.png' });
   // The irori agent's Schema opens on its screen and the vault agent's file is found

@@ -27,10 +27,15 @@ async function fixture(t: TestContext) {
   return { store, open, id, runId, file, placement, input };
 }
 
-/** Tool lines as they are stored, named by their number. */
-const tools = (runId: string, count: number) =>
+/** Lines a conversation shows, as they are stored, named by their number. */
+const notices = (runId: string, count: number) =>
   Array.from({ length: count }, (_, n) =>
-    jsonLine(storedLine({ runId, type: 'tool', text: `tool ${n}` })),
+    jsonLine(storedLine({ runId, type: 'status', text: `notice ${n}` })),
+  );
+/** Steps of its work (ADR 117), the same. */
+const steps = (runId: string, count: number, details?: string) =>
+  Array.from({ length: count }, (_, n) =>
+    jsonLine(storedLine({ runId, type: 'tool', text: `step ${n}`, details })),
   );
 
 test('A long conversation opens with its newest 1,000 events, telling how many came before and how many lines could not be read', async (t) => {
@@ -39,7 +44,7 @@ test('A long conversation opens with its newest 1,000 events, telling how many c
     Array.from({ length: 5 }, (_, n) =>
       jsonLine(storedLine({ id: reply, runId, type: 'text', text: `part ${n} ` })),
     ).join('');
-  const crlf = (runId: string) => tools(runId, 3).join('').replaceAll('\n', '\r\n');
+  const crlf = (runId: string) => notices(runId, 3).join('').replaceAll('\n', '\r\n');
   const broken = '{broken}\n';
   const cut = '{"id":"cut off\n';
   const long = '{"id":"' + 'x'.repeat(9 * 1024 * 1024) + '"}\n';
@@ -63,14 +68,14 @@ test('A long conversation opens with its newest 1,000 events, telling how many c
   ];
   for (const [name, { before, inside = '', last = '' }, events, damaged] of cases) {
     const { open, id, runId, file } = await fixture(t);
-    const newest = tools(runId, 1000);
+    const newest = notices(runId, 1000);
     newest.splice(999, 0, inside);
     await appendFile(file, (before?.(runId) ?? '') + newest.join('') + last);
     const written = await readFile(file);
     const value = await open().read(id);
     assert.equal(value.events.length, 1000, name);
-    assert.equal(value.events[0].text, 'tool 0', name);
-    assert.equal(value.events.at(-1)?.text, 'tool 999', name);
+    assert.equal(value.events[0].text, 'notice 0', name);
+    assert.equal(value.events.at(-1)?.text, 'notice 999', name);
     assert.equal(value.earlier, 2 + events, `${name}: after the first instruction and its end`);
     assert.equal(value.damaged, damaged, name);
     assert.ok(written.equals(await readFile(file)), `${name}: nothing is rewritten`);
@@ -90,21 +95,21 @@ test('A conversation read while it is written joins what waits to be written, an
     ['first', 'done', 'saved and buffered'],
   );
   assert.deepEqual([value.earlier, value.damaged], [0, 1]);
-  // Read before the buffer is written: the window is the buffered tools alone.
-  for (let n = 0; n < 1000; n++) store.event(id, { runId, type: 'tool', text: `tool ${n}` });
+  // Read before the buffer is written: the window is the buffered notices alone.
+  for (let n = 0; n < 1000; n++) store.event(id, { runId, type: 'status', text: `notice ${n}` });
   value = await store.read(id);
   assert.equal(value.events.length, 1000);
-  assert.equal(value.events[0].text, 'tool 0');
+  assert.equal(value.events[0].text, 'notice 0');
   assert.equal(value.earlier, 3, 'first, done, the reply');
   assert.equal(value.damaged, 1);
   // Written, and one more: the window moves on by it.
   await store.flush();
-  store.event(id, { runId, type: 'tool', text: 'one more' });
+  store.event(id, { runId, type: 'status', text: 'one more' });
   value = await store.read(id);
   assert.equal(value.events.length, 1000);
-  assert.equal(value.events[0].text, 'tool 1');
+  assert.equal(value.events[0].text, 'notice 1');
   assert.equal(value.events.at(-1)?.text, 'one more');
-  assert.equal(value.earlier, 4, 'first, done, the reply once, tool 0');
+  assert.equal(value.earlier, 4, 'first, done, the reply once, notice 0');
   assert.equal(value.damaged, 1);
 });
 
@@ -115,11 +120,11 @@ test('A reply cut in two by a line that could not be read is counted once, while
   await store.flush();
   await appendFile(file, '{broken}\n');
   store.event(id, { id: reply, runId, type: 'text', text: ', the other' });
-  for (let n = 0; n < 1000; n++) store.event(id, { runId, type: 'tool', text: `tool ${n}` });
+  for (let n = 0; n < 1000; n++) store.event(id, { runId, type: 'status', text: `notice ${n}` });
   // Read while the other half and all of the window still wait: the lines so far are counted,
   // and the next read goes on from that count.
   const waiting = await store.read(id);
-  assert.equal(waiting.events[0].text, 'tool 0');
+  assert.equal(waiting.events[0].text, 'notice 0');
   assert.equal(waiting.earlier, 3, 'its other half waits: first, done, the reply once');
   assert.equal(waiting.damaged, 1);
   await store.flush();
@@ -128,7 +133,7 @@ test('A reply cut in two by a line that could not be read is counted once, while
     ['counted anew', open()],
   ] as const) {
     const value = await of.read(id);
-    assert.equal(value.events[0].text, 'tool 0', name);
+    assert.equal(value.events[0].text, 'notice 0', name);
     assert.equal(value.earlier, 3, `${name}: first, done, the reply once`);
     assert.equal(value.damaged, 1, name);
   }
@@ -138,11 +143,11 @@ test('A reply crossing the edge of the view is whole, at 1,000 events and at 8 M
   const { store, open, id, runId, file, placement, input } = await fixture(t);
   const reply = randomUUID();
   const lines = [
-    jsonLine(storedLine({ runId, type: 'tool', text: 'before' })),
+    jsonLine(storedLine({ runId, type: 'status', text: 'before' })),
     ...Array.from({ length: 3 }, (_, n) =>
       jsonLine(storedLine({ id: reply, runId, type: 'text', text: `${n}` })),
     ),
-    ...tools(runId, 999),
+    ...notices(runId, 999),
   ];
   await appendFile(file, lines.join(''));
   let value = await open().read(id);
@@ -163,14 +168,14 @@ test('A reply crossing the edge of the view is whole, at 1,000 events and at 8 M
     ['text', 'text', 'done'],
   );
   assert.ok(said.every((text, n) => value.events[n].text === text));
-  assert.equal(value.earlier, 3 + 1 + 999 + 1, 'first, done, before, reply, 999 tools, again');
+  assert.equal(value.earlier, 3 + 1 + 999 + 1, 'first, done, before, reply, 999 notices, again');
   assert.equal(value.damaged, 0);
 });
 
 test('A second read of a long history counts only what was written since', async (t) => {
   const { store, open, id, runId, file } = await fixture(t);
   const prefix = Array.from({ length: 3000 }, (_, n) =>
-    jsonLine(storedLine({ runId, type: 'tool', text: `old ${n}` })),
+    jsonLine(storedLine({ runId, type: 'status', text: `old ${n}` })),
   ).join('');
   // The conversation's first line and run come before the prefix.
   const start = (await stat(file)).size;
@@ -185,7 +190,7 @@ test('A second read of a long history counts only what was written since', async
   } finally {
     await handle.close();
   }
-  await appendFile(file, jsonLine(storedLine({ runId, type: 'tool', text: 'new' })));
+  await appendFile(file, jsonLine(storedLine({ runId, type: 'status', text: 'new' })));
   const second = await store.read(id);
   assert.equal(second.earlier, 2003);
   assert.equal(second.damaged, 0);
@@ -194,4 +199,33 @@ test('A second read of a long history counts only what was written since', async
   const fresh = await open().read(id);
   assert.ok(fresh.damaged >= 1);
   assert.equal(fresh.events.at(-1)?.text, 'new');
+});
+
+test('However many steps a conversation took, it opens with the messages before them, as far back as is read', async (t) => {
+  const { store, open, id, runId, file } = await fixture(t);
+  const words = (value: { events: { type: string; text: string }[] }) =>
+    value.events.filter((event) => event.type !== 'tool').map((event) => event.text);
+  // A call that starts a sub-agent is its row, and not one of the steps; that sub-agent's are.
+  const agent = (parent?: string) =>
+    jsonLine(storedLine({ runId, type: 'tool', text: 'Agent', call: 'a1', parent }));
+  await appendFile(file, [agent(), agent('a0'), ...steps(runId, 1500)].join(''));
+  for (let n = 0; n < 200; n++) store.event(id, { runId, type: 'tool', text: `waiting ${n}` });
+  let value = await store.read(id);
+  assert.deepEqual(words(value), ['first', 'done']);
+  assert.equal(value.events.length, 2 + 1 + 1000);
+  assert.deepEqual([value.events[2].text, value.events[2].parent], ['Agent', undefined]);
+  assert.equal(value.events[3].text, 'step 700');
+  assert.deepEqual([value.earlier, value.earlierSteps], [0, 1 + 700]);
+  // Past 32 MiB of steps the messages are not looked for, and are counted as earlier ones.
+  await store.flush();
+  await appendFile(
+    file,
+    [...steps(runId, 36, 'x'.repeat(1024 * 1024)), ...steps(runId, 1000)].join(''),
+  );
+  value = await open().read(id);
+  assert.deepEqual(words(value), []);
+  assert.deepEqual([value.earlier, value.earlierSteps], [3, 1 + 1700 + 36]);
+  // Counted once, a later read says the same.
+  const again = await store.read(id);
+  assert.deepEqual([again.earlier, again.earlierSteps], [3, 1 + 1700 + 36]);
 });

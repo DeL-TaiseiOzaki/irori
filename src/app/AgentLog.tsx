@@ -1,4 +1,3 @@
-import { Spinner } from '@astryxdesign/core/Spinner';
 import {
   Fragment,
   lazy,
@@ -27,16 +26,19 @@ import { agentNames } from '../domain/types';
 import {
   eventTarget,
   logItems,
-  taskStateWords,
+  type AgentRow,
+  type LogItem,
   type LogStep,
-  type RunTask,
 } from '../domain/agent-log';
+import { quietItems } from '../domain/quiet-log';
 import { t } from '../domain/i18n';
 import { outcomeState, runStateWords } from '../domain/run-state';
 import { Icon } from './Icon';
-import { Button, IconButton } from './controls';
+import { Button } from './controls';
 import { sendOnEnter } from './display';
 import { BrainTile } from './BrainTile';
+import { LogFold } from './LogFold';
+import { atWork, LiveLine, PastTasks, TaskList, type OpenWork } from './SessionWork';
 import { useLanguage } from './useLanguage';
 import { PathBase, useBaseFolder, ReplyNote } from './path-links';
 
@@ -434,15 +436,18 @@ const Step = memo(function Step({
   running,
   active,
   brain,
+  asked,
 }: {
   event: AgentEvent;
   /** The call's result, when the CLI reported it apart from the call. */
   result?: AgentEvent;
   running: boolean;
-  /** Its run goes on: a step still waiting for its result is being taken. */
+  /** Who takes it is at work: a step still waiting for its result is being taken. */
   active: boolean;
   /** The brain a sub-agent's step works in. */
   brain?: Space;
+  /** What the CLI's own sub-agent that took the step was asked. */
+  asked?: string;
 }) {
   useLanguage();
   const base = useBaseFolder();
@@ -480,6 +485,11 @@ const Step = memo(function Step({
             className={taking ? 'step-icon running' : 'step-icon'}
           />
           {brain && <BrainTile space={brain} size={14} className="step-brain" />}
+          {asked !== undefined && (
+            <span className="step-agent" title={asked}>
+              <Icon name="users" size={13} />
+            </span>
+          )}
           <span className="step-verb">{view.verb}</span>
           {view.target && (
             <span className={`step-target ${one ? 'path' : ''}`} title={view.target}>
@@ -515,6 +525,7 @@ const Steps = memo(function Steps({
   running,
   active,
   brains,
+  asked,
 }: {
   steps: LogStep[];
   /** The step among these being taken now, if any. */
@@ -522,89 +533,68 @@ const Steps = memo(function Steps({
   /** Their run goes on. */
   active: boolean;
   brains: Space[];
+  asked?: ReadonlyMap<string, AgentRow>;
 }) {
   return (
     <div className="steps">
-      {steps.map(({ key, event, result }) => (
-        <Step
-          key={key}
-          event={event}
-          result={result}
-          brain={brainOf(brains, event)}
-          running={event === running}
-          active={active}
-        />
-      ))}
+      {steps.map(({ key, event, result }) => {
+        const row = event.parent === undefined ? undefined : asked?.get(event.parent);
+        return (
+          <Step
+            key={key}
+            event={event}
+            result={result}
+            brain={brainOf(brains, event)}
+            asked={asked && event.parent !== undefined ? (row?.label ?? '') : undefined}
+            running={event === running}
+            active={active && (!row || atWork(row))}
+          />
+        );
+      })}
     </div>
   );
 });
 
-const TaskList = memo(function TaskList({
-  tasks,
-  brains,
-  live,
-  onStop,
+const Report = memo(function Report({
+  event,
+  brain,
+  folded,
 }: {
-  tasks: RunTask[];
-  brains: Space[];
-  /** The sub-sessions at work now: each can be stopped alone (ADR 114). */
-  live: readonly SubSession[];
-  onStop?: (task: string) => void;
+  event: AgentEvent;
+  brain?: Space;
+  /** In a conversation: its row, opening to its words. */
+  folded?: boolean;
 }) {
-  useLanguage();
-  return (
-    <ul className="task-list" aria-label={t('vault への依頼', 'Hand-offs to vaults')}>
-      {tasks.map((task) => {
-        const brain = brains.find((space) => space.scopeId === task.scopeId);
-        return (
-          <li key={task.id} className={`task ${task.state}`}>
-            {brain && <BrainTile space={brain} size={22} />}
-            <span className="task-text">
-              <small>{brain ? `${brain.name} agent` : t('vault agent', 'A vault agent')}</small>
-              <span>{task.label}</span>
-            </span>
-            <span className={`task-state ${task.state}`}>
-              {task.state === 'working' ? (
-                <Spinner size="md" shade="inherit" aria-hidden className="spin" />
-              ) : task.state === 'reported' ? (
-                <Icon name="check" size={12} />
-              ) : (
-                <i />
-              )}
-              {taskStateWords(task.state)}
-            </span>
-            {onStop &&
-              (task.state === 'working' || task.state === 'waiting') &&
-              live.some((sub) => sub.task === task.id) && (
-                <IconButton
-                  className="task-stop"
-                  label={t('停止', 'Stop')}
-                  icon={<span className="stop-mark" />}
-                  onClick={() => onStop(task.id)}
-                />
-              )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-});
-
-const Report = memo(function Report({ event, brain }: { event: AgentEvent; brain?: Space }) {
   useLanguage();
   // A vault agent's report names files in its vault; without one, the column's writer stands.
   const writer = useContext(PathBase);
+  const from = brain
+    ? t(`${brain.name} agent から`, `From the ${brain.name} agent`)
+    : t('報告', 'Report');
+  const words = (
+    <PathBase.Provider value={event.delegate?.scopeId ?? writer}>
+      <AgentMarkdown text={event.text} />
+    </PathBase.Provider>
+  );
+  const state = event.delegate?.state ?? '';
+  // A failure is not left behind a fold.
+  if (folded && state !== 'failed')
+    return (
+      <LogFold
+        className={`report ${state}`}
+        label={from}
+        marks={brain && <BrainTile space={brain} size={14} />}
+      >
+        {words}
+      </LogFold>
+    );
   return (
-    <div className={`message report ${event.delegate?.state ?? ''}`}>
+    <div className={`message report ${state}`}>
       <span className="report-from">
         {brain && <BrainTile space={brain} size={16} />}
-        {brain
-          ? t(`${brain.name} agent から`, `From the ${brain.name} agent`)
-          : t('報告', 'Report')}
+        {from}
       </span>
-      <PathBase.Provider value={event.delegate?.scopeId ?? writer}>
-        <AgentMarkdown text={event.text} />
-      </PathBase.Provider>
+      {words}
     </div>
   );
 });
@@ -650,6 +640,8 @@ export interface LogActions {
   blocked?: string;
   /** Stop one sub-session of the conversation, by its task (ADR 114). */
   stopSubSession?: (task: string) => void;
+  /** Open the details of a run's work. With it the log is a conversation's own, without steps. */
+  openWork?: OpenWork;
 }
 
 const none: Space[] = [];
@@ -661,11 +653,11 @@ function brainOf(brains: Space[], event: AgentEvent) {
 }
 
 /**
- * One brain's conversation: the person's messages, and for each run the agent's
- * words, its steps as a timeline, its requests and how it ended. Your AI's
- * conversation also shows each run's hand-offs as a task list, and the brains'
- * reports. Items are keyed by their events, so the log keeps its nodes — and the
- * details the person opened — as new events arrive and the oldest leave.
+ * One brain's conversation: the person's messages, and for each run the agent's words, a
+ * row per sub-agent, its requests and how it ended, with one line for what it does now
+ * (ADR 117). Where no details can be opened from it, as in those details themselves, it
+ * lists the steps too, as a timeline. Items are keyed by their events, so the log keeps its
+ * nodes — and the details the person opened — as new events arrive and the oldest leave.
  */
 export const AgentLog = memo(function AgentLog({
   events,
@@ -675,6 +667,8 @@ export const AgentLog = memo(function AgentLog({
   editing,
   onError,
   opened,
+  bare,
+  asked,
   subSessions = noSubSessions,
 }: {
   events: AgentEvent[];
@@ -684,6 +678,10 @@ export const AgentLog = memo(function AgentLog({
   editing?: string;
   /** A replaced exchange, opened. */
   opened?: boolean;
+  /** The details of a run: what it changed is under its reply, and not again here. */
+  bare?: boolean;
+  /** The sub-agents of the run, to tell whose step is whose. */
+  asked?: ReadonlyMap<string, AgentRow>;
   /** The run still in progress, whose latest step is the one being taken. */
   activeRun?: string;
   /** The brains your AI hands work to, for their names and tiles. */
@@ -694,9 +692,13 @@ export const AgentLog = memo(function AgentLog({
   useLanguage();
   // Which group each step was shown in, so a group outlives its first step.
   const groups = useRef(new Map<string, string>());
+  const quiet = !!actions?.openWork;
   const items = useMemo(
-    () => logItems(events, activeRun, groups.current, opened, subSessions),
-    [events, activeRun, opened, subSessions],
+    () =>
+      quiet
+        ? quietItems(events, activeRun, subSessions)
+        : logItems(events, activeRun, groups.current, opened, subSessions),
+    [events, activeRun, opened, quiet, subSessions],
   );
   const last = events.at(-1);
   // The newest event of the run in progress: a step being taken, or a reply still arriving.
@@ -734,126 +736,176 @@ export const AgentLog = memo(function AgentLog({
       )
       .filter(Boolean)
       .join('\n\n');
-  return (
-    <>
-      {items.map((item) => {
-        switch (item.kind) {
-          case 'user':
-            return (
-              <Fragment key={item.key}>
-                <div
-                  className="message user"
-                  data-editing={(!!editing && item.event.id === editing) || undefined}
-                >
-                  <MessageAttachments attachments={item.event.attachments} onError={onError} />
-                  <span>{item.event.text}</span>
-                  {actions?.edit && starts.has(item.event.id!) && !item.event.unconfirmed && (
-                    <button
-                      type="button"
-                      className="message-action edit"
-                      aria-label={t(
-                        'この指示を編集してやり直す',
-                        'Edit this message and go on from it',
-                      )}
-                      title={
-                        actions.blocked ??
-                        t(
-                          'この指示を編集して、ここから会話をやり直します',
-                          'Edit this message and go on from here',
-                        )
-                      }
-                      disabled={!!actions.blocked}
-                      onClick={() => actions.edit!(item.event)}
-                    >
-                      <Icon name="penLine" size={12} />
-                    </button>
+  const show = (item: LogItem): ReactNode => {
+    switch (item.kind) {
+      case 'user':
+        return (
+          <Fragment key={item.key}>
+            <div
+              className="message user"
+              data-editing={(!!editing && item.event.id === editing) || undefined}
+            >
+              <MessageAttachments attachments={item.event.attachments} onError={onError} />
+              <span>{item.event.text}</span>
+              {actions?.edit && starts.has(item.event.id!) && !item.event.unconfirmed && (
+                <button
+                  type="button"
+                  className="message-action edit"
+                  aria-label={t(
+                    'この指示を編集してやり直す',
+                    'Edit this message and go on from it',
                   )}
-                </div>
-                {item.event.unconfirmed && (
-                  <div className="message-unconfirmed">
-                    <Icon name="question" size={13} />
-                    <span>{mayNotHaveArrived()}</span>
-                    {actions?.sendAgain && (
-                      <Button
-                        variant="ghost"
-                        label={t('もう一度送る', 'Send again')}
-                        onClick={() => actions.sendAgain!(item.event)}
-                      />
-                    )}
-                  </div>
-                )}
-                {item.event.about && <MessageAbout about={item.event.about} />}
-              </Fragment>
-            );
-          case 'redone':
-            return (
-              <RedoneRun key={item.key} files={item.files.length}>
-                <AgentLog events={item.events} brains={brains} onError={onError} opened />
-              </RedoneRun>
-            );
-          case 'label':
-            return (
-              <div className="agent-label" key={item.key}>
-                <Icon name="agent" size={12} />
-                {item.event.agent ? agentNames[item.event.agent] : 'AI'}
-              </div>
-            );
-          case 'tasks':
-            return (
-              <TaskList
-                key={item.key}
-                tasks={item.tasks}
-                brains={brains}
-                live={subSessions}
-                onStop={actions?.stopSubSession}
-              />
-            );
-          case 'report':
-            return <Report key={item.key} event={item.event} brain={brainOf(brains, item.event)} />;
-          case 'steps':
-            return (
-              <Steps
-                key={item.key}
-                steps={item.steps}
-                running={
-                  current?.type === 'tool' && item.steps.some((step) => step.event === current)
-                    ? current
-                    : undefined
-                }
-                active={!!activeRun && item.steps[0].event.runId === activeRun}
-                brains={brains}
-              />
-            );
-          case 'request':
-            return (
-              <AgentRequest
-                key={item.key}
-                event={item.event}
-                ended={item.ended}
-                closed={item.closed}
-                brain={brainOf(brains, item.event)}
-                onError={onError}
-              />
-            );
-          case 'message':
-            return (
-              <Fragment key={item.key}>
-                {item.event.changes && (
-                  <RunChanges
-                    changes={item.event.changes}
-                    reply={replyOf(item.event.runId)}
-                    // Of what a rewind replaced, nothing can be acted on (ADR 106).
-                    scopeId={actions && item.event.scopeId}
-                    runId={item.event.runId}
-                    onError={onError}
+                  title={
+                    actions.blocked ??
+                    t(
+                      'この指示を編集して、ここから会話をやり直します',
+                      'Edit this message and go on from here',
+                    )
+                  }
+                  disabled={!!actions.blocked}
+                  onClick={() => actions.edit!(item.event)}
+                >
+                  <Icon name="penLine" size={12} />
+                </button>
+              )}
+            </div>
+            {item.event.unconfirmed && (
+              <div className="message-unconfirmed">
+                <Icon name="question" size={13} />
+                <span>{mayNotHaveArrived()}</span>
+                {actions?.sendAgain && (
+                  <Button
+                    variant="ghost"
+                    label={t('もう一度送る', 'Send again')}
+                    onClick={() => actions.sendAgain!(item.event)}
                   />
                 )}
-                <ReplyNote.Provider value={notes.get(item.event.runId)}>
-                  <Message
-                    event={item.event}
-                    live={item.event.type === 'text' && item.event === current}
-                    action={
-                      actions?.fork &&
+              </div>
+            )}
+            {item.event.about && <MessageAbout about={item.event.about} />}
+          </Fragment>
+        );
+      case 'redone':
+        return (
+          <RedoneRun key={item.key} files={item.files.length}>
+            <AgentLog events={item.events} brains={brains} onError={onError} opened />
+          </RedoneRun>
+        );
+      case 'label':
+        return (
+          <div className="agent-label" key={item.key}>
+            <Icon name="agent" size={12} />
+            {item.event.agent ? agentNames[item.event.agent] : 'AI'}
+          </div>
+        );
+      case 'tasks':
+        return (
+          <TaskList
+            key={item.key}
+            tasks={item.tasks}
+            brains={brains}
+            live={subSessions}
+            onStop={actions?.stopSubSession}
+          />
+        );
+      case 'agents': {
+        const list = {
+          tasks: item.rows,
+          brains,
+          live: subSessions,
+          onOpen: actions?.openWork,
+        };
+        return item.past ? (
+          <PastTasks key={item.key} {...list} />
+        ) : (
+          <TaskList key={item.key} {...list} onStop={actions?.stopSubSession} />
+        );
+      }
+      case 'interim':
+        return (
+          <LogFold
+            key={item.key}
+            label={t(
+              `途中 ${item.count} 件`,
+              `${item.count} earlier ${item.count === 1 ? 'message' : 'messages'}`,
+            )}
+          >
+            {item.items.map(show)}
+          </LogFold>
+        );
+      case 'live':
+        return (
+          <LiveLine
+            key={item.key}
+            event={item.event}
+            at={item.at}
+            onOpen={() => actions?.openWork?.(item.runId)}
+          />
+        );
+      case 'report':
+        return (
+          <Report
+            key={item.key}
+            event={item.event}
+            brain={brainOf(brains, item.event)}
+            folded={quiet}
+          />
+        );
+      case 'steps':
+        return (
+          <Steps
+            key={item.key}
+            steps={item.steps}
+            running={
+              current?.type === 'tool' && item.steps.some((step) => step.event === current)
+                ? current
+                : undefined
+            }
+            active={!!activeRun && item.steps[0].event.runId === activeRun}
+            brains={brains}
+            asked={asked}
+          />
+        );
+      case 'request':
+        return (
+          <AgentRequest
+            key={item.key}
+            event={item.event}
+            ended={item.ended}
+            closed={item.closed}
+            brain={brainOf(brains, item.event)}
+            onError={onError}
+          />
+        );
+      case 'message':
+        return (
+          <Fragment key={item.key}>
+            {item.event.changes && !bare && (
+              <RunChanges
+                changes={item.event.changes}
+                reply={replyOf(item.event.runId)}
+                // Of what a rewind replaced, nothing can be acted on (ADR 106).
+                scopeId={actions && item.event.scopeId}
+                runId={item.event.runId}
+                onError={onError}
+              />
+            )}
+            <ReplyNote.Provider value={notes.get(item.event.runId)}>
+              <Message
+                event={item.event}
+                live={item.event.type === 'text' && item.event === current}
+                action={
+                  <>
+                    {item.steps && actions?.openWork && (
+                      <button
+                        type="button"
+                        className="message-action work"
+                        onClick={() => actions.openWork!(item.event.runId)}
+                      >
+                        {t('作業の詳細', 'Work details')}
+                      </button>
+                    )}
+                    {actions?.fork &&
                       item.event.type === 'done' &&
                       item.event.runId !== activeRun && (
                         <button
@@ -869,14 +921,18 @@ export const AgentLog = memo(function AgentLog({
                           <Icon name="branch" size={12} />
                           {t('ここから分岐', 'Branch from here')}
                         </button>
-                      )
-                    }
-                  />
-                </ReplyNote.Provider>
-              </Fragment>
-            );
-        }
-      })}
+                      )}
+                  </>
+                }
+              />
+            </ReplyNote.Provider>
+          </Fragment>
+        );
+    }
+  };
+  return (
+    <>
+      {items.map(show)}
       {/* What a sub-session at work asks the person, answered here as in its own conversation. */}
       {subSessions.flatMap((sub) =>
         (sub.requests ?? []).map((event) => (

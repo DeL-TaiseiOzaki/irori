@@ -1763,9 +1763,7 @@
 .task {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2-5);
   min-width: 0;
-  padding: var(--spacing-2) var(--spacing-2);
   border-radius: var(--radius-element);
 }
 .task.waiting {

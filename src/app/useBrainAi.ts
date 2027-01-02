@@ -3,6 +3,7 @@ import type { AgentAccess, AgentEvent, AgentId } from '../domain/types';
 import {
   appendConversationEvents,
   lastIndex,
+  trimConversation,
   withRequests,
   type QueuedMessage,
   type SubSession,
@@ -12,6 +13,9 @@ import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 
 const host = window.irori;
+
+/** What this view keeps of a conversation: its steps push no message out (ADR 117). */
+const newest = (events: AgentEvent[]) => trimConversation(events, 120, undefined, 120).events;
 
 export interface BrainAi {
   /** The conversation read: the one asked for, or the owner's on show. */
@@ -75,7 +79,7 @@ export function useBrainAi(
       setState((previous) => ({
         ...previous,
         running: true,
-        events: appendConversationEvents(previous.events, batch).slice(-120),
+        events: newest(appendConversationEvents(previous.events, batch)),
       }));
     };
     const schedule = () => {
@@ -103,9 +107,7 @@ export function useBrainAi(
           agent: value.summary?.agent,
           access: value.access,
           // The runs a rewind replaced are read in the column, not told of here (ADR 106).
-          events: withRequests(value)
-            .filter((event) => !event.redone)
-            .slice(-120),
+          events: newest(withRequests(value).filter((event) => !event.redone)),
           queued: value.queued,
           subSessions: value.subSessions ?? [],
           pending: value.pending,

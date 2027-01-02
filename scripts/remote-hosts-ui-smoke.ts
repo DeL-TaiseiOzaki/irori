@@ -487,12 +487,15 @@ try {
   await copyFile(path.resolve('tests/fixtures/viewers/picture.png'), path.join(notes, 'shot.png'));
   await column.getByLabel('エージェントへの指示').fill('look fixture');
   await column.getByRole('button', { name: '送信', exact: true }).click();
+  await expect(column.locator('.message.user').last()).toHaveText('look fixture');
+  await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await column.getByRole('button', { name: '作業の詳細', exact: true }).last().click();
   const seen = column.locator('.step-pictures img');
   await expect(seen).toHaveCount(2);
   await expect(seen.first()).toHaveJSProperty('naturalWidth', 120);
   await expect(seen.nth(1)).toHaveJSProperty('naturalWidth', 2);
-  await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/remote-hosts-vault.png' });
+  await column.getByRole('button', { name: '会話に戻る', exact: true }).click();
 
   // What the vault there would run unasked is asked about on this computer first, naming the
   // host (ADR 061 D9): refused, the run does not go on; allowed, it does.

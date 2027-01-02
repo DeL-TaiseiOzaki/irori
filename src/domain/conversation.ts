@@ -4,6 +4,7 @@ import { skillName } from './skills';
 import { t } from './i18n';
 import { attachmentLimit, attachmentRef } from './attachments';
 import { accountChoice, accountId } from './providers';
+import { isStep } from './log-step';
 import {
   agentIds,
   agentAccessModes,
@@ -285,8 +286,10 @@ export interface Conversation {
   queued: QueuedMessage[];
   /** Instructions waiting across all the owner's conversations, this one included. */
   pending: number;
-  /** Earlier events kept in the conversation but not sent to the view. */
+  /** Earlier events the conversation shows, kept in it but not sent to the view. */
   earlier: number;
+  /** Steps of its work kept in it but not sent; absent from a host before ADR 117. */
+  earlierSteps?: number;
   /** Lines of `events.jsonl` that could not be read. */
   damaged: number;
   activeRunId?: string;
@@ -390,26 +393,46 @@ export function withRequests(conversation: Conversation) {
 
 export { appendConversationEvent, appendConversationEvents, mergeHeldEvents } from './event-merge';
 
-/** The events a column keeps on show once a conversation grows; older ones are counted, not shown. */
+/** The events a conversation shows that a column keeps once it grows; older ones are counted. */
 export const viewWindow = 400;
+/** The steps a column keeps for the conversation's details, which it does not show (ADR 117). */
+export const stepWindow = 1000;
 /** The most of the newest reply a column keeps; a longer one keeps its end. */
 export const viewTextLimit = 200000;
 
 /**
- * Keeps the newest events and the end of the newest reply. A list within both
- * limits is returned as it is, so nothing re-renders for a trim that did nothing.
+ * Keeps the newest events a conversation shows, the newest of its steps and the end of the
+ * newest reply. Steps are counted apart, so that however many they are, they push no
+ * message out. A list within the limits is returned as it is, so nothing re-renders for
+ * a trim that did nothing.
  */
 export function trimConversation(
   events: AgentEvent[],
   limit = viewWindow,
   textLimit = viewTextLimit,
-): { events: AgentEvent[]; dropped: number } {
-  const dropped = Math.max(0, events.length - limit);
-  let next = dropped ? events.slice(dropped) : events;
+  stepLimit = stepWindow,
+): { events: AgentEvent[]; dropped: number; droppedSteps: number } {
+  const steps = events.reduce((count, event) => count + (isStep(event) ? 1 : 0), 0);
+  const dropped = Math.max(0, events.length - steps - limit);
+  let droppedSteps = 0;
+  let next = events;
+  if (dropped || steps > stepLimit) {
+    // What came before the last shown event to go leaves with it.
+    let start = 0;
+    for (let left = dropped; left > 0; start++)
+      if (isStep(events[start])) droppedSteps++;
+      else left--;
+    const excess = Math.max(droppedSteps, steps - stepLimit);
+    next = events.slice(start).filter((event) => {
+      if (droppedSteps >= excess || !isStep(event)) return true;
+      droppedSteps++;
+      return false;
+    });
+  }
   const last = next.at(-1);
   if (last && last.text.length > textLimit)
     next = [...next.slice(0, -1), { ...last, text: last.text.slice(-textLimit) }];
-  return { events: next, dropped };
+  return { events: next, dropped, droppedSteps };
 }
 
 /**
