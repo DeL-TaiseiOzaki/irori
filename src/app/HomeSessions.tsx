@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import type { Space } from '../domain/types';
 import {
+  canJoin,
   sessionToOpen,
   trashDays,
   type HomeLine,
@@ -83,7 +84,8 @@ export function HomeSessions({
   const [bin, setBin] = useState<'archive' | 'trash'>();
   const [deleting, setDeleting] = useState<Target>();
   const [dragged, setDragged] = useState<Target>();
-  const [over, setOver] = useState<HomePlace>();
+  const [over, setOver] = useState<string>();
+  const [joining, setJoining] = useState<HomeRow>();
   // The times and the days left go on by themselves.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -135,6 +137,11 @@ export function HomeSessions({
     });
     if (done) setRenaming(undefined);
   }
+  /** The tasks a row can be added to. */
+  const tasksFor = (row?: HomeRow) =>
+    row ? rows.list.flatMap(({ task }) => (task && canJoin(row, task) ? [task] : [])) : [];
+  const join = ({ lines: [{ session }] }: HomeRow, { id, workspace }: HomeTask) =>
+    act(() => host.joinTask(session.scopeId, session.id, id, session.workspace ?? workspace));
   async function erase(target: Target) {
     // What was handed on goes first: with its parent gone it would be there no more.
     const done = await act(async () => {
@@ -217,6 +224,13 @@ export function HomeSessions({
           onClick={() => extend(target.row!.task!)}
         />
       )}
+      {tasksFor(target.row).length > 0 && (
+        <DropdownMenuItem
+          icon={<Icon name="sandbox" size={14} />}
+          label={t('タスクに加える…', 'Add to a task…')}
+          onClick={() => setJoining(target.row)}
+        />
+      )}
       <DropdownMenuItem
         icon={<Icon name="archive" size={14} />}
         label={t('アーカイブ', 'Archive')}
@@ -241,6 +255,25 @@ export function HomeSessions({
     onDragEnd: () => {
       setDragged(undefined);
       setOver(undefined);
+    },
+  });
+
+  /** A place a drag can end on, and what is done there with what was dragged. */
+  const taking = (key: string, drop: (target: Target) => void) => ({
+    'data-over': (dragged && over === key) || undefined,
+    onDragOver: (event: DragEvent) => {
+      if (!dragged) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      setOver(key);
+    },
+    onDragLeave: () => setOver(undefined),
+    onDrop: (event: DragEvent) => {
+      if (!dragged) return;
+      event.preventDefault();
+      setOver(undefined);
+      setDragged(undefined);
+      drop(dragged);
     },
   });
 
@@ -278,7 +311,13 @@ export function HomeSessions({
         : undefined;
     return (
       <li key={row.id} className="start-session" {...dragging(target)}>
-        <div className="start-session-line">
+        <div
+          className="start-session-line"
+          {...(row.task &&
+            dragged?.row &&
+            canJoin(dragged.row, row.task) &&
+            taking(row.id, ({ row: session }) => void join(session!, row.task!)))}
+        >
           {inside.length > 0 ? (
             <IconButton
               className="start-session-fold"
@@ -426,22 +465,8 @@ export function HomeSessions({
             className="start-bin"
             aria-expanded={bin === place}
             aria-controls={bin === place ? 'start-put' : undefined}
-            data-over={(dragged && over === place) || undefined}
             onClick={() => setBin(bin === place ? undefined : place)}
-            onDragOver={(event) => {
-              if (!dragged) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = 'move';
-              setOver(place);
-            }}
-            onDragLeave={() => setOver(undefined)}
-            onDrop={(event) => {
-              if (!dragged) return;
-              event.preventDefault();
-              setOver(undefined);
-              setDragged(undefined);
-              (place === 'archive' ? archive : trash)(dragged, true);
-            }}
+            {...taking(place, (target) => (place === 'archive' ? archive : trash)(target, true))}
           >
             <Icon name={icon} size={15} />
             <span>{label}</span>
@@ -449,6 +474,17 @@ export function HomeSessions({
           </button>
         ))}
       </div>
+      {joining && (
+        <AddToTask
+          session={joining}
+          tasks={tasksFor(joining)}
+          tiles={(task) => tiles(rows.list.find((row) => row.task === task)?.vaults ?? [])}
+          busy={busy}
+          error={error}
+          onAdd={(task) => void join(joining, task).then((done) => done && setJoining(undefined))}
+          onClose={() => setJoining(undefined)}
+        />
+      )}
       {deleting && (
         <DeleteForGood
           target={deleting}
@@ -472,6 +508,61 @@ const leftWords = (days: number) =>
 function Dot({ state, queued }: { state: RunState; queued: number }) {
   return (
     <i className={`session-dot ${state}`} role="img" aria-label={runStateWords(state, queued)} />
+  );
+}
+
+/** Asks which task a session goes on in: what dragging it onto one does, without a drag. */
+function AddToTask({
+  session,
+  tasks,
+  tiles,
+  busy,
+  error,
+  onAdd,
+  onClose,
+}: {
+  session: HomeRow;
+  tasks: HomeTask[];
+  tiles: (task: HomeTask) => ReactNode;
+  busy: boolean;
+  error?: string;
+  onAdd: (task: HomeTask) => void;
+  onClose: () => void;
+}) {
+  const label = t(`${session.title} をタスクに加える`, `Add ${session.title} to a task`);
+  return (
+    <Dialog label={label} busy={busy} onClose={onClose}>
+      <div className="modal join-task">
+        <h2>{label}</h2>
+        <ul aria-label={t('タスク', 'Tasks')}>
+          {tasks.map((task) => (
+            <li key={task.id}>
+              <button
+                type="button"
+                className="join-task-choice"
+                disabled={busy}
+                onClick={() => onAdd(task)}
+              >
+                <span className="start-session-name" title={task.title}>
+                  {task.title}
+                </span>
+                {tiles(task)}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {error && <ErrorMessage text={error} />}
+        <div className="actions">
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onClose}
+          />
+        </div>
+      </div>
+    </Dialog>
   );
 }
 

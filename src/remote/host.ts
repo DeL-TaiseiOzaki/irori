@@ -263,6 +263,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     agentTasks: (scopeId) => agents.listedTasks(agents.taskList(scopeId)),
     createTaskConversation: (scopeId, agent, task) =>
       agents.createTaskConversation(scopeId, agent, task),
+    joinTask: (scopeId, conversationId, task) => agents.joinTask(scopeId, conversationId, task),
     renameTask: (scopeId, task, title) => agents.renameTask(scopeId, task, title),
     taskSandbox: (scopeId, task) => agents.taskSandbox(scopeId, task),
     taskFileBytes: (scopeId, task, file) => agents.taskFileBytes(scopeId, task, file),

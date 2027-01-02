@@ -439,6 +439,7 @@ export const hostArguments = {
   homeSessions: z.tuple([id.optional()]),
   agentTasks: z.tuple([id, id.optional()]),
   createTaskConversation: z.tuple([id, z.enum(agentIds), id, id.optional()]),
+  joinTask: z.tuple([id, id, id, id.optional()]),
   renameTask: z.tuple([id, id, z.string().max(1000), id.optional()]),
   taskSandbox: z.tuple([id, id, id.optional()]),
   taskFileBytes: z.tuple([id, id, path, id.optional()]),

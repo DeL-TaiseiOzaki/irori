@@ -747,6 +747,8 @@ function insideSandbox(folder: string, file: string) {
   return inside;
 }
 const noTask = () => t('このタスクはありません。', 'This task no longer exists.');
+const inTask = () =>
+  t('この会話はすでにタスクに入っています。', 'This conversation is in a task already.');
 const taskOfDevice = () =>
   t(
     'このタスクは irori agent のセッションのものです。vault のエージェントの会話は加われません。',
@@ -1403,6 +1405,28 @@ export class AgentService {
     await this.taskRecord(used[0]);
     return this.conversations.reserve(scopeId, agent, history, id);
   }
+  /**
+   * Has a conversation that is in no task go on as a session of one, in its Sandbox (ADR
+   * 112): as for a conversation begun there, that is where its own work is. One whose work
+   * folder holds files, or that another conversation works beside, is a task itself.
+   */
+  async joinTask(scopeId: string, conversationId: string, task: string, workspace?: string) {
+    await this.owned(scopeId, conversationId, workspace);
+    if (this.handing(conversationId)) throw Error(subSessionsAtWork());
+    const meta = await this.conversations.meta(conversationId);
+    const own = meta.task ?? meta.id;
+    if (meta.handedBy || (await this.usedWork(own)).length || (await this.metasOf(own)).length > 1)
+      throw Error(inTask());
+    const id = task.toLowerCase();
+    const kept = await this.sandboxFor(
+      { scopeId, centerId: meta.centerId, workspace: meta.workspace },
+      id,
+    );
+    if (!kept || !(await sandboxUsed(kept.path))) throw Error(noTask());
+    await this.taskRecord(kept);
+    await this.conversations.join(meta.id, id);
+    this.tasksChanged?.(this.isYou(scopeId) ? (meta.centerId ?? scopeId) : scopeId);
+  }
   /** Conversations asked for beside one that had no Sandbox yet. */
   private readonly beforeSandbox = new Set<string>();
   /** Gives up the copy of an SSH host a run took out: only the run that has it does. */
@@ -1502,7 +1526,7 @@ export class AgentService {
     return (await this.usedOf(await this.scratch.find(id))).map((used) => used.item);
   }
   /** Where an instruction's work folder is, made or not, and the kind of work done there. */
-  private async workAt(input: StartRun) {
+  private async workAt(input: Pick<StartRun, 'scopeId' | 'centerId' | 'workspace'>) {
     const you = this.isYou(input.scopeId);
     const remote = you && input.centerId ? this.remoteVault(input.centerId) : undefined;
     const folder =
@@ -1524,20 +1548,31 @@ export class AgentService {
   private async workOf(input: StartRun, id: string) {
     const joining = await this.conversations.joining(id);
     if (!joining) return this.conversations.taskOf(id);
+    // Its Sandbox is gone: unless there was none yet.
+    if (!(await this.sandboxFor(input, joining)) && !this.beforeSandbox.has(id))
+      throw Error(noTask());
+    return joining;
+  }
+  /**
+   * A task's Sandbox where an instruction's work is: one in another work folder, or of
+   * another kind of work, is refused, and one that is nowhere is none.
+   */
+  private async sandboxFor(
+    input: Pick<StartRun, 'scopeId' | 'centerId' | 'workspace'>,
+    task: string,
+  ) {
     const { base, place } = await this.workAt(input);
     const kept = base
-      ? (await this.scratch.under(base)).find((item) => item.id === joining)
+      ? (await this.scratch.under(base)).find((item) => item.id === task)
       : undefined;
-    // Its Sandbox is in another work folder, or is gone: unless there was none yet.
     if (!kept) {
-      if ((await this.scratch.find(joining)).length) throw Error(workElsewhere());
-      if (this.beforeSandbox.has(id)) return joining;
-      throw Error(noTask());
+      if ((await this.scratch.find(task)).length) throw Error(workElsewhere());
+      return undefined;
     }
     const kind = await this.placeOf(kept);
     if (!kind) throw Error(workUnplaced());
     if (kind !== place) throw Error(workElsewhere());
-    return joining;
+    return kept;
   }
   /** The work folder a place's Sandboxes are in: a vault's, or for the irori agent a workspace's. */
   private async taskBase(scopeId: string, workspace?: string) {

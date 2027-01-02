@@ -1793,6 +1793,13 @@ export class ConversationStore {
   archive(id: string, archived: boolean) {
     return this.update(id, (meta) => ({ ...meta, archived }));
   }
+  /** Has a conversation at rest go on as a session of a task (ADR 112). */
+  join(id: string, task: string) {
+    return this.update(id, (meta) => {
+      this.rested(id);
+      return { ...meta, task };
+    });
+  }
   /** Puts a conversation in the trash as of `at`, or without it takes it out (ADR 113). */
   trash(id: string, at?: string) {
     return this.queued(id, async () => {

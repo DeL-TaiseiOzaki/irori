@@ -208,6 +208,34 @@ try {
   await put('アーカイブ').getByRole('button', { name: '二つを比べて を戻す' }).click();
   await expect(row('二つを比べて')).toHaveCount(1);
 
+  // A session of no task goes on in a task's Sandbox: dragged onto it, or from its menu.
+  await box.getByRole('button', { name: '消える.txt を外す' }).click();
+  await tick('論文').uncheck();
+  for (const words of ['図も描いて', '表も作って']) {
+    await tick('ノート').check();
+    await field.fill(`${words}\nrun: echo ok`);
+    await send.click();
+    await expect(sent(words)).toHaveCount(1);
+    await expect(agent.locator('.message.done')).toHaveCount(1);
+    await goHome();
+  }
+  await row('図も描いて').dragTo(row('来月の下書き'));
+  await expect(row('図も描いて')).toHaveCount(0);
+  await act('表も作って', 'タスクに加える…');
+  const adding = page.getByRole('dialog', { name: '表も作って をタスクに加える' });
+  await page.screenshot({ path: 'test-results/irori-home-join.png' });
+  await adding.getByRole('button', { name: '来月の下書き' }).click();
+  await expect(adding).toHaveCount(0);
+  await expect(row('表も作って')).toHaveCount(0);
+  const fold = row('来月の下書き').getByRole('button', { name: '来月の下書き の会話' });
+  await fold.click();
+  await expect(row('来月の下書き').getByRole('listitem')).toHaveText([
+    /表も作って/,
+    /図も描いて/,
+    /下書き/,
+  ]);
+  await fold.click();
+
   // What is dragged onto the trash leaves the list, comes back from it, and is deleted for
   // good from there alone, once asked: a task's Sandbox goes with it.
   const sandboxes = async () => {
@@ -239,7 +267,6 @@ try {
   await tick('チーム', '仕事').check();
   await box.getByLabel('エージェント', { exact: true }).selectOption('codex');
   await field.fill('dialog を出して');
-  await box.getByRole('button', { name: '消える.txt を外す' }).click();
   await send.click();
   const teamAgent = page.getByRole('complementary', { name: 'チーム agent' });
   await expect(teamAgent.locator('.message.user')).toHaveText('dialog を出して');

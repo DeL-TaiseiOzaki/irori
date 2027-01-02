@@ -278,6 +278,11 @@ of it is confirmed by the owner.
   dialogue shows either kind.
 - What a row's menu does is done to every session of it. Renaming a task with one
   session renames that session too.
+- A session of no task is added to one by dragging its row onto the task's, or with
+  **タスクに加える…** in its menu (0.5.6, assumption 4). Only a task it can join takes the
+  drop or is listed: one whose Sandbox is where the session works, so of the same vault, or
+  of the same workspace for the irori agent. A task of an SSH host's vault takes the
+  sessions of that vault's own agent and none of the irori agent's.
 
 **The archive and the trash**
 
@@ -302,6 +307,4 @@ of it is confirmed by the owner.
 
 **Not built**
 
-- A session dragged onto a task does not join it (assumption 4): a conversation
-  already begun cannot move to another task's Sandbox yet (ADR 112).
 - The phone (assumption 9).

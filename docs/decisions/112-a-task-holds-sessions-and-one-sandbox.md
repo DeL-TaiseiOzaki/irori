@@ -137,8 +137,14 @@ What follows was settled by whoever built it, where the decisions left it open.
   saved CLI session that was started in one still finds it.
 - **A conversation that joins a task keeps the task's id** (`task` in its
   metadata) and works in that folder from its first request. The window asks for
-  such a conversation with `createTaskConversation`. A conversation already
-  begun does not join a task yet.
+  such a conversation with `createTaskConversation`.
+- **A conversation already begun joins a task when the person adds it** (0.5.6,
+  `joinTask`): it is at rest, in no task, and its work is where the task's
+  Sandbox is. One whose own work folder holds files, that another conversation
+  works beside, or that was handed on by another is refused, since it is a task
+  or a part of one. Its next run works in the task's Sandbox and is logged with
+  the task; what it did before stays in its own log file. Its CLI is given the
+  conversation so far in a new session, as whenever a work folder changes.
 - **A task begins when its folder first holds a file.** The folder is still
   made as a run starts, since a CLI needs a place to start in. irori's marker
   and what a CLI keeps there by itself, at the top under a name that starts with

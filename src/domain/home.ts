@@ -145,6 +145,22 @@ export function homeRows(
   return rows;
 }
 
+/**
+ * Whether a row can go on as one more session of a task: it is one session of no task, with
+ * nothing handed on, and its work is where the task's Sandbox is. What only the host knows,
+ * as of a folder that went meanwhile, it still refuses.
+ */
+export function canJoin(row: HomeRow, task: HomeTask) {
+  if (row.task || row.lines.length > 1 || task.hosted) return false;
+  const { scopeId, centerId, workspace, handedBy } = row.lines[0].session;
+  if (handedBy) return false;
+  // The irori agent's work is where its center is: a vault of this computer keeps the task
+  // itself, one on an SSH host or none at all leaves it in the workspace's place.
+  return centerId === task.scopeId
+    ? !task.centerId
+    : scopeId === task.scopeId && workspace === task.workspace && centerId === task.centerId;
+}
+
 /** The session a row opens: one that waits for an answer, or else the newest. */
 export const sessionToOpen = ({ lines }: Pick<HomeRow, 'lines'>) =>
   (lines.find((line) => line.state === 'waiting') ?? lines[0]).session;

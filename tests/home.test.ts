@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { homeRows, sessionToOpen, type HomeSession, type HomeTask } from '../src/domain/home';
+import {
+  canJoin,
+  homeRows,
+  sessionToOpen,
+  type HomeSession,
+  type HomeTask,
+} from '../src/domain/home';
 import type { RunState } from '../src/domain/run-state';
 
 let clock = 0;
@@ -132,4 +138,26 @@ test('a row shows the state and opens the session that needs the person', () => 
   assert.equal(after.state, 'failed');
   // Nothing waits for an answer: the newest is the one gone on with.
   assert.equal(sessionToOpen(after).id, 'new');
+});
+
+test('a session of no task can be added to a task whose Sandbox is where it works', () => {
+  const sessions = [
+    session('vault'),
+    session('mine', { task: 'begun' }),
+    irori('bare'),
+    irori('centered', { centerId: 'kb' }),
+    irori('far', { centerId: 'ssh' }),
+    irori('asking'),
+    session('asked', { handedBy: 'asking' }),
+  ];
+  const { list } = homeRows({ sessions, tasks: [task('begun')] }, idle);
+  const fits = (to: HomeTask) =>
+    list.flatMap((row) => (canJoin(row, to) ? [row.lines[0].session.id] : [])).sort();
+  assert.deepEqual(fits(task('a')), ['centered', 'vault']);
+  const yours = { scopeId: 'you', workspace: 'ws' };
+  assert.deepEqual(fits(task('b', yours)), ['bare']);
+  assert.deepEqual(fits(task('c', { ...yours, centerId: 'ssh' })), ['far']);
+  assert.deepEqual(fits(task('d', { ...yours, workspace: 'other' })), []);
+  // What a host keeps for the person's device is not its vault's to work in.
+  assert.deepEqual(fits(task('e', { hosted: true })), []);
 });
