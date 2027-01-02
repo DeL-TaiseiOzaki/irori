@@ -13,6 +13,25 @@ export const taskSession = z.object({
 });
 export type TaskSession = z.infer<typeof taskSession>;
 
+/** A place a result is saved in: a path inside a vault, as its Knowledge or its Contents shows it. */
+export const resultPlace = z.object({ scopeId: z.uuid(), path: z.string().min(1).max(4096) });
+export type ResultPlace = z.infer<typeof resultPlace>;
+/**
+ * One result of a task (ADR 112 decision 4): the destination its agent named for it, and
+ * where it went once it was taken out of the Sandbox.
+ */
+export const taskResult = z.object({
+  /** The file or folder by its path inside the Sandbox, when the agent named one. */
+  file: z.string().min(1).max(4096).optional(),
+  /** Where the agent said it will go. Absent for a file the person took out with none named. */
+  to: resultPlace.optional(),
+  /** Where it is now, once it was taken out. */
+  taken: z.object({ ...resultPlace.shape, at: z.iso.datetime() }).optional(),
+});
+export type TaskResult = z.infer<typeof taskResult>;
+/** How many results irori keeps of one task. */
+export const taskResultLimit = 200;
+
 /**
  * A task as a list shows it (ADR 112): its name, its sessions and where its
  * Sandbox is. A task begins when a session's agent first leaves a file in its
@@ -50,7 +69,51 @@ export const taskSummary = z.object({
   partOf: z.uuid().optional(),
   /** Newest first. Empty when every conversation that worked there was deleted. */
   sessions: z.array(taskSession).max(1000),
+  /**
+   * When its Sandbox is deleted, unless it is used or extended before; absent while a
+   * session works there, and for one kept until an SSH host has its files.
+   */
+  deletesAt: z.iso.datetime().optional(),
+  /** From when the person is reminded of that (ADR 112 decision 8). */
+  remindsAt: z.iso.datetime().optional(),
+  /** When the person closed it. A message to one of its sessions opens it again. */
+  closedAt: z.iso.datetime().optional(),
+  /** The destinations named and the results taken out. */
+  results: z.array(taskResult).max(taskResultLimit).optional(),
 });
 export type TaskSummary = z.infer<typeof taskSummary>;
 /** What a list of tasks holds at most: one answer of a host is read against this. */
 export const taskSummaries = z.array(taskSummary).max(10000);
+
+/** A file or folder in a Sandbox, by its path inside it. */
+export const sandboxFile = z.object({
+  path: z.string().min(1).max(4096),
+  directory: z.boolean(),
+  size: z.number().int().min(0),
+  modifiedAt: z.iso.datetime(),
+});
+export type SandboxFile = z.infer<typeof sandboxFile>;
+/** How many files and folders of a Sandbox one answer names. */
+export const sandboxFileLimit = 2000;
+/** A task with what its Sandbox holds now: what irori and a CLI keep there themselves is left out. */
+export const taskSandbox = z.object({
+  task: taskSummary,
+  /** A folder before what it holds. */
+  files: z.array(sandboxFile).max(sandboxFileLimit),
+  /** There are more than are named. */
+  more: z.literal(true).optional(),
+});
+export type TaskSandbox = z.infer<typeof taskSandbox>;
+
+/** The days a Sandbox is kept after its last use (ADR 112 decision 7). */
+export const sandboxDaysDefault = 7;
+export const sandboxDays = z.number().int().min(1).max(365);
+const day = 24 * 60 * 60 * 1000;
+/** The person is reminded two days before, or half the time before when that is shorter. */
+export const remindedBefore = (days: number) => Math.min(2, days / 2) * day;
+/** Whether the person is to be reminded now that a task's Sandbox goes soon. */
+export const endsSoon = (task: Pick<TaskSummary, 'deletesAt' | 'remindsAt'>, now = Date.now()) =>
+  !!task.deletesAt && !!task.remindsAt && Date.parse(task.remindsAt) <= now;
+/** The whole days left until a Sandbox is deleted, the day it goes on being 0. */
+export const daysLeft = (deletesAt: string, now = Date.now()) =>
+  Math.max(0, Math.ceil((Date.parse(deletesAt) - now) / day - 1e-6));
