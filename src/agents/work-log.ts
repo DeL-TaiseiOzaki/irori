@@ -358,9 +358,11 @@ export class WorkLog {
   /**
    * Adds one fact to a task's log. `title` is what the conversation the log is named
    * by is called, when that is known: a log that begins with this entry is headed with
-   * it, for the person who opens a file named by an id.
+   * it, for the person who opens a file named by an id. `once` is a fact that may have
+   * been written down before, as one a vault's SSH host sends again when it was not heard
+   * to be taken: one the log holds already is not added.
    */
-  append(taskId: string, entry: WorkLogEntry, title?: string) {
+  append(taskId: string, entry: WorkLogEntry, title?: string, once = false) {
     const target = this.file(taskId);
     // A blank line first: an entry begins on a line of its own, also after one cut short.
     const text = '\n' + written(workLogEntry.parse(entry)) + '\n';
@@ -368,6 +370,7 @@ export class WorkLog {
     return this.queue.run(async () => {
       await fs.mkdir(this.folder, { recursive: true, mode: 0o700 });
       const begun = await this.regular(target);
+      if (once && begun && (await fs.readFile(target, 'utf8')).includes(text)) return;
       await fs.appendFile(target, (begun || !heading ? '' : `# ${plain(heading)}\n`) + text, {
         mode: 0o600,
       });
@@ -382,7 +385,8 @@ export class WorkLog {
     return !!existing;
   }
   /**
-   * A task's log, oldest first. An entry that does not read as irori writes it, as
+   * A task's log, oldest first: what came from an SSH host stands in the file where it
+   * arrived, which may be after what was done here later. An entry that does not read as irori writes it, as
    * one a person changed or one cut short, is left out and counted; what stands
    * before the first entry or after an entry's end is the person's own.
    */
@@ -408,6 +412,7 @@ export class WorkLog {
           damaged++;
         }
       });
+      entries.sort((a, b) => a.at.localeCompare(b.at));
       return { entries, damaged };
     });
   }

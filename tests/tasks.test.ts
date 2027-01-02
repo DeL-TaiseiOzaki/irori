@@ -28,6 +28,7 @@ import { hostArguments } from '../src/domain/host-requests';
 import type { AgentEvent, StartRun } from '../src/domain/types';
 import { FileService } from '../src/host/files';
 import { WorkFolders } from '../src/host/work-folders';
+import type { SentLogEntry } from '../src/remote/log-outbox';
 import { HostedWork } from '../src/remote/session-work';
 import { forwardedAgent, hostArity } from '../src/remote/protocol';
 import * as prompts from '../prompts';
@@ -1510,6 +1511,60 @@ test(
 );
 
 test(
+  'what a vault’s SSH host sends is logged once, with the task of the conversation that handed the work',
+  fixtureOptions,
+  async (t) => {
+    const { home, space, service, run } = await desk(t);
+    const logs = new WorkLog(path.join(home, 'irori', 'logs'));
+    const first = service.createConversation(space.scopeId, 'codex');
+    await run(first, `Draft the report\n${make('report.md')}`);
+    const joined = await service.createTaskConversation(space.scopeId, 'codex', first);
+    await run(joined, 'Go on');
+    const far = randomUUID();
+    const sent = (task: string): SentLogEntry => ({
+      scopeId: far,
+      task,
+      title: 'Named on the host',
+      entry: {
+        type: 'run',
+        // It ended before what was done here since, and arrives after it.
+        at: '2026-12-31T00:00:00.000Z',
+        runId: randomUUID(),
+        session: {
+          id: randomUUID(),
+          title: 'Theirs',
+          agent: 'claude',
+          model: null,
+          owner: { kind: 'vault', id: far, name: 'Far' },
+        },
+        origin: 'hand-off',
+        request: 'Read the archive',
+        outcome: 'completed',
+        changes: [],
+      },
+    });
+    const handed = sent(joined);
+    await service.keepLog(handed);
+    await service.keepLog(handed);
+    const { entries, damaged } = await logs.read(first);
+    assert.equal(damaged, 0);
+    assert.deepEqual(
+      entries.map((entry) => entry.type === 'run' && entry.request.split('\n')[0]),
+      ['Read the archive', 'Draft the report', 'Go on'],
+    );
+    // A task of the vault's own is known on the host alone, which says what it is called.
+    const theirs = sent(randomUUID());
+    await service.keepLog(theirs);
+    const text = await readFile(path.join(logs.folder, theirs.task + '.md'), 'utf8');
+    assert.ok(text.startsWith('# Named on the host\n'));
+    assert.deepEqual(
+      (await readdir(logs.folder)).sort(),
+      [first, theirs.task].map((id) => id + '.md').sort(),
+    );
+  },
+);
+
+test(
   'a Sandbox a run leaves empty is kept for nobody, and one with a file for who holds it',
   fixtureOptions,
   async (t) => {
@@ -1871,21 +1926,29 @@ test(
       host.createTaskConversation(space.scopeId, 'codex', earlier),
       /of the irori agent’s sessions|of the irori agent's sessions|irori agent のセッションのもの/,
     );
-    // Past its time a copy goes with its files named in the host's log, as the device saw them.
+    // Past its time a copy goes, and the host tells the log nothing of it: what goes with
+    // the Sandbox is named on the device, from the files that one has. What the host's own
+    // agent made there is named as that vault's.
+    const facts: SentLogEntry[] = [];
+    host.sendLog = async (fact) => void facts.push(fact);
     const records = path.join(data, 'session-work');
     for (const name of await readdir(records)) {
       const file = path.join(records, name);
       const record = JSON.parse(await readFile(file, 'utf8'));
-      if (record.id === used)
+      if ([used, own].includes(record.id))
         await writeFile(file, JSON.stringify({ ...record, lastUse: Date.now() - week - 1 }));
     }
     host.startWorkCleanup();
-    await until(async () => !(await stat(path.join(base, '.irori-sessions', used)).catch(() => 0)));
-    const logged = new WorkLog(path.join(data, 'logs'));
-    await until(async () => (await logged.read(used)).entries.length > 0);
-    const last = (await logged.read(used)).entries.at(-1)!;
-    assert.ok(last.type === 'deleted');
-    assert.deepEqual(last.files, ['draft.md']);
+    for (const id of [used, own])
+      await until(async () => !(await stat(path.join(base, '.irori-sessions', id)).catch(() => 0)));
+    assert.deepEqual(
+      facts.map(({ scopeId, task, entry }) => [
+        scopeId,
+        task,
+        entry.type === 'deleted' && entry.files,
+      ]),
+      [[space.scopeId, own, ['center/a.md', 'notes.md']]],
+    );
     // What a host answers is read as a list of tasks and as nothing else.
     await assert.rejects(service.withOwnSessions({ tasks: [] }));
     await assert.rejects(service.withOwnSessions([{ id: '../x', title: 'x' }]));

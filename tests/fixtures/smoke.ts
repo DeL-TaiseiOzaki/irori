@@ -1,6 +1,23 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import path from 'node:path';
 import { expect as playwrightExpect, type ElectronApplication, type Page } from '@playwright/test';
 import { skippedStatus } from '../../scripts/run-ui-smokes';
+
+/**
+ * The home folder of every smoke and of the irori it starts, unless the smoke makes one of
+ * its own: an empty one. irori keeps conversations and the work log in `~/irori`, and a
+ * smoke that ran an agent would leave its own among those of the person running it.
+ */
+const personsHome = homedir();
+const home = mkdtempSync(path.join(tmpdir(), 'irori-smoke-home-'));
+// A screen of the person's own is opened with the key in their home folder.
+const screenKey = path.join(personsHome, '.Xauthority');
+if (!process.env.XAUTHORITY && existsSync(screenKey)) process.env.XAUTHORITY = screenKey;
+process.env.HOME = home;
+process.env.USERPROFILE = home;
+process.on('exit', () => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
 
 /** How long a UI smoke waits for irori before the step counts as failed. */
 const deadline = 30_000;

@@ -83,8 +83,8 @@ requests are on GitHub and are not listed here.
   was last used with, and removing an account asks once). Of step
   3, the host part is out in 0.3.114: a work folder is its task's and shared by
   the task's sessions, and every run leaves an entry in the work log under
-  `~/irori/logs`. What shows a task, its Sandbox and the log, the closing
-  summary, the destination an agent states, the number of days and the reminder
+  `~/irori/logs`, those of a vault on an SSH host included since 0.5.2. What
+  shows a task, its Sandbox and the log, the closing summary, the destination an agent states, the number of days and the reminder
   are not built. Decided for them on 2027-01-01: the agent declares a result's
   destination with a form of the `irori` command (ADR 112 decision 4), and the
   words of the log's form stay English. The owner gives the rest of step 3 to

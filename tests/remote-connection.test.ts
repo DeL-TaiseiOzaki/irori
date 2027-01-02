@@ -9,7 +9,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { RemoteLink, type RemoteLauncher } from '../src/host/remote-link';
-import type { HostEvent, Space } from '../src/domain/types';
+import type { Space } from '../src/domain/types';
+import type { VaultHostEvent } from '../src/remote/protocol';
 import { farHost, hub, farHostOnly, until } from './fixtures/remote-hosts';
 
 /** The Node of a host as its release packs it: the program among files irori has no use for. */
@@ -261,7 +262,7 @@ test(
 
 /** A device of the person's on that host; `answer` is what it says to what the host asks. */
 function device(t: TestContext, far: Awaited<ReturnType<typeof farHost>>, answer: unknown) {
-  const heard: [seq: number, event: HostEvent][] = [];
+  const heard: [seq: number, event: VaultHostEvent][] = [];
   const asked: [question: string, params: unknown][] = [];
   const made = { heard, asked, closed: false };
   const link: RemoteLink = new RemoteLink({

@@ -901,6 +901,8 @@ app
     agents.approveConfig = (found) => approveAgentConfig(found);
     // The irori agent reaches the vaults on SSH hosts that are handed to its request (ADR 061).
     agents.remote = remote;
+    // What the vaults on SSH hosts did is in the one log on this device (ADR 112 decision 9).
+    remote.keepLog = (fact) => agents.keepLog(fact);
     // What the person lets an agent read of the web pages beside it (ADR 101).
     agents.pages = webPages;
     agents.mayStart = canStartAgent;

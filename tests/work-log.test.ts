@@ -145,7 +145,7 @@ test('a task’s log is one Markdown file of entries, added to and never rewritt
     '\n## 2027-01-09T00:00:00.000Z · run\n\n- Session: Cut sho',
   ])
     await appendFile(file, cut);
-  await log.append(task, run({ request: 'After the damage' }));
+  await log.append(task, run({ at: '2027-01-10T00:00:00.000Z', request: 'After the damage' }));
   const after = await log.read(task);
   assert.equal(after.damaged, 7);
   assert.equal(after.entries.length, 4);

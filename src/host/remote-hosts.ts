@@ -45,7 +45,9 @@ import {
   type ForwardedSettings,
   type HandOffState,
   type NewVault,
+  type VaultHostEvent,
 } from '../remote/protocol';
+import { waitingLogEntry, type SentLogEntry } from '../remote/log-outbox';
 import type { CopiedTree, CopySource } from './copy-across';
 import type { AttachmentRef } from '../domain/attachments';
 import type { Conversation, ConversationRow } from '../domain/conversation';
@@ -117,6 +119,9 @@ type Live = {
    * login asks again by itself, only when they connect.
    */
   hold?: Error;
+  /** The facts for the work log are asked for one time after another, and a next time once. */
+  log: SerialQueue;
+  logNext?: Promise<void>;
 };
 
 /** How a question of `ssh` is answered: yes or no, nothing at all, or words to type. */
@@ -171,6 +176,11 @@ export class RemoteHosts implements RemoteVaults {
   private queue = new SerialQueue();
   private closing = false;
   constructor(private options: RemoteHostsOptions) {}
+  /**
+   * Writes down a fact a host sent for the work log, which is on this device whichever
+   * vault did the work (ADR 112 decision 9). Until it is set the facts wait on their hosts.
+   */
+  keepLog?: (fact: SentLogEntry) => Promise<void>;
   private get file() {
     return path.join(this.options.dataDir, 'remote-hosts.json');
   }
@@ -201,6 +211,7 @@ export class RemoteHosts implements RemoteVaults {
           hooks: new Map(),
           retries: 0,
           questions: [],
+          log: new SerialQueue(),
         }),
       );
     return live;
@@ -418,6 +429,7 @@ export class RemoteHosts implements RemoteVaults {
           this.set(id, 'connected');
           await this.refresh(id, link).catch(() => {});
           await this.resume(id, link).catch(() => {});
+          void this.collectLog(id);
           // The events missed while away came before the answer to that request; a run
           // still open after them, on a host where nothing runs, ended unseen.
           if (!reply.running) this.lost(id);
@@ -515,8 +527,49 @@ export class RemoteHosts implements RemoteVaults {
       this.options.emit({ type: 'vaults' });
     });
   }
-  private event(id: string, event: HostEvent) {
+  /**
+   * Brings what a host has for the work log here, of the vaults this device lists there,
+   * and then lets the host forget it. What could not be written down waits on the host
+   * for the next time: a fact, or a connection.
+   */
+  private collectLog(id: string) {
+    const live = this.state(id);
+    const keep = this.keepLog;
+    if (!keep) return Promise.resolve();
+    return (live.logNext ??= live.log.run(async () => {
+      live.logNext = undefined;
+      try {
+        // A host that goes on naming what it was told to forget is not asked without end.
+        const taken = new Set<string>();
+        for (;;) {
+          const vaults = this.record(id).vaults.map((vault) => vault.scopeId);
+          if (!live.link?.connected || !vaults.length) return;
+          const { link } = live;
+          const facts = z.array(waitingLogEntry).parse(await link.request('waitingLog', [vaults]));
+          if (facts.every((fact) => taken.has(fact.id))) return;
+          for (const { id: _, ...fact } of facts) {
+            // A host speaks for its own vaults alone.
+            const { entry, scopeId } = fact;
+            if (
+              !vaults.includes(scopeId) ||
+              (entry.type === 'run' && entry.session.owner.id !== scopeId)
+            )
+              throw Error('A fact of another vault');
+            await keep(fact);
+          }
+          const ids = facts.map((fact) => fact.id);
+          await link.request('takenLog', [ids]);
+          for (const id of ids) taken.add(id);
+        }
+      } catch (error) {
+        if (!(error instanceof ConnectionEnded) && !this.closing)
+          console.warn('The work log of an SSH host could not be read', String(error));
+      }
+    }));
+  }
+  private event(id: string, event: VaultHostEvent) {
     if (!event || typeof event !== 'object') return;
+    if (event.type === 'log') return void this.collectLog(id);
     if (event.type === 'files') {
       if (this.serves(id, event.scopeId)) this.options.emit(event);
     } else if (event.type === 'hooks') {
@@ -706,6 +759,7 @@ export class RemoteHosts implements RemoteVaults {
       }
       record.vaults = [...record.vaults, vault];
       await this.save();
+      void this.collectLog(hostId);
       this.options.emit({ type: 'hosts' });
       this.options.emit({ type: 'vaults' });
       return { ...(vault as unknown as Space), host: { id: record.id, name: record.name } };
@@ -734,6 +788,8 @@ export class RemoteHosts implements RemoteVaults {
       if (error instanceof VaultHostBusy) throw running();
       return undefined;
     });
+    // What its runs did is written down here before the vault is one of nobody's.
+    if (link) await this.collectLog(host.id);
     await link?.request('unregisterVault', [scopeId]).catch(async (error: unknown) => {
       // One whose connection ends now is one that cannot be reached.
       if (error instanceof ConnectionEnded) return;

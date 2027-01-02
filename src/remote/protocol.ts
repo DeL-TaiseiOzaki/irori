@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { hostArguments, type HostHandlers } from '../domain/host-requests';
 import { attachmentByteLimit, attachmentRef } from '../domain/attachments';
 import { agentEffort, agentModel } from '../domain/conversation';
-import { agentAccessModes, agentIds, type AgentEvent } from '../domain/types';
+import { agentAccessModes, agentIds, type AgentEvent, type HostEvent } from '../domain/types';
 import { categoryText } from '../domain/brains';
 import { layerSelection } from '../domain/layers';
 import { languages } from '../domain/i18n';
@@ -11,6 +11,7 @@ import { githubCloneURL, isBranchName } from '../domain/git';
 import { broughtChunkBytes } from '../domain/connections';
 import type { VaultRead } from '../host/vault-reads';
 import type { HandOffResult } from '../agents/remote-vaults';
+import { waitingLogId } from './log-outbox';
 
 /**
  * The operations of the HostAPI that a vault host answers for the vaults on its
@@ -285,6 +286,9 @@ export const hostOperations = {
   ]),
   checkResults: z.tuple([id, z.array(z.string().max(4096)).max(64)]),
   locateAgentPath: z.tuple([id, z.string().min(1).max(4096)]),
+  /** What waits here for the work log on the person's device, of these vaults, and what it has of it. */
+  waitingLog: z.tuple([z.array(id).max(200)]),
+  takenLog: z.tuple([z.array(waitingLogId).max(10_000)]),
   openWork: z.tuple([id, id]),
   closeWork: z.tuple([
     id,
@@ -319,6 +323,9 @@ export const hostOperations = {
   ]),
 } as const;
 export type HostOperation = keyof typeof hostOperations;
+
+/** What a vault host says unasked: what the windows hear, and that a fact waits for the work log. */
+export type VaultHostEvent = HostEvent | { type: 'log' };
 
 /** Where a hand-off stands on its host. */
 export type HandOffState =
