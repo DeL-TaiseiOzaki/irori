@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import './message-queue.css';
 
 /** The access a send runs with. Full access stays in view, as in a column's settings (ADR 059 D5). */
-export function AccessWords({ agent, access }: { agent: AgentId; access?: AgentAccess }) {
+function AccessWords({ agent, access }: { agent: AgentId; access?: AgentAccess }) {
   const full = access === 'full-access';
   const label = agentAccessLabel(agent, access);
   return (

@@ -7,7 +7,7 @@ const host = window.irori;
 const none: ListedTask[] = [];
 
 /** Whose tasks are listed: a vault's, or with a workspace the irori agent's there. */
-export interface TaskOwner {
+interface TaskOwner {
   scopeId: string;
   workspaceId?: string;
 }
