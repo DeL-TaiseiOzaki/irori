@@ -91,6 +91,8 @@ try {
   window.on('pageerror', (error) => errors.push(String(error)));
   await window.getByRole('checkbox', { name: /ブロックのKB/ }).check();
   await window.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
+  // The steps drop on lines far down a note: the page takes the right frame's whole height.
+  await window.getByRole('button', { name: 'Sandbox', exact: true }).click();
   const editor = window.locator('.ProseMirror');
   const line = window.locator('.crepe-drop-cursor');
   const text = (words: string) => editor.locator('p', { hasText: words });
@@ -406,7 +408,9 @@ try {
     await expect(rest).toHaveText('探していないフォルダーがあります');
     await window.screenshot({ path: 'test-results/note-blocks-pages.png' });
     await keyboard.type('hidden');
-    await expect(window.getByRole('option')).toHaveText(['HTML ファイルがありません']);
+    await expect(window.locator('.suggest-list').getByRole('option')).toHaveText([
+      'HTML ファイルがありません',
+    ]);
     await expect(rest).toBeVisible();
     await keyboard.press('Escape');
     await keyboard.press('ControlOrMeta+z');
@@ -501,7 +505,7 @@ try {
         selectionEnd: 2,
       });
       await expect(editor).toContainText('/数式');
-      await expect(window.getByRole('option')).toHaveText([/数式/]);
+      await expect(window.locator('.suggest-list').getByRole('option')).toHaveText([/数式/]);
       const enter = { key: 'Enter', code: 'Enter' };
       await ime.send('Input.dispatchKeyEvent', {
         type: 'rawKeyDown',

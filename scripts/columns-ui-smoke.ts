@@ -12,8 +12,7 @@ import { showEveryWindowItem } from '../tests/fixtures/window-items';
 import { expect, firstWindow, quit } from '../tests/fixtures/smoke';
 import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
-// ADR 102: the vault's files, its page, the web pages, each agent column and the session
-// board stand in the order the person drags them into, and nothing in them starts again.
+// ADR 102: the vault's files, its page, the web pages and each agent column stand in the order the person drags them into, and nothing in them starts again.
 const base = await mkdtemp(path.join(tmpdir(), 'irori columns UI '));
 const root = path.join(base, 'Research');
 await mkdir(path.join(root, 'Knowledge_Base'), { recursive: true });
@@ -119,8 +118,7 @@ const requests = windowRequests(() => app);
 try {
   await page.locator('.brain-panel').getByRole('button', { name: 'welcome', exact: true }).click();
   await expect(page.locator('.document-editor')).toContainText('Line 1 of the note.');
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
-  await stand(page, 'files', 'page', 'main', 'sessions');
+  await stand(page, 'files', 'main', 'page');
   await page.screenshot({ path: 'test-results/irori-columns-usual.png' });
 
   // What a column holds goes with it: the words of a draft and how far a note was read.
@@ -145,39 +143,42 @@ try {
     );
   };
 
-  // Its grip carries the agent between the files and the page: a line says where it goes.
+  // Its grip carries the agent past the page: a line says where it goes.
   const widths = {
     main: (await room(page, 'main')).width,
     files: (await room(page, 'files')).width,
+    page: (await room(page, 'page')).width,
   };
-  await carry(page, grip(page, 'エージェント'), 'page', 'left');
+  await carry(page, grip(page, 'エージェント'), 'page', 'right');
   await expect(page.locator('.column-drag')).toHaveText('エージェント');
   await expect
     .poll(async () => {
       const mark = (await page.locator('.column-mark').boundingBox())!;
-      return Math.abs(mark.x + mark.width / 2 - (await room(page, 'page')).x);
+      const box = await room(page, 'page');
+      return Math.abs(mark.x + mark.width / 2 - (box.x + box.width));
     })
     .toBeLessThan(4);
   await page.screenshot({ path: 'test-results/irori-columns-drag.png' });
   await page.mouse.up();
-  await stand(page, 'files', 'main', 'page', 'sessions');
+  await stand(page, 'files', 'page', 'main');
   await expect(page.locator('.column-drag, .column-mark')).toHaveCount(0);
   await untouched();
-  // Each keeps its width, and the page has the rest.
+  // Each keeps its width.
   await wide(page, 'main', widths.main, 3);
   await wide(page, 'files', widths.files, 3);
+  await wide(page, 'page', widths.page, 3);
   await page.screenshot({ path: 'test-results/irori-columns-moved.png' });
 
   // A bar holds its column too; Escape puts it back.
-  await carry(page, page.locator('.brain-header'), 'sessions', 'right', 60);
+  await carry(page, page.locator('.brain-header'), 'main', 'right', 60);
   await expect(page.locator('.column-drag')).toHaveText('ツリー');
   await page.keyboard.press('Escape');
   await expect(page.locator('.column-drag')).toHaveCount(0);
   await page.mouse.up();
-  await stand(page, 'files', 'main', 'page', 'sessions');
-  await carry(page, page.locator('.brain-header'), 'sessions', 'right', 60);
+  await stand(page, 'files', 'page', 'main');
+  await carry(page, page.locator('.brain-header'), 'main', 'right', 60);
   await page.mouse.up();
-  await stand(page, 'main', 'page', 'sessions', 'files');
+  await stand(page, 'page', 'main', 'files');
   await untouched();
 
   // The keyboard and the menu: the grip opens the same moves.
@@ -185,7 +186,7 @@ try {
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menuitem', { name: '右へ移動' })).toBeDisabled();
   await page.getByRole('menuitem', { name: '左へ移動' }).click();
-  await stand(page, 'main', 'page', 'files', 'sessions');
+  await stand(page, 'page', 'files', 'main');
 
   // A handle moves the edge between the two columns beside it, whatever they are.
   const before = { main: await room(page, 'main'), files: await room(page, 'files') };
@@ -200,19 +201,23 @@ try {
   // Folded and brought back, the files return where they stood, as wide as they were.
   const files60 = (await room(page, 'files')).width;
   await page.keyboard.press('ControlOrMeta+Shift+KeyE');
-  await stand(page, 'main', 'page', 'sessions');
+  await stand(page, 'page', 'main');
   await page.keyboard.press('ControlOrMeta+Shift+KeyE');
-  await stand(page, 'main', 'page', 'files', 'sessions');
+  await stand(page, 'page', 'files', 'main');
   await wide(page, 'files', files60, 3);
   await untouched();
 
+  // Without the Sandbox, which shares the page's column, the page's key folds the whole of it.
+  await page.locator('.lane-header').getByRole('button', { name: 'Sandbox', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Sandbox', exact: true })).toHaveCount(0);
+  await stand(page, 'page', 'files', 'main');
   // The page folds away, out of the keyboard's reach, and comes back in its place; its room
   // goes to the agent.
   await page.keyboard.press('ControlOrMeta+Shift+KeyP');
-  await stand(page, 'main', 'files', 'sessions');
+  await stand(page, 'files', 'main');
   await expect(page.locator('#editor-main')).toHaveAttribute('inert', '');
   await page.keyboard.press('ControlOrMeta+Shift+KeyP');
-  await stand(page, 'main', 'page', 'files', 'sessions');
+  await stand(page, 'page', 'files', 'main');
   await untouched();
 
   // A second press takes the first back though the page, before it folds, still saves what was
@@ -231,23 +236,23 @@ try {
   await requests.release();
   await expect(page.locator('.stage-actions .save-state')).toHaveText('保存済み');
   await press('E');
-  await stand(page, 'main', 'page', 'sessions');
+  await stand(page, 'page', 'main');
   await press('E');
-  await stand(page, 'main', 'page', 'files', 'sessions');
+  await stand(page, 'page', 'files', 'main');
   // So it does with no wait at all between them.
   await press('E', 'E', 'P');
-  await stand(page, 'main', 'files', 'sessions');
+  await stand(page, 'files', 'main');
   await press('P');
-  await stand(page, 'main', 'page', 'files', 'sessions');
+  await stand(page, 'page', 'files', 'main');
   await press('P', 'P', 'E');
-  await stand(page, 'main', 'page', 'sessions');
+  await stand(page, 'page', 'main');
   await press('E');
-  await stand(page, 'main', 'page', 'files', 'sessions');
+  await stand(page, 'page', 'files', 'main');
   await untouched();
 
   // A second conversation opens beside the first.
   await column(page, 'main').getByRole('button', { name: '列を追加' }).click();
-  await stand(page, 'main', '2', 'page', 'files', 'sessions');
+  await stand(page, 'page', 'files', 'main', '2');
   await page.screenshot({ path: 'test-results/irori-columns-agents.png' });
   // In a window too narrow for them all, the files fold away rather than squeeze the rest,
   // and come back with the room; the others go on as they were.
@@ -256,15 +261,15 @@ try {
       ({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setContentSize(width, 900),
       width,
     );
-  await resize(1280);
-  await stand(page, 'main', '2', 'page', 'sessions');
+  await resize(1180);
+  await stand(page, 'page', 'main', '2');
   await resize(1400);
-  await stand(page, 'main', '2', 'page', 'files', 'sessions');
+  await stand(page, 'page', 'files', 'main', '2');
   await untouched();
 
   // The web pages stand beside the page in a column of their own.
   await column(page, '2').getByRole('button', { name: 'この列を閉じる' }).click();
-  await stand(page, 'main', 'page', 'files', 'sessions');
+  await stand(page, 'page', 'files', 'main');
   await page.keyboard.press('ControlOrMeta+Shift+KeyE');
   const web = page
     .getByRole('navigation', { name: 'vault' })
@@ -272,29 +277,29 @@ try {
   // Without room for both they take the page's place, and give it back when they close, or
   // when the page is asked for. A page the person folded stays away (ADR 102 D5).
   await resize(1000);
-  await stand(page, 'main', 'page', 'sessions');
+  await stand(page, 'page', 'main');
   await web.click();
-  await stand(page, 'main', 'web', 'sessions');
+  await stand(page, 'main', 'web');
   await web.click();
-  await stand(page, 'main', 'page', 'sessions');
+  await stand(page, 'page', 'main');
   await web.click();
-  await stand(page, 'main', 'web', 'sessions');
+  await stand(page, 'main', 'web');
   await press('P');
-  await stand(page, 'main', 'page', 'sessions');
+  await stand(page, 'page', 'main');
   await press('P');
   // The files are folded too: the handles of both leave more than the hairline `stand` allows.
   const shown = async () => (await seen(page)).map((item) => item.column);
-  await expect.poll(shown).toEqual(['main', 'sessions']);
+  await expect.poll(shown).toEqual(['main']);
   await web.click();
-  await expect.poll(shown).toEqual(['main', 'web', 'sessions']);
+  await expect.poll(shown).toEqual(['main', 'web']);
   await web.click();
-  await expect.poll(shown).toEqual(['main', 'sessions']);
+  await expect.poll(shown).toEqual(['main']);
   await press('P');
-  await stand(page, 'main', 'page', 'sessions');
+  await stand(page, 'page', 'main');
   await untouched();
   await resize(1400);
   await web.click();
-  await stand(page, 'main', 'page', 'web', 'sessions');
+  await stand(page, 'page', 'main', 'web');
   await expect(page.getByRole('region', { name: 'Web ページ' })).toBeVisible();
   const inWeb = (script: string) =>
     app.evaluate(
@@ -314,14 +319,14 @@ try {
   await inWeb('window.stayed = true');
   await carry(page, grip(page, 'Web'), 'main', 'left');
   await page.mouse.up();
-  await stand(page, 'web', 'main', 'page', 'sessions');
+  await stand(page, 'page', 'web', 'main');
   expect(await inWeb('window.stayed')).toBe(true);
   await untouched();
 
   // The order is the device's: written there before the restart that reads it.
   await expect
     .poll(async () => (await settings()).columnOrder.filter((key) => key !== '2'))
-    .toEqual(['web', 'main', 'page', 'files', 'sessions']);
+    .toEqual(['page', 'web', 'files', 'main']);
 
   // A Windows contrast theme drops the box shadow that shows the focus: a field, the frame
   // of a field set in one and the edge between two files show an outline instead (#1007).
@@ -367,12 +372,11 @@ try {
 
 ({ app, page } = await launch());
 try {
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await expect
     .poll(async () =>
       (await seen(page)).map((item) => item.column).filter((key) => key !== 'files'),
     )
-    .toEqual(['main', 'page', 'sessions']);
+    .toEqual(['page', 'main']);
   await grip(page, 'ページ').focus();
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: '列の並びを元に戻す' }).click();
@@ -380,46 +384,8 @@ try {
     .poll(async () =>
       (await seen(page)).map((item) => item.column).filter((key) => key !== 'files'),
     )
-    .toEqual(['page', 'main', 'sessions']);
+    .toEqual(['main', 'page']);
   await expect.poll(async () => (await settings()).columnOrder).toEqual([]);
-
-  // irori mode follows the same order: its main part on one side, the agents on the other.
-  await page
-    .getByRole('navigation', { name: 'vault' })
-    .getByRole('button', { name: 'irori mode', exact: true })
-    .click();
-  const yours = async (...order: string[]) =>
-    expect
-      .poll(async () => (await seen(page, '.overview-panes')).map((item) => item.column))
-      .toEqual(order);
-  await yours('page', 'main', 'sessions');
-  // The zoom into irori mode scales everything in it: a place read meanwhile is not where
-  // the pointer would find it.
-  await expect(page.locator('.overview')).not.toHaveClass(/level-return/);
-  await page.screenshot({ path: 'test-results/irori-columns-mode-usual.png' });
-  const part = page.locator('.overview-panes > [data-column="page"]');
-  const partRoom = () => part.evaluate((node) => (node as HTMLElement).offsetWidth);
-  const partWidth = await partRoom();
-  const yourGrip = page.locator('.overview-panes').getByRole('button', {
-    name: 'エージェントの列を動かす',
-    exact: true,
-  });
-  const from = (await yourGrip.boundingBox())!;
-  const goal = (await part.boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(goal.x + 100, goal.y + 200, { steps: 8 });
-  await expect(page.locator('.column-mark')).toBeVisible();
-  await page.screenshot({ path: 'test-results/irori-columns-mode-drag.png' });
-  await page.mouse.up();
-  await yours('main', 'sessions', 'page');
-  await expect.poll(async () => Math.abs((await partRoom()) - partWidth)).toBeLessThan(3);
-  await page.screenshot({ path: 'test-results/irori-columns-mode-moved.png' });
-  // The main part's menu calls it what irori mode does, and takes it back.
-  await page.getByRole('button', { name: 'メインの列を動かす', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', { name: '左へ移動' }).click();
-  await yours('page', 'main', 'sessions');
 } finally {
   await quit(app);
 }

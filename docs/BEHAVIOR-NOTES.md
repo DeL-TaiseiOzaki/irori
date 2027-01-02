@@ -4,21 +4,21 @@ Operational reference moved out of inline application chrome ([ADR 077](decision
 
 ## First run
 
-- **Setup guide** ([ADR 080](decisions/080-first-run-setup-guide.md)): shown instead of the start screen on a device with no vault and no workspace until finished or put aside (`setupDone` in the device settings). A device that has had a vault or a workspace counts as past its first run. **ガイドに沿って始める** on the start screen opens it again.
+- **Setup guide** ([ADR 080](decisions/080-first-run-setup-guide.md)): shown instead of the home on a device with no vault and no workspace until finished or put aside (`setupDone` in the device settings). A device that has had a vault or a workspace counts as past its first run. **ガイドに沿って始める** on the home opens it again.
 - **Without Git**: a vault made on that path is an ordinary folder even where Git is installed; **変更 → Git を始める** makes it a repository later.
 - **Defaults**: a new vault is named マイノート / My notes in `~/irori` (the folder the irori agent's `you` folder sits in), made only when something goes into it. With GitHub signed in, a new vault also gets a private repository named from the vault, or `notes`. The repository list is the 100 most recently pushed repositories the account reaches, archived ones left out.
-- **The end**: the guide stops at one vault, opened in a workspace named マイワークスペース / My workspace. Choosing the irori agent's CLI, restoring from GitHub, SSH hosts and combining vaults stay on the start screen and in the settings; a new device that restores its environment puts the guide aside with **あとで設定する** first.
+- **The end**: the guide stops at one vault, opened in a workspace named マイワークスペース / My workspace. Choosing the irori agent's CLI, restoring from GitHub, SSH hosts and combining vaults stay on the home and in the settings; a new device that restores its environment puts the guide aside with **あとで設定する** first.
 
 ## Display & Window Visibility
 
 - **Theme ("Match system")**: follows the OS appearance — Hearth while light, Dark while dark. Hearth uses dark graphite chrome with paper note pages; Light uses paper throughout; Dark uses graphite throughout.
 - **Note page widths**: Standard keeps reading width at `--page-width` (`696px`); Small widens up to `1000px`; Minimal spans full page width.
-- The four **window items enabled by default** are `access`, `model`, `skill` and `sessions`. Add a column, the person-lines toggle, the Git branch and the app version start hidden.
+- The five **window items enabled by default** are `access`, `model`, `skill`, `sessions` and `sandbox`. Add a column, the person-lines toggle, the Git branch and the app version start hidden.
   - **Access & Model**: new conversations start in the default access mode configured under **Agents → Shared** when hidden, or reuse the last chosen model/thinking level (or CLI default). Full-access conversations still display their access state even when the toggle is off.
-- The **lane header** holds Files, Page, Agents and Terminal. ``Ctrl+` `` toggles the focused vault's terminal. In irori mode, Routines and the irori agent screen, the shortcut and title bar control the irori agent's terminal.
+- The **lane header** holds Files, Agents, Page, Sandbox and Terminal. ``Ctrl+` `` toggles the focused vault's terminal. In irori mode, Routines and the irori agent screen, the shortcut and title bar control the irori agent's terminal.
 - **Search** and **Add a vault** live on the rail. Search starts in the focused vault or across the workspace from irori mode. Choosing a destination reveals its pane, including a vault's home, its changes, and the irori agent when asked to write a routine.
-- The **session board** counts the conversation in each visible agent column as seen, including those in adjacent lanes. Hidden panels and irori mode's alternate views do not acknowledge replies.
-- Folding the **page** leaves the lane header visible. In irori mode the main pane takes its header with it, so the first agent column offers **Show the main part** while it is hidden.
+- **Sessions in irori mode** count the conversation in each visible agent column as seen, including those in adjacent lanes, and in irori mode the one in its dialogue. Hidden panels do not acknowledge replies.
+- Folding the **page** leaves the lane header visible. In irori mode `Ctrl/⌘+Shift+B` hides and shows the column of sessions, `Ctrl/⌘+Shift+P` closes the right frame or opens its files, and on the routines page `Ctrl/⌘+Shift+A` hides and shows the dialogue.
 
 ## Agents & Schema Precedence
 

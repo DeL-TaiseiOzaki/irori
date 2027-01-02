@@ -15,8 +15,6 @@ If Google Drive for desktop starts after irori, the connection shows **Waiting f
 
 A Drive folder connected in irori 0.1.66 or earlier shows as **Ended**. **Switch to a folder** keeps its name and place when you pick the same folder.
 
-If changes never reached Drive, the start screen shows **not sent to Drive**. **Save to a folder** takes them out.
-
 ## Google Docs, Sheets and Slides
 
 Google Docs, Sheets and Slides in a Drive folder are `.gdoc`, `.gsheet` and `.gslides` files. They hold only the document's ID, not its content. irori opens them with the application this computer uses for that kind of file.

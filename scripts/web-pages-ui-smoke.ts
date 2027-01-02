@@ -180,12 +180,14 @@ try {
   await inPage('/', "location.href = 'file:///etc/hosts'").catch(() => {});
 
   // The page of the vault dragged across the web pages: they change places (ADR 102), and
-  // the web page stays loaded, under the space its column leaves for it.
+  // the web page stays loaded, under the space its column leaves for it. The vault's home
+  // is the page until a file is opened.
+  await page.getByRole('button', { name: 'ページ', exact: true }).click();
   await inPage('/', 'window.stayed = true');
   const place = async (key: string) =>
     (await page.locator(`.islands > [data-column="${key}"]`).boundingBox())!;
   const webAt = await place('web');
-  expect(webAt.x).toBeGreaterThan((await place('page')).x);
+  expect(webAt.x).toBeLessThan((await place('page')).x);
   const grip = page.getByRole('button', { name: 'ページの列を動かす', exact: true });
   // The columns have come to stand where the press will be.
   let held = (await grip.boundingBox())!;
@@ -198,9 +200,11 @@ try {
     .toBe(0);
   await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
   await page.mouse.down();
-  await page.mouse.move(webAt.x + webAt.width * 0.8, webAt.y + webAt.height / 2, { steps: 10 });
+  await page.mouse.move(webAt.x + webAt.width * 0.2, webAt.y + webAt.height / 2, { steps: 10 });
   await page.mouse.up();
-  await expect.poll(async () => (await place('web')).x - (await place('page')).x).toBeLessThan(0);
+  await expect
+    .poll(async () => (await place('web')).x - (await place('page')).x)
+    .toBeGreaterThan(0);
   await expect.poll(over).toBe(true);
   expect(await inPage('/', 'window.stayed')).toBe(true);
   await page.screenshot({ path: 'test-results/irori-web-column-moved.png' });
@@ -295,12 +299,15 @@ try {
   await expect(shown).toBeHidden();
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
   await web().click();
-  await expect(page.getByRole('radio', { name: 'Web', exact: true })).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Web', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect.poll(over).toBe(true);
   expect(await inPage('/', "document.getElementById('state').textContent")).toBe('from popup');
   expect(count('/')).toBe(loads);
   await hand('irori agent', 'ページの文字');
-  await expect(page.locator('.your-dock .composer-attachments .attachment')).toHaveCount(1);
+  await expect(page.locator('.overview .composer-attachments .attachment')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/irori-web-irori-mode.png' });
 
   // A menu lies over the page, and a click on the page puts it away.
@@ -381,7 +388,6 @@ try {
   // Of more pages than the strip holds, the tab on show is whole in it, however it came up.
   // The window at its narrowest, where six pages are more than that.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
-  await page.getByRole('button', { name: 'エージェント', exact: true }).first().click();
   await expect(page.locator('.islands > [data-column="main"]')).toBeVisible();
   const strip = pane.getByRole('tablist', { name: '開いているページ' });
   const inStrip = () =>

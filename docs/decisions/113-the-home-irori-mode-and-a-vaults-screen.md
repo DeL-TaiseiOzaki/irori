@@ -2,9 +2,11 @@
 
 Date: 2026-12-29, with decisions 11 and 12 added on 2026-12-30. Status: the
 owner's three wireframes, answers in interviews of 2026-12-28 and 29, and what
-they said on seeing the prototype; **a draft, not implemented.** Nothing ships
-with this record.
-Would revise [ADR 037](037-workspace-tabs.md) decision 2 and
+they said on seeing the prototype. **Everything but decision 7 is built**, as "irori
+mode as built", "A vault's screen as built" and "The home as built" say. Decision 7,
+irori's own proposals, is a draft. What is listed under "Assumed, to confirm" is still
+to be confirmed.
+Revises [ADR 037](037-workspace-tabs.md) decision 2 and
 [ADR 107](107-settings-apply-and-adding-asks-less.md) decisions 6 to 8 (the
 start screen), [ADR 034](034-irori-mode-threads.md) D1 and
 [ADR 068](068-reading-files-in-irori-mode.md) (irori mode's layouts),
@@ -167,3 +169,139 @@ The owner has not confirmed these. The prototype shows the numbered ones.
 - The home needs every workspace's conversations at once. They are already one
   folder of session files per device (ADR 081); a vault on an SSH host keeps its
   own, so the list has to ask the hosts that are connected.
+
+## irori mode as built
+
+Decisions 6 and 8, in the manner decisions 11 and 12 ask for. Assumptions 2, 14, 16
+and 17 are built as they are written above and are still to be confirmed.
+
+- **The column** (`SessionColumn`) is the session board's cards (ADR 069, ADR 118) in
+  the lanes `columnLanes` names: 要対応, 完了 below it and quieter, then 実行中. An
+  empty part is not drawn. A session that is only open is in the dialogue's tabs and its
+  history, not in the column. Proposals (decision 7) have their place above 実行中, as one
+  more entry of that list. The window item and the key of the board show and hide it.
+- **The sub-agents' cards** (not decided above) stay under the session they work for,
+  with the hand-offs.
+- **A Sandbox that goes soon** (ADR 112 decision 8) is an entry of 要対応 after the
+  sessions: the task's name, its vault's tile, あと N 日, and **延長**. Pressed, it opens
+  the task's newest session. It counts in the lane and not in the status bar, which counts
+  sessions.
+- **The dialogue** has an owner, the irori agent or a vault's agent. A card gives it to
+  the card's agent, and its mark gives it back to the irori agent. A vault's agent is
+  there as the first column of its vault has it: conversation, tabs, CLI, access, and the
+  words and files not sent. It is not in the vault agent setting's hands (ADR 021): a
+  session that exists can be answered. The note open in the vault is not added to what
+  is sent from here, since it is out of sight.
+- **One dialogue** is all there is: no second column and no closing it. On the routines
+  page, where the same column and dialogue stand beside the routines, it can be put away.
+- **The right frame** (`FilesFrame`) is closed until **ファイル** or **Web** opens it, and
+  Ctrl/⌘+Shift+P closes what is open or opens the files. The list has the vaults as folders;
+  the first is open until a file is. The Sandbox's half is an element the frame is given,
+  and without one there is no switch.
+- **Widths** of the column and the frame are kept in pixels (`useSidePane`), per device.
+  What was kept for the earlier layouts is not read.
+- **What went** with マッピング and 並列: the map's hand-off lines (the nested cards show
+  a hand-off), the vault agents' list and its composer (a vault's agent is told more in
+  the dialogue, and asked anew with **新しい会話** there or on its vault's screen), and
+  resuming a vault's queue from its card there (its card in the column opens it in the
+  dialogue, which has **送信を再開** and **停止**).
+
+## A vault's screen as built
+
+Decisions 9 and 10, in the manner decisions 11 and 12 ask for. Assumption 18 is built as it
+is written above: a note is edited in the right frame, and the order of the columns can
+still be changed (ADR 102).
+
+- **A vault opens with its files, its agent and the Sandbox of the session on show.** The
+  agents' columns take the room that is left, as the page did; the files and the right frame
+  keep their widths. **ツリー**, **エージェント**, **ページ**, **Sandbox** and the terminal are
+  switched in the lane's header.
+- **The right frame is one column**: a page that is opened stands above the Sandbox, and the
+  line between them is dragged. With no page the Sandbox fills the frame. The vault's home
+  is a page like another, shown by pressing the vault's name or **ページ**; it no longer
+  opens by itself.
+- **The Sandbox follows the agent column last used.** A session with no task shows an empty
+  one. A session opened with **＋** beside a task's session belongs to that task from its
+  first instruction, and shows its Sandbox at once. The Sandboxes of the tasks a session
+  handed to vaults' agents follow its own, each under its vault's name.
+- **The frame** has the task's name, which is renamed in its menu, the days left, its files
+  as a tree, and **タスクを閉じる**. A file's row names the destination its agent declared,
+  and one button takes it out there; with none, the button asks for a place. A file can be
+  dragged onto a folder of the explorer. What was taken out stays as a quiet row that opens
+  the result. The menu has the log, **延長** and **今すぐ消す**.
+- **The session's tabs are the sessions of its task**, with **＋** for one more.
+- **The session board left the vault's screen** (ADR 069). The same cards stand in irori
+  mode's column and on the home, and Ctrl/⌘+Shift+B goes to irori mode.
+- **A page of the work folder** says Sandbox in its path, and is not in the explorer's
+  Contents (decision 1 of ADR 112).
+
+## The home as built
+
+Decisions 2 to 5, 11 and 12 and the assumptions 1, 4 and 7 in part. What
+follows was settled by whoever built it, where the decisions left it open. None
+of it is confirmed by the owner.
+
+**The box**
+
+- It is the agent column's composer: attachments, the CLI, `RunSettings`
+  (account, model, effort, access) and the command menu. What is written there is
+  a draft of the device, kept over a restart.
+- **Which agent has the session.** With one vault it is the vault's own agent
+  when those are on, otherwise the irori agent centred on that vault, as the panel
+  beside the vault's page is today (assumption 5 stays open). With several it is
+  the irori agent, and `chosen` in the conversation's metadata keeps which:
+  every later run is handed those alone. With none it is the irori agent with all
+  the vaults of the workspace used last, whose name the box shows.
+- **作業の中心** is asked with several vaults and with none, and not with one.
+- **Where it opens.** One vault: that vault's screen. Otherwise irori mode.
+- Vaults in no workspace are a group of their own. A session begun with them
+  makes a workspace of them first.
+- A session that could not start leaves its words and files in the box, with the
+  reason. Nothing of it is listed.
+
+**The list**
+
+- One host operation, `homeSessions`, answers every workspace's conversations
+  and tasks at once, from the index of the session files. Connected SSH hosts are
+  asked too, and no sign-in is begun for it. Sessions of a vault or workspace this
+  device no longer lists are left out, since they could not be opened.
+- A task with several sessions is a row that opens; one with a single session
+  looks like a session. Pinned rows come first, then the newest. A sub-session
+  handed to a vault's agent is under what handed it. A hundred rows are drawn at a
+  time.
+- A row's state is its card's (ADR 118). A task takes the state that most needs
+  the person. **あと N 日** shows once `endsSoon` says so.
+- An irori agent's session with one vault as its centre opens on that vault's screen,
+  another in irori mode. A vault agent's opens in the workspace used last that has the
+  vault, or in one made for it. While vault agents are off, a sub-session opens what
+  handed it, and a session begun with the vault's agent opens in irori mode, whose
+  dialogue shows either kind.
+- What a row's menu does is done to every session of it. Renaming a task with one
+  session renames that session too.
+
+**The archive and the trash**
+
+- `trashed` in the metadata is when it was put there. A conversation in the
+  trash is in no other list, and cannot be one that runs. After 30 days it is
+  deleted for good, checked when the app starts and once an hour; a vault's host
+  does so for its own.
+- A task's Sandbox goes with its last session, and not while anything uses it.
+  Until then its own days go on. The log and what was taken out stay.
+- **削除** in the history menus is now **ゴミ箱に移す** and asks nothing. Deleting
+  for good is in the trash alone and asks once, naming the Sandbox when one goes.
+  A damaged record, which has nothing to bring back, is still deleted from the
+  history.
+
+**What the start screen did**
+
+- A workspace is made, renamed and given its vaults in one dialog, from **＋** or
+  the pen beside its name; its registration is removed there as before. A vault
+  that could not be opened is explained in that dialog. The ways to add a vault,
+  the restore and the guide are under **＋**. A device with nothing yet shows the
+  ways to add a vault alone, after the guide (ADR 080) or without it.
+
+**Not built**
+
+- A session dragged onto a task does not join it (assumption 4): a conversation
+  already begun cannot move to another task's Sandbox yet (ADR 112).
+- The phone (assumption 9).

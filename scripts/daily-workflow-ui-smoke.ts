@@ -98,9 +98,7 @@ async function launch() {
   });
   const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
-  await expect(
-    page.getByRole('heading', { name: 'ワークスペースを選択', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: '新規セッション', exact: true })).toBeVisible();
   const refused = { ok: false, error: 'Disabled in this UI fixture.' };
   await requests.answer({
     ...Object.fromEntries([...modelCalls, ...updateCalls].map((method) => [method, refused])),
@@ -123,7 +121,6 @@ async function launch() {
     .getByRole('button', { name: '作業', exact: true })
     .click();
   await expect(page.locator('.ProseMirror')).toContainText('Daily fixture note');
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await expect(page.getByLabel('エージェントへの指示', { exact: true })).toBeEnabled();
   return page;
 }

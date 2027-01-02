@@ -68,7 +68,7 @@ test("A vault agent is told its vault's own folders and names for each layer, wh
         knowledge: 'wiki',
         labels: { contents: '資料' },
         instructions: true,
-        work: '.irori/work/',
+        work: { folder: '.irori/work/', days: 7 },
       },
       schema: "AGENTS.md is this vault's instructions",
       knowledge: '- Knowledge: "wiki/" and every other file',
@@ -100,12 +100,14 @@ test("A vault agent is told its vault's own folders and names for each layer, wh
 
 test('Each agent is told its work folder and when that is deleted, and the irori agent its center or to ask for a destination', () => {
   const folder = '/work/one';
-  const workspace = prompts.sessionWork(folder);
-  const centered = prompts.sessionWork(folder, { name: 'Team "A"', root: '/team/a' });
-  for (const words of [workspace, centered, prompts.workFolder(folder)]) {
+  const workspace = prompts.sessionWork(folder, 7);
+  const centered = prompts.sessionWork(folder, 7, { name: 'Team "A"', root: '/team/a' });
+  for (const words of [workspace, centered, prompts.workFolder(folder, 7)]) {
     assert.match(words, /Work folder: "\/work\/one"/);
-    assert.match(words, /seven days of inactivity/);
+    assert.match(words, /deletes it after 7 days of inactivity/);
+    assert.match(words, /`irori destination <file in the work folder> <path in the vault>`/);
   }
+  assert.match(prompts.workFolder(folder, 1), /after one day of inactivity/);
   assert.ok(centered.includes('centers on "Team \\"A\\"" at "/team/a"'), centered);
   assert.doesNotMatch(centered, /ask which vault/);
   assert.match(workspace, /ask which vault, container or corpus to use/);

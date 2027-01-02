@@ -2,7 +2,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ConversationMeta } from '../domain/conversation';
 import { agentNames } from '../domain/types';
+import type { WorkLogEntry } from '../domain/work-log';
 import { headerMeta, storedEvent, type StoredEvent } from './conversations';
+import { logText, type WorkLog } from './work-log';
 
 // irori keeps every conversation, with every CLI, as one JSONL file in
 // `sessions`, beside the irori agent's folder (`~/irori/sessions`, ADR 081):
@@ -78,6 +80,8 @@ async function metadata(folder: string, id: string) {
 }
 
 async function visible(folder: string, scope: SessionScope, meta: ConversationMeta) {
+  // In no list but the trash's own (ADR 113).
+  if (meta.trashed) return false;
   if ('vault' in scope) return meta.owner.kind === 'vault' && meta.owner.id === scope.vault;
   if (meta.owner.kind === 'irori-agent') return meta.workspace === scope.workspace;
   if (!scope.workspace || !scope.vaults.has(meta.owner.id)) return false;
@@ -95,6 +99,77 @@ async function visible(folder: string, scope: SessionScope, meta: ConversationMe
   if (!source.handedBy) return true;
   const parent = await metadata(folder, source.handedBy.conversationId);
   return parent.owner.kind === 'irori-agent' && parent.workspace === scope.workspace;
+}
+
+/** Says of a conversation by its id whether this request may read it, looking at each once. */
+function visibleSessions(folder: string, scope: SessionScope) {
+  const known = new Map<string, Promise<boolean>>();
+  return (id: string) => {
+    const found =
+      known.get(id) ??
+      metadata(folder, id)
+        .then((meta) => visible(folder, scope, meta))
+        // A conversation that is gone or damaged says no more whose it was.
+        .catch(() => false);
+    known.set(id, found);
+    return found;
+  };
+}
+
+/** What `irori log` says of a task in its list. */
+export interface LogHeader {
+  id: string;
+  /** When its last entry was written. */
+  at: string;
+  title: string;
+}
+/** How many logs `irori log` looks through for its list, latest first. */
+const logsLookedAt = 500;
+
+/**
+ * The entries of a task's log this request may read: those that name a conversation
+ * it may read, and the ones that name none where the log is that of such a
+ * conversation. A task can have sessions of several places (ADR 112 decision 9).
+ */
+async function visibleEntries(
+  logs: WorkLog,
+  id: string,
+  readable: (session: string) => Promise<boolean>,
+) {
+  const out: WorkLogEntry[] = [];
+  for (const entry of (await logs.read(id)).entries) {
+    const session =
+      entry.type === 'run'
+        ? entry.session.id
+        : entry.type === 'destination' || entry.type === 'summary' || entry.type === 'deleted'
+          ? entry.session
+          : undefined;
+    if (await readable(session ?? id)) out.push(entry);
+  }
+  return out;
+}
+
+/** The logs this agent may read, latest first. */
+export async function readLogs(folder: string, logs: WorkLog, scope: SessionScope) {
+  const readable = visibleSessions(folder, scope);
+  const out: LogHeader[] = [];
+  for (const id of (await logs.list()).slice(0, logsLookedAt)) {
+    const entries = await visibleEntries(logs, id, readable).catch(() => []);
+    const last = entries.at(-1);
+    if (!last) continue;
+    const [run] = entries.flatMap((entry) => (entry.type === 'run' ? [entry] : []));
+    out.push({ id, at: last.at, title: run?.session.title ?? '' });
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at));
+}
+
+/** One task's log as its file has it, without what this request may not read. */
+export async function readLog(folder: string, logs: WorkLog, id: string, scope: SessionScope) {
+  const entries = uuid.test(id)
+    ? await visibleEntries(logs, id, visibleSessions(folder, scope)).catch(() => [])
+    : [];
+  if (!entries.length) throw Error(`No work log "${id}". Run "irori log".`);
+  return entries.map(logText).join('\n\n');
 }
 
 /** The conversations available to this agent, newest first. */

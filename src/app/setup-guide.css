@@ -1,4 +1,4 @@
-/* The first-run guide (ADR 080): the start screen's column, one question at a
+/* The first-run guide (ADR 080): the home's column, one question at a
    time, each answered by a large choice. */
 .setup-main {
   gap: var(--spacing-6);
@@ -47,9 +47,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-4);
-}
-.start-main .setup-step h2 {
-  margin-bottom: 0;
 }
 .setup-lead {
   font-size: var(--type-body);

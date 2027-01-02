@@ -280,7 +280,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The start screen under the tabs takes the window's rest. */
+/* The home under the tabs takes the window's rest. */
 .app.app-start > .start {
   flex: 1;
   height: auto;
@@ -320,15 +320,16 @@
   flex-direction: column;
   min-width: 0;
 }
-/* The window's error, over whatever shares that place when the stage is out of sight. */
+/* The window's error, over whatever shares that place when the stage is out of sight: under
+   the heads of the columns, where it covers neither their controls nor a message box. */
 .app-body > .window-error {
   grid-column: 2;
   grid-row: 1;
-  align-self: end;
+  align-self: start;
   justify-self: center;
   z-index: 30;
   max-width: min(560px, calc(100% - 32px));
-  margin: 0 0 var(--spacing-4);
+  margin: calc(var(--spacing-12) * 2 + var(--spacing-6)) 0 0;
   /* Its colours are a page's, so it brings the page: what it covers does not show through. */
   background: linear-gradient(var(--danger-surface), var(--danger-surface)) var(--stage);
   box-shadow: var(--label-shadow);
@@ -390,6 +391,15 @@
 }
 .lane-page-part {
   flex: 1 1 0;
+}
+.lane-page-part.sandbox-only {
+  flex: 0 1 280px;
+}
+.lane-page-paper {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--stage);
   color: var(--ink);
 }
@@ -476,10 +486,18 @@
   gap: var(--spacing-1);
   margin-left: auto;
 }
-/* Keep all four controls and the close button reachable in a narrow split. */
+/* Every control and the close button stay in reach in a narrow split, with some of the name. */
 @container (max-width: 480px) {
   .lane-part-label {
     display: none;
+  }
+}
+@container (max-width: 360px) {
+  .lane-parts {
+    gap: 0;
+  }
+  .lane-parts > button {
+    padding-inline: var(--spacing-1);
   }
 }
 .islands {
@@ -1390,8 +1408,20 @@ label:focus-within > .file-button {
   line-height: 1.6;
   color: var(--ink-2);
 }
+/* A folder's path is cut at its start: its end tells it. */
+.settings-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.settings-row > .settings-days {
+  flex: none;
+  width: 84px;
+}
 /* What a choice means, under it; one that lets agents act without asking waits on
-   the person. The start screen's own paragraphs have no margin; these keep theirs. */
+   the person. The home's own paragraphs have no margin; these keep theirs. */
 .settings-body .settings-note {
   margin: var(--spacing-3) 0 0;
   font-size: var(--type-label);
@@ -2005,12 +2035,11 @@ label:focus-within > .file-button {
   );
 }
 
-/* The zoom between levels: the Overview grows away around the chosen brain
-   while the brain's islands settle in, and returns the other way. */
+/* The zoom between levels: irori mode grows away while the vault's islands settle in, and
+   returns the other way. */
 .app-body > .overview.level-leave {
   z-index: 2;
   pointer-events: none;
-  transform-origin: var(--zoom-x, 50%) var(--zoom-y, 50%);
   animation: level-leave 420ms cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 @keyframes level-leave {

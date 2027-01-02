@@ -4,9 +4,9 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { isSchemaPath } from '../domain/layers';
 import { noteDestinations } from '../domain/note-links';
+import { sessionWorkNamespace } from '../domain/paths';
 import { writtenPath } from '../domain/path-links';
 import { within } from '../domain/scopes';
-import { sessionWorkNamespace } from './session-work';
 
 interface ReportFolders {
   scratch: string;
@@ -14,6 +14,8 @@ interface ReportFolders {
   /** Authorized local vault and connection roots. SSH paths are never read. */
   roots: string[];
   workFolders: string[];
+  /** Files of the work folder whose destination was declared: the person has them there, and takes them out. */
+  declared?: string[];
   remote?: {
     root: string;
     verify: (paths: string[]) => Promise<{ unsafe: boolean; saved: boolean }>;
@@ -203,7 +205,7 @@ async function inspect(text: string, options: ReportFolders): Promise<WorkReport
 
 export async function inspectPaths(
   paths: PathInput[],
-  { scratch, schema, roots, workFolders }: ReportFolders,
+  { scratch, schema, roots, workFolders, declared = [] }: ReportFolders,
 ): Promise<WorkReportCheck> {
   const bases = [...new Set([schema, ...roots])];
   const work = [scratch, ...workFolders];
@@ -258,6 +260,7 @@ export async function inspectPaths(
     if (
       !found &&
       !path.isAbsolute(ref) &&
+      !declared.includes(path.posix.normalize(ref.replaceAll('\\', '/'))) &&
       probes++ < 64 &&
       (await localFile(scratch, path.resolve(scratch, ref)).catch(() => undefined))
     )

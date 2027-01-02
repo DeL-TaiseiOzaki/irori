@@ -1,9 +1,15 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { agentIds } from '../domain/types';
-import { agentModel } from '../domain/conversation';
-import { isMissing } from '../host/local-json';
+import {
+  loggedFileLimit,
+  loggedLine,
+  loggedRequestLimit,
+  loggedSummaryLimit,
+  workLogEntry,
+  type WorkLogEntry,
+} from '../domain/work-log';
+import { isMissing, readLocalJson, writeLocalJson } from '../host/local-json';
 import { SerialQueue } from '../host/serial-queue';
 
 // irori keeps what was done for each task as one Markdown file in `logs`, beside the
@@ -53,79 +59,6 @@ import { SerialQueue } from '../host/serial-queue';
 export const logsFolder = (iroriAgentFolder: string) =>
   path.join(path.dirname(iroriAgentFolder), 'logs');
 
-/** How much of a request an entry keeps, in characters. */
-export const loggedRequestLimit = 2000;
-/** How many files an entry names, of those changed and of those in the Sandbox. */
-export const loggedFileLimit = 200;
-
-const file = z.string().min(1).max(4096);
-/** A name or a title: one line. */
-const name = z
-  .string()
-  .max(200)
-  .regex(/^[^\n\r]*$/);
-const kinds = ['added', 'modified', 'deleted'] as const;
-const origins = ['routine', 'hand-off', 'report', 'hook'] as const;
-const outcomes = ['completed', 'failed', 'cancelled'] as const;
-const owners = ['vault', 'irori-agent'] as const;
-const change = z.object({
-  /** The vault the file is in, by its id and its name when the run ended. */
-  scopeId: z.uuid(),
-  vault: name.optional(),
-  path: file,
-  kind: z.enum(kinds),
-});
-const runEntry = z.object({
-  type: z.literal('run'),
-  at: z.iso.datetime(),
-  runId: z.uuid(),
-  /** The conversation the run was a turn of. */
-  session: z.object({
-    id: z.uuid(),
-    title: name,
-    agent: z.enum(agentIds),
-    model: agentModel.nullable(),
-    /** Whose conversation it is: a vault's agent's or the irori agent's, as it was named then. */
-    owner: z.object({
-      kind: z.enum(owners),
-      id: z.uuid(),
-      name,
-    }),
-    /** For the irori agent: the workspace the conversation was begun in, when in one. */
-    workspace: z.uuid().optional(),
-  }),
-  /** What began the run when it was not the person: a routine, a hand-off, a report or a hook. */
-  origin: z.enum(origins).optional(),
-  request: z.string().max(loggedRequestLimit),
-  /** The request's length when it was longer than what is kept. */
-  requestLength: z.number().int().min(0).optional(),
-  outcome: z.enum(outcomes),
-  /** The files the run changed outside the Sandbox: what it saved, and where. */
-  changes: z.array(change).max(loggedFileLimit),
-  /** The files in the Sandbox when the run ended, by their paths inside it. */
-  sandbox: z.array(file).max(loggedFileLimit).optional(),
-  /** How many more there were than are named. */
-  more: z
-    .object({ changes: z.number().int().min(1), sandbox: z.number().int().min(1) })
-    .partial()
-    .optional(),
-});
-const deletedEntry = z.object({
-  type: z.literal('deleted'),
-  at: z.iso.datetime(),
-  /** The files that went with the Sandbox, by their paths inside it. */
-  files: z.array(file).max(loggedFileLimit),
-  more: z.number().int().min(1).optional(),
-  /**
-   * The conversation whose own folder it was, when that is not the task's Sandbox:
-   * a task handed to a vault's agent is logged with the session that handed it.
-   */
-  session: z.uuid().optional(),
-});
-export const workLogEntry = z.discriminatedUnion('type', [runEntry, deletedEntry]);
-export type WorkLogEntry = z.infer<typeof workLogEntry>;
-export type RunLogEntry = z.infer<typeof runEntry>;
-
 /**
  * As much of a text as an entry holds, counted as its own limits count it and cut
  * between characters: never between the two halves of one outside the basic plane.
@@ -138,6 +71,9 @@ function cut(text: string, limit: number) {
 
 /** A name or a title as an entry keeps it: one line, cut to what an entry holds. */
 export const loggedName = (name: string) => cut(name.replace(/\s+/g, ' ').trim(), 200);
+
+/** A summary as an entry keeps it: its beginning when it is longer than that. */
+export const loggedSummary = (text: string) => cut(text.trim(), loggedSummaryLimit);
 
 /** A request as an entry keeps it: its beginning, and its whole length when that is more. */
 export function loggedRequest(request: string) {
@@ -175,14 +111,14 @@ export async function listedFiles(folder: string, limit = loggedFileLimit, visit
 }
 
 /** A name as Markdown shows it as it is: its marks are escaped. */
-const plain = (text: string) => text.replace(/[\\`*_[\]<>~|&#]/g, '\\$&');
+export const plain = (text: string) => text.replace(/[\\`*_[\]<>~|&#]/g, '\\$&');
 const unplain = (text: string) => text.replace(/\\([\\`*_[\]<>~|&#])/g, '$1');
 
 /**
  * A path or an id as a code span, which shows it as it is whatever marks it holds.
  * A span is one line: a character that would break it is written as U+FFFD.
  */
-function span(text: string) {
+export function span(text: string) {
   const clean = text.replace(/[\u0000-\u001f\u007f]/g, '\ufffd');
   const longest = Math.max(0, ...(clean.match(/`+/g) ?? []).map((run) => run.length));
   const ticks = '`'.repeat(longest + 1);
@@ -204,9 +140,44 @@ const listed = (files: string[], more?: number) => [
   ...(more ? [`- and ${more} more`] : []),
 ];
 
+/** A text as quoted lines, with the line ends a Markdown file has. */
+export const quoted = (text: string) =>
+  text.split(/\r\n?|\n/).map((line) => (line ? `> ${line}` : '>'));
+const unquoted = (lines: string[] = []) =>
+  lines
+    .filter((line) => line.startsWith('>'))
+    .map((line) => line.slice(line.startsWith('> ') ? 2 : 1))
+    .join('\n');
+type Place = { scopeId: string; vault?: string };
+/** A vault as an entry names it: its name when that is known, and its id. */
+const vaultName = ({ scopeId, vault }: Place) =>
+  vault === undefined ? span(scopeId) : `${plain(vault)} · ${span(scopeId)}`;
+function vaultNamed(text: string): Place {
+  const [, named, scope] = /^(?:(.*) · )?(`.*)$/s.exec(text)!;
+  return { scopeId: unspan(scope), ...(named !== undefined && { vault: unplain(named) }) };
+}
+const known = (word: string, value: string | undefined) =>
+  value === undefined ? [] : [`- ${word}: ${span(value)}`];
+
 /** An entry as the Markdown a log holds. */
-function written(entry: WorkLogEntry) {
+export function logText(entry: WorkLogEntry) {
   const out = [`## ${entry.at} · ${entry.type}`, ''];
+  if (entry.type === 'destination' || entry.type === 'taken-out') {
+    out.push(
+      ...(entry.type === 'destination' ? known('Session', entry.session) : [`- By: ${entry.by}`]),
+      ...known('File', entry.file),
+      `- Vault: ${vaultName(entry.to)}`,
+      ...known('Path', entry.to.path),
+      '',
+      end,
+    );
+    return out.join('\n');
+  }
+  if (entry.type === 'closed') return [...out, end].join('\n');
+  if (entry.type === 'summary') {
+    out.push(...known('Session', entry.session), '', '### Summary', '', ...quoted(entry.text));
+    return [...out, '', end].join('\n');
+  }
   if (entry.type === 'deleted') {
     if (entry.session) out.push(`- Session: ${span(entry.session)}`, '');
     out.push('### Files', '', ...listed(entry.files, entry.more), '', end);
@@ -225,18 +196,14 @@ function written(entry: WorkLogEntry) {
     '',
     '### Request',
     '',
-    // Quoted line by line, with the line ends a Markdown file has.
-    ...entry.request.split(/\r\n?|\n/).map((line) => (line ? `> ${line}` : '>')),
+    ...quoted(entry.request),
   );
   if (entry.changes.length || entry.more?.changes) {
     out.push('', '### Changed', '');
     let vault: string | undefined;
     for (const item of entry.changes) {
       // Files of one vault that follow each other are listed under it.
-      const head =
-        item.vault === undefined
-          ? `- ${span(item.scopeId)}`
-          : `- ${plain(item.vault)} · ${span(item.scopeId)}`;
+      const head = `- ${vaultName(item)}`;
       if (head !== vault) out.push((vault = head));
       out.push(`  - ${item.kind} ${span(item.path)}`);
     }
@@ -274,7 +241,7 @@ function entryOf(heading: string, under: string[]): WorkLogEntry {
   if (ended < 0) throw Error('The entry has no end');
   const body = under.slice(0, ended);
   // What is known of the entry comes first; each section begins with its own heading.
-  const known = new Map<string, string>();
+  const facts = new Map<string, string>();
   const sections = new Map<string, string[]>();
   let section: string[] | undefined;
   for (const line of body) {
@@ -283,12 +250,32 @@ function entryOf(heading: string, under: string[]): WorkLogEntry {
     else if (section) section.push(line);
     else {
       const item = /^- ([A-Za-z ]+): (.*)$/s.exec(line);
-      if (item) known.set(item[1], item[2]);
+      if (item) facts.set(item[1], item[2]);
     }
   }
+  const fact = (word: string) => {
+    const value = facts.get(word);
+    return value === undefined ? undefined : unspan(value);
+  };
+  if (type === 'destination' || type === 'taken-out')
+    return workLogEntry.parse({
+      type,
+      at,
+      ...(type === 'destination' ? { session: fact('Session') } : { by: facts.get('By') }),
+      ...(facts.has('File') && { file: fact('File') }),
+      to: { ...vaultNamed(facts.get('Vault')!), path: fact('Path') },
+    });
+  if (type === 'closed') return workLogEntry.parse({ type, at });
+  if (type === 'summary')
+    return workLogEntry.parse({
+      type,
+      at,
+      session: fact('Session'),
+      text: unquoted(sections.get('Summary')),
+    });
   if (type === 'deleted') {
     const { named, rest } = files(sections.get('Files') ?? []);
-    const session = known.get('Session');
+    const session = facts.get('Session');
     return workLogEntry.parse({
       type,
       at,
@@ -297,17 +284,14 @@ function entryOf(heading: string, under: string[]): WorkLogEntry {
       ...(session !== undefined && { session: unspan(session) }),
     });
   }
-  const [, title, id] = /^(.*) · (`.*)$/s.exec(known.get('Session')!)!;
-  const [, agent, model] = /^([a-z-]+)(?: · (`.*))?$/.exec(known.get('Agent')!)!;
-  const [, kind, ownerName, ownerId] = /^([a-z-]+) · (.*) · (`.*)$/s.exec(known.get('Owner')!)!;
-  const workspace = known.get('Workspace');
-  const length = known.get('Request length');
-  const request = (sections.get('Request') ?? [])
-    .filter((line) => line.startsWith('>'))
-    .map((line) => line.slice(line.startsWith('> ') ? 2 : 1))
-    .join('\n');
-  const changes: z.infer<typeof change>[] = [];
-  let vault: { scopeId: string; vault?: string } | undefined;
+  const [, title, id] = /^(.*) · (`.*)$/s.exec(facts.get('Session')!)!;
+  const [, agent, model] = /^([a-z-]+)(?: · (`.*))?$/.exec(facts.get('Agent')!)!;
+  const [, kind, ownerName, ownerId] = /^([a-z-]+) · (.*) · (`.*)$/s.exec(facts.get('Owner')!)!;
+  const workspace = facts.get('Workspace');
+  const length = facts.get('Request length');
+  const request = unquoted(sections.get('Request'));
+  const changes: Extract<WorkLogEntry, { type: 'run' }>['changes'] = [];
+  let vault: Place | undefined;
   let moreChanges: number | undefined;
   for (const line of sections.get('Changed') ?? []) {
     if (!line.trim()) continue;
@@ -315,10 +299,7 @@ function entryOf(heading: string, under: string[]): WorkLogEntry {
     const made = /^ {2}- ([a-z]+) (`.*)$/s.exec(line);
     if (count) moreChanges = Number(count[1]);
     else if (made) changes.push({ ...vault!, kind: made[1] as never, path: unspan(made[2]) });
-    else {
-      const [, named, scope] = /^- (?:(.*) · )?(`.*)$/s.exec(line)!;
-      vault = { scopeId: unspan(scope), ...(named !== undefined && { vault: unplain(named) }) };
-    }
+    else vault = vaultNamed(/^- (.*)$/s.exec(line)![1]);
   }
   const sandbox = files(sections.get('Sandbox') ?? []);
   const rest = {
@@ -328,7 +309,7 @@ function entryOf(heading: string, under: string[]): WorkLogEntry {
   return workLogEntry.parse({
     type,
     at,
-    runId: unspan(known.get('Run')!),
+    runId: unspan(facts.get('Run')!),
     session: {
       id: unspan(id),
       title: unplain(title),
@@ -337,23 +318,98 @@ function entryOf(heading: string, under: string[]): WorkLogEntry {
       owner: { kind, id: unspan(ownerId), name: unplain(ownerName) },
       ...(workspace !== undefined && { workspace: unspan(workspace) }),
     },
-    ...(known.has('Origin') && { origin: known.get('Origin') }),
+    ...(facts.has('Origin') && { origin: facts.get('Origin') }),
     request,
     ...(length !== undefined && { requestLength: Number(length) }),
-    outcome: known.get('Outcome'),
+    outcome: facts.get('Outcome'),
     changes,
     ...(sandbox.named.length && { sandbox: sandbox.named }),
     ...(Object.keys(rest).length && { more: rest }),
   });
 }
 
+/** Whether two paths are one folder on the disk. */
+async function sameFolder(a: string, b: string) {
+  const [one, other] = await Promise.all(
+    [a, b].map(async (folder) => ({
+      real: await fs.realpath(folder).catch(() => folder),
+      info: await fs.stat(folder, { bigint: true }).catch(() => undefined),
+    })),
+  );
+  return (
+    one.real === other.real ||
+    // A file system that numbers no files gives each the number 0.
+    (!!one.info?.ino && one.info.ino === other.info?.ino && one.info.dev === other.info.dev)
+  );
+}
+
 export class WorkLog {
   private readonly queue = new SerialQueue();
 
-  constructor(readonly folder: string) {}
+  /** `usual` is where the logs are until the person chooses another folder, kept in `setting`. */
+  constructor(
+    readonly usual: string,
+    private readonly setting?: string,
+  ) {}
+  /** The folder the logs are in. */
+  async folder() {
+    const kept =
+      this.setting &&
+      z
+        .object({ folder: z.string().refine(path.isAbsolute) })
+        .safeParse(await readLocalJson(this.setting, null).catch(() => null));
+    return kept && kept.success ? kept.data.folder : this.usual;
+  }
+  /**
+   * Keeps the logs in another folder from now on, or in the usual one, and takes those
+   * there are along. One the new folder has already, as from before the logs were moved
+   * away from it, is added to: a log is read in the order of its entries' times.
+   */
+  async move(to = this.usual) {
+    if (!this.setting) throw Error('This device keeps its logs in one place.');
+    const setting = this.setting;
+    return this.queue.run(async () => {
+      const from = await this.folder();
+      if (path.resolve(from) === path.resolve(to)) return;
+      await fs.mkdir(to, { recursive: true, mode: 0o700 });
+      // One folder by two names, through a link or in another case: nothing to take along.
+      if (await sameFolder(from, to)) return writeLocalJson(setting, { folder: to });
+      const moved: string[] = [];
+      for (const id of await this.ids(from)) {
+        const [source, target] = [from, to].map((folder) => path.join(folder, `${id}.md`));
+        if (!(await this.regular(source))) continue;
+        const text = await fs.readFile(source, 'utf8');
+        const there = (await this.regular(target)) ? await fs.readFile(target, 'utf8') : undefined;
+        if (!there?.includes(text)) await fs.appendFile(target, text, { mode: 0o600 });
+        moved.push(source);
+      }
+      // The old ones go once every log is in the new folder and irori reads it there.
+      await writeLocalJson(setting, { folder: to });
+      for (const source of moved) await fs.rm(source, { force: true });
+    });
+  }
+  /** The file of a task's log, when there is one. */
+  async fileOf(taskId: string) {
+    const target = await this.file(taskId);
+    return (await this.regular(target)) ? target : undefined;
+  }
 
-  private file(taskId: string) {
-    return path.join(this.folder, z.uuid().parse(taskId).toLowerCase() + '.md');
+  /** The ids of the tasks that have a log, the one written last first. */
+  async list() {
+    const ids = await this.ids(await this.folder());
+    const at = new Map<string, number>();
+    for (const id of ids)
+      at.set(id, (await fs.lstat(await this.file(id)).catch(() => undefined))?.mtimeMs ?? 0);
+    return ids.sort((a, b) => at.get(b)! - at.get(a)!);
+  }
+  private async ids(folder: string) {
+    const names = await fs.readdir(folder).catch(() => [] as string[]);
+    return names
+      .filter((name) => name.endsWith('.md') && z.uuid().safeParse(name.slice(0, -3)).success)
+      .map((name) => name.slice(0, -3));
+  }
+  private async file(taskId: string) {
+    return path.join(await this.folder(), z.uuid().parse(taskId).toLowerCase() + '.md');
   }
   /**
    * Adds one fact to a task's log. `title` is what the conversation the log is named
@@ -363,18 +419,32 @@ export class WorkLog {
    * to be taken: one the log holds already is not added.
    */
   append(taskId: string, entry: WorkLogEntry, title?: string, once = false) {
-    const target = this.file(taskId);
+    z.uuid().parse(taskId);
     // A blank line first: an entry begins on a line of its own, also after one cut short.
-    const text = '\n' + written(workLogEntry.parse(entry)) + '\n';
-    const heading = name.optional().parse(title);
+    const text = '\n' + logText(workLogEntry.parse(entry)) + '\n';
+    const heading = loggedLine.optional().parse(title);
     return this.queue.run(async () => {
-      await fs.mkdir(this.folder, { recursive: true, mode: 0o700 });
+      const target = await this.file(taskId);
+      await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
       const begun = await this.regular(target);
       if (once && begun && (await fs.readFile(target, 'utf8')).includes(text)) return;
       await fs.appendFile(target, (begun || !heading ? '' : `# ${plain(heading)}\n`) + text, {
         mode: 0o600,
       });
     });
+  }
+  /** The newest entries of a task's log as their file has them, as far as `limit` characters. */
+  async text(taskId: string, limit: number) {
+    const { entries } = await this.read(taskId);
+    const out: string[] = [];
+    let length = 0;
+    for (const entry of entries.reverse()) {
+      const text = logText(entry);
+      length += text.length;
+      if (out.length && length > limit) break;
+      out.unshift(cut(text, limit));
+    }
+    return out.join('\n\n');
   }
   /** Whether the log is there. A log is an ordinary file: a link in its place is refused. */
   private async regular(target: string) {
@@ -391,8 +461,9 @@ export class WorkLog {
    * before the first entry or after an entry's end is the person's own.
    */
   read(taskId: string) {
-    const target = this.file(taskId);
+    z.uuid().parse(taskId);
     return this.queue.run(async () => {
+      const target = await this.file(taskId);
       // One that goes between the two is not there.
       const text = (await this.regular(target))
         ? await fs.readFile(target, 'utf8').catch((error) => {

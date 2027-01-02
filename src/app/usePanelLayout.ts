@@ -9,6 +9,7 @@ import {
 import {
   useDefaultLayout,
   useGroupRef,
+  usePanelRef,
   type GroupImperativeHandle,
   type Layout,
   type LayoutChangedMeta,
@@ -124,59 +125,47 @@ export function usePanelLayout(
   };
 }
 
-/** A pane's size, or nothing while its group has yet to lay it out. */
-function sizeOf(pane: PanelImperativeHandle | null) {
-  try {
-    return pane?.getSize();
-  } catch {
-    return undefined;
-  }
-}
-
 /**
- * Widens a pane by the room the session board takes inside it when the board comes, as far
- * as the pane beside it can give without going under its minimum, and narrows it by that room
- * when the board goes, as far as its own minimum lets it. Either undoes what the other really
- * gave or took, so what stands on both sides keeps its width across a hide and a show. Once
- * the pane's width has changed in between, as by a drag, the board's own room counts again.
- * Narrowing waits a frame, until the group has taken the pane's smaller minimum; before that
- * it would stop at the old one.
+ * A pane at the side of a row that keeps its width in pixels: while the window changes its
+ * own, while the pane is closed, and on the device. The pane beside it takes what is left.
  */
-export function usePaneRoom(
-  pane: RefObject<PanelImperativeHandle | null>,
-  room: number,
-  beside: RefObject<PanelImperativeHandle | null>,
-  besideMinimum: number,
-) {
-  const before = useRef(room);
-  // What the last change gave the pane, or took from it when negative, and the width it left.
-  const last = useRef<{ by: number; to: number }>(undefined);
-  const narrowing = useRef(false);
-  useEffect(() => {
-    const change = room - before.current;
-    before.current = room;
-    // The board came back before its going narrowed the pane, which has kept its width.
-    const kept = narrowing.current;
-    narrowing.current = false;
-    const width = sizeOf(pane.current)?.inPixels;
-    if (!change || !width || kept) return;
-    const by = last.current && Math.abs(last.current.to - width) < 2 ? -last.current.by : change;
-    const resize = (to: number) => {
-      const from = sizeOf(pane.current);
-      if (!from) return;
-      pane.current!.resize(to);
-      const left = (pane.current!.getSize().asPercentage / from.asPercentage) * from.inPixels;
-      last.current = { by: left - width, to: left };
-    };
-    if (change > 0) {
-      const spare = (sizeOf(beside.current)?.inPixels ?? 0) - besideMinimum;
-      return resize(width + Math.max(0, Math.min(by, spare)));
+export function useSidePane(name: string, shown: boolean, width: number) {
+  const key = `irori-pane:${name}`;
+  const panelRef = usePanelRef();
+  const chosen = useRef<number>(undefined);
+  chosen.current ??= Number(layoutStorage.getItem(key)) || width;
+  // The library brings a pane back at the share of the row it last had, whatever the row's
+  // width is now. Panes register in a render that follows this commit, before the paint.
+  const settle = (tries = 3) => {
+    try {
+      panelRef.current?.resize(chosen.current!);
+    } catch {
+      if (tries) requestAnimationFrame(() => settle(tries - 1));
     }
-    narrowing.current = true;
-    const frame = requestAnimationFrame(() => {
-      narrowing.current = false;
-      resize(width + by);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [room]);
+  };
+  useLayoutEffect(() => {
+    if (shown) queueMicrotask(settle);
+  }, [shown]);
+  usePanelReset(() => {
+    chosen.current = width;
+    settle();
+  });
+  return {
+    pane: {
+      panelRef,
+      defaultSize: chosen.current,
+      groupResizeBehavior: 'preserve-pixel-size' as const,
+    },
+    /** The row's `onLayoutChanged`: a handle the person moved says how wide they want it. */
+    onLayoutChanged: (_: Layout, meta: LayoutChangedMeta) => {
+      if (!meta.isUserInteraction) return;
+      // A handle moved by a key says so before the row has its new widths.
+      requestAnimationFrame(() => {
+        const size = panelRef.current?.getSize().inPixels;
+        if (!size) return;
+        chosen.current = Math.round(size);
+        layoutStorage.setItem(key, String(chosen.current));
+      });
+    },
+  };
 }

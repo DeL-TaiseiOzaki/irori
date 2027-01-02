@@ -8,7 +8,7 @@
 export type StageColumn = { id: string; tabs: string[]; on?: string; preview?: string };
 export type StageSet = { columns: StageColumn[]; focus: string };
 
-/** At most four columns, as in irori mode: each keeps room for a page. */
+/** At most four columns: each keeps room for a page. */
 export const stageColumnLimit = 4;
 
 export const firstStage: StageSet = { columns: [{ id: '1', tabs: [] }], focus: '1' };

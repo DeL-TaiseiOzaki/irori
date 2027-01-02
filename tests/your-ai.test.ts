@@ -963,7 +963,7 @@ test(
     service.workspaceContains = async () => true;
     service.workFolder = async () => work;
     // What the CLI answers first and to the correction; how many turns ran, how the run
-    // ended, and whether its work folder is kept from cleanup.
+    // ended.
     const cases: {
       name: string;
       agent: 'codex' | 'antigravity';
@@ -975,7 +975,6 @@ test(
       stopped?: boolean;
       turns: number;
       outcome: AgentEvent['outcome'];
-      kept: boolean;
     }[] = [
       {
         name: "a file kept in the irori agent's folder is no temporary one",
@@ -983,7 +982,6 @@ test(
         first: `Updated [the record](${pathToFileURL(record).href}).`,
         turns: 1,
         outcome: 'completed',
-        kept: false,
       },
       {
         // The session to correct in is the one this turn resumed (0.3.88).
@@ -994,7 +992,6 @@ test(
         corrected: 'No files were created. Everything is synchronized.',
         turns: 2,
         outcome: 'completed',
-        kept: false,
       },
       {
         name: 'corrected to findings alone, with a draft left',
@@ -1004,7 +1001,6 @@ test(
         corrected: 'No deliverable file is needed.',
         turns: 2,
         outcome: 'completed',
-        kept: true,
       },
       {
         name: 'corrected to a file saved in the vault',
@@ -1014,7 +1010,6 @@ test(
         corrected: `[result](<${result}>)`,
         turns: 2,
         outcome: 'completed',
-        kept: false,
       },
       {
         name: 'corrected to a file that is not there',
@@ -1024,7 +1019,6 @@ test(
         corrected: `[result](<${path.join(vault, 'contents', 'missing.md')}>)`,
         turns: 2,
         outcome: 'failed',
-        kept: true,
       },
       {
         name: 'temporary still after the correction',
@@ -1034,7 +1028,6 @@ test(
         corrected: 'See [the notes](<{draft}>).',
         turns: 2,
         outcome: 'failed',
-        kept: true,
       },
       ...(['codex', 'antigravity'] as const).map((agent) => ({
         name: `stopped during the correction, on ${agent}`,
@@ -1044,11 +1037,10 @@ test(
         stopped: true,
         turns: 2,
         outcome: 'cancelled' as const,
-        kept: true,
       })),
     ];
     let conversationId = '';
-    for (const { name, agent, goesOn, stopped, turns, outcome, kept, ...replies } of cases) {
+    for (const { name, agent, goesOn, stopped, turns, outcome, ...replies } of cases) {
       if (!goesOn) conversationId = service.createConversation(id, agent, workspace);
       await writeFile(path.join(root, 'replies.json'), JSON.stringify(replies));
       await rm(path.join(root, 'turns.jsonl'), { force: true });
@@ -1085,9 +1077,6 @@ test(
         assert.equal(ran[1].resumed, true, name);
         assert.equal(ran[1].session, ran[0].session, name);
       }
-      const lease = await new SessionWork(files.dataDir).acquire(work, conversationId);
-      assert.equal(lease.protected, kept, name);
-      await lease.release();
     }
   },
 );

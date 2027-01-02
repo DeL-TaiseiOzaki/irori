@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import { Readable } from 'node:stream';
+import type { DeviceDays } from '../domain/task';
 import type { ChildProcess } from 'node:child_process';
 import { t, type Language } from '../domain/i18n';
 import { decode, encode, lineLimit, type Frame } from '../remote/wire';
@@ -107,6 +108,8 @@ export interface RemoteLinkOptions {
   launcher: RemoteLauncher;
   payload: RemotePayload;
   language(): Language;
+  /** How many days a Sandbox is kept on the host: the device's setting. */
+  sandboxDays(): Promise<DeviceDays>;
   onEvent(event: VaultHostEvent): void;
   /** Answers what the vault host asks the person. */
   ask(question: string, params: unknown): Promise<unknown>;
@@ -376,6 +379,8 @@ export class RemoteLink {
       {
         version: bundle.version,
         language: this.options.language(),
+        // A device that cannot be told from another leaves the host's days as they are.
+        sandboxDays: await this.options.sandboxDays().catch(() => undefined),
         ...(this.seq !== undefined && { resume: this.seq }),
       },
     ]);

@@ -46,7 +46,7 @@ export function stripIndexAt(x: number) {
 
 /**
  * The open workspaces along the window's top, as a browser keeps its pages:
- * one on show, the others still running. + shows the start screen to open another.
+ * one on show, the others still running. + shows the home to open another.
  * A tab dragged along the strip takes the place it is let go at (ADR 065). One dragged
  * out of it, below it or off the window, joins the tabs of the window it is let go on,
  * which shows where while it is over them (ADR 064), or else opens in a window of its
@@ -71,7 +71,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
   onAdd,
 }: {
   tabs: WorkspaceTab[];
-  /** The key of the tab on show; none while the start screen is. */
+  /** The key of the tab on show; none while the home is. */
   shown?: string;
   activity: ReturnType<typeof tabActivity>;
   disabled: boolean;

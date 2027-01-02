@@ -41,12 +41,13 @@ export class DraftService {
   }
   private async target(raw: DraftKey) {
     const key = draftKey.parse(raw);
-    // The irori agent's words are its workspace's, whatever folder it works in. A Schema's
-    // are its owner's: a vault, the irori agent or the shared Schema, which is no vault.
+    // The irori agent's words are its workspace's, whatever folder it works in, and the
+    // home's box is its own. A Schema's are its owner's: a vault, the irori agent or the
+    // shared Schema, which is no vault.
     const root =
       key.kind === 'irori-composer'
         ? key.workspace
-        : key.kind === 'schema'
+        : key.kind === 'schema' || key.kind === 'home'
           ? (this.elsewhere(key.scopeId) ?? key.scopeId)
           : (this.elsewhere(key.scopeId) ?? (await fs.realpath(this.files.get(key.scopeId).root)));
     const identity = hash(
@@ -59,7 +60,6 @@ export class DraftService {
         ...((key.kind === 'composer' || key.kind === 'irori-composer') && key.column
           ? [key.column]
           : []),
-        ...(key.kind === 'composer' && key.fresh ? ['new'] : []),
         // The vault's own commit message keeps the identity it had before submodules.
         ...((key.kind === 'git-commit' || key.kind === 'git-review') && key.repository
           ? [key.repository]

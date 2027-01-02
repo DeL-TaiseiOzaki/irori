@@ -1,6 +1,7 @@
 /* One brain: its header, search, Files | Changes, and the three layers. */
 
-.brain-panel {
+.brain-panel,
+.sandbox-frame {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -329,7 +330,7 @@
 .tree-item:has(> .tree-action + .tree-action) > .tree-row {
   padding-right: calc(var(--spacing-8) + var(--spacing-7));
 }
-.brain-panel .tree-action {
+:is(.brain-panel, .sandbox-frame) .tree-action {
   position: absolute;
   top: 2px;
   right: 4px;
@@ -345,7 +346,7 @@
   color: var(--tx-3);
   opacity: 0;
 }
-.brain-panel .tree-action + .tree-action {
+:is(.brain-panel, .sandbox-frame) .tree-action + .tree-action {
   right: 28px;
 }
 .tree-row:hover ~ .tree-action,
@@ -354,7 +355,7 @@
 .tree-action[aria-expanded='true'] {
   opacity: 1;
 }
-.brain-panel .tree-action:hover {
+:is(.brain-panel, .sandbox-frame) .tree-action:hover {
   background: var(--raised-2);
   color: var(--tx);
 }

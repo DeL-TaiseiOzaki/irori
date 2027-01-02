@@ -486,7 +486,6 @@ try {
   await expect(page.locator('#editor-main')).toContainText('Changed outside');
 
   // The shared skill joins the vault's own in its composer.
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await expect(page.getByLabel('スキル', { exact: true }).locator('option')).toHaveText([
     'スキルなし',
     'file-away — Files yesterday into the library.',

@@ -379,7 +379,9 @@ async function checkDiscard(app: ElectronApplication, page: Page, space: Space, 
     const heard: Heard = { changed: [] };
     Object.assign(window, { heard });
     new MutationObserver(() => {
-      heard.alerted ??= document.querySelector('[role="alert"]')?.textContent || undefined;
+      heard.alerted ??=
+        document.querySelector('.stage-pane [role="alert"], .window-error')?.textContent ||
+        undefined;
     }).observe(document.body, { childList: true, subtree: true });
     window.irori.onEvent((event) => {
       if (event.type === 'files') heard.changed.push(event.scopeId);
@@ -1068,6 +1070,11 @@ try {
   await expect(panel.locator('.git-warning')).toHaveCount(0);
   expect(git(root, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ')).toHaveLength(3);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 800));
+  // With the agent's column beside the page, a window this narrow folds the files away.
+  const files = page.getByRole('button', { name: 'ツリー', exact: true });
+  await expect(files).toHaveAttribute('aria-pressed', 'false');
+  await files.click();
+  await expect(files).toHaveAttribute('aria-pressed', 'true');
   const bounds = await sidebar.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(1024);

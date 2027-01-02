@@ -60,21 +60,17 @@ const columnIcon = (column: ColumnKey) =>
  */
 export function ColumnPane({
   column,
-  name,
   place,
   ...props
 }: {
   /** What it is moved as; a pane that only holds columns has none. */
   column?: ColumnKey;
-  /** What it is called, where `columnName` says another. */
-  name?: string;
   place: number;
 } & Omit<ComponentProps<typeof Pane>, 'collapsedSize'>) {
   return (
     <Pane
       {...props}
       data-column={column}
-      data-name={name}
       data-place={place * 2}
       collapsedSize={`0.${'0'.repeat(place + 1)}px`}
     />
@@ -123,15 +119,15 @@ export interface ColumnMoves {
  */
 export const ColumnGrip = memo(function ColumnGrip({
   column,
-  name = columnName(column),
   shown,
   usual,
   onMove,
   onReset,
-}: { column: ColumnKey; name?: string } & ColumnMoves) {
+}: { column: ColumnKey } & ColumnMoves) {
   useLanguage();
   const at = shown.indexOf(column);
   if (at < 0 || shown.length < 2) return null;
+  const name = columnName(column);
   const label = t(`${name}の列を動かす`, `Move the ${name} column`);
   return (
     <div className="column-grip-place">
@@ -182,14 +178,12 @@ export const ColumnGrip = memo(function ColumnGrip({
 // A column is also held by its own bar, as a window is by its title: anywhere but on what
 // the bar offers. The vault's name fills most of the files' bar, so it holds too; without a
 // drag its press is the click it was.
-const bars =
-  '.brain-header, .stage-bar, .web-bar, .agent-header, .session-board-head, .overview-header, .overview-ai-head';
+const bars = '.brain-header, .stage-bar, .web-bar, .agent-header, .session-board-head';
 const controls =
   'button, a, input, select, textarea, label, [role="button"], [role="tab"], [role="radio"], [contenteditable]';
 
 interface Drag {
   column: ColumnKey;
-  name: string;
   x: number;
   y: number;
   /** Where the column would stand, when that is another place: a line in that gap. */
@@ -202,12 +196,9 @@ interface Drag {
  */
 export function ColumnDrag({
   row,
-  apart,
   onMove,
 }: {
   row: RefObject<HTMLElement | null>;
-  /** A column that stands only at either end of the row. */
-  apart?: ColumnKey;
   onMove: ColumnMoves['onMove'];
 }) {
   const [drag, setDrag] = useState<Drag>();
@@ -225,11 +216,7 @@ export function ColumnDrag({
         .map((pane) => ({ pane, column: pane.dataset.column!, box: pane.getBoundingClientRect() }))
         .filter(({ box }) => box.width >= 1)
         .sort((a, b) => a.box.left - b.box.left);
-    const placeAt = (x: number) => {
-      const index = places.filter(({ box }) => box.left + box.width / 2 < x).length;
-      if (held?.pane.dataset.column !== apart || index === from) return index;
-      return from ? 0 : places.length;
-    };
+    const placeAt = (x: number) => places.filter(({ box }) => box.left + box.width / 2 < x).length;
     const end = () => {
       held?.pane.removeAttribute('data-moving');
       delete document.documentElement.dataset.columnDrag;
@@ -268,7 +255,6 @@ export function ColumnDrag({
       const beside = places[index]?.box ?? places[index - 1]?.box;
       setDrag({
         column: held.pane.dataset.column!,
-        name: held.pane.dataset.name ?? columnName(held.pane.dataset.column!),
         x: event.clientX,
         y: event.clientY,
         mark:
@@ -328,7 +314,7 @@ export function ColumnDrag({
       element.removeEventListener('click', click, true);
       window.removeEventListener('keydown', escape, true);
     };
-  }, [row, apart]);
+  }, [row]);
   return (
     drag &&
     createPortal(
@@ -336,7 +322,7 @@ export function ColumnDrag({
         {drag.mark && <i className="column-mark" style={drag.mark} aria-hidden="true" />}
         <span className="column-drag" style={{ left: drag.x, top: drag.y }} aria-hidden="true">
           <Icon name={columnIcon(drag.column)} size={14} />
-          {drag.name}
+          {columnName(drag.column)}
         </span>
       </>,
       document.body,

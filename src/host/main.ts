@@ -61,6 +61,7 @@ import { SshAskpass } from './ssh-askpass';
 import {
   isByConversation,
   isForwardedAgent,
+  isTaskChange,
   isForwardedConnection,
   isForwardedContents,
   isForwardedGit,
@@ -71,7 +72,8 @@ import {
 import { answerPagesQuestion } from '../remote/web-pages';
 import { SettingsService, type SettingsWrite } from './settings';
 import { SearchService } from './search';
-import { knowledgeEdits } from './knowledge-edits';
+import type { ResultPlace, TaskSandbox } from '../domain/task';
+import { knowledgeEdits, makeFolders, resultName } from './knowledge-edits';
 import { renameLayerFolder } from './layer-folders';
 import { saveVaultSettings } from './vault-settings';
 import {
@@ -85,6 +87,7 @@ import { broughtChunkBytes, entryNameError } from '../domain/connections';
 import {
   copiedPiece,
   copiedTree,
+  digestedSource,
   writeCopy,
   type CopySource,
   type CopyTarget,
@@ -158,6 +161,7 @@ import {
 import type { RunFile } from '../domain/run-changes';
 import type { NoteRef } from '../domain/note-operations';
 import { isDamaged } from '../domain/conversation';
+import type { HomeSessions } from '../domain/home';
 import { WindowTabs, type MovedTab } from '../domain/workspace-tabs';
 import {
   droppedWindowBounds,
@@ -369,6 +373,7 @@ app
     /** The window that shows each question of `ssh`: the one in front when it is first read. */
     const askedIn = new Map<string, BrowserWindow>();
     let remoteControl: RemoteControlService | undefined;
+    const identity = new DeviceIdentity(files.dataDir);
     const remote = new RemoteHosts({
       dataDir: files.dataDir,
       launcher: sshLauncher,
@@ -379,6 +384,7 @@ app
         packaged: app.isPackaged,
       }),
       language: currentLanguage,
+      sandboxDays: async () => ({ device: await identity.id(), days: await agents.sandboxDays() }),
       localScopes: () => files.list().map((space) => space.scopeId),
       emit: (event) => {
         // A phone follows a vault agent on a host as the windows do (ADR 110).
@@ -454,7 +460,6 @@ app
     // and those kept as folders in the data directory become files in ~/irori/sessions
     // (ADR 081), once and before any run; a failure leaves the old records to try again
     // next start.
-    const identity = new DeviceIdentity(files.dataDir);
     const sessions = sessionsFolder(agentRecord?.root ?? you.defaultFolderNow());
     // Without the irori agent's record its conversations cannot be told apart: they wait.
     if (agentRecord) {
@@ -593,6 +598,8 @@ app
     agents.workPlace = async (scopeId) => (await work.folder(scopeId)).path;
     // Contents is not watched, and neither is a work folder elsewhere on the device.
     agents.tasksChanged = (scopeId) => emit({ type: 'files', scopeId });
+    agents.workspaceVaults = async (workspaceId) =>
+      (await workspaces.list()).find((profile) => profile.id === workspaceId)?.scopeIds ?? [];
     agents.workspaceContains = async (workspaceId, scopeId) =>
       (await workspaces.list()).some(
         (profile) => profile.id === workspaceId && profile.scopeIds.includes(scopeId),
@@ -744,6 +751,10 @@ app
       closing: () => closing,
       error: (error) => console.warn('Watchers could not be refreshed', String(error)),
     });
+    const logsFolder = async () => {
+      const folder = await agents.workLog.folder();
+      return { folder: homeShortened(folder), usual: folder === agents.workLog.usual };
+    };
     const defaultParent = async () =>
       path.dirname((await you.load().catch(() => undefined))?.root ?? you.defaultFolderNow());
     const registerWatched = (
@@ -888,6 +899,7 @@ app
       runRoutine: (ref, input) => routines.run(ref, input),
       running: (scopeId) => agents.running(scopeId),
       sessions: () => agents.sessions(),
+      logs: () => agents.workLog,
       announce: ({ workspace, scopeId }) =>
         emit(scopeId ? { type: 'files', scopeId } : { type: 'vaults', workspace }),
     });
@@ -1132,6 +1144,7 @@ app
       moveKnowledgeEntry,
       vaultMoveLinks,
       copyEntry,
+      saveResult,
       trashKnowledgeEntry,
       renameSchemaEntry,
       trashSchemaEntry,
@@ -1722,9 +1735,73 @@ app
       agentConversations: (scopeId, workspaceId) => agents.conversationList(scopeId, workspaceId),
       agentConversation: (...args) => agents.conversation(...args),
       createConversation: (...args) => agents.createConversation(...args),
-      agentTasks: (scopeId, workspaceId) => agents.taskList(scopeId, workspaceId),
+      homeSessions: async (scopeId) => {
+        const own = await agents.homeSessions(scopeId);
+        if (scopeId) return own;
+        const there = await Promise.all(
+          remote
+            .list()
+            .filter((vault) => remote.connected(vault.scopeId))
+            .map((vault) =>
+              remote
+                .agent<HomeSessions>('homeSessions', [vault.scopeId])
+                .then(async ({ sessions, tasks }) => ({
+                  sessions,
+                  tasks: await agents.withOwnSessions(tasks),
+                  scopeId: vault.scopeId,
+                }))
+                // A host that went away meanwhile: its vault comes back with the connection.
+                .catch(() => undefined),
+            ),
+        );
+        for (const vault of there) {
+          if (!vault) continue;
+          own.sessions.push(...vault.sessions);
+          // A host's copy of a Sandbox of this device is that task, listed above.
+          for (const task of vault.tasks)
+            if (!own.tasks.some((known) => known.id === task.id))
+              own.tasks.push({ ...task, scopeId: vault.scopeId });
+        }
+        return own;
+      },
+      agentTasks: (scopeId, workspaceId) =>
+        agents.listedTasks(agents.taskList(scopeId, workspaceId)),
       createTaskConversation: (...args) => agents.createTaskConversation(...args),
       renameTask: (...args) => agents.renameTask(...args),
+      taskSandbox: (...args) => agents.taskSandbox(...args),
+      taskFileBytes: (...args) => agents.taskFileBytes(...args),
+      takeOut: (...args) => agents.takeOut(...args),
+      proposeDestinations: (...args) => agents.proposeDestinations(...args),
+      extendTask: (...args) => agents.extendTask(...args),
+      deleteSandbox: (...args) => agents.deleteSandbox(...args),
+      closeTask: (...args) => agents.closeTask(...args),
+      taskLog: (...args) => agents.taskLog(...args),
+      sandboxDays: () => agents.sandboxDays(),
+      chooseSandboxDays: async (days) => {
+        const chosen = await agents.chooseSandboxDays(days);
+        void remote.keepSandboxes();
+        return chosen;
+      },
+      openTaskLog: async (...args) => {
+        const { file } = await agents.taskLog(...args);
+        if (!file) throw Error(t('ログはまだありません。', 'There is no log yet.'));
+        const error = await shell.openPath(file);
+        if (error) throw Error(error);
+      },
+      logsFolder: () => logsFolder(),
+      chooseLogsFolder: async (usual) => {
+        if (usual) await agents.workLog.move();
+        else {
+          const choice = await dialog.showOpenDialog(front(), {
+            defaultPath: await agents.workLog.folder(),
+            properties: ['openDirectory', 'createDirectory'],
+            title: t('ログのフォルダを選択', 'Choose a folder for the logs'),
+          });
+          if (choice.canceled || !choice.filePaths[0]) return null;
+          await agents.workLog.move(choice.filePaths[0]);
+        }
+        return logsFolder();
+      },
       externalConnections: async () => external().connections(),
       createExternalConnection: (input) => external().createConnection(input),
       revokeExternalConnection: (id) => external().revokeConnection(id),
@@ -1738,6 +1815,7 @@ app
       pinConversation: (...args) => agents.pinConversation(...args),
       archiveConversation: (...args) => agents.archiveConversation(...args),
       setConversationClosed: (...args) => agents.setConversationClosed(...args),
+      trashConversation: (...args) => agents.trashConversation(...args),
       deleteConversation: (id) => agents.deleteConversation(id),
       queueAgentMessage: (input) => agents.queueMessage(input),
       removeQueuedMessage: (...args) => agents.removeQueued(...args),
@@ -2018,8 +2096,11 @@ app
     ): Promise<Entry> {
       if (remote.has(scopeId) && remote.has(toScopeId) && remote.together(scopeId, toScopeId))
         return remote.forward(toScopeId, 'copyEntry', [scopeId, from, toScopeId, directory]);
-      const source = await copySourceOf(scopeId, from);
-      const target: CopyTarget = remote.has(toScopeId)
+      return writeCopy(await copySourceOf(scopeId, from), copyTargetOf(toScopeId), directory);
+    }
+    /** The folders of a vault as a copy writes into them, wherever the vault is. */
+    function copyTargetOf(toScopeId: string): CopyTarget {
+      return remote.has(toScopeId)
         ? {
             create: (folder, entry) =>
               remote.forward(toScopeId, 'createEntry', [toScopeId, folder, entry]),
@@ -2031,7 +2112,56 @@ app
             append: (upload, bytes) => handlers.appendEntry(upload, bytes),
             discard: (upload) => handlers.discardEntry(upload),
           };
-      return writeCopy(source, target, directory);
+    }
+    /** Saves a result of a Sandbox in a vault that is on another computer than the Sandbox. */
+    async function saveAcross(source: CopySource, to: ResultPlace): Promise<ResultPlace> {
+      const { scopeId } = to;
+      const { directory, name } = resultName(to);
+      const target = copyTargetOf(scopeId);
+      await makeFolders(directory, {
+        there: (folder) =>
+          remote.has(scopeId) ? remote.entries(scopeId, folder) : files.entries(scopeId, folder),
+        make: (parent, name) => target.create(parent, { kind: 'folder', name }),
+      });
+      const entry = await writeCopy(
+        { ...source, tree: { ...source.tree, name } },
+        target,
+        directory,
+      );
+      return { scopeId, path: entry.path };
+    }
+    agents.connectedFolders = async (scopeId) =>
+      remote.has(scopeId) ? undefined : cloud.changeable(scopeId);
+    agents.saveResult = async (source, to) =>
+      remote.has(to.scopeId)
+        ? saveAcross(
+            {
+              tree: await copiedTree(source, path.basename(source)),
+              piece: (inner, offset, length) => copiedPiece(source, inner, offset, length),
+            },
+            to,
+          )
+        : changeFiles(() => changed(to.scopeId, () => saveResult(source, to)));
+    /**
+     * Takes a result out of a Sandbox on an SSH host: the host does it within itself, and
+     * what goes to a vault elsewhere crosses through this device.
+     */
+    async function takeOutThere(...args: Parameters<HostHandlers['takeOut']>) {
+      const [scopeId, task, file, to] = args;
+      if (remote.has(to.scopeId) && remote.together(scopeId, to.scopeId))
+        return remote.agent<ResultPlace>('takeOut', args);
+      const { task: kept } = await remote.agent<TaskSandbox>('taskSandbox', [scopeId, task]);
+      if (!kept.path)
+        throw Error(
+          t(
+            'この Sandbox のファイルは、別のコンピューターへ取り出せません。',
+            'A file of this Sandbox cannot be taken out to another computer.',
+          ),
+        );
+      const source = digestedSource(await remote.copySource(scopeId, `${kept.path}/${file}`));
+      const saved = await saveAcross(source, to);
+      await remote.tookOut(scopeId, task, file, saved, source.digest());
+      return saved;
     }
     /** A file or folder of a vault's knowledge or contents as a copy reads it, wherever the vault is. */
     async function copySourceOf(scopeId: string, from: string): Promise<CopySource> {
@@ -2072,7 +2202,8 @@ app
     // terminal is `ssh` started here (ADR 061).
     // A download is written here, read from wherever the vault is.
     // A page preview is served here; the files it refers to are read there (ADR 098).
-    const servedHere = new Set(['openTerminal', 'downloadEntry', 'htmlPreview']);
+    // The log of every task is on this device, a vault's on an SSH host too (ADR 112).
+    const servedHere = new Set(['openTerminal', 'downloadEntry', 'htmlPreview', 'taskLog']);
     /** `local` with each operation that names a vault on an SSH host answered for that vault. */
     function onHosts(local: HostHandlers): HostHandlers {
       const route = (method: string, handler: (...args: unknown[]) => unknown) => {
@@ -2133,10 +2264,24 @@ app
                 .renameKept(vault, task, title)
                 .then((kept) => (kept ? undefined : remote.agent(method, args)));
             }
+            // A task of the irori agent's sessions is kept here, and its files with it: the
+            // host holds their copy.
+            if (isTaskChange(method)) {
+              const [vault, task] = args as [string, string];
+              const there = () =>
+                method === 'takeOut'
+                  ? takeOutThere(...(args as Parameters<HostHandlers['takeOut']>))
+                  : method === 'taskSandbox'
+                    ? remote.agent(method, args).then((value) => agents.withOwnTask(value))
+                    : remote.agent(method, args);
+              return agents
+                .keepsTask(vault, task)
+                .then((kept) => (kept ? handler(...args) : there()));
+            }
             const answer = remote.agent(method, args);
             // The irori agent's sessions of a task on an SSH host are kept on this device.
             return method === 'agentTasks'
-              ? answer.then((tasks) => agents.withOwnSessions(tasks))
+              ? agents.listedTasks(answer.then((tasks) => agents.withOwnSessions(tasks)))
               : answer;
           }
           throw Error(RemoteHosts.notYet());
@@ -2511,7 +2656,7 @@ app
           height: titleBarHeight,
         });
     }
-    /** Opens a window at the start screen; `at` is where a tab dragged out to it was let go. */
+    /** Opens a window at the home; `at` is where a tab dragged out to it was let go. */
     function createWindow(at?: { x: number; y: number }) {
       const from = BrowserWindow.getFocusedWindow() ?? [...windows].at(-1);
       const bounds = from && !from.isMaximized() && !from.isFullScreen() && from.getBounds();

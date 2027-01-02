@@ -5,7 +5,7 @@ import { rewriteNoteReferences } from './note-references';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { SerialQueue } from './serial-queue';
-import { sessionWorkNamespace } from '../agents/session-work';
+import { sessionWorkNamespace } from '../domain/paths';
 import writeFileAtomic from 'write-file-atomic';
 import type { FSWatcher } from 'chokidar';
 import {

@@ -65,10 +65,10 @@ A run ends with the files it changed and the lines added and removed. Press one 
 
 The note and references a message was about stay under it. Press one to open it.
 
-## The `irori` command and the work folder
+## The `irori` command and the Sandbox
 
 A vault agent has the `irori` command for its own vault. With it, the agent moves or renames notes, with the links into them and their comments following, and puts notes in irori's trash. It leaves [comments](comments.md) for you, signed with its name, and resolves them. It updates the indexes and changes the vault's name, category, color, icon, layers, connected folders and work folder. irori asks you before an agent connects a folder or changes the work folder.
 
 Registering, grouping and removing vaults and starting routines stay with the [irori agent](irori-mode.md). Secret values, reviewing routines, accounts and updates stay with you.
 
-Agents keep temporary files in a directory per conversation in the vault's work folder, normally `contents/work`. The explorer hides this folder. Open it or choose a different folder in **vault settings → Work folder**. Managed session directories expire **after seven days of inactivity**. Keep deliverables in Knowledge or Contents.
+Agents keep the files they work on in the task's [Sandbox](sandbox.md), which is deleted **seven days after its last use**. Take out to Knowledge or Contents what you want to keep.

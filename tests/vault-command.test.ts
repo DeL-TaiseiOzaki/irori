@@ -1004,8 +1004,12 @@ test(
       /sub-session of this conversation is working|サブセッションが作業中/,
     );
     await assert.rejects(
+      service.trashConversation(conversationId, true),
+      /Stop the run first|停止してから行って/,
+    );
+    await assert.rejects(
       service.deleteConversation(conversationId),
-      /Stop the run before deleting|停止してから削除/,
+      /Stop the run first|停止してから行って/,
     );
     // Stopped with no turn in progress, the conversation stops its sub-session, and nothing reports.
     await service.cancel(id, conversationId);

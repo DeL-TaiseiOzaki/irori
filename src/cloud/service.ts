@@ -1256,6 +1256,12 @@ export class CloudService {
       throw Error(t('クラウド接続が見つかりません。', 'Unknown cloud connection'));
     });
   }
+  /** The vault's connected folders that can be changed, whether or not each is there now. */
+  async changeable(scopeId: string) {
+    return (await this.localDeclarations(scopeId))
+      .filter((record) => record.access === 'read-write')
+      .map((record) => `${record.contentsRoot}/${record.name}`);
+  }
   /** The folder a connection is mounted on, for the system file manager. */
   async folder(scopeId: string, mountId: string) {
     const mounted = this.mounted.get(this.key(scopeId, mountId));

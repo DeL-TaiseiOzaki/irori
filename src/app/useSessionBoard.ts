@@ -25,7 +25,9 @@ import {
   type SessionLive,
   type SessionRow,
   type SessionState,
+  stateOf,
 } from '../domain/session-board';
+import type { HomeSession } from '../domain/home';
 import { hostEvents } from './host-events';
 
 const host = window.irori;
@@ -153,7 +155,7 @@ export function useSessionBoard({
   );
 
   // The runs' events, folded into each conversation's state once per frame: also of those
-  // out of sight, on the start page or in another workspace, whose runs go on.
+  // out of sight, on the home or in another workspace, whose runs go on.
   useEffect(() => {
     let pending: AgentEvent[] = [];
     let frame: number | undefined;
@@ -300,8 +302,8 @@ export function useSessionBoard({
     [live],
   );
   return useMemo(
-    () => ({ lanes, flowing, closed, acknowledge, close, reopen, hold, read }),
-    [lanes, flowing, closed, acknowledge, close, reopen, hold, read],
+    () => ({ lanes, flowing, closed, live, seen, acknowledge, close, reopen, hold, read }),
+    [lanes, flowing, closed, live, seen, acknowledge, close, reopen, hold, read],
   );
 }
 
@@ -326,6 +328,8 @@ export function boardStore() {
     lanes: noLanes,
     flowing: new Set(),
     closed: new Set(),
+    live: {},
+    seen: {},
     acknowledge: () => {},
     close: () => {},
     reopen: () => {},
@@ -385,6 +389,34 @@ export function useOwnerStates(store: BoardStore) {
 /** Each conversation's state as its card on the board has it; one the board does not show is absent. */
 export function useConversationStates(store: BoardStore) {
   return useSyncExternalStore(store.subscribe, store.conversations);
+}
+
+/**
+ * The state of each of the home's sessions (ADR 113) that is not at rest, by its id: as
+ * its card on the board would have it, whichever workspace it is of.
+ */
+export function useSessionStates(store: BoardStore, sessions: readonly HomeSession[]) {
+  const read = () => {
+    const { live, seen, closed } = store.get();
+    const states: string[] = [];
+    for (const row of sessions) {
+      const own = live[row.id];
+      const found = stateOf(row, own, seen[row.id]);
+      // A run begun before this window, or in another, is known from the host's row alone.
+      const state = row.waiting && !own ? 'waiting' : found;
+      // Closed on the board, what went wrong is settled there and says nothing here.
+      const settled = closed.has(row.id) || row.closed;
+      if (state !== 'idle' && !(settled && (state === 'failed' || state === 'paused')))
+        states.push(`${row.id}=${state}`);
+    }
+    return states.join();
+  };
+  const key = useSyncExternalStore(store.subscribe, read);
+  return useMemo(
+    () =>
+      new Map(key ? key.split(',').map((pair) => pair.split('=') as [string, SessionState]) : []),
+    [key],
+  );
 }
 
 /** Whether the queue of a conversation with no run under way is held (`queueHeld`). */

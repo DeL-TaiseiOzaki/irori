@@ -9,6 +9,7 @@ import { languages } from '../domain/i18n';
 import { remotePath, sentFileName, type RemoteHostAbout } from '../domain/remote-hosts';
 import { githubCloneURL, isBranchName } from '../domain/git';
 import { broughtChunkBytes } from '../domain/connections';
+import { deviceDays, resultPlace } from '../domain/task';
 import type { VaultRead } from '../host/vault-reads';
 import type { HandOffResult } from '../agents/remote-vaults';
 import { waitingLogId } from './log-outbox';
@@ -69,13 +70,22 @@ export const forwardedAgent = [
   'agentConversations',
   'agentConversation',
   'createConversation',
+  'homeSessions',
   'agentTasks',
   'createTaskConversation',
   'renameTask',
+  'taskSandbox',
+  'taskFileBytes',
+  'takeOut',
+  'proposeDestinations',
+  'extendTask',
+  'deleteSandbox',
+  'closeTask',
   'renameConversation',
   'pinConversation',
   'archiveConversation',
   'setConversationClosed',
+  'trashConversation',
   'deleteConversation',
   'queueAgentMessage',
   'removeQueuedMessage',
@@ -89,6 +99,18 @@ export const forwardedAgent = [
   'cancel',
 ] as const satisfies readonly (keyof HostHandlers)[];
 export type ForwardedAgent = (typeof forwardedAgent)[number];
+/** Those of them that read or change one task's Sandbox, or close the task. */
+export const taskChanges = [
+  'taskSandbox',
+  'taskFileBytes',
+  'takeOut',
+  'proposeDestinations',
+  'extendTask',
+  'deleteSandbox',
+  'closeTask',
+] as const satisfies readonly ForwardedAgent[];
+export const isTaskChange = (method: string): method is (typeof taskChanges)[number] =>
+  (taskChanges as readonly string[]).includes(method);
 export const isForwardedAgent = (method: string): method is ForwardedAgent =>
   (forwardedAgent as readonly string[]).includes(method);
 /**
@@ -213,6 +235,13 @@ export const hostArity: Partial<Record<ForwardedAgent, number>> = {
   agentTasks: 1,
   createTaskConversation: 3,
   renameTask: 3,
+  taskSandbox: 2,
+  taskFileBytes: 3,
+  takeOut: 4,
+  proposeDestinations: 2,
+  extendTask: 2,
+  deleteSandbox: 2,
+  closeTask: 2,
   startNextQueued: 2,
   sendQueuedNow: 3,
   rewindConversation: 3,
@@ -224,6 +253,7 @@ export const byConversation = [
   'pinConversation',
   'archiveConversation',
   'setConversationClosed',
+  'trashConversation',
   'deleteConversation',
   'removeQueuedMessage',
 ] as const satisfies readonly ForwardedAgent[];
@@ -289,13 +319,16 @@ export const hostOperations = {
   /** What waits here for the work log on the person's device, of these vaults, and what it has of it. */
   waitingLog: z.tuple([z.array(id).max(200)]),
   takenLog: z.tuple([z.array(waitingLogId).max(10_000)]),
+  /** What of a Sandbox here the device saved on another computer leaves it. */
+  tookOut: z.tuple([id, id, z.string().min(1).max(4096), resultPlace, z.hash('sha256')]),
+  chooseSandboxDays: z.tuple([deviceDays]),
   openWork: z.tuple([id, id]),
   closeWork: z.tuple([
     id,
     id,
     z.array(z.object({ path: z.string(), bytes: z.instanceof(Uint8Array) })).nullable(),
-    z.boolean().nullable(),
   ]),
+  removeWork: z.tuple([id, id]),
   handOff: z.tuple([handedTask, id.optional()]),
   handOffState: z.tuple([id]),
   awaitHandOff: z.tuple([id]),
@@ -338,6 +371,11 @@ export const attachRequest = z.object({
   /** The version of the vault host this device carries. */
   version: z.string().min(1).max(80),
   language: z.enum(languages),
+  /**
+   * How many days a Sandbox is kept: the device's setting holds on its hosts too. Not said
+   * by a login that only looks at what runs here, nor by a version before the setting.
+   */
+  sandboxDays: deviceDays.optional(),
   /** The last event this device got, to be sent what came after it. */
   resume: z.number().int().min(0).optional(),
 });

@@ -110,21 +110,25 @@ try {
 
   // A vault whose folder is away at the start says which folder and why, and comes
   // back without a restart once the folder is back.
-  const away = page.locator('.start-workspace').filter({ hasText: 'Away' });
-  await away.getByRole('button', { name: 'Away を編集', exact: true }).click();
+  const groups = page.locator('.start-group');
+  const away = groups.filter({ hasText: 'Away' });
   await expect(away.locator('.start-missing')).toHaveText('1 件は利用できません');
   await expect(away.locator('.start-missing')).toHaveAttribute('title', 'Field');
-  const missing = page.locator('.start-chip.unavailable');
+  const edit = (name: string) =>
+    page.getByRole('button', { name: `${name} を編集`, exact: true }).click();
+  await edit('Away');
+  const editor = page.getByRole('dialog', { name: 'ワークスペースを編集' });
+  const missing = editor.getByRole('listitem').filter({ hasText: '見つかりません' });
   await expect(missing).toContainText('Field');
   await expect(missing).toContainText(`フォルダが見つかりません: ${roots[2]}`);
   await page.screenshot({ path: 'test-results/irori-start-unavailable-vault.png' });
   await rename(`${roots[2]}-moved`, roots[2]);
   await missing.getByRole('button', { name: 'Field をもう一度開く', exact: true }).click();
   await expect(missing).toHaveCount(0);
-  const fieldChip = page.locator('.start-chip').filter({ hasText: 'Field' });
-  await expect(fieldChip).toHaveCount(1);
-  // The card's vault list carries the whole list for when it is cut short.
-  await expect(away.locator('.start-members')).toHaveAttribute('title', 'Field');
+  await editor.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  const chip = (name: string) => page.locator('.start-chip').filter({ hasText: name });
+  await expect(away.getByRole('checkbox', { name: 'Field', exact: true })).toBeVisible();
+  await expect(away.locator('.start-missing')).toHaveCount(0);
 
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   // The category shows beside the vault's name.
@@ -295,6 +299,8 @@ try {
   await page.screenshot({ path: 'test-results/irori-brain-settings-layers.png' });
   await close();
   await expect(brain.getByRole('region', { name: '知識', exact: true })).toBeVisible();
+  // The vault's home names the layer too; ページ shows it while no file is open.
+  await page.getByRole('button', { name: 'ページ', exact: true }).click();
   await expect(page.getByRole('heading', { name: '知識', level: 2, exact: true })).toBeVisible();
   await expect(
     brain.getByRole('region', { name: '知識', exact: true }).getByText('note', { exact: true }),
@@ -415,12 +421,13 @@ try {
   await expect(rail.getByRole('button', { name: /^Research・AI/ })).toHaveCount(0);
   await expect(page.locator('.brain-names')).toHaveText('Product Lab');
 
-  // Back on the start screen, the workspace opened last is marked in its place in the list:
+  // Back on the home, the workspace opened last is marked in its place in the list:
   // neither the first nor the newest.
   const toStart = () =>
     page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).first().click();
   await toStart();
-  await expect(page.locator('.start-workspace strong')).toHaveText(['Away', 'Lab', 'Later']);
+  const names = page.locator('.workspace-card');
+  await expect(names).toHaveText(['Away', 'Lab', 'Later']);
   await expect(page.locator('.workspace-card[aria-current]')).toHaveCount(1);
   await expect(page.locator('.workspace-card[aria-current]')).toContainText('Lab');
   // A workspace's registration goes only once asked, and a stray key keeps it; its vault stays.
@@ -433,15 +440,16 @@ try {
   await away.getByRole('button', { name: 'Away の登録を削除', exact: true }).click();
   await forget.getByRole('button', { name: '削除', exact: true }).click();
   await expect(away).toHaveCount(0);
-  await expect(fieldChip).toHaveCount(1);
-  // A vault open in no tab is taken off the list from here, with no tab to close.
-  await fieldChip.hover();
-  await fieldChip.getByRole('button', { name: 'Field を一覧から外す', exact: true }).click();
+  // A vault of no workspace, open in no tab, is taken off the list from its chip.
+  await expect(groups.last()).toContainText('ワークスペースなし');
+  const field = groups.last().locator('.start-chip').filter({ hasText: 'Field' });
+  await field.hover();
+  await field.getByRole('button', { name: 'Field を一覧から外す', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'Field を一覧から外す' })
     .getByRole('button', { name: '一覧から外す', exact: true })
     .click();
-  await expect(fieldChip).toHaveCount(0);
+  await expect(chip('Field')).toHaveCount(0);
 
   // A vault goes to the trash with its folder only once nothing works in it, and without the
   // folders it connects. No test machine has a system trash to fill: this one is a folder,
@@ -475,11 +483,12 @@ try {
     },
     { trash, shown },
   );
-  const linkedChip = page.locator('.start-chip').filter({ hasText: 'Linked' });
+  // One of a workspace is taken off where that workspace's vaults are chosen.
+  const linkedRow = editor.getByRole('listitem').filter({ hasText: 'Linked' });
+  await edit('Lab');
   const trashing = page.getByRole('dialog', { name: 'Linked を一覧から外す' });
   const trashLinked = async () => {
-    await linkedChip.hover();
-    await linkedChip.getByRole('button', { name: 'Linked を一覧から外す', exact: true }).click();
+    await linkedRow.getByRole('button', { name: 'Linked を一覧から外す', exact: true }).click();
     await trashing.getByRole('checkbox', { name: 'フォルダもゴミ箱に移す' }).check();
     await trashing.getByRole('button', { name: 'ゴミ箱に移す', exact: true }).click();
   };
@@ -487,7 +496,7 @@ try {
     await expect(trashing.getByRole('alert')).toContainText(words);
     await trashing.getByRole('button', { name: 'キャンセル', exact: true }).click();
     await expect(trashing).toHaveCount(0);
-    await expect(linkedChip).toHaveCount(1);
+    await expect(linkedRow).toHaveCount(1);
   };
   const papersThere = async () => {
     await expect.poll(() => realpath(link).catch(() => '')).toBe(await realpath(papers));
@@ -566,7 +575,8 @@ try {
   await mkdir(trash);
   await trashLinked();
   await expect(trashing).toHaveCount(0);
-  await expect(linkedChip).toHaveCount(0);
+  await expect(linkedRow).toHaveCount(0);
+  await editor.getByRole('button', { name: 'キャンセル', exact: true }).click();
   expect(JSON.parse(await readFile(shown, 'utf8'))).not.toContain('papers');
   expect(existsSync(linkedRoot)).toBe(false);
   expect(existsSync(path.join(trash, 'Linked', '.irori', 'scope.json'))).toBe(true);
@@ -594,13 +604,17 @@ try {
   expect(refused).toContain(await realpath(agent));
   expect(existsSync(path.join(agent, 'AGENTS.md'))).toBe(true);
 
-  // A vault just added is taken off from the start screen: its tab closes first, and the
+  // A vault just added is taken off from the home: its tab closes first, and the
   // workspace that adding it made goes with it (ADR 107).
   const extra = path.join(base, 'Extra');
   await mkdir(extra);
-  const card = page.locator('.start-workspace').filter({ hasText: 'Extra' });
+  const card = names.filter({ hasText: 'Extra' });
+  const way = async (name: string) => {
+    await page.getByRole('button', { name: 'vault やワークスペースを追加' }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
   const add = async () => {
-    await page.getByRole('button', { name: 'KBフォルダを開く', exact: true }).click();
+    await way('KBフォルダを開く');
     await page.getByRole('textbox', { name: 'KBフォルダ', exact: true }).fill(extra);
     await page.getByRole('button', { name: '登録して開く', exact: true }).click();
     await expect(page.locator('.brain-names strong')).toHaveText('Extra');
@@ -609,19 +623,18 @@ try {
   await add();
   await expect(tabs.getByText('Extra', { exact: true })).toBeVisible();
   await toStart();
-  const extraChip = page.locator('.start-chip').filter({ hasText: 'Extra' });
-  await extraChip.hover();
-  await extraChip.getByRole('button', { name: 'Extra を一覧から外す', exact: true }).click();
+  await edit('Extra');
+  await editor.getByRole('button', { name: 'Extra を一覧から外す', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'Extra を一覧から外す' })
     .getByRole('button', { name: 'タブを閉じて外す', exact: true })
     .click();
-  await expect(extraChip).toHaveCount(0);
+  await expect(chip('Extra')).toHaveCount(0);
   await expect(card).toHaveCount(0);
   await expect(tabs.getByText('Extra', { exact: true })).toHaveCount(0);
 
   // Each way of adding keeps its own name, and the ways and first field stay in place.
-  await page.getByRole('button', { name: '新しく作成', exact: true }).click();
+  await way('新しく作成');
   const ways = page.getByRole('dialog', { name: 'vault を追加' });
   await ways.getByRole('textbox', { name: 'vault の名前' }).fill('研究ノート');
   await ways.getByRole('radio', { name: '既存のフォルダ' }).click();
@@ -637,24 +650,19 @@ try {
   await page.keyboard.press('Escape');
   await expect(ways).toHaveCount(0);
 
-  // An open workspace is removed from the start screen once its tab is closed with it.
+  // An open workspace is removed from the home once its tab is closed with it.
   await add();
   await toStart();
-  await card.hover();
-  await card.getByRole('button', { name: 'Extra の登録を削除', exact: true }).click();
+  await page.getByRole('button', { name: 'Extra の登録を削除', exact: true }).click();
   const closing = page.getByRole('dialog', { name: 'Extra の登録を削除' });
   await closing.getByRole('button', { name: 'タブを閉じて削除', exact: true }).click();
   await expect(card).toHaveCount(0);
   await expect(tabs.getByText('Extra', { exact: true })).toHaveCount(0);
-  await expect(page.locator('.start-chip').filter({ hasText: 'Extra' })).toHaveCount(1);
+  await expect(chip('Extra')).toHaveCount(1);
 
   // From inside a workspace, a vault irori knows shows what it is and only has to join
   // (ADR 025 D2, ADR 072 D2).
-  await page
-    .locator('.start-workspace')
-    .filter({ hasText: 'Lab' })
-    .locator('.workspace-card')
-    .click();
+  await names.filter({ hasText: 'Lab' }).click();
   await page.getByRole('button', { name: 'vault を追加', exact: true }).first().click();
   const adding = page.getByRole('dialog', { name: 'vault を追加' });
   await adding.getByRole('textbox', { name: 'KBフォルダ', exact: true }).fill(extra);
@@ -711,7 +719,7 @@ try {
   await cancel(product.scopeId);
   await expect(closed.locator('.rail-label')).not.toContainText('実行中');
   expect(errors).toEqual([]);
-  console.log('Vault settings and start screen UI passed.');
+  console.log('Vault settings and home UI passed.');
 } finally {
   await rm(working, { force: true });
   // A run left by a failure would hold the window open behind a confirmation.

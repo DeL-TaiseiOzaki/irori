@@ -23,18 +23,16 @@ test(
     const texts = (files: { path: string; bytes: Uint8Array }[]) =>
       files.map((file) => [file.path, Buffer.from(file.bytes).toString()]);
     const first = await remote.openWork(scopeId, session);
-    await remote.closeWork(scopeId, first.token, work('sent\n'), false);
+    await remote.closeWork(scopeId, first.token, work('sent\n'));
     const turn = await remote.openWork(scopeId, session);
-    assert.equal(turn.protected, false);
     await writeFile(path.join(turn.path, 'draft.md'), 'written on the host\n');
     await assert.rejects(
       remote.closeWork(scopeId, turn.token, work('of the turn\n')),
       /changed on the SSH host/,
     );
-    // It stays as it is there, and no cleanup takes it until it is sent.
+    // It stays as it is there.
     const after = await remote.openWork(scopeId, session);
     assert.deepEqual(texts(after.files), [['draft.md', 'written on the host\n']]);
-    assert.equal(after.protected, true);
     // Nor does a device that lost the connection replace what the next one opened.
     const next = await remote.openWork(scopeId, session);
     await assert.rejects(remote.closeWork(scopeId, after.token, work('too late\n')), /lease/);

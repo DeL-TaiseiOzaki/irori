@@ -26,7 +26,9 @@ When you add to a workspace, you can also choose the folder or URL of a vault th
 
 ## Create a workspace
 
-A workspace is a selection of vaults to use together. Select them on the startup screen, name the workspace, and choose **Create workspace**. A single vault added and opened there gets a workspace of its own name. The workspace you opened last is marked.
+A workspace is a selection of vaults to use together. On the [home](conversations.md#section-2), choose **+** below the vaults, then **Create workspace**, select its vaults, name it, and choose **Create and open**. A single vault added from the same **+** opens in a workspace of its own name.
+
+The home lists every workspace with its vaults. Press its name to open it, or **Edit** beside the name to change its name and vaults.
 
 For example, open personal notes, team meeting records, and organization materials together. Each folder and Git history stays independent. Use [irori mode](irori-mode.md) to see the whole workspace.
 
@@ -38,11 +40,11 @@ A choice in vault settings is saved as soon as you make it. A text field is save
 
 In the left rail, right-click a vault and choose **New group** or **Move to "…"** to gather vaults into groups. Click a group to close or open it, and right-click it to **Rename** or **Ungroup** it. A closed group still shows a vault whose agent is working or waiting for approval. Groups are kept for each workspace on this computer.
 
-**Take off the list** in **vault settings**, or a vault's remove button on the start screen, takes the vault off this computer and out of every workspace. The workspace made when you added it goes too, unless you added other vaults to it. The folder stays unless you choose **Also move the folder to the trash**; adding the kept folder again brings the same vault back. To remove a workspace, choose **Remove registration** on the start screen, then **Close tab and remove** if it is open. Your note folders stay. See the [three layers](layers.md) before reorganizing a vault's contents.
+**Take off the list** in **vault settings**, or a vault's remove button while you **Edit** a workspace on the home, takes the vault off this computer and out of every workspace. The workspace made when you added it goes too, unless you added other vaults to it. The folder stays unless you choose **Also move the folder to the trash**; adding the kept folder again brings the same vault back. To remove a workspace, choose **Remove registration** on the home, then **Close tab and remove** if it is open. Your note folders stay. See the [three layers](layers.md) before reorganizing a vault's contents.
 
 ## Several workspaces and windows
 
-Workspaces open as tabs along the top of the window, several at once. **+** at the end of the tabs (**Open a workspace**) shows the start screen, and a workspace opened there becomes a new tab. One already open comes back where you left it: the same vault, note and view.
+Workspaces open as tabs along the top of the window, several at once. **+** at the end of the tabs (**Open a workspace**) shows the home, and a workspace opened there becomes a new tab. One already open comes back where you left it: the same vault, note and view.
 
 Agents keep running in tabs not on show. A tab shows a dot while an agent in it runs or waits for permission. Closing a tab stops the agents only that tab has open, so irori asks first.
 
@@ -56,11 +58,11 @@ Let go on the title bar of another irori window, where its tabs are, and the tab
 
 ## Change the order of the columns
 
-Put the files, the page, the web pages, each agent column and the session board in any order. Drag a column by the grip that appears at its top edge under the pointer, or by an empty part of its bar. A line shows where it will go. Press Esc to put it back.
+Put the files, the page, the web pages and each agent column in any order. Drag a column by the grip that appears at its top edge under the pointer, or by an empty part of its bar. A line shows where it will go. Press Esc to put it back.
 
 Click the grip, or focus it and press Enter, for **Move left**, **Move right** and **Reset the column order**. An unsent instruction, a running conversation, your place in a note and an open web page all stay as they are.
 
-The order is kept once for this device and shared by every vault and window. irori mode follows it too, with its agent columns together on one side of the main part.
+The order is kept once for this device and shared by every vault and window. irori mode keeps its own arrangement.
 
 ## Vaults side by side in lanes
 

@@ -9,7 +9,7 @@ to the text irori writes for agents; code identifiers (`brain`, `you`,
 | **vault** (plural vaults) | brain / Brain | One knowledge base in a workspace. |
 | **vault agent** | Brain の AI, then Vault Agent | The AI of one vault, started inside it with its Schema. |
 | **irori agent** | your AI / あなたの AI | The person's own agent, run from its own folder, working across the vaults. |
-| **irori mode** | Overview / 全体 | The workspace-wide level: the map, the columns and the irori agent. |
+| **irori mode** | Overview / 全体 | The workspace-wide level: the sessions of every vault, one dialogue and the vaults' files. |
 
 "irori" alone is still the app. There is no "vault mode": working in a vault
 is everything done there, not a mode. The irori agent and the vault agents
@@ -199,7 +199,7 @@ agent sets up the person's vaults.
   apply (`parseIroriCommand`, `irori help`). The host carries them out in
   `AgentSetup` (`src/host/agent-setup.ts`).
 - Since 0.1.91 ([ADR 030](decisions/030-moving-in-with-the-irori-agent.md)) also
-  what the person does in a vault's settings and the start screen:
+  what the person does in a vault's settings and the home:
   `irori disconnect <vault> <name>`, `irori set <vault>` (`--name`,
   `--category`, `--knowledge-label`, `--contents-label`), `irori layer <vault>
   knowledge|contents <folder> [--also]`, `irori workspace <name> [<vault>...]
@@ -263,24 +263,22 @@ agent sets up the person's vaults.
 
 ## Where it shows
 
-- **irori mode, beside the map:** **irori agent** (the default) or **vault
-  agent**. The irori agent shows in up to four columns, each a thread with its
-  own tabs, 履歴 and composer, kept per workspace
+- **irori mode's dialogue** ([ADR 113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md)):
+  the irori agent unless a card of a vault's agent was pressed, with its tabs,
+  履歴 and composer, kept per workspace
   ([ADR 034](decisions/034-irori-mode-threads.md)). Its log shows each run's hand-offs as a task list
   (vault, what it was asked, working / needs approval / done), each vault's
   report, and the vault agents' requests labelled with their vault.
-  A path in a reply to a vault's file opens in irori mode's **ファイル** layout,
-  read only, with the columns still beside it
+  A path in a reply to a vault's file opens in the right frame, read only, with
+  the dialogue still beside it
   ([ADR 068](decisions/068-reading-files-in-irori-mode.md)).
-- **Map:** the irori agent's orb at the hearth. A line runs to each vault with
-  a hand-off under way from any thread on show or running, with a spark moving along it unless less motion is asked
-  for. The vault glows.
-- **The irori agent's columns:** the conversation's menu under the instruction
-  box (model, thinking level, and the access, standard by default), and the CLI
-  select in the header.
-- **The irori agent's screen** (the orb, or the mark at the start of an irori
-  mode column): its
-  Schema as the same settings a vault has ([SKILLS](SKILLS.md#schema-settings)):
+- **irori mode's column:** a hand-off under way is a card nested under its
+  conversation's. Pressed, it opens as the vault agent's own session.
+- **The dialogue's header and composer:** the conversation's menu under the
+  instruction box (model, thinking level, and the access), and the CLI select in
+  the header.
+- **The irori agent's screen** (the mark at the start of its
+  dialogue): its Schema as the same settings a vault has ([SKILLS](SKILLS.md#schema-settings)):
   指示 (its root `AGENTS.md` only; the irori agent's folder has no knowledge
   folders, and its `AGENTS.md` cannot be deleted, since it marks the folder as
   set up), スキル (`.agents/skills`, listed as the host lists a vault's
@@ -331,8 +329,8 @@ agent sets up the person's vaults.
   screen with each vault's agent, the Schema settings there (the instructions
   form first, a rule added in the irori agent's folder, the folder as files), a
   hand-off through `irori call` answered in irori mode with the settings still
-  open to edits, its task in the irori agent's list as done, the report and the
-  map's line.
+  open to edits, its task in the irori agent's list as done, its card in the
+  column of sessions and the report.
 - `npm run test:your-ai` (`scripts/your-ai-acceptance.ts`) runs real CLIs
   (`IRORI_ACCEPT_CLIS`, Claude Code and Codex by default) through irori's
   AgentService. It uses the person's allowance. The irori agent hands two vaults
@@ -351,7 +349,7 @@ agent sets up the person's vaults.
 - `scripts/your-ai-ui-smoke.ts` also checks the + offering a deleted standard
   skill again, and an irori agent request on another CLI's fixture running
   `irori add` by the app's own Electron as Node, after which the rail and the
-  map show the new vault in the workspace.
+  header of irori mode show the new vault in the workspace.
 
 ## Limits
 

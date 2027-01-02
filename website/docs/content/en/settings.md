@@ -17,6 +17,7 @@ Open **Settings** in the app to see its parts listed at the left, in framed grou
 | Agents | Shared | Access for new vault agent conversations, the shared Schema and the CLIs on this device |
 | Agents | irori agent | Its Schema folder and screen |
 | Agents | vault agent | Vault agent availability, model and effort for new conversations, and each vault's Schema |
+| Agents | Sandbox and logs | The days until a Sandbox is deleted, and the folder of the logs ([Tasks and the Sandbox](sandbox.md)) |
 | Agents | External tools | File access and agent requests for local CLI and MCP tools, and recent jobs ([External tools (irori-cli)](external-tools.md)) |
 | Agents | Remote control | Control from a phone, paired devices ([Remote control (phone)](remote-control.md)) |
 | Automation | Routines | The JavaScript and Python runtimes |
@@ -24,11 +25,11 @@ Open **Settings** in the app to see its parts listed at the left, in framed grou
 | Where vaults live | SSH hosts | The SSH hosts that hold vaults ([vaults on SSH hosts](ssh-hosts.md)) |
 | Account and updates | Account, Updates | Signing in to GitHub, the Git author, the environment saved on GitHub, and app updates |
 
-Type a label in English or Japanese into **Filter settings**. For example, **.env** opens **File lists**, **Version** opens **What the window shows**, and **Restore environment** opens **Account**. The start screen also offers **Updates**. Display preferences apply to other windows on this device as soon as they are saved.
+Type a label in English or Japanese into **Filter settings**. For example, **.env** opens **File lists**, **Version** opens **What the window shows**, and **Restore environment** opens **Account**. The home also offers **Updates**. Display preferences apply to other windows on this device as soon as they are saved.
 
 ## Language, theme, and notes
 
-Under **Language and theme**, select **日本語** or **English**. This changes irori's interface text. It does not translate your notes or AI instructions. Choose the theme from **Match system**, **Hearth**, **Light**, or **Dark**. On first launch, the setup guide opens in English and asks you to choose a language. After leaving the guide, you can also switch languages at the foot of the start screen.
+Under **Language and theme**, select **日本語** or **English**. This changes irori's interface text. It does not translate your notes or AI instructions. Choose the theme from **Match system**, **Hearth**, **Light**, or **Dark**. On first launch, the setup guide opens in English and asks you to choose a language. After leaving the guide, you can also switch languages at the foot of the home.
 
 Under **Notes**, choose the Markdown font (system, sans-serif, rounded, serif, textbook, or monospace), the text size (14 to 20 px), the line spacing, and the side margins. The sample at the top shows each choice at once. Display changes do not alter the Markdown files.
 
@@ -51,11 +52,12 @@ irori's window shows what a note and a conversation need. A conversation's model
 | Instruction box | Skill | On | No skill goes with a request |
 | Instruction box | Share human-written lines | Off | The agent receives no information about which lines you wrote |
 | Column header | Add a column | Off | The button for adding another conversation column is hidden |
-| Side pane | Session board | On | The list of sessions is hidden |
+| Side pane | Sessions in irori mode | On | **Sessions** in irori mode is hidden |
+| Side pane | Sandbox | On | The [Sandbox](sandbox.md) is hidden; the files in it stay |
 | Status bar | Branch | Off | — |
 | Status bar | Version | Off | **Updates** names it |
 
-Each lane header always offers **Files**, **Page**, **Agents** and **Terminal**. The terminal opens in that vault's folder. ``Ctrl+` `` toggles the focused lane's terminal. Once the irori agent is set up, the title bar in irori mode, Routines and the irori agent screen opens a separate terminal in the agent's folder. It keeps running while you visit a vault. For a vault on an SSH host it is `ssh` to that host, in the vault's folder there ([vaults on SSH hosts](ssh-hosts.md)).
+Each lane header always offers **Files**, **Agents**, **Page** and **Terminal**. Its **Sandbox** is the switch above: press it to show or hide the frame. The terminal opens in that vault's folder. ``Ctrl+` `` toggles the focused lane's terminal. Once the irori agent is set up, the title bar in irori mode, Routines and the irori agent screen opens a separate terminal in the agent's folder. It keeps running while you visit a vault. For a vault on an SSH host it is `ssh` to that host, in the vault's folder there ([vaults on SSH hosts](ssh-hosts.md)).
 
 **Show all** puts every item on the window, and **Back to default** returns to the list above. The choice is part of the environment saved to GitHub.
 
@@ -102,7 +104,7 @@ To use JavaScript or Python in [routines](routines.md), turn on **JavaScript** o
 
 **Account and updates → Account** shows the GitHub account the GitHub CLI `gh` is signed in to. irori has no sign-in of its own and uses `gh`'s. `gh` also keeps the token; irori never reads it.
 
-When `gh` is not signed in yet, choose **Sign in to GitHub**. irori runs `gh auth login --web` and shows an eight-character one-time code. **Copy the code and open GitHub** puts the code on the clipboard and opens GitHub's page in your browser. Paste the code and approve: the connection completes without anything more to choose in irori, and the account name appears. **Cancel** stops it, and the code expires after 15 minutes. Running `gh auth login` in a terminal does the same. When `gh` is not installed, the section says so, and **Get the GitHub CLI** opens its installation page; once it is installed, choose **Check again**. The same sign-in is offered by **Restore from GitHub** on the start screen and when you **Publish to GitHub** a vault.
+When `gh` is not signed in yet, choose **Sign in to GitHub**. irori runs `gh auth login --web` and shows an eight-character one-time code. **Copy the code and open GitHub** puts the code on the clipboard and opens GitHub's page in your browser. Paste the code and approve: the connection completes without anything more to choose in irori, and the account name appears. **Cancel** stops it, and the code expires after 15 minutes. Running `gh auth login` in a terminal does the same. When `gh` is not installed, the section says so, and **Get the GitHub CLI** opens its installation page; once it is installed, choose **Check again**. The same sign-in is offered by **Restore from GitHub** on the home and when you **Publish to GitHub** a vault.
 
 A user name and email alone cannot sign in to GitHub: GitHub takes your password and second factor only on its own page.
 
@@ -127,4 +129,4 @@ A save replaces the saved environment with this computer's. When that drops vaul
 
 Routine secrets are saved only when you enter a passphrase of 12 characters or more. It encrypts only the secrets' values: secret names, routines, the irori agent's files and the names of vaults and workspaces are saved unencrypted. The passphrase is not stored anywhere; enter the same one to restore.
 
-On another computer, sign in to GitHub (**Sign in to GitHub** above), then choose **Restore from GitHub** on the start screen, or **Restore** under **Account**. Choose what to bring in (vaults, the irori agent's files, routines, secrets), check **Clone into**, and choose **Restore**: irori clones the chosen vaults there and takes in the workspaces. The saved settings replace this computer's; everything else is only added. Vaults and routines already on this computer stay as they are, and an irori agent file changed here stays too, named in the result.
+On another computer, sign in to GitHub (**Sign in to GitHub** above), then choose **Restore from GitHub** under **+** on the home, or **Restore** under **Account**. Choose what to bring in (vaults, the irori agent's files, routines, secrets), check **Clone into**, and choose **Restore**: irori clones the chosen vaults there and takes in the workspaces. The saved settings replace this computer's; everything else is only added. Vaults and routines already on this computer stay as they are, and an irori agent file changed here stays too, named in the result.

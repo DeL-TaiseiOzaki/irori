@@ -131,7 +131,7 @@ try {
   page.setDefaultTimeout(20000);
   await page.getByRole('checkbox', { name: /リモート検証/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
-  // The start screen has settings of its own, which go with it as the workspace opens.
+  // The home has settings of its own, which go with it as the workspace opens.
   await expect(page.getByRole('navigation', { name: 'vault' })).toContainText('リモート検証');
 
   // The part is found by what a person would call it, and starts off.
@@ -391,7 +391,6 @@ try {
 
   // The conversation is the computer's own: the window lists it with the others.
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const panel = page.getByRole('complementary', { name: '📚 リモート検証 agent' });
   await panel.getByRole('button', { name: '履歴', exact: true }).click();
   await expect(

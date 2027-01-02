@@ -12,8 +12,8 @@ export const vaultDragType = 'application/x-irori-vault';
 /** What a lane shows of its vault, each part on or off (ADR 089 D2). */
 export type LaneParts = { files: boolean; page: boolean; agents: boolean };
 
-/** A vault opens with its files and page, and its agents closed. */
-export const firstParts: LaneParts = { files: true, page: true, agents: false };
+/** A vault opens with its files, its agent, and the page of what is open (ADR 113 decision 9). */
+export const firstParts: LaneParts = { files: true, page: true, agents: true };
 
 /**
  * A workspace's lanes as this device last showed them, to open it with again:

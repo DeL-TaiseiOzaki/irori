@@ -71,7 +71,7 @@ export async function checkDocumentation(page: Page) {
     // Japanese substrings and English body text both navigate to the right edition.
     await page.goto(doc('ja'));
     await page.getByRole('button', { name: labels.ja.search }).click();
-    await page.locator('#search-input').fill('未送信分');
+    await page.locator('#search-input').fill('フォルダに切り替える');
     await page.locator('#search-results a').first().waitFor();
     assert((await page.locator('#search-results').innerText()).includes('Google Drive'));
     const input = page.locator('#search-input');
@@ -105,7 +105,7 @@ export async function checkDocumentation(page: Page) {
     await expect(page.locator('#search-open')).toBeFocused();
     await page.goto(doc('en', 'notes'));
     await page.keyboard.press('Control+k');
-    await page.locator('#search-input').fill('not sent to Drive');
+    await page.locator('#search-input').fill('Switch to a folder');
     await page.locator('#search-results a').first().waitFor();
     const result = await page.locator('#search-results a').first().getAttribute('href');
     assert(result?.startsWith(doc('en')));

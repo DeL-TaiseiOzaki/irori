@@ -14,6 +14,7 @@ import type {
   StartRun,
 } from '../domain/types';
 import type { WorkFile } from '../agents/work-snapshot';
+import type { DeviceDays, ResultPlace } from '../domain/task';
 import type { KnowledgeSearch } from '../domain/search';
 import {
   remoteHostInput,
@@ -51,6 +52,7 @@ import { waitingLogEntry, type SentLogEntry } from '../remote/log-outbox';
 import type { CopiedTree, CopySource } from './copy-across';
 import type { AttachmentRef } from '../domain/attachments';
 import type { Conversation, ConversationRow } from '../domain/conversation';
+import type { HomeSessions } from '../domain/home';
 import { taskSummaries } from '../domain/task';
 import { entryName, readableEntries, readRecord, writeLocalJson } from './local-json';
 import { SerialQueue } from './serial-queue';
@@ -153,6 +155,8 @@ export interface RemoteHostsOptions {
   logins?: { session(ask: AskLogin): LoginSession | undefined };
   payload: RemotePayload;
   language(): Language;
+  /** How many days a Sandbox is kept, on the hosts as on this device. */
+  sandboxDays(): Promise<DeviceDays>;
   /** The ids of the vaults on this device: a vault is registered in one place only. */
   localScopes(): string[];
   emit(event: HostEvent): void;
@@ -409,6 +413,7 @@ export class RemoteHosts implements RemoteVaults {
       launcher: this.options.launcher(record, session),
       payload: this.options.payload,
       language: this.options.language,
+      sandboxDays: this.options.sandboxDays,
       onEvent: (event) => this.event(id, event),
       ask: (question, params) => this.options.ask(this.shown(this.record(id)), question, params),
       onProgress: (detail) => this.set(id, 'connecting', detail),
@@ -896,6 +901,9 @@ export class RemoteHosts implements RemoteVaults {
     if (method === 'agentConversations')
       for (const row of value as ConversationRow[])
         this.keep(this.conversations, row.id, id, scopeId);
+    else if (method === 'homeSessions')
+      for (const row of (value as HomeSessions).sessions)
+        this.keep(this.conversations, row.id, id, scopeId);
     else if (method === 'agentTasks') {
       // A session seen only in a task's row is renamed and archived on its host as well.
       for (const task of taskSummaries.safeParse(value).data ?? [])
@@ -954,8 +962,30 @@ export class RemoteHosts implements RemoteVaults {
   openWork(scopeId: string, conversationId: string): ReturnType<RemoteVaults['openWork']> {
     return this.request(scopeId, 'openWork', [scopeId, conversationId]);
   }
-  closeWork(scopeId: string, token: string, files?: WorkFile[], protect?: boolean): Promise<void> {
-    return this.request(scopeId, 'closeWork', [scopeId, token, files ?? null, protect ?? null]);
+  closeWork(scopeId: string, token: string, files?: WorkFile[]): Promise<void> {
+    return this.request(scopeId, 'closeWork', [scopeId, token, files ?? null]);
+  }
+  /** Tells the connected hosts how many days a Sandbox is kept; the others hear as they connect. */
+  async keepSandboxes() {
+    const chosen = await this.options.sandboxDays();
+    await Promise.allSettled(
+      [...this.live.values()].map(async ({ link }) => {
+        if (link?.connected) await link.request('chooseSandboxDays', [chosen]);
+      }),
+    );
+  }
+  /** What of a Sandbox on its host was saved on another computer leaves it. */
+  tookOut(
+    scopeId: string,
+    task: string,
+    file: string,
+    to: ResultPlace,
+    saved: string,
+  ): Promise<void> {
+    return this.request(scopeId, 'tookOut', [scopeId, task, file, to, saved]);
+  }
+  removeWork(scopeId: string, conversationId: string): Promise<void> {
+    return this.request(scopeId, 'removeWork', [scopeId, conversationId]);
   }
   async handOff(
     task: HandedTask,

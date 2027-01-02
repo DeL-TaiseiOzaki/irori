@@ -95,15 +95,6 @@
 .session-lane > h3 > button:not(:where(.astryx-button)):hover {
   color: var(--tx-2);
 }
-.session-lane-chevron {
-  transition: transform var(--quick) var(--ease);
-}
-.session-lane
-  > h3
-  > button:not(:where(.astryx-button))[aria-expanded='true']
-  .session-lane-chevron {
-  transform: rotate(90deg);
-}
 .session-lane.attention > h3 {
   color: var(--attn-tx);
 }
@@ -284,6 +275,42 @@
   flex: none;
   color: var(--schema);
   font-weight: 600;
+}
+
+/* irori mode's column (ADR 113): a question or a failure can be read there without opening
+   it, and what only ended stands back. */
+.session-column .session-lane.attention .session-card-says {
+  -webkit-line-clamp: 4;
+}
+/* The card of the session in the dialogue, when it has a colour of its state too. */
+.session-column .session-card.current:is(.waiting, .paused) {
+  background: var(--attn-soft);
+}
+.session-column .session-card.current.failed {
+  background: var(--danger-soft);
+}
+.session-column .session-lane.done .session-card:not(.current) {
+  background: transparent;
+}
+.session-column .session-lane.done .session-card:not(.current):hover {
+  background: var(--color-overlay-hover);
+}
+.session-column .session-lane.done .session-card-title {
+  font-weight: 500;
+  color: var(--tx-2);
+}
+.session-column .session-lane.done .session-card-says {
+  -webkit-line-clamp: 1;
+}
+/* A Sandbox that goes soon: a session's card with its one action at its foot. */
+.session-reminder {
+  position: relative;
+}
+.session-reminder > .session-reminder-extend {
+  position: absolute;
+  inset-block: 0;
+  right: var(--spacing-2);
+  margin-block: auto;
 }
 
 /* The state dot: running blinks, neutral; waiting is the attention colour with its

@@ -4,6 +4,10 @@ Date: 2026-12-24. Status: owner request; first step implemented for 0.3.93.
 Beside [ADR 016](016-routines.md) D5, which leaves Slack and similar tools to
 each CLI's own MCP sign-in: that stays, and this adds what a person sees.
 
+> irori mode is a column of sessions, one dialogue and a right frame since
+> [ADR 113](113-the-home-irori-mode-and-a-vaults-screen.md) ("irori mode as built"):
+> the web pages open in that frame, in turn with the files.
+
 ## Context
 
 The owner asked to show other applications, such as Slack and Chrome, inside

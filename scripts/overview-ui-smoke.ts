@@ -1,19 +1,22 @@
-import { _electron as electron } from '@playwright/test';
+import { _electron as electron, type Locator, type Page } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { AgentId } from '../src/domain/types';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { runSettings } from '../tests/fixtures/run-settings';
 import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
+import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
-// Two brains' AIs run at once: switching brains while one runs, a queue per
-// brain that goes on in the background, and the Overview answering, stopping,
-// and sending. The CLIs are protocol fixtures; no model runs.
-if (process.platform === 'win32') skip('The Overview UI stand-in CLIs run on POSIX only.');
+// Two vaults' agents run at once: switching vaults while one runs, and irori mode (ADR 113),
+// whose column of sessions opens each in the one dialogue to be answered, stopped and told
+// more, with the vaults' files in the frame at its right. The CLIs are protocol fixtures; no
+// model runs.
+if (process.platform === 'win32') skip('The irori mode UI stand-in CLIs run on POSIX only.');
 const base = await mkdtemp(path.join(tmpdir(), 'irori overview UI '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -31,7 +34,7 @@ const product = await files.register(roots[0], 'Product', 'team');
 const research = await files.register(roots[1], 'Research', 'personal');
 await new WorkspaceService(files).save('Lab', [product.scopeId, research.scopeId]);
 await new WorkspaceService(files).save('Side', [research.scopeId]);
-// A vault named with 120 letters and no space, beside the two, for irori mode's layout.
+// A vault named with 120 letters and no space, beside the two.
 const longName = 'Northregionquarterlyplanning'.repeat(5).slice(0, 120);
 const longRoot = path.join(base, 'Long');
 await mkdir(path.join(longRoot, 'Knowledge_Base'), { recursive: true });
@@ -39,11 +42,12 @@ const long = await files.register(longRoot, longName, 'team');
 await new WorkspaceService(files).save('Long', [product.scopeId, long.scopeId, research.scopeId]);
 const bin = path.join(base, 'bin');
 await mkdir(bin);
-await writeFile(
-  path.join(bin, 'codex'),
-  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
-  { mode: 0o700 },
-);
+for (const cli of ['codex', 'agy'])
+  await writeFile(
+    path.join(bin, cli),
+    `#!/usr/bin/env node\nif (process.argv[2] === 'models') process.exit(0);\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('${cli}'));\n`,
+    { mode: 0o700 },
+  );
 await chooseJapanese(files.dataDir);
 const env = {
   ...process.env,
@@ -51,13 +55,37 @@ const env = {
   IRORI_DATA_DIR: files.dataDir,
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({
-  args: [
-    ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-    '.',
-  ],
-  env,
-});
+const launch = () =>
+  electron.launch({
+    args: [
+      ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      ...holdingRequests,
+      '.',
+    ],
+    env,
+  });
+let app = await launch();
+const requests = windowRequests(() => app);
+/** irori mode's parts in a window. */
+function iroriMode(page: Page) {
+  const toggle = (name: string) =>
+    page.locator('.overview-header').getByRole('button', { name, exact: true });
+  const sessions = page.getByRole('complementary', { name: 'セッション', exact: true });
+  const frame = page.locator('.overview-frame');
+  const width = async (part: Locator) => (await part.boundingBox())?.width ?? 0;
+  return {
+    irori: page
+      .getByRole('navigation', { name: 'vault' })
+      .getByRole('button', { name: 'irori mode', exact: true }),
+    sessions,
+    frame,
+    filesToggle: toggle('ファイル'),
+    webToggle: toggle('Web'),
+    /** The widths of the column, the dialogue and the frame. */
+    panes: () =>
+      Promise.all([sessions, page.locator('.overview .dock-column-pane'), frame].map(width)),
+  };
+}
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
@@ -74,7 +102,6 @@ try {
   const rail = page.getByRole('navigation', { name: 'vault' });
 
   // Product's AI asks for permission and has a second instruction queued behind it.
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
   await page.getByLabel('エージェントへの指示').fill('dialog');
   await page.getByRole('button', { name: '送信', exact: true }).click();
@@ -103,7 +130,7 @@ try {
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(rail.getByRole('button', { name: 'Research・AI 実行中' })).toBeVisible();
   await expect(rail.getByRole('button', { name: 'Product・AI 要対応' })).toBeVisible();
-  // The status bar counts as the session board's lanes do: a run waiting on the
+  // The status bar counts as irori mode's lanes do: a run waiting on the
   // person needs them and is not also counted as running.
   await expect(page.locator('.status-bar')).toContainText('要対応 1');
   await expect(page.locator('.status-bar')).toContainText('実行中 1');
@@ -154,78 +181,114 @@ try {
   await rail.getByRole('button', { name: /^Research・AI/ }).click();
   await expect(page.locator('.brain-names strong')).toHaveText('Research');
 
-  // The Overview: a map of both brains and their AIs.
-  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
-  const map = page.getByRole('region', { name: 'vault マッピング' });
+  // irori mode: the sessions of every vault in a column, and one dialogue beside it.
+  /** Starts a conversation of a vault's agent out of sight, as another window does. */
+  const begin = (scopeId: string, agent: AgentId, prompt: string) =>
+    page.evaluate(
+      async ({ scopeId, agent, prompt }) => {
+        const conversationId = await window.irori.createConversation(scopeId, agent);
+        await window.irori.start({ scopeId, agent, conversationId, prompt, access: 'default' });
+        return conversationId;
+      },
+      { scopeId, agent, prompt },
+    );
+  await begin(research.scopeId, 'codex', 'please fail');
+  const ended = await begin(product.scopeId, 'codex', 'ends unseen');
+  await begin(research.scopeId, 'antigravity', 'at work subagent hold');
+  const { irori, sessions, frame, filesToggle, webToggle, panes } = iroriMode(page);
+  await irori.click();
   await expect(page.locator('.status-vault')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'vault を追加', exact: true })).toHaveCount(1);
   await expect(rail.getByRole('button', { name: /^vault を検索/ })).toBeVisible();
-  await expect(map.getByRole('button', { name: 'Product を開く' })).toContainText('要対応');
-  await expect(map.getByRole('button', { name: 'Research を開く' })).toContainText('実行中');
-  // Beside the map, your AI comes first; each brain's own AI is the other tab.
-  await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
-  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
-  const ais = page.getByRole('complementary', { name: 'vault agent' });
-  const productAi = ais.getByRole('group', { name: 'Product agent' });
-  // The session board stands after either tab's agents; its key hides it and brings it
-  // back, whichever tab is on show, and a switch of tab leaves it as it was. It is irori
-  // mode's own: the vault's board still shows for a moment as the vault's page fades out.
-  const sessions = page
-    .locator('.overview-ai-pane')
-    .getByRole('complementary', { name: 'セッションボード' });
-  await expect(sessions).toBeVisible();
+  const lane = (name: string) => sessions.getByRole('region', { name, exact: true });
+  /** The card of the session with this name. */
+  const card = (title: string, place = sessions) =>
+    place.getByRole('button', { name: new RegExp(`^${title} · `) });
+  const dialogue = (name: string) => page.getByRole('complementary', { name, exact: true });
+  // What needs the person is first, what ended unseen below it, then the work in hand.
+  await expect(card('ends unseen', lane('完了'))).toBeVisible();
+  await expect(card('hold', lane('実行中'))).toBeVisible();
+  await expect(card('dialog', lane('要対応'))).toContainText('Fixture confirmation');
+  await expect(card('please fail', lane('要対応'))).toContainText('失敗');
+  expect(
+    await sessions
+      .getByRole('region')
+      .evaluateAll((all) => all.map((item) => item.getAttribute('aria-label'))),
+  ).toEqual(['要対応', '完了', '実行中']);
+  // A CLI's own sub-agent is nested under the session it works for.
+  await expect(
+    lane('実行中').getByRole('list', { name: 'at work subagent hold のサブセッション' }),
+  ).toContainText('Note Reader');
+  await page.screenshot({ path: 'test-results/irori-mode.png' });
+  // The irori agent has the dialogue until a card gives it to a vault's.
+  await expect(dialogue('irori agent')).toBeVisible();
+
+  // The board's key hides the column and brings it back, and its own button hides it.
   await page.keyboard.press('ControlOrMeta+Shift+KeyB');
   await expect(sessions).toHaveCount(0);
-  await page.getByRole('radio', { name: 'irori agent', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+  const hide = sessions.getByRole('button', { name: 'セッションを隠す', exact: true });
+  await hide.click();
   await expect(sessions).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+Shift+KeyB');
   await expect(sessions).toBeVisible();
-  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
-  await expect(sessions).toBeVisible();
-  await page.screenshot({ path: 'test-results/irori-overview-map.png' });
-  // A narrow window keeps the header on one line: labels give way to icons, not to wrapping.
-  const header = page.locator('.overview-header');
+
+  // A narrow window keeps the header on one line, and gives the column, the dialogue and the
+  // frame their room side by side.
   const fits = () =>
-    header.evaluate((element) => {
-      const tall = [...element.querySelectorAll('h1, [role="radio"], button')].filter(
-        (item) => (item as HTMLElement).offsetHeight > 36,
+    page.locator('.overview-header').evaluate((element) => {
+      const tall = [...element.querySelectorAll<HTMLElement>('h1, button')].filter(
+        (item) => item.offsetHeight > 36,
       );
       return element.scrollWidth <= element.clientWidth + 1 && !tall.length;
     });
   expect(await fits()).toBe(true);
-  const width = 980;
-  await app.evaluate(
-    ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size, 800),
-    width,
-  );
-  await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(width);
-  // The window has its new width a frame before the panes do: until that frame is drawn the
-  // agents' side stands under its minimum and the map is wider than it stays.
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
+  await filesToggle.click();
+  await expect(filesToggle).toHaveAttribute('aria-pressed', 'true');
+  const wide = (await panes())[2];
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 800));
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(980);
   await expect.poll(fits).toBe(true);
-  // The map fits its frame: its vaults take more rows rather than run off its side.
-  await expect.poll(() => map.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  // The board hidden and shown again leaves the map as wide as it was, however little of the
-  // board's room the narrow window had given the agents' side.
-  const mapWidth = () => map.evaluate((el) => el.clientWidth);
-  const wide = await mapWidth();
-  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
-  await expect(sessions).toHaveCount(0);
-  await expect.poll(mapWidth).toBeGreaterThan(wide);
-  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
-  await expect(sessions).toBeVisible();
-  await expect.poll(async () => Math.abs((await mapWidth()) - wide)).toBeLessThanOrEqual(1);
-  await expect(page.locator('.overview-sub')).toBeHidden();
-  await expect(page.getByRole('button', { name: /^vault を検索/ })).toBeVisible();
-  await page.screenshot({ path: 'test-results/irori-overview-narrow.png' });
+  await expect
+    .poll(async () => {
+      const [column, talk, files] = await panes();
+      return column >= 211 && talk >= 299 && files >= 319 && column + talk + files <= 980;
+    })
+    .toBe(true);
+  await page.screenshot({ path: 'test-results/irori-mode-narrow.png' });
+  // Put away on the narrow window and opened on the wide one, the frame is as wide as it was.
+  await filesToggle.click();
+  await expect(frame).toHaveCount(0);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 940));
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThan(1400);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyP');
+  await expect.poll(async () => Math.abs((await panes())[2] - wide)).toBeLessThan(2);
+  // Files and Web take turns in the one frame, whose key closes whichever is open.
+  await webToggle.click();
+  await expect(webToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(filesToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(frame).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyP');
+  await expect(frame).toHaveCount(0);
 
-  // Answering Product's requests here; its queue then goes on by itself.
-  await productAi.getByRole('button', { name: '拒否', exact: true }).click();
-  await productAi.getByLabel('Fixture answer', { exact: true }).fill('Choice');
-  await productAi.getByRole('button', { name: '回答する', exact: true }).click();
+  // With the keyboard alone: from the column's own button to a card, and its session is in the
+  // dialogue. Its requests are answered there; its queue then goes on by itself.
+  await hide.focus();
+  await page.keyboard.press('Tab');
+  await expect(lane('要対応').locator('.session-card').first()).toBeFocused();
+  // Each card is followed by its ×.
+  while (!(await card('dialog').evaluate((item) => item === document.activeElement)))
+    await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  const productAgent = dialogue('Product agent');
+  await expect(productAgent.locator('.request')).toContainText('Fixture confirmation');
+  await expect(card('dialog')).toHaveClass(/current/);
+  await expect(dialogue('irori agent')).toHaveCount(0);
+  await expect(productAgent.getByLabel('送信待ち', { exact: true })).toContainText('second turn');
+  await page.screenshot({ path: 'test-results/irori-mode-question.png' });
+  await productAgent.getByRole('button', { name: '拒否', exact: true }).press('Enter');
+  await productAgent.getByLabel('Fixture answer', { exact: true }).fill('Choice');
+  await productAgent.getByRole('button', { name: '回答する', exact: true }).press('Enter');
   await expect
     .poll(async () => {
       const value = await conversation(product.scopeId);
@@ -233,113 +296,110 @@ try {
     })
     .toEqual([0, false, 'completed']);
   expect(await turns(product.scopeId)).toEqual(['dialog', 'second turn']);
-  // Its run ended out of sight: the card says how, as the session board does.
-  await expect(productAi).toContainText('完了');
+  // Its end was seen here: the session needs nothing more, and leaves the column.
+  await expect(card('dialog')).toHaveCount(0);
 
-  // Sending from irori mode begins a conversation of its own beside Research's run (ADR 106).
-  await ais.getByRole('radio', { name: 'Research', exact: true }).check();
-  await ais.getByLabel('Research agent への指示').fill('queued from overview');
-  // The words and the vault chosen stay through a switch to the irori agent and back (#893).
-  await page.getByRole('radio', { name: 'irori agent', exact: true }).click();
-  await expect(ais).toHaveCount(0);
-  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
-  await expect(ais.getByRole('radio', { name: 'Research', exact: true })).toBeChecked();
-  const overviewPrompt = ais.getByLabel('Research agent への指示');
-  await expect(overviewPrompt).toHaveValue('queued from overview');
-  await overviewPrompt.press('End');
-  await app.evaluate(({ clipboard }) => clipboard.writeText('a'.repeat(32000)));
-  await page.keyboard.press('ControlOrMeta+v');
-  await expect(ais.getByRole('alert').filter({ hasText: '32,000' })).toBeVisible();
-  await expect(overviewPrompt).toHaveValue('queued from overview');
+  // The vault's agent is told more here, with its vault's own composer.
+  await productAgent.getByLabel('エージェントへの指示').fill('from irori mode');
   await page.keyboard.press('Enter');
-  const titles = (scopeId: string) =>
+  await expect(productAgent.getByRole('log')).toContainText('from irori mode');
+  const told = async () =>
+    !(await conversation(product.scopeId)).activeRunId && (await turns(product.scopeId));
+  await expect.poll(told).toEqual(['dialog', 'second turn', 'from irori mode']);
+  // What ended unseen is seen once it is in the dialogue.
+  await card('ends unseen').click();
+  await expect(productAgent.getByRole('log')).toContainText('ends unseen');
+  await expect(lane('完了')).toHaveCount(0);
+  // A name given in the history is the session's wherever it stands.
+  await card('hold').click();
+  const researchAgent = dialogue('Research agent');
+  const researchHistory = researchAgent.getByRole('button', { name: '履歴', exact: true });
+  await researchHistory.click();
+  await researchAgent.getByRole('button', { name: 'hold の操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '名前を変更' }).click();
+  await researchAgent.getByLabel('会話の名前', { exact: true }).fill('長い計算');
+  await page.keyboard.press('Enter');
+  await researchHistory.click();
+  await expect(card('長い計算', lane('実行中'))).toBeVisible();
+
+  // A Sandbox that goes soon stands among what needs the person, and opens its session. The
+  // tasks are read as irori mode opens.
+  const day = 86_400_000;
+  const at = (days: number) => new Date(Date.now() + days * day).toISOString();
+  await requests.answer({
+    agentTasks: {
+      ok: true,
+      value: [
+        {
+          id: ended,
+          title: '図を差し替える',
+          named: true,
+          lastUse: at(-5),
+          deletesAt: at(2),
+          remindsAt: at(-1),
+          sessions: [
+            {
+              id: ended,
+              agent: 'codex',
+              title: 'ends unseen',
+              owner: 'vault',
+              running: false,
+              archived: false,
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await rail.getByRole('button', { name: /^Research・AI/ }).click();
+  await expect(page.locator('.overview')).toHaveCount(0);
+  await irori.click();
+  await lane('要対応')
+    .getByRole('button', { name: '図を差し替える · Product · Sandbox · あと 2 日', exact: true })
+    .click();
+  await expect(productAgent.getByRole('log')).toContainText('ends unseen');
+  await page.screenshot({ path: 'test-results/irori-mode-reminder.png' });
+  await requests.answer({ agentTasks: { ok: true, value: [] } });
+
+  // A session is stopped in the dialogue, or stopped and taken off by its card's ×.
+  await card('長い計算').click();
+  await researchAgent.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(researchAgent.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  const atWork = () =>
     page.evaluate(
       async (id) =>
-        (await window.irori.agentConversations(id)).map((row) =>
-          'title' in row ? `${row.title}${row.queued ? ` (${row.queued} waiting)` : ''}` : '',
-        ),
-      scopeId,
+        (await window.irori.agentConversations(id)).filter((row) => 'running' in row && row.running)
+          .length,
+      research.scopeId,
     );
-  await expect
-    .poll(async () => (await titles(research.scopeId)).sort())
-    .toEqual(['hold', 'queued from overview']);
-  await expect(overviewPrompt).toHaveValue('');
-  await expect(overviewPrompt).toBeFocused();
-  // The card tells of what was sent from it while the earlier run goes on (ADR 106).
-  const researchCard = ais.getByRole('group', { name: 'Research agent' });
-  await expect(researchCard.locator('.ai-card-line.last')).toHaveAttribute(
-    'title',
-    'queued from overview',
-  );
-  await expect(researchCard.getByRole('button', { name: '会話を開く' })).toBeVisible();
-  // Its state is that conversation's too, and the earlier run's stands beside it.
-  await expect(researchCard.locator('.ai-state')).toHaveText(['完了', '実行中']);
-  await page.keyboard.insertText('次の指示');
-  await expect(overviewPrompt).toHaveValue('次の指示');
-  await overviewPrompt.fill('');
-  // Once its end was seen, the card tells of the run that goes on.
-  await researchCard.getByRole('button', { name: '会話を開く' }).click();
-  await expect(page.getByRole('complementary', { name: 'Research agent' })).toContainText(
-    'queued from overview',
-  );
-  await page.getByRole('button', { name: 'irori mode', exact: true }).click();
-  await expect(researchCard.locator('.ai-state')).toHaveText('実行中');
+  expect(await atWork()).toBe(1);
+  await sessions
+    .getByRole('button', { name: '停止して閉じる: at work subagent hold', exact: true })
+    .click();
+  await expect.poll(atWork).toBe(0);
+  await expect(lane('実行中')).toHaveCount(0);
+  await sessions.getByRole('button', { name: '閉じる: please fail', exact: true }).click();
+  await expect(card('please fail')).toHaveCount(0);
 
-  // Side by side: each vault's agent, notes and Schema.
-  await page.getByRole('radio', { name: '並列', exact: true }).click();
-  const columns = page.getByRole('region', { name: 'vault を並べて表示' });
-  const researchColumn = columns.getByRole('region', { name: 'Research', exact: true });
-  await expect(researchColumn).toContainText('実行中');
-  await expect(researchColumn).toContainText('Research note');
-  await expect(researchColumn).toContainText('AGENTS.md');
-  await page.screenshot({ path: 'test-results/irori-overview-columns.png' });
-  // Product's connection sheet, opened here while Research runs, waits only for
-  // Product's runs: its unregistered data can be removed.
-  await mkdir(path.join(roots[0], 'contents', 'leftover'), { recursive: true });
-  const productColumn = columns.getByRole('region', { name: 'Product', exact: true });
-  await productColumn.getByRole('button', { name: 'フォルダを接続', exact: true }).click();
-  const connections = page.getByRole('dialog', { name: 'クラウド接続', exact: true });
-  await expect(
-    connections
-      .locator('.stray-card')
-      .filter({ hasText: 'leftover' })
-      .getByRole('button', { name: 'ゴミ箱に移動', exact: true }),
-  ).toBeEnabled();
-  await expect(connections.getByRole('status').filter({ hasText: '実行が終わると' })).toHaveCount(
-    0,
-  );
-  await page.keyboard.press('Escape');
-  await expect(connections).toHaveCount(0);
-  await rm(path.join(roots[0], 'contents', 'leftover'), { recursive: true });
-  await researchColumn.getByRole('button', { name: '停止', exact: true }).click();
-  await expect(researchColumn.locator('.ai-state').first()).toHaveText('中断');
-
-  // Opening a note from a column shows that brain with the note.
-  await researchColumn.getByRole('button', { name: 'Research note', exact: true }).click();
-  await expect(page.locator('.brain-names strong')).toHaveText('Research');
-  await expect(page.locator('.ProseMirror')).toContainText('Research');
-  await expect(rail.getByRole('button', { name: /^Research・AI/ })).toHaveAttribute(
-    'aria-current',
-    'true',
-  );
-  await expect(page.getByRole('button', { name: 'ワークスペースを選択' })).toBeEnabled();
-
-  // And back to the map, then into a brain from it.
-  // The Overview comes back as it was left: side by side.
-  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
-  await expect(columns).toBeVisible();
-  await page.getByRole('radio', { name: 'マッピング', exact: true }).click();
-  await map.getByRole('button', { name: 'Product を開く' }).click();
+  // The agent's mark gives the dialogue back to the irori agent, and a vault's own screen has
+  // the conversations told more from here in its history.
+  const owner = (agent: Locator) =>
+    agent.getByRole('button', { name: /^表示するエージェント/ }).click();
+  await owner(researchAgent);
+  await page.getByRole('menuitemradio', { name: 'irori agent' }).click();
+  await expect(dialogue('irori agent')).toBeVisible();
+  await rail.getByRole('button', { name: /^Product・AI/ }).click();
   await expect(page.locator('.brain-names strong')).toHaveText('Product');
-  await expect(map).toHaveCount(0);
-  // Its column shows the conversation whose queue ran out of sight, with nothing left waiting.
-  const productPanel = page.getByRole('complementary', { name: 'Product agent', exact: true });
-  await expect(productPanel).toContainText('second turn');
-  await expect(productPanel.getByLabel('送信待ち', { exact: true })).toHaveCount(0);
+  const productHistory = productAgent.getByRole('button', { name: '履歴', exact: true });
+  await productHistory.click();
+  await expect(
+    productAgent.getByRole('region', { name: '履歴' }).locator('.history-title'),
+  ).toHaveText(['dialog', 'ends unseen']);
+  await productHistory.click();
 
   // The rail's search covers every vault from irori mode, and a result found there is read
-  // there, beside the agents (ADR 068).
-  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  // there, beside the dialogue (ADR 068).
+  await irori.click();
   await page.getByRole('button', { name: /^vault を検索/ }).click();
   const palette = page.getByRole('dialog', { name: 'KB内を検索' });
   await expect(palette.getByRole('radio', { name: 'すべての vault', exact: true })).toBeChecked();
@@ -352,15 +412,13 @@ try {
   );
   await found.getByRole('option').first().click();
   await expect(palette).toHaveCount(0);
-  await expect(map).toHaveCount(0);
-  const views = page.getByRole('radiogroup', { name: 'irori mode の表示' });
-  await expect(views.getByRole('radio', { name: 'ファイル', exact: true })).toBeChecked();
+  await expect(filesToggle).toHaveAttribute('aria-pressed', 'true');
   const reading = page.getByRole('region', { name: 'ファイル', exact: true });
   await expect(reading.locator('.ProseMirror')).toContainText('lantern');
   await expect(reading.locator('.crumbs')).toContainText('Research note');
   await expect(reading.locator('[contenteditable="true"]')).toHaveCount(0);
-  // The agents stay beside it, and the vault's trees mark the file.
-  await expect(page.locator('.overview-ai-pane')).toBeVisible();
+  // The dialogue stays beside it, and the vault's trees below mark the file.
+  await expect(dialogue('irori agent')).toBeVisible();
   const researchFiles = page.getByRole('region', { name: 'Research のファイル' });
   await expect(
     researchFiles.locator('[data-entry="Knowledge_Base/Research note.md"]'),
@@ -383,127 +441,59 @@ try {
   await expect(failed).toContainText('リンク先がこの vault の中にありません。');
   await failed.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(failed).toHaveCount(0);
-  // Another vault's trees, and a file chosen in them.
-  await page.getByRole('button', { name: '表示中の vault: Research' }).click();
-  await page.getByRole('menuitem', { name: 'Product' }).click();
+  // Another vault's trees, and a file chosen in them, with the keyboard.
   const productFiles = page.getByRole('region', { name: 'Product のファイル' });
-  await productFiles.locator('[data-entry="Knowledge_Base/Product note.md"]').click();
+  const productFolder = productFiles.getByRole('button', { name: 'Product', exact: true });
+  await expect(productFolder).toHaveAttribute('aria-expanded', 'false');
+  await productFolder.press('Enter');
+  await expect(productFolder).toHaveAttribute('aria-expanded', 'true');
+  const productNote = productFiles.locator('[data-entry="Knowledge_Base/Product note.md"]');
+  await productNote.press('Enter');
   await expect(reading.locator('.crumbs')).toContainText('Product note');
-  await page.screenshot({ path: 'test-results/irori-overview-files.png' });
-  // The view is kept while irori mode is left and comes back.
+  await page.screenshot({ path: 'test-results/irori-mode-files.png' });
+  // The frame is kept while irori mode is left and comes back.
   await rail.getByRole('button', { name: /^Research・AI/ }).click();
   await expect(page.locator('.overview')).toHaveCount(0);
-  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await irori.click();
   await expect(reading.locator('.crumbs')).toContainText('Product note');
-  // Closing the file leaves the trees; editing opens it in its vault.
+  // Closing the file leaves the trees the whole frame; editing opens it in its vault.
   await reading.getByRole('button', { name: 'ファイルを閉じる' }).click();
-  await expect(reading.locator('.vault-files-empty')).toBeVisible();
-  await productFiles.locator('[data-entry="Knowledge_Base/Product note.md"]').click();
+  await expect(reading).toHaveCount(0);
+  await productNote.click();
   await reading.getByRole('button', { name: 'vault で編集' }).click();
   await expect(page.locator('.overview')).toHaveCount(0);
   await expect(page.locator('.brain-names strong')).toHaveText('Product');
   await expect(page.locator('.stage .ProseMirror')).toContainText('lantern');
 
-  // The board follows visible conversations, including the one in an adjacent lane.
-  const focused = page.locator('.focused-lane .lane-header');
-  const tree = focused.getByRole('button', { name: 'ツリー', exact: true });
-  if ((await tree.getAttribute('aria-pressed')) === 'false') await tree.click();
-  await page.getByRole('button', { name: '横に vault を開く' }).click();
-  const firstAgents = focused.getByRole('button', { name: 'エージェント', exact: true });
-  if ((await firstAgents.getAttribute('aria-pressed')) === 'false') await firstAgents.click();
-  const adjacent = page.locator('.other-lane .lane-header');
-  const secondAgents = adjacent.getByRole('button', { name: 'エージェント', exact: true });
-  const current = page.locator('.session-card.current');
-  await expect(current).toHaveCount(1);
-  await secondAgents.click();
-  await expect(current).toHaveCount(2);
-  await secondAgents.click();
-  await expect(current).toHaveCount(1);
-
-  // A long vault name gives way to an ellipsis in irori mode: on the map (#918), at the
-  // head of its column (#972), and in the files view's vault picker (#980).
+  // A long vault name gives way to an ellipsis: in the frame's list, and in the dialogue with
+  // its agent.
   await rail.getByRole('button', { name: 'ワークスペースを選択' }).click();
   await page.locator('.workspace-card').filter({ hasText: 'Long' }).click();
-  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await irori.click();
+  await filesToggle.click();
   const cut = (box: Element) => box.scrollWidth > box.clientWidth;
-  await page.getByRole('radio', { name: 'マッピング', exact: true }).click();
-  const nodes = map.locator('.map-node');
-  await expect(nodes).toHaveCount(3);
-  const longNode = map.getByRole('button', { name: `${longName} を開く` });
-  await expect(longNode.locator('strong')).toHaveAttribute('title', longName);
-  expect(await longNode.locator('strong').evaluate(cut)).toBe(true);
-  // No name on the map runs into another's.
-  const names = await nodes.locator('strong').evaluateAll((items) =>
-    items.map((item) => {
-      const box = item.getBoundingClientRect();
-      return [box.left, box.right];
-    }),
-  );
-  for (const [index, [, right]] of names.slice(0, -1).entries())
-    expect(right).toBeLessThanOrEqual(names[index + 1][0]);
-  await page.screenshot({ path: 'test-results/irori-overview-long-map.png' });
-  await page.getByRole('radio', { name: '並列', exact: true }).click();
-  const longColumn = columns.getByRole('region', { name: longName, exact: true });
-  expect(await longColumn.locator('.column-brain strong').evaluate(cut)).toBe(true);
-  await expect(longColumn.locator('.ai-card')).toContainText('待機');
-  await expect(longColumn.getByRole('button', { name: 'フォルダを接続' })).toBeVisible();
-  await page.screenshot({ path: 'test-results/irori-overview-long-columns.png' });
-  await page.getByRole('radio', { name: 'ファイル', exact: true }).click();
-  const picker = page.locator('.vault-files-tree .brain-home-link');
-  if ((await picker.getAttribute('aria-label'))?.includes(longName)) {
-    await picker.click();
-    await page.getByRole('menuitem', { name: 'Product' }).click();
-  }
-  await picker.click();
-  const longChoice = page.locator('.vault-picker').getByRole('menuitem', { name: longName });
-  await expect(longChoice).toBeVisible();
-  expect(
-    await longChoice.evaluate((item) =>
-      [...item.querySelectorAll('*')].some((part) => part.scrollWidth > part.clientWidth),
-    ),
-  ).toBe(true);
-  await page.screenshot({ path: 'test-results/irori-overview-long-picker.png' });
-  await page.keyboard.press('Escape');
+  const longRow = page
+    .getByRole('region', { name: `${longName} のファイル` })
+    .getByRole('button', { name: longName, exact: true });
+  expect(await longRow.locator('strong').evaluate(cut)).toBe(true);
+  await begin(long.scopeId, 'codex', 'hold');
+  await card('hold').click();
+  const longAgent = dialogue(`${longName} agent`);
+  const stopLong = longAgent.getByRole('button', { name: '停止', exact: true });
+  await expect(stopLong).toBeVisible();
+  expect(await longAgent.locator('.context-chip-label').first().evaluate(cut)).toBe(true);
+  expect(await longAgent.evaluate(cut)).toBe(false);
+  await page.screenshot({ path: 'test-results/irori-mode-long-name.png' });
+  await stopLong.click();
+  await expect(stopLong).toHaveCount(0);
+  await page
+    .getByRole('navigation', { name: 'ワークスペース' })
+    .getByRole('button', { name: /^Lab(・|$)/ })
+    .click();
+  await irori.click();
 
-  // The card follows the run begun last, not what was sent from here before it nor the
-  // conversation the vault has on show: 停止 and 会話を開く are that run's.
-  const form = ais.locator('form.overview-composer');
-  /** Sends an instruction to a vault from irori mode; its card tells of it until it ends. */
-  const ask = async (vault: string, text: string, state: string) => {
-    await ais.getByRole('radio', { name: vault, exact: true }).check();
-    await ais.getByLabel(`${vault} agent への指示`).fill(text);
-    await form.getByRole('button', { name: '送信', exact: true }).click();
-    const card = ais.getByRole('group', { name: `${vault} agent` });
-    await expect(card.locator('.ai-card-line.last')).toHaveAttribute('title', text);
-    await expect(card.locator('.ai-state').first()).toHaveText(state);
-  };
-  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
-  await ask('Product', 'from overview', '完了');
-  await rail.getByRole('button', { name: /^Product/ }).click();
-  const productAgents = page
-    .locator('.focused-lane .lane-header')
-    .getByRole('button', { name: 'エージェント', exact: true });
-  if ((await productAgents.getAttribute('aria-pressed')) === 'false') await productAgents.click();
-  await productPanel.getByLabel('エージェントへの指示').fill('hold');
-  await productPanel.getByRole('button', { name: '送信', exact: true }).click();
-  await expect.poll(async () => !!(await conversation(product.scopeId)).activeRunId).toBe(true);
-  await productPanel.getByRole('button', { name: '新しい会話', exact: true }).click();
-  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
-  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
-  await ais.getByRole('radio', { name: 'Product', exact: true }).check();
-  await expect(productAi).toContainText('実行中');
-  await expect(ais.getByRole('button', { name: '送信', exact: true })).toBeVisible();
-  await productAi.getByRole('button', { name: '停止', exact: true }).click();
-  await expect.poll(async () => !!(await conversation(product.scopeId)).activeRunId).toBe(false);
-  await expect(productAi.locator('.ai-state').first()).toContainText('中断');
-  await productAi.getByRole('button', { name: '会話を開く', exact: true }).click();
-  await expect(productPanel.getByRole('tab', { selected: true })).toHaveAttribute(
-    'title',
-    /^dialog/,
-  );
-
-  // What a stop left waiting is not irori mode's composer's to send: its send begins a new
-  // conversation (ADR 106), and the card shows what waits, with the access it was given.
+  // What a stop left waiting stands among what needs the person; opened from there, the
+  // dialogue shows it with the access it was given, and lets it go on.
   /** The last requests Product's CLI got, each with the access its run had. */
   const ran = async (count: number) => {
     const file = await readFile(path.join(roots[0], 'fixture-requests.jsonl'), 'utf8');
@@ -517,30 +507,27 @@ try {
     }
     return got.slice(-count);
   };
-  const access = runSettings(productPanel);
+  await begin(product.scopeId, 'codex', 'short answer');
+  await card('short answer').click();
+  const access = runSettings(productAgent);
+  const queue = productAgent.locator('.message-queue');
   const instruct = async (text: string, button: string) => {
-    await productPanel.getByLabel('エージェントへの指示').fill(text);
-    await productPanel.getByRole('button', { name: button, exact: true }).click();
+    await productAgent.getByLabel('エージェントへの指示').fill(text);
+    await productAgent.getByRole('button', { name: button, exact: true }).click();
   };
   /** In a new conversation: an instruction in full access held by a stop, standard access since. */
   const hold = async (text: string) => {
-    await rail.getByRole('button', { name: /^Product/ }).click();
-    await productPanel.getByRole('button', { name: '新しい会話', exact: true }).click();
+    await productAgent.getByRole('button', { name: '新しい会話', exact: true }).click();
     await access.choose('フルアクセス');
     await instruct(`hold before ${text}`, '送信');
     await instruct(text, '送信待ちに追加');
-    await expect(productPanel.locator('.message-queue')).toContainText('送信待ち 1');
-    await productPanel.getByRole('button', { name: '停止', exact: true }).click();
-    await expect(productPanel.locator('.message-queue')).toContainText('一時停止中 1');
+    await expect(queue).toContainText('送信待ち 1');
+    await productAgent.getByRole('button', { name: '停止', exact: true }).click();
+    await expect(queue).toContainText('一時停止中 1');
+    await expect(queue).toContainText(`${text}フルアクセス`);
     await access.choose('標準（必要時に承認）');
-    await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
-    await expect(productAi).toContainText('一時停止中 1');
-    await expect(productAi).toContainText(`${text}フルアクセス`);
-    await expect(form.getByRole('group', { name: '送信待ち', exact: true })).toHaveCount(0);
-    await expect(form.locator('footer')).toContainText('標準（必要時に承認）');
+    await expect(card(`hold before ${text}`, lane('要対応'))).toContainText('一時停止中 1');
   };
-  await hold('old instruction');
-  await page.screenshot({ path: 'test-results/irori-overview-held.png' });
   /** An instruction another window adds to the queue that waits. */
   const outside = (prompt: string) =>
     page.evaluate(
@@ -559,98 +546,105 @@ try {
       },
       [product.scopeId, prompt],
     );
-  await ais.getByLabel('Product agent への指示').fill('new instruction');
-  await form.getByRole('button', { name: '送信', exact: true }).click();
-  await expect
-    .poll(() => ran(2))
-    .toEqual([
-      'danger-full-access: hold before old instruction',
-      'workspace-write: new instruction',
-    ]);
-  // The card tells of what was just sent, and what waited before it stands beside its state.
-  await expect(productAi.locator('.ai-state')).toHaveText(['完了', '一時停止中 1']);
-  await expect(productAi.locator('.ai-card-line.last')).toHaveAttribute('title', 'new instruction');
-  await rail.getByRole('button', { name: /^Product/ }).click();
-  // In its column 送信を再開 lets what is on show there go on, with the access it was given.
-  await productPanel.getByRole('button', { name: '送信を再開', exact: true }).click();
-  await expect(productPanel.locator('.message-queue')).toHaveCount(0);
+  await hold('old instruction');
+  await page.screenshot({ path: 'test-results/irori-mode-held.png' });
+  await queue.getByRole('button', { name: '送信を再開', exact: true }).click();
+  await expect(queue).toHaveCount(0);
   await expect.poll(() => ran(1)).toEqual(['danger-full-access: old instruction']);
-  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
-  // Nothing runs unseen by 送信を再開, on the card, or by any way a column lets its
-  // queue go on: each shows it first, and only then runs what is on show.
+  // Nothing runs unseen by any way the dialogue lets its queue go on: each shows it first, and
+  // only then runs what is on show. What was added before it was opened is on show.
   const changed = page
     .getByRole('alert')
     .filter({ hasText: '送信待ちの指示が変わりました。' })
     .first();
   await hold('waiting instruction');
-  await outside('unseen by the card');
-  await productAi.getByRole('button', { name: '送信を再開', exact: true }).click();
-  await expect(changed).toBeVisible();
-  await expect(productAi).toContainText('unseen by the cardフルアクセス');
-  await page.locator('.window-error').getByRole('button', { name: '閉じる' }).click();
+  await owner(productAgent);
+  await page.getByRole('menuitemradio', { name: 'irori agent' }).click();
   await outside('one more');
-  await rail.getByRole('button', { name: /^Product/ }).click();
-  const columnQueue = productPanel.locator('.message-queue');
-  await expect(columnQueue).toContainText('一時停止中 3');
+  await outside('and another');
+  await card('hold before waiting instruction').click();
+  await expect(queue).toContainText('一時停止中 3');
   const closeNotice = () => changed.getByRole('button', { name: '閉じる', exact: true }).click();
   const ways = {
-    'the resume': () =>
-      columnQueue.getByRole('button', { name: '送信を再開', exact: true }).click(),
+    'the resume': () => queue.getByRole('button', { name: '送信を再開', exact: true }).click(),
     'the send now': () =>
-      columnQueue.getByRole('button', { name: '送信待ち 1 を今すぐ送る', exact: true }).click(),
-    'the send': () => instruct('column instruction', '送信待ちに追加'),
+      queue.getByRole('button', { name: '送信待ち 1 を今すぐ送る', exact: true }).click(),
+    'the send': () => instruct('last instruction', '送信待ちに追加'),
   };
   for (const [index, [way, act]] of Object.entries(ways).entries()) {
     await outside(`unseen by ${way}`);
     await act();
     await expect(changed).toBeVisible();
-    await expect(columnQueue).toContainText(`一時停止中 ${index + 4}`);
-    await expect(columnQueue).toContainText(`unseen by ${way}`);
+    await expect(queue).toContainText(`一時停止中 ${index + 4}`);
+    await expect(queue).toContainText(`unseen by ${way}`);
     await closeNotice();
   }
   // Six leave the conversation its room: they scroll, their state and the resume in view.
   expect(
-    await columnQueue.evaluate((queue) => {
+    await queue.evaluate((queue) => {
       const list = queue.querySelector('.message-queue-list')!;
       return [queue.clientHeight <= innerHeight * 0.3, list.scrollHeight > list.clientHeight];
     }),
   ).toEqual([true, true]);
-  await columnQueue.locator('.message-queue-list').evaluate((list) => (list.scrollTop = 1e4));
-  await expect(columnQueue.getByText('一時停止中 6')).toBeInViewport({ ratio: 1 });
-  await expect(columnQueue.getByRole('button', { name: '送信を再開' })).toBeInViewport({
-    ratio: 1,
-  });
+  await queue.locator('.message-queue-list').evaluate((list) => (list.scrollTop = 1e4));
+  await expect(queue.getByText('一時停止中 6')).toBeInViewport({ ratio: 1 });
+  await expect(queue.getByRole('button', { name: '送信を再開' })).toBeInViewport({ ratio: 1 });
   // The refused words stay in the box, and sent again they run after all that is on show,
   // which had run nothing until then.
-  await expect(productPanel.getByLabel('エージェントへの指示')).toHaveValue('column instruction');
-  await productPanel.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
+  await expect(productAgent.getByLabel('エージェントへの指示')).toHaveValue('last instruction');
+  await productAgent.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
   await expect
     .poll(() => ran(8), { timeout: 60_000 })
     .toEqual([
       'danger-full-access: hold before waiting instruction',
       'danger-full-access: waiting instruction',
-      'danger-full-access: unseen by the card',
       'danger-full-access: one more',
+      'danger-full-access: and another',
       ...Object.keys(ways).map((way) => `danger-full-access: unseen by ${way}`),
-      'workspace-write: column instruction',
+      'workspace-write: last instruction',
     ]);
-  await expect(columnQueue).toHaveCount(0);
+  await expect(queue).toHaveCount(0);
 
-  // Asked again after a failure, the card stays with the new conversation: its state, its
-  // words and its button are that one's.
-  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
-  await ask('Product', 'please fail', '失敗');
-  await ask('Product', 'asked again', '完了');
-  // A run of another vault, begun and ended after it, brings the board's next news: the card
-  // still tells of the new conversation then.
-  await ask('Research', 'a later run', '完了');
-  await expect(productAi.locator('.ai-state').first()).toHaveText('完了');
-  await expect(productAi.locator('.ai-card-line.last')).toHaveAttribute('title', 'asked again');
-  await productAi.getByRole('button', { name: '会話を開く', exact: true }).click();
-  await expect(productPanel.locator('.message.user')).toHaveText(/asked again/);
+  // The widths a person chose, by handle or by key, are there after irori starts again.
+  if ((await frame.count()) === 0) await filesToggle.click();
+  const grip = async (name: string, by: number) => {
+    const box = (await page.getByRole('separator', { name }).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + by, box.y + 200, { steps: 8 });
+    await page.mouse.up();
+  };
+  const [columnWas, , frameWas] = await panes();
+  await grip('セッションの幅', 60);
+  await expect.poll(async () => (await panes())[0]).toBeGreaterThan(columnWas + 40);
+  await grip('右の枠の幅', -90);
+  await expect.poll(async () => (await panes())[2]).toBeGreaterThan(frameWas + 60);
+  const dragged = (await panes())[0];
+  await page.getByRole('separator', { name: 'セッションの幅' }).press('ArrowLeft');
+  await expect.poll(async () => (await panes())[0]).toBeLessThan(dragged);
+  const chosen = await panes();
+  const same = (widths: number[]) =>
+    [0, 2].every((index) => Math.abs(widths[index] - chosen[index]) < 3);
+  await expect
+    .poll(async () => {
+      const { layouts } = await page.evaluate(() => window.irori.deviceSettings());
+      const kept = (name: string) => Number(layouts[`irori-pane:${name}`]);
+      return same([kept('irori-sessions'), 0, kept('irori-frame')]);
+    })
+    .toBe(true);
+  await quit(app);
+  app = await launch();
+  const again = await firstWindow(app);
+  again.on('pageerror', (error) => errors.push(String(error)));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 940));
+  await again.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
+  const reopened = iroriMode(again);
+  await reopened.irori.click();
+  await reopened.filesToggle.click();
+  await expect.poll(async () => same(await reopened.panes())).toBe(true);
   expect(errors).toEqual([]);
   console.log(
-    'Overview UI passed: two brains running at once, switching during a run, a request answered after a switch and from the Overview, a background queue, sending from the Overview, map and columns, all-brains search read in the irori mode files view, its trees and editing in the vault. Protocol fixture only.',
+    'irori mode UI passed: two agents running at once, switching during a run, a request answered after a switch, the sessions of every vault in their lanes, a question opened from the column and answered in the dialogue with the keyboard alone, its queue, a name, a stop and a close from there, a Sandbox that goes soon, the files and web pages in the frame, a search read there, editing in the vault, a narrow window, a long name, a held queue that runs nothing unseen, and the widths kept over a restart. Protocol fixtures only.',
   );
 } finally {
   // A run left by a failure would hold the window open behind a confirmation.

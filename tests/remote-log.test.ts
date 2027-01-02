@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { WorkLog, type RunLogEntry } from '../src/agents/work-log';
+import { WorkLog } from '../src/agents/work-log';
+import type { RunLogEntry } from '../src/domain/work-log';
 import { LogOutbox, type SentLogEntry } from '../src/remote/log-outbox';
 import { alive, farHost, farHostOnly, hub, until } from './fixtures/remote-hosts';
 import { deviceWith, standIn } from './fixtures/ssh-hosts-stand-in';
@@ -216,7 +217,7 @@ test(
     assert.deepEqual(first.session.owner, { kind: 'vault', id: vault.scopeId, name: 'Code' });
     assert.ok(second.changes.some((change) => change.path === 'done.txt'));
     assert.ok(second.changes.every((change) => change.vault === 'Code'));
-    assert.match(await readFile(path.join(logs.folder, id + '.md'), 'utf8'), /^# run: echo draft/);
+    assert.match(await readFile(path.join(logs.usual, id + '.md'), 'utf8'), /^# run: echo draft/);
     assert.deepEqual(await readdir(path.join(data, 'logs')).catch(() => []), []);
     // With no device attached the host goes on to its end; a Sandbox past its time goes as
     // the next one begins, and the device that comes back hears what went with it.

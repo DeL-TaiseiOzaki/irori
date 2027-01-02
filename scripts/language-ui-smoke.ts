@@ -73,15 +73,21 @@ try {
   const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   // A new device starts in English (ADR 011).
-  await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
-  // A checked vault brings the form of a new workspace on screen.
+  await expect(page.getByRole('heading', { name: 'New session' })).toBeVisible();
+  // Its box, its menu and the dialog of a workspace, which a ticked vault names.
   await page.getByRole('checkbox', { name: 'Research', exact: true }).check();
-  await expect(page.getByRole('textbox', { name: 'Workspace name' })).toBeVisible();
-  await japaneseLeft(page, 'the startup screen');
+  await page.getByRole('button', { name: 'Add a vault or a workspace' }).click();
+  await japaneseLeft(page, 'the home');
+  await page.getByRole('menuitem', { name: 'Create workspace' }).click();
+  const making = page.getByRole('dialog', { name: 'Create workspace' });
+  await making.getByRole('checkbox', { name: 'Research', exact: true }).check();
+  await expect(making.getByRole('textbox', { name: 'Workspace name' })).toHaveValue('Research');
+  await japaneseLeft(page, 'the dialog of a workspace');
+  await making.getByRole('button', { name: 'Cancel' }).click();
 
-  // The startup screen has no rail, so it offers the language itself.
+  // The home has no rail, so it offers the language itself.
   await page.getByRole('button', { name: '日本語', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '新規セッション' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('ja');
 
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
@@ -138,7 +144,6 @@ try {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await expect(page.locator('.agent-panel')).toBeVisible();
   await japaneseLeft(page, 'the vault agent');
   await page.getByRole('button', { name: 'Close vault agent' }).click();
@@ -157,17 +162,20 @@ try {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  // The Overview, as a map and side by side.
+  // irori mode, with its frame open on the files and on the web pages.
   await page.getByRole('button', { name: 'irori mode', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Vault mapping' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Sessions', exact: true })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Set up the irori agent' })).toBeVisible();
-  await page.getByRole('radio', { name: 'vault agents', exact: true }).click();
-  await expect(page.getByRole('complementary', { name: 'vault agents' })).toBeVisible();
-  await japaneseLeft(page, 'the Overview map');
-  await page.getByRole('radio', { name: 'Columns', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'vaults side by side' })).toBeVisible();
-  await japaneseLeft(page, 'the Overview columns');
+  const toggle = (name: string) =>
+    page.locator('.overview-header').getByRole('button', { name, exact: true });
+  await toggle('Files').click();
+  await expect(page.getByRole('region', { name: /^Files of / }).first()).toBeVisible();
+  await japaneseLeft(page, "irori mode's files");
+  await toggle('Web').click();
+  await expect(toggle('Web')).toHaveAttribute('aria-pressed', 'true');
+  await japaneseLeft(page, "irori mode's web pages");
+  await toggle('Web').click();
 
   // The host speaks the same language: a message it writes arrives in English.
   const hostMessage = await page.evaluate(() =>
@@ -255,7 +263,6 @@ async function japaneseMessages() {
       await expect(where.first()).toBeVisible();
       read[what] = (await where.allInnerTexts()).join(' ');
     }
-    await page.getByRole('button', { name: 'エージェント', exact: true }).click();
     const skills = page.getByText('読み込めないスキル');
     await expect(skills).toBeVisible();
     read['skills'] = await skills.innerText();

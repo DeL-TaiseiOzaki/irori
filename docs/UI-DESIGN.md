@@ -107,7 +107,7 @@ scales in `em`.
 | `--type-strong`  | 14 px | A pane's name, a section's title                          |
 | `--type-title`   | 17 px | A dialog's or a view's title                              |
 | `--type-heading` | 20 px | A page's heading                                          |
-| `--type-display` | 24 px | A vault's name, the start screen                          |
+| `--type-display` | 24 px | A vault's name                                            |
 
 Weights are 400, 500 and 600, with 700 kept for a heading inside a stage view or a note
 and for a diff's marks. Figtree for the interface, Noto Sans JP or the system's Japanese
@@ -202,12 +202,33 @@ What holds for one place, beyond the parts above.
   (Windows, Linux), the workspace tabs and empty space that moves the window. The
   system's controls are laid over its end in `windowChrome` colours; nothing else goes
   there.
-- **Lane header.** Files, Page, Agents and Terminal in one group. A narrow lane keeps
-  them as icons. The vault panel is `collapsible` to 0 px and comes back from the rail
-  or Ctrl/⌘+Shift+E; the page folds only beside the agents (Ctrl/⌘+Shift+P), the agents
-  with Ctrl/⌘+Shift+A. irori mode folds its main part and its columns the same way. The
-  session board hides with its own button and Ctrl/⌘+Shift+B; it is a window item, not a
-  collapsible pane.
+- **The home** ([ADR 113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md)).
+  Drawn on the chrome, with no rail and no status bar: the brand line, two sides and the
+  footer. The left has the box of a new session and, under it, the vaults as chips of one
+  workspace each; the right has the sessions as rows with a hairline between, and the
+  archive and the trash at its foot. Each side scrolls inside, so the box and the two bins
+  stay in sight. The box is the agent's column's composer (`.composer`), a row's mark is a
+  session card's. A tool of a row shows when it is pointed at or has the focus. What can
+  be dragged onto a bin is also in the row's menu. Nothing there says what a part is for.
+- **Lane header.** Files, Agents, Page, Sandbox and Terminal in one group. A narrow lane
+  keeps them as icons. The vault panel is `collapsible` to 0 px and comes back from the rail
+  or Ctrl/⌘+Shift+E; the page folds with Ctrl/⌘+Shift+P, the agents with Ctrl/⌘+Shift+A.
+- **A vault's screen** ([ADR 113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md)).
+  The agents' columns take the room that is left; the files and the right frame keep their
+  widths. The frame holds the page above the Sandbox, or the Sandbox alone.
+- **Sandbox** (`SandboxFrame`). A chrome surface like the vault panel, with the tree's rows.
+  A destination is a quiet word at the end of a row with its layer's icon, what was taken
+  out a muted row with a check. The days left take the attention colour once they are few.
+  Deleting is in the menu and asks; nothing in the frame says what a Sandbox is for.
+- **irori mode** ([ADR 113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md)). A
+  column of sessions, one dialogue and a right frame that is closed until **ファイル** or
+  **Web** in the header opens it. The dialogue takes what is left; the column and the frame
+  keep their width in pixels while the window changes, while they are closed and over a
+  restart (`useSidePane`). In the column what needs the person comes first and may take four
+  lines, what ended unseen is quieter (no fill, secondary ink, one line), and then the work
+  in hand; an empty part is not drawn. The card of the session in the dialogue takes the
+  fill of its state. A Sandbox that goes soon is a card with its days left and **延長**. In
+  the frame an opened file is above and the list below it; with no file the list fills it.
 - **Bookmarks of the web pages** ([ADR 119](decisions/119-bookmarks-of-web-pages.md)). One
   line of ghost buttons under the address, 160 px wide at most, there once there is one. What
   has no room goes to a menu at its end, through Astryx's `OverflowList`. It measures its
@@ -336,15 +357,15 @@ What holds for one place, beyond the parts above.
 - A code block in a note shows its language and its copy button on hover, over the end of
   its first line. A run with no outcome recorded shows a dash beside a clock in a vault's
   home: unknown, not empty.
-- Forced narrower than the window can be, the right pane of the irori agent's folder and
-  the last column of irori mode's columns are cut by the window's edge.
+- Forced narrower than the window can be, the right pane of the irori agent's folder is cut
+  by the window's edge.
 - What folds (`details`) is drawn in more than one way. An error's detail in the settings
   and a run in the records view share one chevron (`shell.css`); a step of a run, a
   routine's output and the setup guide's extras keep their own.
 - The explorer's sections scroll one by one, each at the height the person gave it.
 - 14 z-index values and 12 container and media thresholds are not yet one scale.
-- At 980 px with the agent column and the session board both open, irori mode's files
-  view has about 450 px for its tree and page; names are cut there (each has a `title`).
+- At 980 px with irori mode's column and frame both open, the dialogue has 300 px and the
+  frame about 345 px; names are cut there (each has a `title`).
 - The rows of the explorer's trees are buttons in a list: a screen reader is not told
   their levels. No `tree` role is planned; the owner's view on 2026-12-31 was that
   reading aloud is probably not needed.

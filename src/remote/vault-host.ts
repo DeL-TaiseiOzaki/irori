@@ -123,6 +123,7 @@ async function serve(dataDir: string) {
             if (method === '$attach') {
               const request = attachRequest.parse(args[0]);
               setLanguage(request.language);
+              if (request.sandboxDays) host.keepSandboxes(request.sandboxDays);
               if (device && device !== socket) device.destroy();
               device = socket;
               lastAttached = Date.now();

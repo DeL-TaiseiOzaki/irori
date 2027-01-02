@@ -51,7 +51,7 @@ When irori reconnects by itself after a connection is cut (to collect a hand-off
 
 ## Add a vault
 
-The host's **Add vault** opens a dialog that walks the host's folders. **From an SSH host** on the start screen, and **SSH host** where a vault is added, start the same way. There, a host of your ssh configuration can be chosen directly: irori adds it, connects and shows its folders in one step.
+The host's **Add vault** opens a dialog that walks the host's folders. **From an SSH host** under **+** on the home, and **SSH host** where a vault is added, start the same way. There, a host of your ssh configuration can be chosen directly: irori adds it, connects and shows its folders in one step.
 
 Choose a folder, or type a path starting with `/` in **Folder path on the host**, and choose **Make it a vault**. Like a folder on this computer, one that is not a vault yet gets `.irori/scope.json` and a `/contents/` line in `.gitignore`. A folder that is a vault already shows its name and layers, and **Register** is all it takes. A vault already registered here or on another host is refused: one vault, one place.
 
@@ -125,7 +125,7 @@ A folder of this computer, a GitHub repository and Google Drive are not offered 
 
 The vault agent's column works for such a vault as for one on this computer. A line above the conversation names the host: the agent runs **on the host**, in the vault, on the CLI installed and signed in there.
 
-- Its conversations are kept on the host. The history lists them, and renaming, pinning, archiving, deleting, editing a message and copying a conversation work there.
+- Its conversations are kept on the host. The history lists them, and renaming, pinning, archiving, the trash, deleting, editing a message and copying a conversation work there.
 - What its run asks, a permission or a question, is answered here.
 - A file you attach is sent to the host with the instruction.
 - If the connection is cut, the run goes on. While a run is going, irori reconnects by itself and shows what it missed.

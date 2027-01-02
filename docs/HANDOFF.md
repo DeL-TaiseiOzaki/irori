@@ -39,13 +39,11 @@ requests are on GitHub and are not listed here.
   [113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md) and
   [114](decisions/114-a-hand-off-and-a-routine-do-not-wait.md) record what the
   owner answered. On 2026-12-30 the owner asked for the plan to be built and
-  released, so each step ships as its own preview. Built so far: routines that
-  do not wait for other sessions (ADR 114 decision 2, 0.3.103), and vault
-  agents that work as sub-sessions of the conversation that called them, whose
-  reports bring a turn of their own (ADR 114 decisions 1, 3 and 4, 0.3.104),
-  and on the host a task with its Sandbox and a log entry for every run (ADR
-  112 decisions 2 and 3 and the run entries of 9, 0.3.114), which no screen
-  shows yet.
+  released, so each step ships as its own preview. Built: routines and
+  hand-offs that do not wait (ADR 114, 0.3.103 and 0.3.104), a task with its
+  Sandbox and its log (ADR 112, the host part in 0.3.114 and the rest in
+  0.5.5), and the three screens (ADR 113, 0.5.5) but for the proposals of its
+  decision 7.
   Each record lists under "Assumed, to confirm" what the owner has not
   confirmed; the [prototype](prototypes/session-centric/index.html) marks the
   same points 仮 with the same numbers once its 仮 button is pressed. A step is
@@ -72,31 +70,18 @@ requests are on GitHub and are not listed here.
   (ADR 114), both possible on today's screens; (3) the task, its Sandbox and
   the log (ADR 112); (4) the three screens (ADR 113); (5) proposals and
   reminders (ADR 113 decision 7); (6) the Drive folder connection and labels on
-  vaults. Step 2 is done (routines in 0.3.103, sub-sessions in 0.3.104), with
-  real CLIs not yet tried. Of step 1
-  ([ADR 115](decisions/115-the-clis-are-kept-from-the-settings.md)), installing
-  and updating are out in 0.3.105 and signing in and out in 0.3.106, where no
-  real sign-in was completed: the owner tries one in the preview. Several
-  accounts of Claude Code and Codex, chosen per conversation, are out in
-  0.3.107, also with no real sign-in completed; step 1 is then built, with the
-  owner's answers to it in 0.3.108 (a new conversation takes the account its vault
-  was last used with, and removing an account asks once). Of step
-  3, the host part is out in 0.3.114: a work folder is its task's and shared by
-  the task's sessions, and every run leaves an entry in the work log under
-  `~/irori/logs`, those of a vault on an SSH host included since 0.5.2. What
-  shows a task, its Sandbox and the log, the closing summary, the destination an agent states, the number of days and the reminder
-  are not built. Decided for them on 2027-01-01: the agent declares a result's
-  destination with a form of the `irori` command (ADR 112 decision 4), and the
-  words of the log's form stay English. The owner gives the rest of step 3 to
-  another session. What a session shows was decided by the owner on 2027-01-02
-  ([ADR 117](decisions/117-a-session-shows-what-is-said.md)) and is out in 0.5.1,
-  ahead of the rest of step 3: what is said, one line of work, a row per
-  sub-agent, and the steps in 作業の詳細. Whether each CLI's agents keep to the
-  asked rhythm of messages is not measured, and a turn whose steps have all left
-  the view cannot open them. A session's name and its state with what it says are out in
-  0.5.3 ([ADR 118](decisions/118-a-sessions-name-and-what-it-says.md)). Next of that
-  study, in the dev-irori workspace (`_research/session-design-2027-01-01/`): the
-  share board and `files/` in the Sandbox. Step 6
+  vaults. Steps 1 to 4 are out: step 1
+  ([ADR 115](decisions/115-the-clis-are-kept-from-the-settings.md)) in 0.3.105 to
+  0.3.108, step 2 in 0.3.103 and 0.3.104, and steps 3 and 4 in 0.5.5, with the
+  share board of a task's sessions in `.sessions/`. What a session shows
+  ([ADR 117](decisions/117-a-session-shows-what-is-said.md), 0.5.1) and its name and
+  state ([ADR 118](decisions/118-a-sessions-name-and-what-it-says.md), 0.5.3) went
+  ahead of them. Not tried by hand: a real sign-in, a real CLI closing a task or
+  reading the share board, and a real SSH host with a Sandbox. Whether each
+  CLI's agents keep to the asked rhythm of messages is not measured, and a turn
+  whose steps have all left the view cannot open them. What was decided while
+  building steps 3 and 4 is under "as built" in ADR 112 and 113 for the owner to
+  confirm. Next is step 5. Step 6
   has no decision record yet and needs one before it is built.
 
 ## Follow-ups to take up when asked

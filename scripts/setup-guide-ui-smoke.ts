@@ -131,12 +131,13 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await sources.getByRole('radio', { name: '新しく作る' }).click();
     await expect(page.locator('.setup-location code')).toHaveText(folder);
     await page.getByRole('button', { name: '作成して始める' }).click();
-    // The workspace of the new vault opens with the vault on show: its home, and its tile
-    // chosen in the rail, never a workspace that says it has no vault.
+    // The workspace of the new vault opens with the vault on show: its tile chosen in the
+    // rail and its home a press away, never a workspace that says it has no vault.
     await expect(
       page.getByRole('navigation', { name: 'ワークスペース' }).getByText('マイワークスペース'),
     ).toBeVisible();
     await expect(page.getByRole('heading', { name: '最初の vault を用意する' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'ページ', exact: true }).click();
     await expect(page.getByRole('button', { name: '新規作成', exact: true })).toBeVisible();
     await expect(
       page.getByRole('navigation', { name: 'vault' }).getByRole('button', { name: /^マイノート/ }),
@@ -148,25 +149,26 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
   } finally {
     await quit(app);
   }
-  // The guide is done on this device: the next launch is the start screen.
+  // The guide is done on this device: the next launch is the home.
   app = await launch();
   try {
     const page = await open(app);
-    await expect(page.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '新規セッション' })).toBeVisible();
     await expect(page.locator('.workspace-card')).toContainText('マイワークスペース');
     // Combining proposes the vaults' own name, which no workspace has; a name that is
     // taken marks the field and says why under it, until the name changes.
-    await page.getByRole('checkbox', { name: 'マイノート', exact: true }).check();
-    const name = page.getByRole('textbox', { name: 'ワークスペース名' });
+    await page.getByRole('button', { name: 'vault やワークスペースを追加' }).click();
+    await page.getByRole('menuitem', { name: 'ワークスペースを作成' }).click();
+    const making = page.getByRole('dialog', { name: 'ワークスペースを作成' });
+    await making.getByRole('checkbox', { name: 'マイノート', exact: true }).check();
+    const name = making.getByRole('textbox', { name: 'ワークスペース名' });
     await expect(name).toHaveValue('マイノート');
     await name.fill('マイワークスペース');
-    await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
+    await making.getByRole('button', { name: '作成して開く', exact: true }).click();
     await expect(name).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.locator('.start-create').getByRole('alert')).toHaveText(
-      '同じ名前のワークスペースがあります。',
-    );
+    await expect(making.getByRole('alert')).toHaveText('同じ名前のワークスペースがあります。');
     await name.fill('マイワークスペース 2');
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(making.getByRole('alert')).toHaveCount(0);
     await expect(name).not.toHaveAttribute('aria-invalid');
   } finally {
     await quit(app);
@@ -299,7 +301,8 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
 
     // Another vault, from the guide again: GitHub has a repository of the name given.
     await page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).click();
-    await page.getByRole('button', { name: 'ガイドに沿って始める' }).click();
+    await page.getByRole('button', { name: 'vault やワークスペースを追加' }).click();
+    await page.getByRole('menuitem', { name: 'ガイドに沿って始める' }).click();
     await page.getByRole('button', { name: '日本語' }).click();
     await page.getByRole('button', { name: /Git を使う/ }).click();
     await page.getByRole('button', { name: '次へ' }).click();
@@ -337,7 +340,7 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
   }
 }
 
-// 3. Put aside: the start screen as before, and the guide again on request. The device keeps
+// 3. Put aside: the home asks for a vault, and the guide again on request. The device keeps
 // that it is done, which the second launch of 1 reads.
 {
   const { data, launch } = await device('skipped');
@@ -346,7 +349,7 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     const page = await open(app);
     await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toBeVisible();
     await page.getByRole('button', { name: 'Set up later' }).click();
-    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Add vault' })).toBeVisible();
     await expect.poll(async () => (await settingsOf(data)).setupDone).toBe(true);
     await page.getByRole('button', { name: 'Guided setup' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toBeVisible();
@@ -357,7 +360,7 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await page.getByRole('button', { name: 'Back' }).click();
     await expect(page.getByRole('heading', { name: 'Do you use Git?' })).toBeVisible();
     await page.getByRole('button', { name: 'Set up later' }).click();
-    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Add vault' })).toBeVisible();
   } finally {
     await quit(app);
   }
@@ -374,7 +377,7 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
   const app = await launch();
   try {
     const page = await open(app);
-    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'New session' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toHaveCount(0);
     await expect.poll(async () => (await settingsOf(data)).setupDone).toBe(true);
   } finally {

@@ -11,29 +11,34 @@ import { orderColumns, type ColumnKey } from '../domain/columns';
 
 /**
  * A vault lane's header: the vault's mark and name, in its colour, and a button
- * each for its files, its page and its agents, shown or hidden on the spot, and one
- * for the terminal at the lane's foot.
+ * each for its files, its agents, its page and the Sandbox under the page, shown or
+ * hidden on the spot, and one for the terminal at the lane's foot.
  */
 export function LaneHeader({
   space,
   parts,
+  sandbox,
   order,
   agentName,
   onFiles,
   onPage,
   onAgents,
+  onSandbox,
   terminal,
   onTerminal,
   onClose,
 }: {
   space: Space;
   parts: LaneParts;
+  /** Whether the Sandbox of its session is on show. */
+  sandbox: boolean;
   /** The order of the window's columns, which the buttons follow (ADR 102). */
   order: ColumnKey[];
   agentName: string;
   onFiles: () => void;
   onPage: () => void;
   onAgents: () => void;
+  onSandbox: () => void;
   /** Whether the lane's terminal is open at its foot. */
   terminal: boolean;
   onTerminal: () => void;
@@ -41,7 +46,7 @@ export function LaneHeader({
   onClose?: () => void;
 }) {
   const { color } = brainAppearance(space);
-  const places = orderColumns(['files', 'page', 'main'], order);
+  const places = orderColumns(['files', 'main', 'page'], order);
   const toggles = [
     {
       column: 'files',
@@ -66,6 +71,15 @@ export function LaneHeader({
       icon: 'agent',
       on: parts.agents,
       act: onAgents,
+    },
+    // The Sandbox stands in the page's column, under it.
+    {
+      column: 'page',
+      key: 'sandbox',
+      label: 'Sandbox',
+      icon: 'sandbox',
+      on: sandbox,
+      act: onSandbox,
     },
   ] as const;
   const inOrder = [...toggles].sort((a, b) => places.indexOf(a.column) - places.indexOf(b.column));

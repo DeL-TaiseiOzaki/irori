@@ -5,7 +5,7 @@ type EventSource = Pick<HostAPI, 'onEvent'>;
 /**
  * One subscription to the host's events, shared by the renderer's listeners. Each
  * subscription across the bridge copies every event again, so many listeners
- * (columns, the Overview's agents, terminals) multiplied the copying of a stream.
+ * (columns, the session board, terminals) multiplied the copying of a stream.
  * Listeners here are called as separate subscriptions were: in the order they
  * subscribed, each event going to those subscribed when it arrived. One that
  * throws is reported and does not keep the event from the others.

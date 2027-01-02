@@ -57,15 +57,7 @@
 /* A column's bar holds it too, between its controls. */
 .movable-columns
   [data-column]
-  :is(
-    .brain-header,
-    .stage-bar,
-    .web-bar,
-    .agent-header,
-    .session-board-head,
-    .overview-header,
-    .overview-ai-head
-  ) {
+  :is(.brain-header, .stage-bar, .web-bar, .agent-header, .session-board-head) {
   cursor: grab;
   user-select: none;
 }

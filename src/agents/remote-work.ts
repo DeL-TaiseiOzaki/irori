@@ -10,9 +10,8 @@ export async function checkoutWork(
   conversationId: string,
   scratch: Awaited<ReturnType<SessionWork['acquire']>>,
 ) {
-  const { token, files, protected: retained } = await remote.openWork(scopeId, conversationId);
+  const { token, files } = await remote.openWork(scopeId, conversationId);
   try {
-    if (retained && !scratch.protected) await scratch.protect();
     const revision = (snapshot: typeof files) => scopeId + '/' + workRevision(snapshot);
     const current = revision(files);
     if (scratch.pending) {
@@ -33,10 +32,10 @@ export async function checkoutWork(
   }
   return async () => {
     const changed = await readWorkSnapshot(scratch.path).catch(async (error) => {
-      await remote.closeWork(scopeId, token, undefined, true).catch(() => {});
+      await remote.closeWork(scopeId, token).catch(() => {});
       throw error;
     });
-    await remote.closeWork(scopeId, token, changed, scratch.protected);
+    await remote.closeWork(scopeId, token, changed);
     await scratch.setPending();
   };
 }

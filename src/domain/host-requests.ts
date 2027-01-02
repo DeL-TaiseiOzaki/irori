@@ -3,7 +3,7 @@ import { laneLimit } from './lanes';
 import { agentIds } from './types';
 import type { HostRequests } from './host-bridge';
 import { sourceDestination, sourceRef, sourceVersion } from './knowledge';
-import { agentEffort, agentModel, startInput } from './conversation';
+import { agentEffort, agentModel, handedVaultLimit, startInput } from './conversation';
 import { searchQuery } from './search';
 import { draftKey, draftValue, draftRevision } from './drafts';
 import { noteDraft } from './note-drafts';
@@ -30,10 +30,11 @@ import { attachmentByteLimit } from './attachments';
 import { broughtChunkBytes } from './connections';
 import { passphraseLength } from './environment';
 import { accountId, accountName } from './providers';
+import { resultPlace, sandboxDays } from './task';
 import { externalConnectionInput } from './external-access';
 import { remoteControlInput } from './remote-control';
 import { pageReader, webCaptures } from './web-pages';
-import { overviewViews, tabLevels } from './workspace-tabs';
+import { iroriFrames, tabLevels } from './workspace-tabs';
 
 const id = z.uuid(),
   path = z.string().max(4096),
@@ -75,11 +76,12 @@ const movedTab = z
     place: z
       .object({
         level: z.enum(tabLevels),
-        overviewView: z.enum(overviewViews),
+        iroriFrame: z.enum(iroriFrames).optional(),
+        dialogue: id.optional(),
         scopeId: id.optional(),
         side: id.optional(),
         lanes: z.array(id).max(laneLimit).optional(),
-        overviewFile: z.object({ scopeId: id, path }).strict().optional(),
+        iroriFile: z.object({ scopeId: id, path }).strict().optional(),
       })
       .strict()
       .optional(),
@@ -428,14 +430,34 @@ export const hostArguments = {
   agentCommands: z.tuple([id, z.enum(agentIds), accountId.optional()]),
   agentConversations: z.tuple([id, id.optional()]),
   agentConversation: z.tuple([id, z.enum(agentIds), id.optional(), id.optional()]),
-  createConversation: z.tuple([id, z.enum(agentIds), id.optional()]),
+  createConversation: z.tuple([
+    id,
+    z.enum(agentIds),
+    id.optional(),
+    z.array(id).max(handedVaultLimit).optional(),
+  ]),
+  homeSessions: z.tuple([id.optional()]),
   agentTasks: z.tuple([id, id.optional()]),
   createTaskConversation: z.tuple([id, z.enum(agentIds), id, id.optional()]),
   renameTask: z.tuple([id, id, z.string().max(1000), id.optional()]),
+  taskSandbox: z.tuple([id, id, id.optional()]),
+  taskFileBytes: z.tuple([id, id, path, id.optional()]),
+  takeOut: z.tuple([id, id, path, resultPlace, id.optional()]),
+  proposeDestinations: z.tuple([id, id, id.optional()]),
+  extendTask: z.tuple([id, id, id.optional()]),
+  deleteSandbox: z.tuple([id, id, id.optional()]),
+  closeTask: z.tuple([id, id, id.optional()]),
+  taskLog: z.tuple([id, id, id.optional()]),
+  sandboxDays: z.tuple([]),
+  chooseSandboxDays: z.tuple([sandboxDays]),
+  openTaskLog: z.tuple([id, id, id.optional()]),
+  logsFolder: z.tuple([]),
+  chooseLogsFolder: z.tuple([z.boolean().optional()]),
   renameConversation: z.tuple([id, z.string().max(1000)]),
   pinConversation: z.tuple([id, z.boolean()]),
   archiveConversation: z.tuple([id, z.boolean()]),
   setConversationClosed: z.tuple([id, z.boolean()]),
+  trashConversation: z.tuple([id, z.boolean()]),
   deleteConversation: z.tuple([id]),
   queueAgentMessage: z.tuple([startInput]),
   removeQueuedMessage: z.tuple([id, id]),

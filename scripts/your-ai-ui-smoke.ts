@@ -13,7 +13,7 @@ import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
 
 // The irori agent in irori mode: set up its folder, edit its Schema, hand work to a vault's agent
 // with `irori call` (ADR 050) as a sub-session that asks and reports in the conversation (ADR 114),
-// see it on the map, open the paths of its reply, register a folder with the `irori` command, and
+// see it in the column of sessions, open the paths of its reply, register a folder with the `irori` command, and
 // choose its CLI and its folder. What the hand-off does in the host is in tests/your-ai.test.ts and
 // tests/vault-command.test.ts. `claude` and `codex` are protocol fixtures; no model runs.
 if (process.platform === 'win32') skip('Your-AI UI executable fixtures are POSIX only.');
@@ -34,10 +34,7 @@ for (const name of ['Product', 'Research']) {
 }
 const product = await files.register(roots[0], 'Product', 'team');
 const research = await files.register(roots[1], 'Research', 'personal');
-const workspace = await new WorkspaceService(files).save('Lab', [
-  product.scopeId,
-  research.scopeId,
-]);
+await new WorkspaceService(files).save('Lab', [product.scopeId, research.scopeId]);
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 await writeFile(
@@ -100,23 +97,10 @@ try {
   await island.getByRole('button', { name: 'irori agent を用意する' }).click();
   const composer = island.getByLabel('irori agent への指示');
   await expect(composer).toBeVisible();
-  const map = page.getByRole('region', { name: 'vault マッピング' });
-  // The island beside the map widens by its handle, and keeps that width on the device.
-  const narrow = (await island.boundingBox())!.width;
-  const handle = (await page.getByRole('separator', { name: 'エージェントの幅' }).boundingBox())!;
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(handle.x - 160, handle.y + handle.height / 2, { steps: 8 });
-  await page.mouse.up();
-  await expect.poll(async () => (await island.boundingBox())!.width).toBeGreaterThan(narrow + 120);
-  await expect
-    .poll(async () =>
-      Object.keys((await page.evaluate(() => window.irori.deviceSettings())).layouts),
-    )
-    .toContainEqual(expect.stringContaining('irori-overview'));
-
-  // The Your AI screen names each vault's agent, the name `irori call` takes.
-  await map.getByRole('button', { name: 'irori agent の Schema を開く' }).click();
+  const schema = island.getByRole('button', { name: 'irori agent の Schema を開く' });
+  // The Your AI screen, opened from the agent's mark, names each vault's agent, the name
+  // `irori call` takes.
+  await schema.click();
   const vaultAgents = page.getByRole('region', { name: 'vault agent' });
   await expect(
     vaultAgents.getByRole('listitem').filter({ hasText: 'Product agent' }),
@@ -180,64 +164,12 @@ try {
   await expect(island.getByRole('button', { name: '停止', exact: true })).toHaveCount(2);
   await expect(composer).toBeEnabled();
   // The sub-session is nested under the conversation it belongs to, among what needs the person.
-  await expect(page.locator('.session-lane.attention .hand-off:visible')).toHaveCount(1);
-  // The map draws the hand-off and marks the vault at work. A label the pill cuts short is read
-  // whole on hover.
-  await expect(map.locator('.map-pill.hand-off')).toContainText('Write a note in Product');
-  await expect(map.locator('.map-pill.hand-off')).toHaveAttribute(
-    'title',
-    /Write a note in Product/,
-  );
-  await expect(map.getByRole('button', { name: 'Product を開く' })).toHaveClass(/handed/);
-  // Another window takes the vault at work out of the workspace: its line goes with it (#891).
-  const [other] = await Promise.all([
-    app.waitForEvent('window'),
-    app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById('new-window')!.click()),
-  ]);
-  other.on('pageerror', (error) => errors.push(String(error)));
-  await expect(other.locator('.workspace-card').filter({ hasText: 'Lab' })).toBeVisible();
-  const holdVaults = (scopeIds: string[]) =>
-    other.evaluate(({ name, id, scopeIds }) => window.irori.saveWorkspace(name, scopeIds, id), {
-      ...workspace,
-      scopeIds,
-    });
-  await holdVaults([research.scopeId]);
-  await expect(map.locator('.map-node')).toHaveCount(1);
-  await expect(map.locator('.map-hand-off, .map-pill.hand-off')).toHaveCount(0);
-  // Back behind the other vault of a row, its line runs past that one, and its label covers no
-  // part of either. The row holds both once the session board is hidden.
-  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
-  await holdVaults([research.scopeId, product.scopeId]);
-  await expect(map.locator('.map-hand-off')).toHaveCount(1);
-  const boxes = (selector: string) =>
-    map.locator(selector).evaluateAll((items) =>
-      items.map((item) => {
-        const { left, top, right, bottom } = item.getBoundingClientRect();
-        return { left, top, right, bottom, text: item.textContent };
-      }),
-    );
-  const covered = async () => {
-    const marks = await boxes('.map-node-body > *, .map-hearth > *');
-    return (await boxes('.map-pill')).flatMap((pill) =>
-      marks
-        .filter(
-          (mark) =>
-            pill.left < mark.right &&
-            mark.left < pill.right &&
-            pill.top < mark.bottom &&
-            mark.top < pill.bottom,
-        )
-        .map((mark) => mark.text),
-    );
-  };
-  const rows = async () => new Set((await boxes('.map-node')).map(({ top }) => Math.round(top)));
-  await expect.poll(async () => (await rows()).size).toBe(1);
-  await expect(map.locator('.map-pill.hand-off')).toContainText('Write a note in Product');
-  await expect.poll(covered).toEqual([]);
-  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
-  await other.close();
+  const attention = page
+    .getByRole('complementary', { name: 'セッション', exact: true })
+    .getByRole('region', { name: '要対応', exact: true });
+  await expect(attention.locator('.hand-off')).toContainText('Write a note in Product');
   // Its Schema is edited while it runs, as a vault's is during its run (ADR 020 D5).
-  await map.getByRole('button', { name: 'irori agent の Schema を開く' }).click();
+  await schema.click();
   await expect(page.getByRole('region', { name: 'Schema の設定' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Schema の設定' })).not.toContainText(
     '変更できません',
@@ -280,17 +212,14 @@ try {
   await replyPaths.filter({ hasText: 'AGENTS.md' }).click();
   await expect(page.getByRole('region', { name: 'ファイルの内容' })).toContainText('# irori agent');
   await page.getByRole('button', { name: 'irori mode に戻る' }).click();
-  // A vault's file is read in irori mode, beside the columns (ADR 068).
+  // A vault's file is read in irori mode's frame, beside the dialogue (ADR 068).
   await replyPaths.filter({ hasText: 'from-your-ai.md' }).click();
   const reading = page.getByRole('region', { name: 'ファイル', exact: true });
   await expect(reading.locator('.ProseMirror')).toContainText('From your AI');
   await expect(page.getByRole('region', { name: 'Product のファイル' })).toBeVisible();
   await expect(island).toBeVisible();
-  await page
-    .getByRole('radiogroup', { name: 'irori mode の表示' })
-    .getByRole('radio', { name: 'マッピング', exact: true })
-    .click();
-  await expect(map.locator('.map-pill.hand-off')).toHaveCount(0);
+  await page.getByRole('button', { name: 'ファイル', exact: true }).click();
+  await expect(reading).toHaveCount(0);
 
   // The irori agent's CLI and model are chosen in its column and kept on the device.
   const cli = island.getByLabel('エージェント', { exact: true });
@@ -305,13 +234,14 @@ try {
     .toEqual({ agent: 'codex', models: { codex: 'gpt-other' } });
 
   // The irori agent registers a folder with the `irori` command, which irori's own runtime runs
-  // as Node: it becomes a vault of this workspace, and the rail and the map show it at once.
+  // as Node: it becomes a vault of this workspace, and the rail and irori mode's header show it
+  // at once.
   const notes = path.join(base, 'Notes');
   await mkdir(notes);
   await composer.fill(`Register my notes.\nrun: irori add ${JSON.stringify(notes)} --name Notes`);
   await island.getByRole('button', { name: '送信', exact: true }).click();
   await expect(rail.getByRole('button', { name: /^Notes/ })).toBeVisible();
-  await expect(map.getByRole('button', { name: 'Notes を開く' })).toBeVisible();
+  await expect(page.locator('.overview-sub')).toContainText('3 vault');
   // Registering a vault is the person's to allow, each time an agent asks.
   expect((await asked()).some((text) => text.includes(`irori add ${notes} --name Notes`))).toBe(
     true,
@@ -333,7 +263,7 @@ try {
   await app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as never;
   }, chosen);
-  await map.getByRole('button', { name: 'irori agent の Schema を開く' }).click();
+  await schema.click();
   await expect(page.locator('.you-root')).toContainText(you);
   const folderSetting = page.getByRole('region', { name: 'irori agent の Schema フォルダ' });
   await folderSetting.getByRole('button', { name: 'フォルダを選ぶ', exact: true }).click();
@@ -348,7 +278,7 @@ try {
   await expect(island.getByRole('button', { name: 'irori agent を用意する' })).toBeEnabled();
   expect(errors).toEqual([]);
   console.log(
-    'Your-AI UI passed: setup from irori mode, the column widened by its handle, each vault agent named, a missing standard skill offered again, the Schema settings (instructions and a rule, editable while it runs) and its files, a hand-off with irori call that works as a sub-session while the turn ends, its question answered in the conversation, its report read in a turn of its own, the map’s line and label through a change of the workspace in another window, paths in a reply opened where they are, the CLI and model chosen, a folder registered with the irori command joining the workspace, and a folder chosen for the workspace, one already holding files refused beside the button. Protocol fixtures only.',
+    'Your-AI UI passed: setup from irori mode, each vault agent named, a missing standard skill offered again, the Schema settings (instructions and a rule, editable while it runs) and its files, a hand-off with irori call that works as a sub-session while the turn ends, its question answered in the conversation, its report read in a turn of its own, paths in a reply opened where they are, the CLI and model chosen, a folder registered with the irori command joining the workspace, and a folder chosen for the workspace, one already holding files refused beside the button. Protocol fixtures only.',
   );
 } finally {
   const [first] = app.windows();

@@ -13,6 +13,7 @@ export const windowItems = [
   'personLines',
   'columns',
   'sessions',
+  'sandbox',
   'branch',
   'version',
 ] as const;
@@ -40,8 +41,9 @@ export const windowItemChoices = z.object(
  * from its column: the model with its thinking level, and the access, share one
  * menu under the instruction box. The skill picker stays as well: it says which
  * skill one request uses, as an attachment does, and only a vault that has
- * skills shows it. The session board shows what every conversation is doing
- * (ADR 069). The rest are a developer's tools.
+ * skills shows it. irori mode's column of sessions shows what every conversation is
+ * doing (ADR 069, 113), and a vault's right frame the Sandbox of the session on show.
+ * The rest are a developer's tools.
  */
 export const windowItemDefaults: WindowItems = {
   access: true,
@@ -50,6 +52,7 @@ export const windowItemDefaults: WindowItems = {
   personLines: false,
   columns: false,
   sessions: true,
+  sandbox: true,
   branch: false,
   version: false,
 };
@@ -58,7 +61,7 @@ export const windowItemDefaults: WindowItems = {
 export const windowItemAreas = [
   { id: 'composer', items: ['access', 'model', 'skill', 'personLines'] },
   { id: 'conversation', items: ['columns'] },
-  { id: 'beside', items: ['sessions'] },
+  { id: 'beside', items: ['sessions', 'sandbox'] },
   { id: 'status', items: ['branch', 'version'] },
 ] as const satisfies readonly { id: string; items: readonly WindowItem[] }[];
 export type WindowItemArea = (typeof windowItemAreas)[number]['id'];

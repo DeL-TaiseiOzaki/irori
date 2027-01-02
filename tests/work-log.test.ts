@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
   appendFile,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   realpath,
   rm,
   stat,
@@ -17,14 +19,16 @@ import path from 'node:path';
 import {
   WorkLog,
   listedFiles,
-  loggedFileLimit,
   loggedName,
   loggedRequest,
-  loggedRequestLimit,
   logsFolder,
+} from '../src/agents/work-log';
+import {
+  loggedFileLimit,
+  loggedRequestLimit,
   type RunLogEntry,
   type WorkLogEntry,
-} from '../src/agents/work-log';
+} from '../src/domain/work-log';
 
 async function folder(t: TestContext) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'irori work log ')));
@@ -61,7 +65,7 @@ test('a task’s log is one Markdown file of entries, added to and never rewritt
   const task = randomUUID();
   // Nothing is made until there is something to say.
   assert.deepEqual(await log.read(task), { entries: [], damaged: 0 });
-  await assert.rejects(stat(log.folder), { code: 'ENOENT' });
+  await assert.rejects(stat(log.usual), { code: 'ENOENT' });
   const vault = randomUUID();
   const first = run({
     changes: [{ scopeId: vault, vault: 'KB', path: 'contents/suppliers.md', kind: 'added' }],
@@ -72,7 +76,7 @@ test('a task’s log is one Markdown file of entries, added to and never rewritt
   await log.append(task, first, 'Suppliers *2* #');
   await log.append(task.toUpperCase(), second, 'Named since');
   await log.append(task, { type: 'deleted', at: '2027-01-08T00:00:00.000Z', files: ['draft.md'] });
-  const file = path.join(log.folder, task + '.md');
+  const file = path.join(log.usual, task + '.md');
   const text = await readFile(file, 'utf8');
   // A person reads an entry as it is.
   assert.ok(
@@ -116,11 +120,11 @@ test('a task’s log is one Markdown file of entries, added to and never rewritt
   const bare = randomUUID();
   await log.append(bare, run());
   await log.append(bare, run(), 'Late');
-  const untitled = await readFile(path.join(log.folder, bare + '.md'), 'utf8');
+  const untitled = await readFile(path.join(log.usual, bare + '.md'), 'utf8');
   assert.ok(untitled.startsWith('\n## ') && !untitled.includes('Late'));
   assert.equal((await log.read(bare)).entries.length, 2);
   assert.throws(() => log.append(randomUUID(), run(), 'Two\n## lines'));
-  const { entries, damaged } = await new WorkLog(log.folder).read(task);
+  const { entries, damaged } = await new WorkLog(log.usual).read(task);
   assert.equal(damaged, 0);
   assert.deepEqual(entries.slice(0, 2), [first, second]);
   assert.equal(entries[2].type, 'deleted');
@@ -231,13 +235,40 @@ test('what an entry holds is read back as it was, whatever marks it has', async 
       files: ['b.md', 'c/d.md'],
       session: randomUUID(),
     },
+    {
+      type: 'destination',
+      at: '2027-01-10T00:00:00.000Z',
+      session: randomUUID(),
+      file: 'a `b`.md',
+      to: { scopeId: vault, vault: 'K · `B`', path: 'contents/a.md' },
+    },
+    {
+      type: 'taken-out',
+      at: '2027-01-11T00:00:00.000Z',
+      by: 'person',
+      file: ' lead.md',
+      to: { scopeId: other, path: 'contents/' },
+    },
+    {
+      type: 'taken-out',
+      at: '2027-01-12T00:00:00.000Z',
+      by: 'agent',
+      to: { scopeId: vault, vault: '', path: 'b.md' },
+    },
+    { type: 'closed', at: '2027-01-13T00:00:00.000Z' },
+    {
+      type: 'summary',
+      at: '2027-01-14T00:00:00.000Z',
+      session: randomUUID(),
+      text: 'Done.\n\n## 2027-01-01T00:00:00.000Z · run\n---\n> quoted\n- a\n### Files',
+    },
   ];
   for (const entry of written) await log.append(task, entry);
   assert.deepEqual(await log.read(task), { entries: written, damaged: 0 });
   // A viewer shows them as they are: a name's marks are escaped, a path is a code span
   // that its own ticks do not end, and files of one vault that follow each other are
   // listed under it once.
-  const file = path.join(log.folder, task + '.md');
+  const file = path.join(log.usual, task + '.md');
   const text = await readFile(file, 'utf8');
   assert.ok(
     text.includes(
@@ -266,10 +297,10 @@ test(
     const root = await folder(t);
     const log = new WorkLog(path.join(root, 'logs'));
     const task = randomUUID();
-    await mkdir(log.folder);
+    await mkdir(log.usual);
     const elsewhere = path.join(root, 'elsewhere.txt');
     await writeFile(elsewhere, 'mine\n');
-    await symlink(elsewhere, path.join(log.folder, task + '.md'));
+    await symlink(elsewhere, path.join(log.usual, task + '.md'));
     await assert.rejects(log.append(task, run()), /regular file/);
     assert.equal(await readFile(elsewhere, 'utf8'), 'mine\n');
     // Nor is what it leads to read as a log.
@@ -314,6 +345,42 @@ test('an entry takes a request and a name with characters outside the basic plan
   const { entries, damaged } = await log.read(task);
   assert.deepEqual([entries.length, damaged], [3, 0]);
   assert.equal(loggedName('😀'.repeat(150)), '😀'.repeat(100));
+});
+
+test('the logs go along to a folder the person chooses, and back into what is there', async (t) => {
+  const root = await folder(t);
+  const setting = path.join(root, 'work-log.json');
+  const log = new WorkLog(path.join(root, 'logs'), setting);
+  const [first, second] = [randomUUID(), randomUUID()];
+  await log.append(first, run({ request: 'one' }), 'First');
+  await log.append(second, { type: 'closed', at: '2027-01-01T00:00:00.000Z' });
+  // A file of the person's own in the folder is not irori's to take along.
+  await writeFile(path.join(log.usual, 'notes.md'), 'mine');
+  const chosen = path.join(root, 'Elsewhere', 'irori logs');
+  await log.move(chosen);
+  assert.equal(await log.folder(), chosen);
+  assert.deepEqual(await readdir(log.usual), ['notes.md']);
+  assert.match(await readFile(path.join(chosen, `${first}.md`), 'utf8'), /^# First\n/);
+  // After a restart too, and a new entry goes there.
+  const again = new WorkLog(log.usual, setting);
+  await again.append(first, run({ request: 'two' }));
+  assert.equal((await again.read(first)).entries.length, 2);
+  // A log left behind in the old folder is joined, and nothing is written twice.
+  await log.append(second, { type: 'closed', at: '2027-01-02T00:00:00.000Z' });
+  await cp(path.join(chosen, `${second}.md`), path.join(log.usual, `${second}.md`));
+  await again.move();
+  assert.equal(await again.folder(), log.usual);
+  assert.equal((await again.read(first)).entries.length, 2);
+  assert.equal((await again.read(second)).entries.length, 2);
+  assert.deepEqual(await readdir(chosen), []);
+  // Another name of the folder they are in takes nothing away.
+  const alias = path.join(root, 'alias');
+  await symlink(log.usual, alias, 'junction');
+  await again.move(alias);
+  assert.equal((await again.read(first)).entries.length, 2);
+  assert.ok((await readdir(log.usual)).includes(`${first}.md`));
+  // A device that only keeps what it sends on has no such choice.
+  await assert.rejects(new WorkLog(log.usual).move(chosen), /one place/);
 });
 
 test('a Sandbox’s files are named by their paths inside it, up to a limit', async (t) => {

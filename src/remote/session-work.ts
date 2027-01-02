@@ -100,7 +100,7 @@ export class HostedWork {
           revision: workRevision(files),
           inode: (await fs.lstat(folder, { bigint: true })).ino,
         });
-        return { token, path: folder, files, protected: session.protected };
+        return { token, path: folder, files };
       } catch (error) {
         await session.release();
         throw error;
@@ -108,7 +108,7 @@ export class HostedWork {
     });
   }
 
-  close(scopeId: string, token: string, files?: WorkFile[], protect?: boolean) {
+  close(scopeId: string, token: string, files?: WorkFile[]) {
     return this.queue.run(async () => {
       const lease = this.leases.get(token);
       if (!lease || lease.scopeId !== scopeId) throw Error('Invalid session work lease');
@@ -134,15 +134,15 @@ export class HostedWork {
             await current.release();
           }
         }
-        if (protect === true) await lease.session.protect();
-        if (protect === false) await lease.session.unprotect();
-      } catch (error) {
-        await lease.session.protect();
-        throw error;
       } finally {
         await lease.session.release();
       }
     });
+  }
+
+  /** Deletes the copy of a Sandbox the person deletes on their device. */
+  remove(conversationId: string) {
+    return this.queue.run(() => this.work.remove(conversationId));
   }
 
   dispose() {

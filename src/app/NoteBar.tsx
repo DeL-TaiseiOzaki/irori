@@ -4,6 +4,7 @@ import { Popover } from '@astryxdesign/core/Popover';
 import { treeSection, type SchemaView } from '../domain/hidden-entries';
 import type { Layer, Space } from '../domain/types';
 import { t } from '../domain/i18n';
+import { insideSandbox } from '../domain/paths';
 import { BrainTile } from './BrainTile';
 import { knowledgeFolder, layerLabel } from '../domain/layers';
 import { Icon, type IconName } from './Icon';
@@ -25,6 +26,17 @@ export function fileCrumbs(
   path: string,
   view?: SchemaView,
 ) {
+  // A task's Sandbox is a part of its own, wherever the vault keeps it (ADR 112).
+  const sandboxed = insideSandbox(path);
+  if (sandboxed) {
+    const folders = sandboxed.split('/');
+    const here = folders.pop()!.replace(/\.md$/i, '');
+    const items: Crumb[] = [
+      { icon: 'sandbox', label: 'Sandbox', className: 'layer' },
+      ...folders.map((folder) => ({ label: folder, className: 'folder' })),
+    ];
+    return { items, here };
+  }
   // Follow the visible tree in the location bar. File info still reports
   // the layer that governs operations on the file.
   const section = space && view ? treeSection(space, layer, path, view) : layer;

@@ -37,7 +37,7 @@ async function fixture(t: TestContext) {
     addNoteComment(files, { userEmail: async () => '' }, scopeId, rel, { body });
   const comments = async (rel: string, id = scopeId) =>
     (await readNoteComments(files, id, rel)).map(({ body }) => body);
-  return { base, root, files, scopeId, knowledge, authorship, edits, comment, comments };
+  return { base, root, files, scopeId, cloud, knowledge, authorship, edits, comment, comments };
 }
 
 test('A note moved under another name takes its comments, the marks of the person’s lines and every reference to it along, and no other byte changes', async (t) => {
@@ -326,4 +326,33 @@ test('The links a move to another vault would break are counted in the first 5,0
     count = notes;
     assert.deepEqual(await edits.vaultMoveLinks(scopeId, 'n0.md'), expected, `${notes} notes`);
   }
+});
+
+test('A result is saved in Knowledge or a connected folder under a free name, and nowhere irori could not open it again', async (t) => {
+  const { base, root, files, scopeId, cloud, edits } = await fixture(t);
+  files.cloud = cloud;
+  const [made, shared] = [path.join(base, 'made'), path.join(base, 'shared')];
+  for (const folder of [made, shared, path.join(root, 'contents', 'loose')])
+    await mkdir(folder, { recursive: true });
+  const source = path.join(made, 'report.md');
+  await writeFile(source, 'made\n');
+  const save = async (to: string) => (await edits.saveResult(source, { scopeId, path: to })).path;
+  // The folders on the way are made, and what is there already is not written over.
+  assert.equal(await save('wiki/new/report.md'), 'wiki/new/report.md');
+  const second = await save('wiki/new/report.md');
+  assert.notEqual(second, 'wiki/new/report.md');
+  assert.equal(await readFile(path.join(root, second), 'utf8'), 'made\n');
+
+  const { mountId } = await cloud.addLocal({
+    scopeId,
+    contentsRoot: 'contents',
+    name: 'shared',
+    path: shared,
+  });
+  await cloud.connect(scopeId, mountId);
+  assert.equal(await save('contents/shared/2027/report.md'), 'contents/shared/2027/report.md');
+  assert.equal(await readFile(path.join(shared, '2027', 'report.md'), 'utf8'), 'made\n');
+  for (const unconnected of ['contents/loose/report.md', 'contents/report.md'])
+    await assert.rejects(save(unconnected), /Contents/, unconnected);
+  assert.deepEqual(await readdir(path.join(root, 'contents', 'loose')), []);
 });

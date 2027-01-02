@@ -449,7 +449,6 @@ body {
 .run-settings-levels > .astryx-item[aria-checked='true'],
 .start .setup-choice[aria-pressed='true'],
 .start .setup-source[aria-checked='true'],
-.start-workspace[data-editing] .workspace-card,
 .start-chip:has(:checked) {
   --tx-2: var(--tx-on-fill);
   --tx-3: var(--tx-on-fill);

@@ -111,6 +111,6 @@ test('a tab let go on the title bar of the window seen there joins it', () => {
 
 test("a window's title names the workspace it shows, so the system's window lists tell windows apart", () => {
   assert.equal(windowTitle('Research'), 'Research — irori');
-  // The start screen shows no workspace.
+  // The home shows no workspace.
   assert.equal(windowTitle(), 'irori');
 });

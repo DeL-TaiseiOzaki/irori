@@ -1,35 +1,14 @@
-import { Badge } from '@astryxdesign/core/Badge';
-import {
-  memo,
-  useEffect,
-  useState,
-  useSyncExternalStore,
-  type ComponentProps,
-  type SyntheticEvent,
-} from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { agentNames, type Space } from '../domain/types';
 import { conversationTitle } from '../domain/conversation';
 import { t } from '../domain/i18n';
-import {
-  boardCards,
-  laneCount,
-  sessionLaneWords,
-  sessionLanes,
-  type SessionCard,
-  type SessionLane,
-  type SessionState,
-  type SubAgent,
-} from '../domain/session-board';
+import type { SessionCard, SessionState, SubAgent } from '../domain/session-board';
 import { runStateWords } from '../domain/run-state';
 import { plainMarkdown } from '../domain/markdown-text';
 import { BrainTile } from './BrainTile';
-import { IconButton } from './controls';
 import { Icon } from './Icon';
-import { countLabel, sinceWords } from './display';
-import { shortcut } from './shortcuts';
-import { useLanguage } from './useLanguage';
-import type { BoardStore } from './useSessionBoard';
+import { sinceWords } from './display';
 import './session-board.css';
 
 /** A card's or a sub-agent's state in words: a sub-agent at work runs. */
@@ -72,22 +51,8 @@ interface Detail {
 const detailWidth = 300;
 const detailGap = 6;
 
-/**
- * The session board (ADR 069): a narrow column, by default right of the agents', that
- * holds every conversation of the workspace that is doing something, as a small
- * card in its lane. A hand-off and a CLI's own sub-agent show under the card of
- * the conversation that started them, framed in the sub-session colour.
- */
-export const SessionBoard = memo(function SessionBoard({
-  lanes,
-  spaces,
-  youId,
-  current,
-  onOpen,
-  onClose,
-  onHide,
-}: {
-  lanes: Record<SessionLane, SessionCard[]>;
+/** What the cards of a list of sessions are drawn with, and what they do. */
+export interface SessionCardsProps {
   spaces: Space[];
   youId?: string;
   /** The conversations on show in a column. */
@@ -96,27 +61,39 @@ export const SessionBoard = memo(function SessionBoard({
   onOpen: (card: SessionCard) => void;
   /** Closes a conversation: stops its run, closes it in every column and takes its card off. */
   onClose: (card: SessionCard) => void;
-  /** Takes the board off the window until it is asked for again. */
-  onHide: () => void;
-}) {
-  useLanguage();
-  // The idle lane folds away on request, as Orca keeps its idle lane out of the way.
-  const [openLane, setOpenLane] = useState(true);
+}
+
+/** The mark of who a card's conversation is with: a vault's tile, or the irori agent's. */
+export function OwnerMark({ space }: { space?: Space }) {
+  return space ? (
+    <BrainTile space={space} size={16} />
+  ) : (
+    <span className="session-owner-mark" aria-hidden="true">
+      <Icon name="agent" size={10} strokeWidth={2.2} />
+    </span>
+  );
+}
+
+/**
+ * The cards of sessions (ADR 069), for the session board and for irori mode's column: one
+ * with the hand-offs and the CLI's own sub-agents it started nested under it, framed in the
+ * sub-session colour, and the panel that shows the rest of the one pointed at. `cards`
+ * names every card on show, and `now` moves on once a minute.
+ */
+export function useSessionCards(
+  cards: readonly SessionCard[],
+  { spaces, youId, current, onOpen, onClose }: SessionCardsProps,
+) {
   // Times say "how long ago": they move on once a minute.
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(timer);
   }, []);
-  const shown = sessionLanes
-    .filter((lane) => lanes[lane].length)
-    .map((lane) => ({ lane, cards: boardCards(lanes, lane) }));
-  const all = shown.flatMap(({ cards }) => cards);
-  const total = all.length;
   // A card names only what was asked, by whom and on which CLI; pointing at it,
   // or focusing it, shows the rest beside the board.
   const [detail, setDetail] = useState<Detail>();
-  const shownDetail = detail && all.find((item) => item.id === detail.id);
+  const shownDetail = detail && cards.find((item) => item.id === detail.id);
   const showDetail = (id: string) => (event: SyntheticEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     setDetail({
@@ -167,13 +144,7 @@ export const SessionBoard = memo(function SessionBoard({
             onBlur={hideDetail}
           >
             <span className="session-card-head">
-              {space ? (
-                <BrainTile space={space} size={16} />
-              ) : (
-                <span className="session-owner-mark" aria-hidden="true">
-                  <Icon name="agent" size={10} strokeWidth={2.2} />
-                </span>
-              )}
+              <OwnerMark space={space} />
               <span className="session-card-title">{item.title}</span>
               <Dot state={item.state} queued={item.queued} />
             </span>
@@ -241,94 +212,41 @@ export const SessionBoard = memo(function SessionBoard({
     );
   };
 
-  return (
-    <aside className="session-board" aria-label={t('セッションボード', 'Session board')}>
-      <header className="session-board-head">
-        <span>{t('セッション', 'Sessions')}</span>
-        {total > 0 && <Badge variant="neutral" label={countLabel(total)} />}
-        <IconButton
-          className="session-board-hide"
-          label={t('セッションボードを隠す', 'Hide the session board')}
-          title={t(
-            `セッションボードを隠す（${shortcut('Shift+B')}）`,
-            `Hide the session board (${shortcut('Shift+B')})`,
-          )}
-          icon={<Icon name="boardHide" size={15} />}
-          onClick={onHide}
-        />
-      </header>
-      <div className="session-lanes">
-        {!shown.length && (
-          <div className="session-empty" role="status">
-            <span className="sr-only">{runStateWords('idle')}</span>
-            <Icon name="agent" size={24} />
-          </div>
-        )}
-        {shown.map(({ lane }) => {
-          const folded = lane === 'open' && !openLane;
-          return (
-            <section
-              key={lane}
-              className={`session-lane ${lane}`}
-              aria-label={sessionLaneWords(lane)}
-            >
-              <h3>
-                {lane === 'open' ? (
-                  <button aria-expanded={!folded} onClick={() => setOpenLane((value) => !value)}>
-                    <Icon name="chevron" size={11} className="session-lane-chevron" />
-                    {sessionLaneWords(lane)}
-                  </button>
-                ) : (
-                  <span>{sessionLaneWords(lane)}</span>
-                )}
-                <Badge variant="neutral" label={countLabel(laneCount(lanes, lane, lane))} />
-              </h3>
-              {!folded && <ul>{lanes[lane].map((item) => renderCard(item))}</ul>}
-            </section>
-          );
-        })}
-      </div>
-      {shownDetail &&
-        createPortal(
-          <div
-            id="session-detail"
-            className="session-detail"
-            role="tooltip"
-            style={{ top: detail.top, left: detail.left, right: detail.right, width: detailWidth }}
-          >
-            <p className="session-detail-request">{shownDetail.request}</p>
-            {shownDetail.ask && (
-              <p className="session-detail-ask">
-                <Icon name="question" size={12} />
-                <span>{shownDetail.ask}</span>
-              </p>
-            )}
-            {shownDetail.error && <p className="session-detail-error">{shownDetail.error}</p>}
-            {shownDetail.reply && (
-              <p className="session-detail-reply">{plainMarkdown(shownDetail.reply)}</p>
-            )}
-            <p className="session-detail-meta">
-              <span>
-                <span className={`session-detail-state ${shownDetail.state}`}>
-                  {stateWords(shownDetail.state, shownDetail.queued)}
-                </span>
-                {' · '}
-                {elapsedWords(shownDetail, now)}
-              </span>
-              {shownDetail.model && <span>{shownDetail.model}</span>}
+  return {
+    now,
+    card: (item: SessionCard) => renderCard(item),
+    detail:
+      shownDetail &&
+      createPortal(
+        <div
+          id="session-detail"
+          className="session-detail"
+          role="tooltip"
+          style={{ top: detail.top, left: detail.left, right: detail.right, width: detailWidth }}
+        >
+          <p className="session-detail-request">{shownDetail.request}</p>
+          {shownDetail.ask && (
+            <p className="session-detail-ask">
+              <Icon name="question" size={12} />
+              <span>{shownDetail.ask}</span>
             </p>
-          </div>,
-          document.body,
-        )}
-    </aside>
-  );
-});
-
-/** The board drawn from its store (`boardStore`): it alone draws again as runs go on. */
-export function LiveSessionBoard({
-  store,
-  ...props
-}: Omit<ComponentProps<typeof SessionBoard>, 'lanes'> & { store: BoardStore }) {
-  const { lanes } = useSyncExternalStore(store.subscribe, store.get);
-  return <SessionBoard lanes={lanes} {...props} />;
+          )}
+          {shownDetail.error && <p className="session-detail-error">{shownDetail.error}</p>}
+          {shownDetail.reply && (
+            <p className="session-detail-reply">{plainMarkdown(shownDetail.reply)}</p>
+          )}
+          <p className="session-detail-meta">
+            <span>
+              <span className={`session-detail-state ${shownDetail.state}`}>
+                {stateWords(shownDetail.state, shownDetail.queued)}
+              </span>
+              {' · '}
+              {elapsedWords(shownDetail, now)}
+            </span>
+            {shownDetail.model && <span>{shownDetail.model}</span>}
+          </p>
+        </div>,
+        document.body,
+      ),
+  };
 }

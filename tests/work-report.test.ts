@@ -6,14 +6,14 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { checkWorkReport, hasSavedResult, inspectWorkReport } from '../src/agents/work-report';
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, declared?: string[]) {
   const dir = await mkdtemp(path.join(tmpdir(), 'irori report '));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const root = path.join(dir, 'Lab');
   const base = path.join(root, 'contents', 'work');
   const scratch = path.join(base, '.irori-sessions', 'xyz');
   const schema = path.join(dir, 'you');
-  const options = { scratch, schema, roots: [root], workFolders: [base] };
+  const options = { scratch, schema, roots: [root], workFolders: [base], declared };
   await mkdir(scratch, { recursive: true });
   await mkdir(schema);
   await mkdir(path.join(root, 'notes'));
@@ -56,6 +56,18 @@ test('A final report cannot present session or legacy work paths as deliverables
     'Handed the note to the Product agent: `Knowledge_Base/from-your-ai.md`. My Schema: `AGENTS.md`.',
   ])
     assert.equal(await unsafe(text), false, text);
+});
+
+test('A reply may name a file of the Sandbox once its destination is declared', async (t) => {
+  const { scratch, inspect } = await fixture(t, ['chart.svg', 'data/sales.csv']);
+  await mkdir(path.join(scratch, 'data'));
+  for (const file of ['chart.svg', 'data/sales.csv', 'notes.csv'])
+    await writeFile(path.join(scratch, file), '');
+  for (const text of ['The chart is `chart.svg`.', '[Data](./data/sales.csv)'])
+    assert.equal((await inspect(text)).unsafe, false, text);
+  // What nobody was told a place for, and a path that ends with the Sandbox, still are not results.
+  for (const text of ['The notes are `notes.csv`.', 'Chart: `' + scratch + '/chart.svg`'])
+    assert.equal((await inspect(text)).unsafe, true, text);
 });
 
 test('Check direct Markdown and HTML dependencies relative to the reported document', async (t) => {

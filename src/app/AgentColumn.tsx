@@ -167,7 +167,7 @@ export interface DockShared {
   /** Marks a conversation as on show, so the window leaves its queue to the column. */
   display: (conversationId: string) => () => void;
   report: (error: unknown) => void;
-  /** Read the conversation again: back from the Overview, which may have changed it. */
+  /** Read the conversation again: back from irori mode, which may have changed it. */
   reload: number;
   /** A queue changed outside the column. */
   queueSignal: { n: number; scopeId?: string };
@@ -182,7 +182,7 @@ export interface DockShared {
   centerChoice: Record<string, string>;
   setCenterChoice: Dispatch<SetStateAction<Record<string, string>>>;
   refreshConversations: (scopeId: string) => void;
-  /** The brain's islands are off show (the Overview, routines or the irori agent's Schema is). */
+  /** The brain's islands are off show (irori mode, the routines or the irori agent's Schema is). */
   hidden: boolean;
   /** Where a path in a reply opens: a file of a vault in the workspace, on the stage. */
   paths: PathOpener;
@@ -217,7 +217,6 @@ export function AgentColumn({
   sources,
   ownerChoice,
   vaultAgentName,
-  onShowMain,
   closesDock = false,
   canSplit = true,
   seed,
@@ -231,6 +230,7 @@ export function AgentColumn({
   onShow,
   onCloseTab,
   onNew,
+  onJoin,
   onDeleted,
   onSources,
   onOwner,
@@ -281,9 +281,7 @@ export function AgentColumn({
   ownerChoice: boolean;
   /** What the agent of the vault on show is called by its kind, such as `container agent`. */
   vaultAgentName: string;
-  /** Only irori mode loses its header when its main pane is hidden. */
-  onShowMain?: () => void;
-  /** Closing the column hides the agents (a vault's dock, or irori mode's): it is the only one. */
+  /** Closing the column hides a vault's agents: it is the only one. */
   closesDock?: boolean;
   /** Another column fits beside this one. */
   canSplit?: boolean;
@@ -303,11 +301,14 @@ export function AgentColumn({
   onShow: (tab: Tab, replace: boolean) => void;
   onCloseTab: (id: string) => void;
   onNew: (replace: boolean) => Promise<string | undefined>;
+  /** Starts one more session of the task of the conversation on show (ADR 112). */
+  onJoin: (task: string) => Promise<string | undefined>;
   onDeleted: (id: string) => void;
   onSources: (update: (all: SourceRef[]) => SourceRef[]) => void;
   onOwner: (owner: ColumnOwner) => void;
-  onSplit: () => void;
-  onClose: () => void;
+  /** Adds a column beside this one; irori mode's dialogue stands alone and is not closed. */
+  onSplit?: () => void;
+  onClose?: () => void;
   /** What the window needs to know: a send under way, and the queue's length. */
   onStatus: (status: { sending: boolean; queued: number }) => void;
   onCreateYou: () => Promise<void>;
@@ -505,11 +506,6 @@ export function AgentColumn({
     setPrompt,
     field: textarea,
   });
-  // Any vault handed over in this workspace can be the center, including one on SSH.
-  const handedSpaces = useMemo(
-    () => (irori ? spaces.filter((item) => brains.includes(item.scopeId)) : undefined),
-    [irori, spaces, brains],
-  );
   // The list refreshes on the first run, even when the column showing it never changed tabs.
   const row = irori && target ? rows.data?.find((item) => item.id === target.id) : undefined;
   // A run started elsewhere, as in another window, may have changed the conversation's
@@ -524,6 +520,20 @@ export function AgentColumn({
     settleAccountChoice(target.id, listedAccount || undefined, queued.length > 0);
   }, [listedAccount]);
   const started = row && !isDamaged(row) ? row : savedRun?.id === target?.id ? savedRun : undefined;
+  // Whoever's conversation it is, one that was made can have another beside it in its Sandbox.
+  const made = listed && !isDamaged(listed) ? listed : started;
+  // Any vault handed over in this workspace can be the center, including one on SSH. A
+  // conversation begun on the home with some of them chosen has those alone (ADR 113).
+  const only = started?.chosen?.join();
+  const handedSpaces = useMemo(
+    () =>
+      irori
+        ? spaces.filter(
+            ({ scopeId: id }) => brains.includes(id) && (!only || only.split(',').includes(id)),
+          )
+        : undefined,
+    [irori, spaces, brains, only],
+  );
   const centerId = started
     ? started.centerId
     : target && irori
@@ -853,7 +863,7 @@ export function AgentColumn({
     settleAccountChoice(target.id, value.account, value.queued.length > 0);
     return value;
   }
-  // The Overview changed this owner's queues.
+  // This owner's queues changed outside the column.
   useEffect(() => {
     const signal = shared.queueSignal;
     if (!signal.n || signal.scopeId !== scopeId || !reading.ready) return;
@@ -1171,7 +1181,7 @@ export function AgentColumn({
       : vaultAgentName;
   const mark = irori ? (
     <span className="agent-mark irori">
-      <span className="overview-orb" aria-hidden="true">
+      <span className="agent-orb" aria-hidden="true">
         <Icon name="agent" size={13} strokeWidth={2.1} />
       </span>
     </span>
@@ -1320,7 +1330,7 @@ export function AgentColumn({
             setHistoryOpen((value) => !value);
           }}
         />
-        {shown.columns && (
+        {shown.columns && onSplit && (
           <IconButton
             label={t('列を追加', 'Add a column')}
             icon={<Icon name="split" size={16} />}
@@ -1328,78 +1338,96 @@ export function AgentColumn({
             onClick={onSplit}
           />
         )}
-        {onShowMain && (
+        {onClose && (
           <IconButton
-            label={t('メインを表示', 'Show the main part')}
-            icon={<Icon name="stageShow" size={16} />}
-            onClick={onShowMain}
+            label={
+              closesDock
+                ? t(`${kind} を閉じる`, `Close ${kind}`)
+                : t('この列を閉じる', 'Close this column')
+            }
+            icon={<Icon name="close" size={16} />}
+            onClick={() => {
+              void composer.flush().then((saved) => {
+                if (saved) onClose();
+              });
+            }}
           />
         )}
-        <IconButton
-          label={
-            closesDock
-              ? t(`${kind} を閉じる`, `Close ${kind}`)
-              : t('この列を閉じる', 'Close this column')
-          }
-          icon={<Icon name="close" size={16} />}
-          onClick={() => {
-            void composer.flush().then((saved) => {
-              if (saved) onClose();
-            });
-          }}
-        />
         {shownRunning && (
           <span className="agent-progress" aria-hidden="true">
             <span />
           </span>
         )}
       </header>
-      {ready && tabs.length > 1 && (
-        <div
-          ref={strip}
-          className="conversation-tabs"
-          role="tablist"
-          aria-label={t('開いている会話', 'Open conversations')}
-        >
-          {tabs.map((tab) => {
-            const title = titleOf(tab.id);
-            const state = stateOf(tab.id);
-            const current = tab.id === target?.id;
-            return (
-              <div
-                key={tab.id}
-                className={`conversation-tab ${current ? 'current' : ''} ${state ?? ''}`}
-              >
-                <button
-                  role="tab"
-                  aria-selected={current}
-                  title={`${title} · ${agentNames[tab.agent]}`}
-                  disabled={sending}
-                  onClick={() => {
-                    if (current) return;
-                    void composer.flush().then((saved) => {
-                      if (!saved) return;
-                      setHistoryOpen(false);
-                      onShow(tab, false);
-                    });
-                  }}
+      {ready && (tabs.length > 1 || !!made) && (
+        <div className="conversation-strip">
+          <div
+            ref={strip}
+            className="conversation-tabs"
+            role="tablist"
+            aria-label={t('開いている会話', 'Open conversations')}
+          >
+            {tabs.map((tab) => {
+              const title = titleOf(tab.id);
+              const state = stateOf(tab.id);
+              const current = tab.id === target?.id;
+              return (
+                <div
+                  key={tab.id}
+                  className={`conversation-tab ${current ? 'current' : ''} ${state ?? ''}`}
                 >
-                  {state && <i role="img" aria-label={runStateWords(state)} />}
-                  <span>{title}</span>
-                </button>
-                {state !== 'waiting' && state !== 'running' && (
                   <button
-                    className="conversation-tab-close"
-                    aria-label={t(`${title} のタブを閉じる`, `Close the ${title} tab`)}
+                    role="tab"
+                    aria-selected={current}
+                    title={`${title} · ${agentNames[tab.agent]}`}
                     disabled={sending}
-                    onClick={() => onCloseTab(tab.id)}
+                    onClick={() => {
+                      if (current) return;
+                      void composer.flush().then((saved) => {
+                        if (!saved) return;
+                        setHistoryOpen(false);
+                        onShow(tab, false);
+                      });
+                    }}
                   >
-                    <Icon name="close" size={11} />
+                    {state && <i role="img" aria-label={runStateWords(state)} />}
+                    <span>{title}</span>
                   </button>
-                )}
-              </div>
-            );
-          })}
+                  {state !== 'waiting' && state !== 'running' && (
+                    <button
+                      className="conversation-tab-close"
+                      aria-label={t(`${title} のタブを閉じる`, `Close the ${title} tab`)}
+                      disabled={sending}
+                      onClick={() => onCloseTab(tab.id)}
+                    >
+                      <Icon name="close" size={11} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {made && (
+            <IconButton
+              className="conversation-tab-add"
+              label={t('同じ Sandbox で新しい会話', 'New conversation in the same Sandbox')}
+              icon={<Icon name="plus" size={14} />}
+              disabled={sending}
+              onClick={() => {
+                setHistoryOpen(false);
+                void composer
+                  .flush()
+                  .then(async (saved) => {
+                    const id = saved && (await onJoin(made.task ?? made.id));
+                    // It works where the task's Sandbox is.
+                    if (id && irori)
+                      shared.setCenterChoice((all) => ({ ...all, [id]: made.centerId ?? '' }));
+                    textarea.current?.focus();
+                  })
+                  .catch(report);
+              }}
+            />
+          )}
         </div>
       )}
       {irori && ready && reading.ready && (
@@ -1411,10 +1439,7 @@ export function AgentColumn({
                   '作業の中心を変えるには、新しい会話を始めてください。',
                   'Start a new conversation to change where you work.',
                 )
-              : t(
-                  '一時ファイルは会話ごとに分け、最終利用から 7 日後に削除します。成果物は Knowledge または Contents に保存します。',
-                  'Temporary session files expire after 7 days of inactivity. Deliverables belong in Knowledge or Contents.',
-                )
+              : undefined
           }
         >
           <span>{t('作業の中心', 'Work in')}</span>
@@ -1662,14 +1687,16 @@ export function AgentColumn({
               <span className="context-chip">
                 <Icon name="agent" size={12} />
                 {t(
-                  `vault ${brains.length}`,
-                  `${brains.length} vault${brains.length === 1 ? '' : 's'}`,
+                  `vault ${handedSpaces?.length}`,
+                  `${handedSpaces?.length} vault${handedSpaces?.length === 1 ? '' : 's'}`,
                 )}
               </span>
             ) : (
               <span className="context-chip">
                 {space ? <BrainTile space={space} size={16} /> : <Icon name="folder" size={12} />}
-                {space?.name ?? t('vault 未選択', 'No vault selected')}
+                <span className="context-chip-label">
+                  {space?.name ?? t('vault 未選択', 'No vault selected')}
+                </span>
               </span>
             )}
             {noteInContext && (

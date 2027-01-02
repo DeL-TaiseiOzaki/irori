@@ -115,13 +115,13 @@ test('every setting chosen on this device is still chosen after a restart, whate
   });
 });
 
-test('the window shows access, model, skill and sessions until the person chooses, item by item', () => {
+test('the window shows access, model, skill, sessions and the Sandbox until the person chooses, item by item', () => {
   // A developer's tools are off the window. How a conversation runs (its access, its
   // model) and the skill of a request are set from the column.
   assert.deepEqual(windowItemsShown(), windowItemDefaults);
   assert.deepEqual(
     windowItems.filter((item) => windowItemDefaults[item]),
-    ['access', 'model', 'skill', 'sessions'],
+    ['access', 'model', 'skill', 'sessions', 'sandbox'],
   );
   // An item never chosen follows its default, whatever else was chosen.
   assert.deepEqual(windowItemsShown({ branch: true, skill: false }), {

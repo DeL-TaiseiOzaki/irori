@@ -3,6 +3,7 @@ import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { dispatchHost, type HostHandlers } from '../domain/host-requests';
+import type { DeviceDays } from '../domain/task';
 import type { AgentEvent, Space } from '../domain/types';
 import type { RemoteFolders, RemoteHostAbout } from '../domain/remote-hosts';
 import { t } from '../domain/i18n';
@@ -178,6 +179,9 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
   cloud.workFolder = (scopeId) => work.folder(scopeId);
   agents.workPlace = async (scopeId) => (await work.folder(scopeId)).path;
   agents.tasksChanged = (scopeId) => emit({ type: 'files', scopeId });
+  agents.connectedFolders = (scopeId) => cloud.changeable(scopeId);
+  agents.saveResult = (source, to) =>
+    changeFiles(() => changed(to.scopeId, () => edits.saveResult(source, to)));
   agents.workFolder = async (scopeId) => {
     const before = (await work.folder(scopeId)).path;
     const there = await fs.lstat(before).then(
@@ -255,16 +259,26 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     agentConversation: (scopeId, agent, conversationId) =>
       agents.conversation(scopeId, agent, conversationId),
     createConversation: (scopeId, agent) => agents.createConversation(scopeId, agent),
-    agentTasks: (scopeId) => agents.taskList(scopeId),
+    homeSessions: (scopeId) => agents.homeSessions(scopeId),
+    agentTasks: (scopeId) => agents.listedTasks(agents.taskList(scopeId)),
     createTaskConversation: (scopeId, agent, task) =>
       agents.createTaskConversation(scopeId, agent, task),
     renameTask: (scopeId, task, title) => agents.renameTask(scopeId, task, title),
+    taskSandbox: (scopeId, task) => agents.taskSandbox(scopeId, task),
+    taskFileBytes: (scopeId, task, file) => agents.taskFileBytes(scopeId, task, file),
+    takeOut: (scopeId, task, file, to) => agents.takeOut(scopeId, task, file, to),
+    proposeDestinations: (scopeId, task) => agents.proposeDestinations(scopeId, task),
+    extendTask: (scopeId, task) => agents.extendTask(scopeId, task),
+    deleteSandbox: (scopeId, task) => agents.deleteSandbox(scopeId, task),
+    closeTask: (scopeId, task) => agents.closeTask(scopeId, task),
     renameConversation: (conversationId, title) => agents.renameConversation(conversationId, title),
     pinConversation: (conversationId, pinned) => agents.pinConversation(conversationId, pinned),
     archiveConversation: (conversationId, archived) =>
       agents.archiveConversation(conversationId, archived),
     setConversationClosed: (conversationId, closed) =>
       agents.setConversationClosed(conversationId, closed),
+    trashConversation: (conversationId, trashed) =>
+      agents.trashConversation(conversationId, trashed),
     deleteConversation: (conversationId) => agents.deleteConversation(conversationId),
     queueAgentMessage: (input) => agents.queueMessage(input),
     removeQueuedMessage: (conversationId, queuedId) =>
@@ -677,9 +691,11 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       );
       return { unsafe, saved };
     },
+    tookOut: (...args) => agents.tookOut(...args),
+    chooseSandboxDays: ({ days, device }) => agents.chooseSandboxDays(days, device),
     openWork: (scopeId, conversationId) => hostedWork.open(scopeId, conversationId),
-    closeWork: (scopeId, token, files, protect) =>
-      hostedWork.close(scopeId, token, files ?? undefined, protect ?? undefined),
+    closeWork: (scopeId, token, files) => hostedWork.close(scopeId, token, files ?? undefined),
+    removeWork: (scopeId, conversationId) => hostedWork.remove(conversationId),
     sendFile: async (scopeId, name, bytes, conversationId) => {
       const root = await fs.realpath(files.get(scopeId).root);
       const placed = await hostedWork.send(scopeId, conversationId, name, bytes);
@@ -749,6 +765,12 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
 
   return {
     about,
+    /** How many days a Sandbox is kept here, as far as the device that attaches has a say. */
+    keepSandboxes({ days, device }: DeviceDays) {
+      void agents
+        .chooseSandboxDays(days, device)
+        .catch((error) => console.warn('The days of a Sandbox were not kept', String(error)));
+    },
     /** Whether an agent run, or a hook one left in the background, is in progress here. */
     get running() {
       return agents.anyBusy || agents.hooksRunning;

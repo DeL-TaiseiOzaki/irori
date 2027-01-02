@@ -18,6 +18,7 @@ import { shortcut } from './shortcuts';
 import { hostEvents } from './host-events';
 import { useAction } from './useAction';
 import { useChoice } from './useChoice';
+import { LogsFolderRow, SandboxDaysRow, useSandboxDays } from './SandboxSettings';
 import { TerminalShellSetting } from './TerminalShellSetting';
 import {
   fontLabels,
@@ -125,7 +126,7 @@ const accessChoiceLabels: Record<AgentAccess, () => string> = {
 /** The part on show when the settings last closed, shown again when they next open. */
 let lastPart: PartId = 'general';
 
-/** What a workspace adds to the settings; the start screen has none. */
+/** What a workspace adds to the settings; the home has none. */
 export type SettingsWorkspace = {
   id: string;
   onResetLanes?: () => Promise<void>;
@@ -519,7 +520,7 @@ function useRuntime(name: RoutineRuntime, onError: (error: unknown) => void) {
 }
 
 /**
- * The startup screen has no rail, so the language is offered there on its own:
+ * The home has no rail, so the language is offered there on its own:
  * one button naming the other language in that language, which a reader who
  * cannot read the current one can still find.
  */
@@ -542,7 +543,7 @@ export function LanguageSwitch({ onError }: { onError: (error: unknown) => void 
  * display, the agents (what applies to all of them, the irori agent and the
  * vault agents), routines, and the account with updates — each with its current
  * value, and the part chosen shows beside it. The rail opens them in a
- * workspace; the start screen opens them before any workspace is, without what
+ * workspace; the home opens them before any workspace is, without what
  * needs one.
  */
 export function Settings({
@@ -555,7 +556,7 @@ export function Settings({
   workspace,
   onError,
 }: {
-  /** Opened from the start screen, whose footer already offers updates. */
+  /** Opened from the home, whose footer already offers updates. */
   start?: boolean;
   /** Each vault's own agent and its Schema layer are offered (ADR 021). */
   vaultAgent: boolean;
@@ -607,6 +608,7 @@ export function Settings({
   const hiddenFiles = useHiddenFiles();
   const javascript = useRuntime('javascript', onError);
   const python = useRuntime('python', onError);
+  const sandbox = useSandboxDays();
   const remote = useRemoteHosts().hosts ?? [];
   const remoteControl = useRemoteControl().status;
   const label = t(
@@ -692,6 +694,10 @@ export function Settings({
         };
       case 'irori-agent':
         return { text: '' };
+      case 'sandbox':
+        return {
+          text: t(`${sandbox.days} 日`, `${sandbox.days} day${sandbox.days === 1 ? '' : 's'}`),
+        };
       case 'external-tools':
         return { text: t('CLI・MCP の接続', 'CLI and MCP connections') };
       case 'remote-control':
@@ -837,6 +843,16 @@ export function Settings({
           onChange={(on) => void chooseHiddenFiles(on).catch(onError)}
         />
       </Group>
+    ),
+    sandbox: () => (
+      <>
+        <Group title="Sandbox">
+          <SandboxDaysRow days={sandbox.days} onChoose={sandbox.choose} onError={onError} />
+        </Group>
+        <Group title={t('ログ', 'Logs')}>
+          <LogsFolderRow />
+        </Group>
+      </>
     ),
     terminal: () => (
       <Group>

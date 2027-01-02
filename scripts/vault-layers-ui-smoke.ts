@@ -72,6 +72,7 @@ try {
 
   // A vault starts with all three layers; Schema's choice is always on.
   for (const name of ['Schema', 'Knowledge', 'Contents']) await expect(section(name)).toBeVisible();
+  await page.getByRole('button', { name: 'ページ', exact: true }).click();
   await expect(page.getByRole('button', { name: '新規作成', exact: true })).toBeVisible();
   await open();
   await expect(choice.getByRole('checkbox', { name: 'Schema' })).toBeChecked();

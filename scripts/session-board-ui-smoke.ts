@@ -15,11 +15,11 @@ import { nativeAttentionDesktop } from '../tests/fixtures/native-attention-deskt
 import { expect, firstWindow, quit, skip } from '../tests/fixtures/smoke';
 import { holdingRequests, windowRequests } from '../tests/fixtures/window-requests';
 
-// The session board (ADR 069): every conversation of the workspace that is doing
-// something shows as a card in its lane, right of the agents' columns. A run moves
+// irori mode's column of sessions (ADR 069, 113): every conversation of the workspace that
+// is doing something shows as a card in its lane, left of the dialogue. A run moves
 // its card from 実行中 to 完了 while another conversation is on show, a card opens
 // its conversation, a request puts its card under 要対応, a CLI's own sub-agent
-// shows as a framed card under its conversation, and the settings take the board
+// shows as a framed card under its conversation, and the settings take the column
 // off the window. `agy` and `codex` are protocol fixtures; no model runs.
 if (process.platform === 'win32') skip('Session board UI executable fixtures are POSIX only.');
 const base = await mkdtemp(path.join(tmpdir(), 'irori session board UI '));
@@ -83,7 +83,11 @@ const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 
 const panel = (page: Page) => page.getByRole('complementary', { name: 'ボード検証 agent' });
-const board = (page: Page) => page.getByRole('complementary', { name: 'セッションボード' });
+const board = (page: Page) => page.getByRole('complementary', { name: 'セッション', exact: true });
+const iroriMode = (page: Page) =>
+  page
+    .getByRole('navigation', { name: 'vault' })
+    .getByRole('button', { name: 'irori mode', exact: true });
 const lane = (page: Page, name: string) => board(page).getByRole('region', { name, exact: true });
 const card = (page: Page, title: string) =>
   board(page).locator('.session-card:not(.sub-agent)').filter({ hasText: title });
@@ -127,16 +131,14 @@ try {
   page.setDefaultTimeout(20000);
   await page.getByRole('checkbox', { name: /ボード検証/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
-
-  // The board stands right of the column, and says so while nothing is doing anything.
-  await expect(board(page)).toBeVisible();
-  const boardBox = await board(page).boundingBox();
-  const panelBox = await panel(page).boundingBox();
-  if (!boardBox || !panelBox || boardBox.x <= panelBox.x)
-    throw Error('The session board is not right of the agent column');
+  // The column says so while nothing is doing anything.
+  await iroriMode(page).click();
   await expect(board(page).locator('.session-empty')).toBeVisible();
   await expect(board(page).getByRole('status').filter({ hasText: '待機' })).toHaveCount(1);
+  await page
+    .getByRole('navigation', { name: 'vault' })
+    .getByRole('button', { name: /^ボード検証/ })
+    .click();
   await panel(page).getByLabel('エージェント', { exact: true }).selectOption('antigravity');
 
   // The fixture lists no models, so the name can be entered by hand.
@@ -161,48 +163,43 @@ try {
   await run.model('my-model');
   await run.choose('CLI の既定');
 
-  // A run shows as a card under 実行中, with what was asked and the step it takes.
+  // A run shows as a card under 実行中, with what was asked and the step it takes. Opened
+  // from there, its conversation is in irori mode's dialogue, left of which the column stands.
   await send(page, '最初の話題\nrun: wait-for first');
+  await expect(panel(page).locator('.message.user')).toHaveCount(1);
+  await iroriMode(page).click();
   await expect(lane(page, '実行中')).toBeVisible();
   await expect(card(page, '最初の話題')).toHaveCount(1);
   await expect(
     lane(page, '実行中').locator('.session-card').filter({ hasText: '最初の話題' }),
   ).toHaveCount(1);
   await expect(card(page, '最初の話題').getByRole('img', { name: '実行中' })).toHaveCount(1);
+  await card(page, '最初の話題').click();
+  await expect(panel(page).locator('.message.user')).toHaveCount(1);
+  const boardBox = await board(page).boundingBox();
+  const panelBox = await panel(page).boundingBox();
+  if (!boardBox || !panelBox || boardBox.x >= panelBox.x)
+    throw Error('The column of sessions is not left of the dialogue');
   // A card says its name, its state and its CLI; pointing at it shows the rest beside it.
-  const first = card(page, '最初の話題');
-  await expect(first.locator('.session-card-state')).toHaveText('実行中');
-  await expect(first.locator('.session-card-cli')).toHaveText('Antigravity CLI');
+  await expect(card(page, '最初の話題').locator('.session-card-state')).toHaveText('実行中');
+  await expect(card(page, '最初の話題').locator('.session-card-cli')).toHaveText('Antigravity CLI');
   await expect(card(page, '最初の話題')).not.toContainText('ボード検証');
   const detail = page.getByRole('tooltip');
   await card(page, '最初の話題').hover();
   await expect(detail).toContainText('最初の話題\nrun: wait-for first');
   await expect(detail.locator('.session-detail-meta')).toBeVisible();
-  // The board stands at the window's right edge: its panel opens to its left, and never
+  // The column stands at the window's left: the panel opens to its right, and never
   // covers the card it tells about.
   await expect
     .poll(async () => {
       const cardBox = await card(page, '最初の話題').boundingBox();
       const detailBox = await detail.boundingBox();
-      return !!cardBox && !!detailBox && detailBox.x + detailBox.width <= cardBox.x;
-    }, 'the panel stands left of its card')
+      return !!cardBox && !!detailBox && detailBox.x >= cardBox.x + cardBox.width;
+    }, 'the panel stands right of its card')
     .toBe(true);
   const cardBox = (await card(page, '最初の話題').boundingBox())!;
   await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height + 400);
   await expect(detail).toHaveCount(0);
-
-  // The board's width follows its handle.
-  const handle = page.getByRole('separator', { name: 'セッションボードの幅' });
-  const handleBox = (await handle.boundingBox())!;
-  const boardWidth = async () => (await board(page).boundingBox())?.width ?? 0;
-  const before = await boardWidth();
-  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(handleBox.x - 80, handleBox.y + handleBox.height / 2, { steps: 8 });
-  await page.mouse.up();
-  await expect
-    .poll(boardWidth, 'the board widens with its handle')
-    .toBeGreaterThanOrEqual(before + 60);
 
   // Another conversation runs beside it; its CLI's own sub-agent is a card under it.
   await startNew(page);
@@ -241,29 +238,31 @@ try {
     lane(page, '完了').locator('.session-card').filter({ hasText: '最初の話題' }),
   ).toHaveCount(1);
   await expect(card(page, '最初の話題').getByRole('img', { name: '完了' })).toHaveCount(1);
-  // A card opens its conversation in the column, and what it did is then seen.
+  // A card opens its conversation in the dialogue, and what it did is then seen: it needs
+  // the column no more.
   await card(page, '最初の話題').click();
   await expect(panel(page).locator('.message.user')).toHaveText([
     '最初の話題\nrun: wait-for first',
   ]);
-  await expect(
-    lane(page, '開いている').locator('.session-card').filter({ hasText: '最初の話題' }),
-  ).toHaveCount(1);
-  await expect(card(page, '最初の話題')).toHaveClass(/current/);
+  await expect(card(page, '最初の話題')).toHaveCount(0);
 
   // A follow-up leaves the card's name and says under it what was asked since, until the
   // agent has said something.
   await send(page, '続きの依頼\nrun: wait-for follow-up && echo 直しました');
+  const first = card(page, '最初の話題');
   await expect(first.locator('.session-card-request')).toHaveText(/^続きの依頼/);
-  await expect(card(page, '最初の話題').locator('.session-card-title')).toHaveText('最初の話題');
-  await expect(card(page, '最初の話題')).toHaveAccessibleName(/^最初の話題 · 続きの依頼/);
+  await expect(first.locator('.session-card-title')).toHaveText('最初の話題');
+  await expect(first).toHaveAccessibleName(/^最初の話題 · 続きの依頼/);
+  await expect(first).toHaveClass(/current/);
+  await card(page, '二つ目 subagent hold').click();
   await release('follow-up');
   await expect(first.locator('.session-card-says')).toHaveText('直しました');
   await expect(first.locator('.session-card-request')).toHaveCount(0);
-  await expect(lane(page, '開いている')).toContainText('最初の話題');
+  await expect(
+    lane(page, '完了').locator('.session-card').filter({ hasText: '最初の話題' }),
+  ).toHaveCount(1);
 
   // Stopping the second run ends its sub-agent with it.
-  await card(page, '二つ目 subagent hold').click();
   await panel(page).getByLabel('エージェントへの指示').fill('queued follow-up');
   await panel(page).getByRole('button', { name: '送信待ちに追加' }).click();
   await expect(panel(page).locator('.message-queue')).toContainText('queued follow-up');
@@ -278,7 +277,7 @@ try {
   await expect(heldCard).toContainText('二つ目');
   await expect(heldCard.getByRole('img', { name: '一時停止中 1' })).toHaveCount(1);
   // It stays held when the person comes to it from a run with a queue of its own, by the
-  // board or as the neighbour of that run closed there, which takes its card with it.
+  // column or as the neighbour of that run closed there, which takes its card with it.
   const waits = panel(page).locator('.message-queue');
   const heldStill = async () => {
     await expect(waits).toContainText('一時停止中 1');
@@ -304,7 +303,7 @@ try {
   await heldStill();
   await expect(card(page, '隣の実行')).toHaveCount(0);
   await panel(page).getByRole('button', { name: '送信待ち 1 を取消' }).click();
-  await expect(lane(page, '開いている')).toContainText('二つ目');
+  await expect(card(page, '二つ目')).toHaveCount(0);
 
   // A run that asks the person is under 要対応 with its request.
   await startNew(page);
@@ -371,48 +370,42 @@ try {
     'Fixture provider error',
   );
   await expect(failureDetail.locator('.session-detail-meta')).toContainText('失敗');
-  // Its column says so too, in its header and on its tab, with the board's word.
+  // Its column says so too, in its header and on its tab, with the column's word.
   const failedTab = panel(page).getByRole('tab', { name: /五つ目 fail/ });
   await expect(failedTab.getByRole('img', { name: '失敗' })).toHaveCount(1);
   await expect(panel(page).getByRole('status').filter({ hasText: '失敗' })).toHaveCount(1);
   await inHistory('五つ目 fail', '失敗');
 
-  // The settings take the board off the window, and put it back.
+  // The settings take the column off the window, and put it back.
   const settings = page.getByRole('button', { name: /^設定（/ });
   const sheet = page.getByRole('dialog', { name: '設定', exact: true });
   await settings.click();
-  // The board behind Settings follows a change of language immediately.
+  // The column behind Settings follows a change of language immediately.
   await sheet.getByRole('button', { name: '言語とテーマ', exact: true }).click();
   await sheet.getByRole('radio', { name: 'English', exact: true }).check();
-  await expect(page.locator('.session-board:visible')).toHaveAttribute(
-    'aria-label',
-    'Session board',
-  );
+  await expect(page.locator('.session-board:visible')).toHaveAttribute('aria-label', 'Sessions');
   await page.getByRole('radio', { name: '日本語', exact: true }).check();
-  await expect(page.locator('.session-board:visible')).toHaveAttribute(
-    'aria-label',
-    'セッションボード',
-  );
+  await expect(page.locator('.session-board:visible')).toHaveAttribute('aria-label', 'セッション');
   await sheet
     .getByRole('navigation', { name: '設定の項目' })
     .getByRole('button', { name: '画面に出すもの' })
     .click();
-  await sheet.getByRole('switch', { name: 'セッションボード', exact: true }).uncheck();
+  await sheet.getByRole('switch', { name: 'irori mode のセッション一覧', exact: true }).uncheck();
   await page.keyboard.press('Escape');
   await expect(board(page)).toHaveCount(0);
   await expect(panel(page)).toBeVisible();
   await settings.click();
-  await sheet.getByRole('switch', { name: 'セッションボード', exact: true }).check();
+  await sheet.getByRole('switch', { name: 'irori mode のセッション一覧', exact: true }).check();
   await page.keyboard.press('Escape');
   await expect(card(page, '最初の話題')).toHaveCount(1);
 
   // Its own button hides it, the keyboard brings it back, and the settings follow.
-  await board(page).getByRole('button', { name: 'セッションボードを隠す' }).click();
+  await board(page).getByRole('button', { name: 'セッションを隠す' }).click();
   await expect(board(page)).toHaveCount(0);
   await expect(panel(page)).toBeVisible();
   await settings.click();
   await expect(
-    sheet.getByRole('switch', { name: 'セッションボード', exact: true }),
+    sheet.getByRole('switch', { name: 'irori mode のセッション一覧', exact: true }),
   ).not.toBeChecked();
   await page.keyboard.press('Escape');
   await page.keyboard.press('ControlOrMeta+Shift+KeyB');
@@ -456,7 +449,7 @@ try {
   await runEnded(page, '四つ目 hold');
   await expect(board(page).getByRole('img', { name: '実行中' })).toHaveCount(0);
   // Among more tabs than its strip holds, the conversation on show keeps its tab in view,
-  // with some of its name to read: a new one, one opened from the board, a narrower window.
+  // with some of its name to read: a new one, one opened from the column, a narrower window.
   const shownTab = () =>
     panel(page)
       .getByRole('tablist', { name: '開いている会話' })
@@ -475,12 +468,17 @@ try {
     '週次の下書き',
     '方針の要約',
   ];
+  // The files beside the dialogue leave its strip less room than its tabs take.
+  const filesToggle = page
+    .locator('.overview-header')
+    .getByRole('button', { name: 'ファイル', exact: true });
+  await filesToggle.click();
   for (const topic of topics) {
     await startNew(page);
-    await send(page, topic);
-    await expect(lane(page, '開いている')).toContainText(topic);
+    await send(page, `${topic}\nrun: wait-for topics`);
+    await expect(lane(page, '実行中')).toContainText(topic);
   }
-  // The board has read the list again for each of these since that run ended.
+  // The column has read the list again for each of these since that run ended.
   await expect(card(page, '四つ目 hold')).toHaveCount(0);
   await expect.poll(shownTab).toBe('in view');
   await card(page, topics[0]).click();
@@ -499,8 +497,11 @@ try {
     ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]),
     [width, height],
   );
+  await filesToggle.click();
+  await release('topics');
+  for (const topic of topics) await runEnded(page, topic);
 
-  // What ends while the start page is on show, and what starts to wait while another
+  // What ends while the home is on show, and what starts to wait while another
   // workspace is, stands so everywhere on return: on the board, the rail and the status bar.
   await startNew(page);
   await send(page, '離れて終わる\nrun: wait-for away');
@@ -521,15 +522,15 @@ try {
   await rm(heldAsks);
   await expect(workspaces.getByRole('button', { name: 'ボード検証・要対応' })).toBeVisible();
 
-  // Meanwhile, in the smallest window: the tree opens at the first press beside the agents
-  // and the board, and the vault's home beside it still reads.
+  // Meanwhile, in the smallest window: beside the tree and the agents the vault's home
+  // still reads.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
   const tree = page.getByRole('button', { name: 'ツリー', exact: true });
-  const agentsHere = page.getByRole('button', { name: 'エージェント', exact: true });
-  if ((await agentsHere.getAttribute('aria-pressed')) !== 'true') await agentsHere.click();
-  await expect(board(page)).toBeVisible();
-  await expect(tree).toHaveAttribute('aria-pressed', 'false');
-  await tree.click();
+  await expect(page.getByRole('button', { name: 'エージェント', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: 'ページ', exact: true }).click();
   await expect(tree).toHaveAttribute('aria-pressed', 'true');
   const treeWidth = () =>
     page.locator('.brain-pane').evaluate((pane) => pane.getBoundingClientRect().width);
@@ -550,9 +551,6 @@ try {
       };
     }),
   ).toEqual({ home: true, review: true, names: true });
-  await tree.click();
-  await expect(tree).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(treeWidth).toBeLessThan(2);
   await app.evaluate(
     ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]),
     [width, height],
@@ -566,13 +564,23 @@ try {
   await expect(page.locator('.status-bar')).toContainText('要対応 1');
   await expect(page.locator('.status-bar')).not.toContainText('実行中');
 
-  // Closing the column's last conversation leaves it an empty one, not that one again.
+  // Closing the dialogue's last conversation leaves it an empty one, not that one again.
   const cards = board(page).locator('.session-card-row');
+  // Closed by their ×: these three above, then every card still standing.
+  const dismissed = ['五つ目 fail', '四つ目 hold', '隣の実行 hold'];
   for (let left = await cards.count(), closes = 0; left > 0; left = await cards.count()) {
-    if (++closes > 20) throw Error('Closed cards come back to the board');
+    if (++closes > 20) throw Error('Closed cards come back to the column');
     await cards.first().hover();
+    dismissed.push(await cards.first().locator('.session-card-title').innerText());
     await cards.first().locator('.session-close').click();
     await expect.poll(() => cards.count()).toBeLessThan(left);
+  }
+  // What was seen has no card: its tab closes it.
+  const closers = panel(page).getByRole('button', { name: /^(?!新しい会話 ).* のタブを閉じる$/ });
+  for (let left = await closers.count(), closes = 0; left > 0; left = await closers.count()) {
+    if (++closes > 20) throw Error('Closed tabs come back to the dialogue');
+    await closers.first().click();
+    await expect.poll(() => closers.count()).toBeLessThan(left);
   }
   await expect(panel(page).locator('.message.user')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/irori-session-board-closed.png' });
@@ -582,8 +590,13 @@ try {
   await expect(panel(page).locator('.message.user')).toHaveText(['また fail']);
   await expect(cards).toHaveCount(1);
   await expect
-    .poll(async () => (await listed(page)).filter((row) => !row.closed).map((row) => row.title))
-    .toEqual(['また fail']);
+    .poll(async () =>
+      (await listed(page))
+        .filter((row) => row.closed)
+        .map((row) => row.title)
+        .sort(),
+    )
+    .toEqual(dismissed.sort());
   if (errors.length) throw Error(`Renderer errors:\n${errors.join('\n')}`);
 } catch (error) {
   // A run may still hold the app open; the failure is what matters.
@@ -600,9 +613,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
   await page.locator('.workspace-card').filter({ hasText: 'ボード検証' }).click();
-  const agents = page.getByRole('button', { name: 'エージェント', exact: true });
-  await expect(agents).toBeVisible();
-  if ((await agents.getAttribute('aria-pressed')) !== 'true') await agents.click();
+  await iroriMode(page).click();
   const row = lane(page, '要対応').locator('.session-card-row');
   await expect(row).toContainText('また fail');
   await expect(row.getByRole('img', { name: '失敗' })).toHaveCount(1);

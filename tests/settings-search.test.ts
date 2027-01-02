@@ -29,6 +29,12 @@ test('a search opens the part of the settings that holds the control, by its nam
     agents: ['新しい会話のアクセス', 'Antigravity', 'Access for new vault agent conversations'],
     // The name itself goes before the settings that mention it, which are listed above it.
     'vault-agent': ['vault agent'],
+    sandbox: [
+      '最後に使ってから消すまでの日数',
+      'サンドボックス',
+      '作業ログ',
+      'Days kept after last use',
+    ],
     updates: ['更新を確認', 'Check for updates automatically'],
     window: [
       'アクセス',
@@ -36,7 +42,7 @@ test('a search opens the part of the settings that holds the control, by its nam
       'スキル',
       '人が書いた行を伝える',
       '列を追加',
-      'セッションボード',
+      'irori mode のセッション一覧',
       'ブランチ',
       'バージョン',
       'Access',
@@ -46,7 +52,7 @@ test('a search opens the part of the settings that holds the control, by its nam
       'Skill',
       'Share human-written lines',
       'Add a column',
-      'Session board',
+      'Sessions in irori mode',
       'Branch',
       'Version',
     ],

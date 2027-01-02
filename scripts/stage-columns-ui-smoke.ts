@@ -185,7 +185,7 @@ try {
   const betaText = () => readFile(knowledge('Home', 'beta.md'), 'utf8');
   await expect.poll(betaText).toMatch(/^# Beta\n\nKept on\n*$/);
   await expect(page.locator('.save-state[role="status"]')).toHaveText('保存済み');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('.stage-pane [role="alert"], .window-error')).toHaveCount(0);
   const betaKept = await betaText();
 
   // A file that cannot be read for the moment, its folder not connected yet, keeps its
@@ -224,6 +224,9 @@ try {
   // It stays in view when the strip narrows, as when a column opens beside it.
   await openNote(days.at(-1)!);
   await expect.poll(shownInStrip).toBe('in view');
+  // With the agents beside it the tree would fold away at this width; the stage is what
+  // is looked at here.
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
   await expect.poll(shownInStrip).toBe('in view');
   // On that full strip a tab still shows what tells its note from another: the folder of a

@@ -118,8 +118,7 @@ try {
   // The first page also waits for its session to start, seconds on a busy machine.
   await expect.poll(at).toBe(`http://${home}/general`);
   const agents = page.getByRole('button', { name: 'エージェント', exact: true }).first();
-  await expect(agents).toHaveAttribute('aria-pressed', 'false');
-  await agents.click();
+  await expect(agents).toHaveAttribute('aria-pressed', 'true');
   const vault = page.getByRole('complementary', { name: 'Web KB agent' });
   await vault.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
 

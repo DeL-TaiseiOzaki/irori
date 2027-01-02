@@ -20,6 +20,8 @@ import {
   copiedEntryLimit,
   copiedPiece,
   copiedTree,
+  digestedSource,
+  heldDigest,
   writeCopy,
   type CopyTarget,
 } from '../src/host/copy-across';
@@ -175,4 +177,38 @@ test('a folder of more than 20,000 items is refused before any of it is copied',
   await rm(names[0]);
   const tree = await copiedTree(base, 'many');
   assert.equal(tree.directory && tree.entries.length, copiedEntryLimit - 1);
+});
+
+test('a copy knows what it carried, so that what changed meanwhile is told apart', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori copy digest '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const here = path.join(base, 'here');
+  await mkdir(path.join(here, 'inner', 'nothing'), { recursive: true });
+  await writeFile(path.join(here, 'inner', 'big.bin'), Buffer.alloc(broughtChunkBytes + 5, 7));
+  await writeFile(path.join(here, 'empty.txt'), '');
+  await writeFile(path.join(here, 'note.md'), '# Note\n');
+  const before = await heldDigest(here);
+  const source = digestedSource({
+    tree: await copiedTree(here, 'here'),
+    piece: (inner, offset, length) => copiedPiece(here, inner, offset, length),
+  });
+  const there = path.join(base, 'there');
+  await mkdir(there);
+  const target: CopyTarget = {
+    create: async (folder, entry) => {
+      const { name, upload } = await writeNewEntry(folder, entry);
+      return { name, path: path.join(folder, name), directory: !upload, upload } as Entry;
+    },
+    append: appendUpload,
+    discard: discardUpload,
+  };
+  const made = await writeCopy(source, target, there);
+  assert.equal(source.digest(), before);
+  // Its name is no part of it, and what it holds is.
+  assert.equal(await heldDigest(made.path), before);
+  await writeFile(path.join(here, 'note.md'), '# Note!');
+  assert.notEqual(await heldDigest(here), before);
+  await writeFile(path.join(here, 'note.md'), '# Note\n');
+  await writeFile(path.join(here, 'inner', 'later.md'), 'later');
+  assert.notEqual(await heldDigest(here), before);
 });

@@ -7,7 +7,7 @@ limits.
 
 ## What the person sees
 
-Use **更新を確認** on the start screen or under **設定 → 更新** at any time.
+Use **更新を確認** on the home or under **設定 → 更新** at any time.
 By default an installed irori also checks 10 seconds after it starts and
 then hourly when no installation is in progress or ready. The notice shows
 the installed version and a newer release when one is available.

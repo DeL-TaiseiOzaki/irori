@@ -140,13 +140,13 @@ try {
   const panel = page.getByRole('region', { name: '一つ目のKB のターミナル' });
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
 
-  // File > New Window opens a second window at the start screen.
+  // File > New Window opens a second window at the home.
   const [next] = await Promise.all([
     app.waitForEvent('window'),
     app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById('new-window')!.click()),
   ]);
   next.on('pageerror', (error) => errors.push(String(error)));
-  await expect(next.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
+  await expect(next.getByRole('heading', { name: '新規セッション' })).toBeVisible();
   expect(await windowCount()).toBe(2);
   // The workspace open in the first window cannot be removed from the second, and says why.
   const inUse = next.getByRole('button', { name: '最初の作業 の登録を削除' });
@@ -214,7 +214,6 @@ try {
   const instruction = (where: Page) => where.getByLabel('エージェントへの指示');
   await widen(next);
   for (const where of [page, next]) {
-    await where.getByRole('button', { name: 'エージェント', exact: true }).click();
     await expect(instruction(where)).toBeVisible();
   }
   await instruction(page).fill('From the first');
@@ -240,11 +239,11 @@ try {
     await where.getByRole('menuitem', { name: move, exact: true }).click();
   };
   const both = () => Promise.all([page, next].map(agentFirst));
-  await expect.poll(both).toEqual([false, false]);
-  await moveColumn(page, '右へ移動');
   await expect.poll(both).toEqual([true, true]);
-  await moveColumn(next, '列の並びを元に戻す');
+  await moveColumn(page, '左へ移動');
   await expect.poll(both).toEqual([false, false]);
+  await moveColumn(next, '列の並びを元に戻す');
+  await expect.poll(both).toEqual([true, true]);
   for (const where of [page, next]) {
     await where.getByRole('button', { name: 'エージェント', exact: true }).click();
     await expect(instruction(where)).toHaveCount(0);
@@ -380,7 +379,7 @@ try {
   moved.on('pageerror', (error) => errors.push(String(error)));
   const movedStrip = moved.getByRole('navigation', { name: 'ワークスペース' });
   await expect(tabOf(movedStrip, '次の作業')).toHaveAttribute('aria-current', 'page');
-  await expect(moved.getByRole('heading', { name: '二つ目のKB' }).first()).toBeVisible();
+  await expect(moved.locator('.brain-panel .brain-names strong')).toHaveText('二つ目のKB');
   await expect(strip).not.toContainText('次の作業');
   await expect(tabOf(strip, '最初の作業')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.workspace-tab-drag')).toHaveCount(0);
@@ -480,14 +479,14 @@ try {
     expect(await windowCount()).toBe(1);
   }
 
-  // A window at its start screen takes a tab let go on its title bar, and the window it
+  // A window at its home takes a tab let go on its title bar, and the window it
   // came from keeps its other tab.
   const [empty] = await Promise.all([
     app.waitForEvent('window'),
     app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById('new-window')!.click()),
   ]);
   empty.on('pageerror', (error) => errors.push(String(error)));
-  await expect(empty.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
+  await expect(empty.getByRole('heading', { name: '新規セッション' })).toBeVisible();
   await place(empty);
   const secondAt = (await tabOf(strip, '次の作業').boundingBox())!;
   await page.mouse.move(secondAt.x + secondAt.width / 2, secondAt.y + secondAt.height / 2);
@@ -555,7 +554,7 @@ try {
     // The vault left on show in the other tab is the one shown here, when this one has it.
     const rail = page.getByRole('navigation', { name: 'vault' });
     await rail.getByRole('button', { name: /^三つ目のKB/ }).click();
-    await expect(page.getByRole('heading', { name: '三つ目のKB' }).first()).toBeVisible();
+    await expect(page.locator('.brain-panel .brain-names strong')).toHaveText('三つ目のKB');
   };
   for (const where of [page, empty]) await widen(where);
 

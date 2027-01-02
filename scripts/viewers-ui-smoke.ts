@@ -220,19 +220,21 @@ try {
   await expect(code).toContainText('def hello():');
   await expect(code.locator('span', { hasText: /^def$/ })).toHaveCount(1);
   await page.screenshot({ path: 'test-results/irori-code-file.png' });
+  // What the page or the window says, not the agent beside it with no CLI installed.
+  const said = page.locator('.stage-pane [role="alert"], .window-error');
   // Bytes that are not text go to their application, without an error.
   await page.getByRole('button', { name: 'blob.dat', exact: true }).click();
   const outward = '外部アプリで開きますか？';
   await expect.poll(answered).toEqual({ asked: [outward], outside: [] });
   await expect(code).toContainText('def hello():');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(said).toHaveCount(0);
   // So does text over 2 MiB, unless its name is one of a note's or its data's, which is said to
   // be too long (ADR 041). The file on show stays either way.
   await page.getByRole('button', { name: 'trace.log', exact: true }).click();
   await expect.poll(answered).toEqual({ asked: [outward, outward], outside: [] });
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(said).toHaveCount(0);
   await page.getByRole('button', { name: 'minutes', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('2 MiB');
+  await expect(said).toContainText('2 MiB');
   await expect(code).toContainText('def hello():');
   expect(await answered()).toEqual({ asked: [outward, outward], outside: [] });
 

@@ -217,7 +217,7 @@ try {
   // The packaged run exercises the vault agent, which is off until turned on (ADR 021).
   await mkdir(env.IRORI_DATA_DIR, { recursive: true });
   // The checks below read the interface in Japanese; a new device starts in English (ADR 011).
-  // Start from the start screen, which a new device's first-run guide replaces (ADR 080).
+  // Start from the home, which a new device's first-run guide replaces (ADR 080).
   await new SettingsService(env.IRORI_DATA_DIR).save({
     vaultAgent: true,
     language: 'ja',
@@ -264,7 +264,7 @@ try {
   });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await expect(page.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'vault を追加' })).toBeVisible();
   // URL spelling and in-document navigation must retain the same canonical trust boundary.
   await page.evaluate(() => {
     window.location.hash = 'packaged-smoke';
@@ -421,6 +421,9 @@ try {
         ),
     )
     .toBe(true);
+  // A runner's small screen has folded the files away beside the agent and the page.
+  const files = page.getByRole('button', { name: 'ツリー', exact: true });
+  if ((await files.getAttribute('aria-pressed')) === 'false') await files.click();
   await page.getByRole('button', { name: 'オントロジー', exact: true }).first().click();
   // The four declared types, and the three ends that name none.
   await expect(
@@ -585,7 +588,6 @@ try {
     restoredRecovery.note.text,
   );
   await restored.locator('.workspace-card').first().click();
-  await restored.getByRole('button', { name: 'エージェント', exact: true }).click();
   await expect(restored.getByLabel('送信待ち', { exact: true })).toContainText(
     'Packaged pending instruction 日本語',
   );

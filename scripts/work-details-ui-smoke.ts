@@ -75,7 +75,6 @@ try {
   page.setDefaultTimeout(20000);
   await page.getByRole('checkbox', { name: /製品ノート/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const column = page.getByRole('complementary', { name: '製品ノート agent' });
   await column.getByLabel('エージェント', { exact: true }).selectOption('claude');
   await column.getByLabel('エージェントへの指示').fill('設定画面の文言を揃えてください。');
@@ -92,14 +91,24 @@ try {
   // The column is headed with the session's name, the first line of its request until Claude
   // Code has named it; its card says under its state what the agent has just said (ADR 118).
   const name = column.locator('.agent-session-name');
+  // Its card stands in irori mode's column of sessions (ADR 113 decision 6).
+  const rail = page.getByRole('navigation', { name: 'vault' });
   const card = page
-    .getByRole('complementary', { name: 'セッションボード' })
-    .locator('.session-card');
+    .getByRole('complementary', { name: 'セッション', exact: true })
+    .locator('.session-card:not(.sub)');
+  const onCard = async (check: () => Promise<void>) => {
+    await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+    await check();
+    await rail.getByRole('button', { name: /^製品ノート・AI/ }).click();
+    await expect(log).toBeVisible();
+  };
   await expect(name).toHaveText('設定画面の文言を揃えてください。');
-  await expect(card.locator('.session-card-state')).toHaveText('実行中');
-  await expect(card.locator('.session-card-says')).toHaveText(
-    'まず、設定画面の文言がどこにあるかを探します。',
-  );
+  await onCard(async () => {
+    await expect(card.locator('.session-card-state')).toHaveText('実行中');
+    await expect(card.locator('.session-card-says')).toHaveText(
+      'まず、設定画面の文言がどこにあるかを探します。',
+    );
+  });
   await shots(page, 'live');
   // Its details follow the run, and the keyboard opens and leaves them.
   await live.press('Enter');
@@ -143,16 +152,19 @@ try {
   await expect(asked).toBeVisible();
   await expect(live.locator('.step-target')).toHaveText('note.md');
 
-  // Ended, the turn is request and reply.
-  await on('edited');
+  // Ended, the turn is request and reply. It ends while irori mode is on show, where a run
+  // not looked at yet keeps its card.
+  await onCard(async () => {
+    await on('edited');
+    await expect(card.locator('.session-card-title')).toHaveText('設定画面の文言の統一');
+    await expect(card.locator('.session-card-says')).toHaveText(/^設定画面の文言を 23 か所直し/);
+  });
   await expect(log.locator('.message.done')).toContainText('完了');
   await expect(live).toHaveCount(0);
   await expect(log.locator(':scope > .message.text')).toHaveText(
     '設定画面の文言を 23 か所直し、「連携」は「接続」に統一しました。',
   );
   await expect(name).toHaveText('設定画面の文言の統一');
-  await expect(card.locator('.session-card-title')).toHaveText('設定画面の文言の統一');
-  await expect(card.locator('.session-card-says')).toHaveText(/^設定画面の文言を 23 か所直し/);
   const before = log.locator(':scope > .log-fold');
   await expect(before.locator(':scope > summary')).toHaveText('途中 3 件');
   await shots(page, 'ended');

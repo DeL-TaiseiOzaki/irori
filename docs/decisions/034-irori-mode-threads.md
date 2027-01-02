@@ -11,6 +11,11 @@ Later item "Tabs for the irori agent's panel", and extends
 to irori mode. Builds on [ADR 017 D4](017-conversation-history.md) (the irori
 agent's history per workspace).
 
+> irori mode is a column of sessions, one dialogue and a right frame since
+> [ADR 113](113-the-home-irori-mode-and-a-vaults-screen.md) ("irori mode as built"):
+> its conversations still run side by side and are kept per workspace, with one on show at a
+> time. The split columns, and hiding the main part or the agents, are gone.
+
 ## Context
 
 On 2026-10-11 the owner asked to open several threads with the irori agent in

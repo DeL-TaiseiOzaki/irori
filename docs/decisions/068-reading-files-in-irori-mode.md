@@ -5,6 +5,11 @@ Builds on [ADR 034](034-irori-mode-threads.md) (irori mode's columns),
 [ADR 052](052-stage-columns.md) (a file shown without the editor) and
 [ADR 044](044-where-agents-work.md) (paths in a reply).
 
+> irori mode is a column of sessions, one dialogue and a right frame since
+> [ADR 113](113-the-home-irori-mode-and-a-vaults-screen.md) ("irori mode as built"):
+> a file is read in the frame, over the list of the workspace's vaults, in the reader
+> described here.
+
 ## Context
 
 The owner asked to read files in irori mode while going on working there. Until

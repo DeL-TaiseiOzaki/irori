@@ -33,6 +33,7 @@ import {
   insertTab,
   onlyIn,
   reorderTab,
+  type IroriFrame,
   type OpenTab,
   openTab,
   profileOf,
@@ -116,7 +117,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from '@astryxdesign/core/DropdownMenu';
-import { LiveSessionBoard } from './SessionBoard';
 import { boardStore, SessionBoardFeed, useOwnerStates, type BoardOwner } from './useSessionBoard';
 import { boardCards, type SessionCard } from '../domain/session-board';
 import { useWindowItems } from './useWindowItems';
@@ -167,7 +167,6 @@ import {
   Group as PaneGroup,
   Panel as Pane,
   Separator as PaneSeparator,
-  usePanelRef,
 } from 'react-resizable-panels';
 import {
   lazy,
@@ -266,7 +265,8 @@ import './shell.css';
 import './stage.css';
 import './agent-panel.css';
 import './views.css';
-import { Startup, RegisterSpace } from './Startup';
+import { Home, type HomeDestination } from './Home';
+import { RegisterSpace } from './RegisterSpace';
 import { SshQuestions, useRemoteHosts } from './RemoteHosts';
 import { appIcon } from './branding';
 import { Icon } from './Icon';
@@ -295,8 +295,16 @@ import { WebPagesLayer, WebPane, type Handed } from './WebPane';
 import { Settings } from './Settings';
 import { SchemaDialog } from './SchemaDialog';
 import { sharedSchemaId } from '../domain/you';
-import { Overview, type OverviewView } from './Overview';
-import { VaultFiles, type OverviewFile } from './VaultFiles';
+import { Overview } from './Overview';
+import { PageFrame } from './PageFrame';
+import { SandboxFileView } from './SandboxFileView';
+import { SandboxFrame, type OpenedFile } from './SandboxFrame';
+import { TaskLogView } from './TaskLogView';
+import { placeWords } from './result-place';
+import type { CarriedFile } from './sandbox-drag';
+import type { PlacedTask, ResultPlace, TaskPlace } from '../domain/task';
+import { FilesFrame, type FileOnShow } from './FilesFrame';
+import { SessionColumn } from './SessionColumn';
 import { YourAiScreen } from './YourAiScreen';
 import { useAgentFolderRevision } from './IroriAgentFolder';
 import { StatusBar } from './StatusBar';
@@ -307,7 +315,6 @@ import { OtherLane } from './OtherLane';
 import {
   forgetColumn,
   orderColumns,
-  placeBeside,
   placeColumn,
   renameColumn,
   type ColumnKey,
@@ -409,33 +416,23 @@ function savedAgentChoice(): AgentChoice {
   return { last: 'codex', brains: {} };
 }
 /**
- * irori mode's own columns (ADR 034): `you` first, then `you-2` to `you-4`. Its first
- * column and the dock's first column show the same irori agent conversation.
+ * irori mode's dialogue (ADR 113), by the name its column had (ADR 034): it shows the
+ * conversation a dock's first column shows, the irori agent's or a vault's.
  */
-const yourFirst = 'you';
-const yourColumnLimit = 4;
-/** The vault agents' list, which stands in irori mode where that first column does. */
-const vaultAgentsPane = 'vault-agents';
-/** The session board's width beside the agents' columns, and the least it takes (ADR 069). */
-const boardWidth = 212;
-const boardMinimum = 176;
-const boardMaximum = 360;
+const dialogueColumn = 'you';
 /** The least room of an agent column and of the web pages in a vault's screen (ADR 102). */
 const agentMinimum = 280;
 const webMinimum = 320;
-/** Where a column stands (ADR 102): irori mode's first is placed as a vault's first is. */
-const placeKey = (columnId: string): ColumnKey =>
-  columnId === yourFirst || columnId === vaultAgentsPane ? 'main' : columnId.replace(/^you-/, '');
-const isYourColumn = (columnId: string) =>
-  columnId === yourFirst || columnId.startsWith(`${yourFirst}-`);
-/** A column's number: 1 for the first, the dock's or irori mode's. */
+/** A column's number: 1 for the first, the dock's or irori mode's dialogue. */
 const columnNumber = (columnId: string) =>
-  columnId === 'main' || columnId === yourFirst ? 1 : Number(columnId.replace(/^you-/, ''));
+  columnId === 'main' || columnId === dialogueColumn ? 1 : Number(columnId);
 /**
  * Where a column keeps an owner's conversation and tabs: the first under the
  * owner's key. The irori agent's key names the workspace, so each workspace keeps
  * its own (ADR 017 D4, ADR 034).
  */
+/** A task on a page: its log, or with `file` that file of its Sandbox. */
+type TaskOnPage = { held: PlacedTask; file?: string };
 const slot = (columnId: string, ownerKey: string) =>
   columnNumber(columnId) === 1 ? ownerKey : `${ownerKey}#${columnId}`;
 /** The owner's conversations at work: a turn in progress, or a sub-session of it (ADR 114). */
@@ -451,7 +448,7 @@ async function loadRunningRows(scopeId: string, workspaceId?: string) {
  * it is among, since each vault keeps its own (ADR 021 D2), so another vault's
  * column of the same number starts without them.
  */
-const sourcesAt = (columnId: string, scopeId = '') => `${scopeId}#${columnId}`;
+const sourcesAt = (columnId: string, scopeId = '') => `${scopeId}#${columnNumber(columnId)}`;
 /** A column's open tabs; the conversation on show is always among them. */
 function openTabs(tabs: Record<string, Tab[]>, shown: Record<string, Tab>, key: string) {
   const open = tabs[key] ?? [];
@@ -483,8 +480,8 @@ const noGroups: VaultGroup[] = [];
 /** What a dock column asks of the window; each identity stays the same across renders. */
 interface DockActions {
   report: (error: unknown) => void;
-  /** irori mode's own: its main part beside the irori agent's columns. */
-  toggleYourMain: () => void;
+  /** Gives irori mode's dialogue back to the irori agent. */
+  showIroriAgent: () => void;
   chooseYour: (choice: ReturnType<typeof currentYourAi>) => void;
   remember: (scopeId: string, agent: AgentId) => void;
   newConversation: (
@@ -494,6 +491,8 @@ interface DockActions {
     replace?: boolean,
   ) => Promise<string>;
   showConversation: (key: string, id: string, agent: AgentId, replace?: boolean) => void;
+  /** A conversation was opened in a task, beside one there. */
+  joined: (id: string, task: string) => void;
   closeTab: (key: string, id: string, onNeighbour: (agent: AgentId) => void) => void;
   splitColumn: (after: DockColumn) => void;
   closeColumn: (column: DockColumn) => void;
@@ -520,7 +519,6 @@ interface DockActions {
 const DockColumnView = memo(function DockColumnView({
   column,
   owner,
-  onShowMain,
   shared,
   active,
   you,
@@ -549,7 +547,6 @@ const DockColumnView = memo(function DockColumnView({
 }: {
   column: DockColumn;
   owner: ColumnOwner;
-  onShowMain?: () => void;
   shared: DockShared;
   active?: Space;
   you?: YourAi;
@@ -585,6 +582,7 @@ const DockColumnView = memo(function DockColumnView({
   act: DockActions;
 }) {
   const irori = owner === 'irori';
+  const inDialogue = column.id === dialogueColumn;
   const scopeId = irori ? you?.id : active?.scopeId;
   const ownerKey = irori ? yourKey : active?.scopeId;
   const key = scopeId && ownerKey ? slot(column.id, ownerKey) : '';
@@ -621,7 +619,7 @@ const DockColumnView = memo(function DockColumnView({
       space={irori ? undefined : active}
       you={you}
       brains={workspaceScopeIds}
-      defaultCenterId={isYourColumn(column.id) ? undefined : active?.scopeId}
+      defaultCenterId={inDialogue ? undefined : active?.scopeId}
       workspaceId={workspaceId}
       target={target}
       tabs={key ? openTabs(tabs, shown, key) : noTabs}
@@ -636,13 +634,13 @@ const DockColumnView = memo(function DockColumnView({
       skillProblems={irori ? noProblems : skillProblems}
       instructionFile={irori ? undefined : instructionFileOf(roots, columnAgent)}
       sources={sources}
-      ownerChoice={vaultAgent && !isYourColumn(column.id)}
+      // The dialogue shows a vault's agent for one of its sessions; its mark leads back.
+      ownerChoice={inDialogue ? !irori : vaultAgent}
       vaultAgentName={agentWord(active)}
-      onShowMain={onShowMain}
       closesDock={alone}
       canSplit={canSplit}
       seed={seed}
-      onShowSchema={isYourColumn(column.id) ? act.showYou : undefined}
+      onShowSchema={inDialogue ? act.showYou : undefined}
       // The conversation owns its selection. A new one follows the most recent
       // pair unless the vault has a fixed choice for this CLI (ADR 059 D2).
       onModel={(next, effort) => {
@@ -691,6 +689,13 @@ const DockColumnView = memo(function DockColumnView({
       onNew={async (replace) =>
         scopeId ? act.newConversation(scopeId, key, columnAgent, replace) : undefined
       }
+      onJoin={async (task) => {
+        if (!scopeId) return;
+        const id = await host.createTaskConversation(scopeId, columnAgent, task, workspaceId);
+        act.joined(id, task);
+        act.showConversation(key, id, columnAgent);
+        return id;
+      }}
       onDeleted={(id) => {
         if (!key) return;
         act.setTabs((all) => ({
@@ -705,12 +710,15 @@ const DockColumnView = memo(function DockColumnView({
         act.setSources((all) => ({ ...all, [at]: update(all[at] ?? []) }));
       }}
       onOwner={(next) =>
-        act.setColumns((all) =>
-          all.map((item) => (item.id === column.id ? { ...item, owner: next } : item)),
-        )
+        inDialogue
+          ? act.showIroriAgent()
+          : act.setColumns((all) =>
+              all.map((item) => (item.id === column.id ? { ...item, owner: next } : item)),
+            )
       }
-      onSplit={() => act.splitColumn({ ...column, owner })}
-      onClose={() => act.closeColumn(column)}
+      // irori mode has one dialogue, which is always there.
+      onSplit={inDialogue ? undefined : () => act.splitColumn({ ...column, owner })}
+      onClose={inDialogue ? undefined : () => act.closeColumn(column)}
       onStatus={(status) =>
         act.setColumnStatus((all) =>
           all[column.id]?.sending === status.sending && all[column.id]?.queued === status.queued
@@ -725,7 +733,28 @@ const DockColumnView = memo(function DockColumnView({
 });
 const noTabs: Tab[] = [];
 const firstColumns: DockColumn[] = [{ id: 'main', owner: 'vault' }];
-const firstYourColumns: DockColumn[] = [{ id: yourFirst, owner: 'irori' }];
+const iroriDialogue: DockColumn = { id: dialogueColumn, owner: 'irori' };
+const vaultDialogue: DockColumn = { id: dialogueColumn, owner: 'vault' };
+
+/** The skills of a vault's agent, and what is wrong with the packages that were not read. */
+function useVaultSkills(space: Space | undefined, online: boolean, refresh: number) {
+  const read = useResource(() => host.skills(space!.scopeId), [space?.scopeId], {
+    enabled: !!space && online,
+    refresh,
+  });
+  const problems = useMemo(
+    () =>
+      read.error
+        ? [{ directory: '.agents/skills', message: read.error }]
+        : (read.data?.problems ?? noProblems),
+    [read.error, read.data],
+  );
+  return {
+    skills: read.data?.skills ?? noSkills,
+    retired: read.data?.retired ?? noRetired,
+    problems,
+  };
+}
 function App() {
   // Interface text is chosen while rendering, so a language change re-renders
   // the whole tree from here; component state, drafts and the editor are kept.
@@ -780,7 +809,7 @@ function App() {
   const groupChanges = useRef(0);
   // The workspaces open as tabs, by each tab's key, and where each was left: its level,
   // vault and note. A workspace may be open in several tabs (ADR 067); `shownTab` is the
-  // key of the one on show, or of the last one on show while the start screen is.
+  // key of the one on show, or of the last one on show while the home is.
   const [workspaceTabs, setWorkspaceTabs] = useState<WorkspaceTab[]>([]);
   const [shownTab, setShownTab] = useState<string>();
   const tabViews = useRef<Record<string, TabPlace>>({});
@@ -824,33 +853,30 @@ function App() {
   const [gitDetailTarget, setGitDetailTarget] = useState<HTMLDivElement | null>(null);
   // What the stage shows: the note, the brain's home, its graph, its materials or a Schema
   // setting.
-  const [view, setView] = useState<'note' | 'home' | 'graph' | 'records' | 'schema'>('note');
+  const [view, setView] = useState<'note' | 'home' | 'graph' | 'records' | 'schema' | 'task'>(
+    'note',
+  );
   const [schemaTarget, setSchemaTarget] = useState<SchemaTarget & { scopeId: string }>();
   const [searchOpen, setSearchOpen] = useState(false);
   // The palette opened from the Overview searches every brain.
   const [searchAll, setSearchAll] = useState(false);
-  // The workspace's map, routines, one vault, or the irori agent's Schema.
+  // irori mode, the routines, one vault, or the irori agent's Schema.
   const [level, setLevel] = useState<'overview' | 'routines' | 'brain' | 'you'>('brain');
   const levelNow = useRef(level);
   levelNow.current = level;
-  // Moving between the Overview and a brain is a zoom: the Overview grows away
-  // around the chosen brain while the brain's islands settle in, and back.
+  // Moving between irori mode and a vault is a zoom: irori mode grows away while the
+  // vault's islands settle in, and back.
   const [scene, setScene] = useState<{
     leaving: 'overview' | 'brain';
-    origin?: { x: number; y: number };
   }>();
   const sceneTimer = useRef<number | undefined>(undefined);
-  function goToLevel(next: typeof level, origin?: { x: number; y: number }) {
+  function goToLevel(next: typeof level) {
     const from = levelNow.current;
     if (from === next) return;
     window.clearTimeout(sceneTimer.current);
     const moving = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (moving && from === 'overview' && next === 'brain') {
-      const box = document.querySelector('.app-body > .overview')?.getBoundingClientRect();
-      setScene({
-        leaving: 'overview',
-        origin: origin && box ? { x: origin.x - box.left, y: origin.y - box.top } : undefined,
-      });
+      setScene({ leaving: 'overview' });
       sceneTimer.current = window.setTimeout(() => setScene(undefined), 560);
     } else if (moving && from === 'brain' && next === 'overview') {
       setScene({ leaving: 'brain' });
@@ -859,9 +885,15 @@ function App() {
     levelNow.current = next;
     setLevel(next);
   }
-  const [overviewView, setOverviewView] = useState<OverviewView>('map');
-  // The file irori mode's files view shows (ADR 068); each place to look at counts up.
-  const [overviewFile, setOverviewFile] = useState<OverviewFile>();
+  // What irori mode's right frame shows, closed without one, and the file read in it
+  // (ADR 068, ADR 113); each place to look at counts up.
+  const [iroriFrame, setIroriFrame] = useState<IroriFrame>();
+  const [iroriFile, setIroriFile] = useState<FileOnShow>();
+  // A task's log, or a file of a Sandbox no vault shows, in place of a file there.
+  const [taskView, setTaskView] = useState<TaskOnPage>();
+  const [iroriTask, setIroriTask] = useState<TaskOnPage>();
+  // The agent column each vault's person was last in: the frame shows its Sandbox.
+  const [usedColumns, setUsedColumns] = useState<Record<string, string>>({});
   const fileTargets = useRef(0);
   const [trashOpen, setTrashOpen] = useState(false);
   const [searchTarget, setSearchTarget] = useState<Navigation>();
@@ -947,7 +979,7 @@ function App() {
   const mentions = useMentions(doc?.cloud ? undefined : doc?.scopeId, doc?.path);
   const [error, setError] = useState(''),
     [status, setStatus] = useState(''),
-    [panel, setPanel] = useState(false),
+    [panel, setPanel] = useState(true),
     // Each brain keeps the AI chosen for it; a brain not chosen yet starts with the last choice.
     [agentChoice, setAgentChoice] = useState<AgentChoice>(savedAgentChoice),
     [infos, setInfos] = useState<AgentInfo[]>([]);
@@ -975,9 +1007,8 @@ function App() {
   );
   // The agent dock's columns (ADR 021), kept per vault while irori runs, as the vault's
   // conversations and tabs in them are: another vault, Container or Corpus shows its
-  // own, in this workspace or another. irori mode's are kept per workspace (ADR 034
-  // D2). The first stays while the dock is open; a column shows the irori agent while
-  // the vault agent is off.
+  // own, in this workspace or another. The first stays while the dock is open; a column
+  // shows the irori agent while the vault agent is off.
   const [columnSets, setColumnSets] = useState<Record<string, DockColumn[]>>({});
   const columns = columnSets[active?.scopeId ?? ''] ?? firstColumns;
   /** Changes the dock's columns of a vault, the one on show unless another is named. */
@@ -1125,22 +1156,11 @@ function App() {
   // The vault panel owns connection errors. Only a reachable host can tell a
   // broken skill package or note declaration from an offline vault, and the
   // vault's reads start again once its host connects.
-  const vaultOnline =
-    !active?.host ||
-    !!remoteHosts?.some((item) => item.id === active.host?.id && item.state === 'connected');
-  const skillRead = useResource(() => host.skills(active!.scopeId), [active?.scopeId], {
-    enabled: !!active && vaultOnline,
-    refresh: skillRevision,
-  });
-  const skills = skillRead.data?.skills ?? noSkills;
-  const skillsRetired = skillRead.data?.retired ?? noRetired;
-  const skillProblems = useMemo(
-    () =>
-      skillRead.error
-        ? [{ directory: '.agents/skills', message: skillRead.error }]
-        : (skillRead.data?.problems ?? noProblems),
-    [skillRead.error, skillRead.data],
-  );
+  const online = (space?: Space) =>
+    !space?.host ||
+    !!remoteHosts?.some((item) => item.id === space.host?.id && item.state === 'connected');
+  const vaultOnline = online(active);
+  const vaultSkills = useVaultSkills(active, vaultOnline, skillRevision);
   const notesRead = useResource(() => host.notesDeclaration(active!.scopeId), [active?.scopeId], {
     enabled: !!active && hasLayer(active, 'Knowledge_Base') && vaultOnline,
     refresh: revision,
@@ -1248,8 +1268,8 @@ function App() {
     Record<string, { sending: boolean; queued: number }>
   >({});
   const sending = Object.values(columnStatus).some((status) => status.sending);
-  // Back from the Overview, the columns read their conversations again: the
-  // Overview may have sent to them, queued for them or answered them meanwhile.
+  // Back from irori mode, the columns read their conversations again: its dialogue may
+  // have sent to them, queued for them or answered them meanwhile.
   const [reload, setReload] = useState(0);
   const shownLevel = useRef(level);
   useEffect(() => {
@@ -1260,7 +1280,7 @@ function App() {
       setReload((value) => value + 1);
     shownLevel.current = level;
   }, [level]);
-  // The Overview changed an owner's queues; the columns showing them read them again.
+  // An owner's queues changed outside its columns; those showing them read them again.
   const [queueSignal, setQueueSignal] = useState<DockShared['queueSignal']>({ n: 0 });
   // Conversations on show in a column: their queues are the column's to send.
   const displayed = useRef(new Map<string, number>());
@@ -1382,7 +1402,7 @@ function App() {
   // Your AI: its folder on this device, and whether it is working. While it
   // works, the brains handed to it are held, as a brain's own run holds it.
   // Do not show a previous tab's files or offer setup before the host switches
-  // this window to its workspace (ADR 044). The start screen has none.
+  // this window to its workspace (ADR 044). The home has none.
   const shownWorkspace = startup ? null : (workspace?.id ?? null);
   const [youRevision, setYouRevision] = useAgentFolderRevision(shownWorkspace);
   const youRead = useResource(
@@ -1411,37 +1431,38 @@ function App() {
     refresh:
       skillRevision + scopeRevision(revisions, sharedSchemaId) + scopeRevision(revisions, you?.id),
   });
+  const withShared = ({ skills, retired }: ReturnType<typeof useVaultSkills>) => [
+    ...skills,
+    ...(sharedSkillRead.data?.skills ?? [])
+      .filter((skill) => ![...skills, ...retired].some((own) => own.name === skill.name))
+      .map((skill) => ({ ...skill, shared: true })),
+  ];
   const composerSkills = useMemo(
-    () => [
-      ...skills,
-      ...(sharedSkillRead.data?.skills ?? [])
-        .filter((skill) => ![...skills, ...skillsRetired].some((own) => own.name === skill.name))
-        .map((skill) => ({ ...skill, shared: true })),
-    ],
-    [skills, skillsRetired, sharedSkillRead.data],
+    () => withShared(vaultSkills),
+    [vaultSkills.skills, vaultSkills.retired, sharedSkillRead.data],
   );
   // The irori agent keeps its conversations per workspace (ADR 017 D4), and so does
   // every view of them: its columns' conversations and tabs are kept under this key.
   const yourKey = you && workspace ? `${you.id}@${workspace.id}` : undefined;
-  // irori mode's columns, kept per workspace while irori runs (ADR 034).
-  const [yourColumnSets, setYourColumnSets] = useState<Record<string, DockColumn[]>>({});
-  const yourColumns = (workspace && yourColumnSets[workspace.id]) ?? firstYourColumns;
-  /** Adds a column beside `after` with a new conversation, up to the limit. */
-  function splitYourColumn(after: DockColumn) {
-    if (!workspace || yourColumns.length >= yourColumnLimit) return;
-    const used = yourColumns.map((column) => columnNumber(column.id));
-    const id = `${yourFirst}-${Math.max(1, ...used) + 1}`;
-    const at = yourColumns.findIndex((column) => column.id === after.id);
-    forgetPlace(placeKey(id));
-    setYourColumnSets((all) => ({
-      ...all,
-      [workspace.id]: [
-        ...yourColumns.slice(0, at + 1),
-        { id, owner: 'irori' },
-        ...yourColumns.slice(at + 1),
-      ],
-    }));
-  }
+  // irori mode's dialogue shows one conversation at a time (ADR 113 decision 6): with the
+  // agent of the vault named here, or without one with the irori agent.
+  const [dialogueId, setDialogueId] = useState<string>();
+  const dialogueVault = workspaceSpaces.find((space) => space.scopeId === dialogueId);
+  const dialogueKey = dialogueVault?.scopeId ?? yourKey;
+  // Beside the routines it can be put away.
+  const [dialogueShown, setDialogueShown] = useState(true);
+  const inIrori = level === 'overview' || level === 'routines';
+  const dialogueRead = inIrori ? dialogueVault : undefined;
+  const dialogueSkills = useVaultSkills(dialogueRead, online(dialogueRead), skillRevision);
+  const dialogueComposerSkills = useMemo(
+    () => withShared(dialogueSkills),
+    [dialogueSkills.skills, dialogueSkills.retired, sharedSkillRead.data],
+  );
+  const dialogueRoots = useResource(
+    () => host.entries(dialogueRead!.scopeId, ''),
+    [dialogueRead?.scopeId],
+    { enabled: !!dialogueRead, refresh: scopeRevision(revisions, dialogueRead?.scopeId) },
+  );
   /** Two columns exchange the words and files not sent yet, as one takes the other's place. */
   function swapComposers(first: DraftKey, beside: DraftKey, root?: string) {
     void swapDrafts(first, beside, root).catch(report);
@@ -1452,77 +1473,8 @@ function App() {
     if (you && workspace)
       swapComposers(iroriDraft(you.id, workspace.id), iroriDraft(you.id, workspace.id, columnId));
   }
-  /**
-   * Closes a column; its conversation's run goes on, and comes back as a tab. The
-   * first closes alone too, as a vault's does: the one beside it takes its place
-   * with its conversation and tabs. The last one hides the agents beside the map.
-   */
-  function closeYourColumn(column: DockColumn) {
-    if (!workspace) return;
-    const others = yourColumns.filter((item) => item.id !== column.id);
-    if (column.id !== yourFirst) {
-      setYourColumnSets((all) => ({ ...all, [workspace.id]: others }));
-      setColumnStatus(({ [column.id]: _, ...rest }) => rest);
-      return;
-    }
-    const next = others[0];
-    if (!next) return hideYourAgents();
-    takePlace(placeKey(next.id));
-    if (yourKey) {
-      const from = slot(next.id, yourKey);
-      setShown(({ [from]: moved, [yourKey]: _, ...rest }) =>
-        moved ? { ...rest, [yourKey]: moved } : rest,
-      );
-      setTabs(({ [from]: moved, ...rest }) => ({ ...rest, [yourKey]: moved ?? [] }));
-      swapIroriDrafts(next.id);
-    }
-    setColumnStatus(({ [next.id]: moved, [yourFirst]: _, ...rest }) =>
-      moved ? { ...rest, [yourFirst]: moved } : rest,
-    );
-    setYourColumnSets((all) => ({
-      ...all,
-      [workspace.id]: [{ ...column }, ...others.filter((item) => item.id !== next.id)],
-    }));
-  }
-  // irori mode shows its map (or files, or routines) and the irori agent's columns
-  // beside it; either can be hidden, never both, as a vault's page and agents can
-  // (ADR 089 D2). The main part folds to nothing and comes back as wide as it was.
-  const [yourAgents, setYourAgents] = useState(true);
-  const [islandChoice, setIsland] = useState<'you' | 'brains'>('you');
-  const island = vaultAgent ? islandChoice : 'you';
-  const [yourMainHidden, setYourMainHidden] = useState(false);
-  const yourMainPanel = usePanelRef();
-  // Where the agents sit beside the main part: the map, the files and the routines.
-  const yourBeside =
-    level === 'routines' || (overviewView !== 'columns' && workspaceSpaces.length > 0);
-  function hideYourAgents() {
-    yourMainPanel.current?.expand();
-    setYourMainHidden(false);
-    setYourAgents(false);
-  }
-  function toggleYourAgents() {
-    if (yourAgents) hideYourAgents();
-    else setYourAgents(true);
-  }
-  // Hiding the main part with the agents hidden brings them back first.
-  const hideYourMainOnOpen = useRef(false);
-  useEffect(() => {
-    if (!yourAgents || !hideYourMainOnOpen.current) return;
-    hideYourMainOnOpen.current = false;
-    requestAnimationFrame(() => yourMainPanel.current?.collapse());
-  }, [yourAgents]);
-  function toggleYourMain() {
-    if (!yourAgents) {
-      hideYourMainOnOpen.current = true;
-      return setYourAgents(true);
-    }
-    const pane = yourMainPanel.current;
-    if (!pane) return;
-    if (pane.isCollapsed()) pane.expand();
-    else pane.collapse();
-  }
-  // Words for irori mode's first column, from the routines page's request.
-  const [yourSeed, setYourSeed] = useState<ComposerSeed>();
+  // Words for the dialogue's box, from the routines page or a web page, and whose box.
+  const [dialogueSeed, setDialogueSeed] = useState<ComposerSeed & { vault?: string }>();
   const [reviewSeed, setReviewSeed] = useState<
     ComposerSeed & { scopeId: string; owner: ColumnOwner }
   >();
@@ -1560,7 +1512,9 @@ function App() {
     const key = workspaceId ? yourKey : scopeId;
     if (!key) return;
     // The first tab slot is shared. Extra columns in any vault may show the irori agent.
-    const docks = workspaceId ? [...yourColumns, ...Object.values(columnSets).flat()] : columns;
+    const docks = workspaceId
+      ? [...firstColumns, ...Object.values(columnSets).flat()]
+      : (columnSets[scopeId] ?? firstColumns);
     const open = new Set(docks.flatMap(({ id }) => tabsOf(slot(id, key)).map((tab) => tab.id)));
     const missing: Tab[] = [];
     for (const { id, agent, activeRunId, running } of rows) {
@@ -1579,6 +1533,19 @@ function App() {
   useEffect(() => {
     if (active && tabRows.data?.length) restoreRunningTabs(tabRows.data, active.scopeId);
   }, [tabRows.data]);
+  // And those of the vault in irori mode's dialogue, when it is another.
+  const dialogueRows = useResource(
+    () => loadRunningRows(dialogueRead!.scopeId),
+    [dialogueRead?.scopeId],
+    {
+      enabled: !!dialogueRead && dialogueRead.scopeId !== active?.scopeId,
+      refresh: dialogueRead ? (tabRevisions[dialogueRead.scopeId] ?? 0) : 0,
+    },
+  );
+  useEffect(() => {
+    if (dialogueRead && dialogueRows.data?.length)
+      restoreRunningTabs(dialogueRows.data, dialogueRead.scopeId);
+  }, [dialogueRows.data]);
   // Every workspace shares the irori agent's ID. Only this workspace's runs hold its vaults.
   const yourRows = useResource(
     () => loadRunningRows(you!.id, workspace!.id),
@@ -1595,12 +1562,13 @@ function App() {
   useEffect(() => {
     if (you && workspace && yourRows.data?.length)
       restoreRunningTabs(yourRows.data, you.id, workspace.id);
-  }, [yourRows.data, yourColumns]);
+  }, [yourRows.data]);
   // A Schema setting belongs to its brain; another brain shows its note instead, and
   // without the vault agent there is no Schema to show (ADR 021).
   useEffect(() => {
     if (view === 'schema' && (!vaultAgent || schemaTarget?.scopeId !== active?.scopeId))
       setView('note');
+    if (view === 'task') setView('note');
   }, [active?.scopeId, vaultAgent]);
   // Who typed which line of the open note. A connected folder's file is outside the KB's
   // Git history and has no record; a failure here leaves the note unmarked rather than unopenable.
@@ -2279,7 +2247,7 @@ function App() {
           incoming.outcome === 'completed' &&
           !displayed.current.has(incoming.conversationId)
         )
-          void sendNextQueuedNow.current(incoming.scopeId, incoming.conversationId, true);
+          void sendNextQueuedNow.current(incoming.scopeId, incoming.conversationId);
       }
     });
   }, []);
@@ -2553,7 +2521,7 @@ function App() {
       e.preventDefault();
       openSearch();
     }
-    // Ctrl/⌘+Shift+B takes the session board off the window or brings it back.
+    // Ctrl/⌘+Shift+B takes irori mode's column of sessions off the window or brings it back.
     if (
       e.shiftKey &&
       !e.altKey &&
@@ -2574,16 +2542,14 @@ function App() {
         fold();
       }
     }
-    // And Ctrl/⌘+Shift+A and P the agents and the main part beside them in irori mode.
-    if (
-      e.shiftKey &&
-      !e.altKey &&
-      !e.defaultPrevented &&
-      !startup &&
-      (level === 'overview' || level === 'routines') &&
-      yourBeside
-    ) {
-      const fold = { KeyA: toggleYourAgents, KeyP: toggleYourMain }[e.code];
+    // And Ctrl/⌘+Shift+P irori mode's right frame, and A the dialogue beside the routines.
+    if (e.shiftKey && !e.altKey && !e.defaultPrevented && !startup) {
+      const fold =
+        level === 'overview' && e.code === 'KeyP'
+          ? () => toggleFrame(iroriFrame ?? 'files')
+          : level === 'routines' && e.code === 'KeyA'
+            ? () => setDialogueShown((shown) => !shown)
+            : undefined;
       if (fold) {
         e.preventDefault();
         fold();
@@ -2833,11 +2799,11 @@ function App() {
   }
   /**
    * Sends the next queued instruction of a conversation that is not on show: its
-   * run ended while the person looked at another conversation, brain or the
-   * Overview, or the Overview lets its queue go on. The conversation on show sends
-   * its own queue from its column. A queue that cannot go on waits for the person.
+   * run ended while the person looked at another conversation, vault or irori mode.
+   * The conversation on show sends its own queue from its column. A queue that
+   * cannot go on waits for the person.
    */
-  async function sendNextQueued(scopeId: string, conversationId: string, follows = false) {
+  async function sendNextQueued(scopeId: string, conversationId: string) {
     if (draining.current.has(conversationId)) return;
     draining.current.add(conversationId);
     try {
@@ -2846,7 +2812,7 @@ function App() {
       if ((open.doc?.scopeId === scopeId && open.external) || !(await save()))
         return board.hold(conversationId);
       await launch(scopeId, conversationId, () =>
-        host.startNextQueued(scopeId, conversationId, workspace?.id, follows),
+        host.startNextQueued(scopeId, conversationId, workspace?.id, true),
       );
     } catch (error) {
       board.hold(conversationId);
@@ -2884,30 +2850,8 @@ function App() {
     showUnseen(scopeId, value.queued, shown);
   }
   /**
-   * Sends to a brain's vault agent from irori mode: always a new conversation of that
-   * vault, as a hand-off begins one, which its card then shows. The conversation a card
-   * showed before is continued from its column (ADR 106). Says which it is.
-   */
-  async function sendToBrain(scopeId: string, message: string) {
-    if (!(await save())) throw Error(noteNotSaved());
-    const agentId = agentFor(scopeId);
-    const conversationId = await host.createConversation(scopeId, agentId);
-    await launch(scopeId, conversationId, () =>
-      host.start({
-        scopeId,
-        agent: agentId,
-        conversationId,
-        access: conversationAccess(agentId, undefined, undefined, agentAccess),
-        ...runOf(undefined, undefined, modelFor(scopeId, agentId), effortFor(scopeId, agentId)),
-        prompt: message,
-      }),
-    );
-    return conversationId;
-  }
-  /**
-   * Shows an owner's conversation from the Overview or the routines page: a vault's
-   * in its first column, the irori agent's in irori mode's first column, and only
-   * when it is this workspace's (ADR 017 D4).
+   * Puts an owner's conversation in its first column, which irori mode's dialogue shows
+   * too. The irori agent's has to be this workspace's (ADR 017 D4).
    */
   async function showOwnerConversation(scopeId: string, id: string | null, next: AgentId) {
     if (scopeId !== you?.id) {
@@ -2922,19 +2866,16 @@ function App() {
     chooseYour({ ...yourChoice, agent: next });
     showConversation(yourKey, id, next);
   }
-  /**
-   * Lets a conversation's held queue go on from the Overview, when it is the one the person
-   * saw there (`shown`); the brain's others stay held.
-   */
-  async function resumeQueue(
-    scopeId: string,
-    conversationId: string,
-    shown: readonly QueuedMessage[],
-  ) {
-    if (!(await save())) throw Error(noteNotSaved());
-    await onlyShown(scopeId, { id: conversationId, agent: agentFor(scopeId) }, shown);
-    await sendNextQueued(scopeId, conversationId);
-    queueChanged(scopeId);
+  /** Shows a conversation in irori mode's dialogue, whichever agent of the workspace has it. */
+  const dialogueAsked = useRef(0);
+  async function showInDialogue(scopeId: string, id: string | null, next: AgentId) {
+    const asked = ++dialogueAsked.current;
+    await showOwnerConversation(scopeId, id, next);
+    // Another was asked for while the host looked this one up.
+    if (asked !== dialogueAsked.current) return;
+    setDialogueId(scopeId === you?.id ? undefined : scopeId);
+    setDialogueShown(true);
+    if (levelNow.current !== 'routines') goToLevel('overview');
   }
   useEffect(() => {
     if (!arriving) return;
@@ -2951,16 +2892,21 @@ function App() {
   /** Where the workspace on show is, to come back to (ADR 037 D6). */
   const placeOnShow = (): TabPlace => ({
     level,
-    overviewView,
+    iroriFrame,
+    dialogue: dialogueVault?.scopeId,
     scopeId: active?.scopeId,
     lanes: lanes.length > 1 ? lanes : undefined,
-    overviewFile: overviewFile && { scopeId: overviewFile.scopeId, path: overviewFile.path },
+    iroriFile: iroriFile && { scopeId: iroriFile.scopeId, path: iroriFile.path },
   });
   /**
-   * Brings a tab on show where it was left: the tab `key` names, or else the workspace's
-   * first tab, or else a new tab of it after the one on show.
+   * Brings a tab on show where it was left, or `at` the place the home says: the tab `key`
+   * names, or else the workspace's first tab, or else a new tab of it after the one on show.
    */
-  async function openWorkspace(profile: WorkspaceProfile, key?: string) {
+  async function openWorkspace(
+    profile: WorkspaceProfile,
+    key?: string,
+    at?: Partial<TabPlace> & Pick<TabPlace, 'level'>,
+  ) {
     const before = key
       ? workspaceTabs.find((tab) => tab.key === key)
       : workspaceTabs.find((tab) => tab.id === profile.id);
@@ -2971,9 +2917,10 @@ function App() {
     // The tab on show remembers where it was left.
     if (shownTab && workspaceTabs.some((tab) => tab.key === shownTab))
       tabViews.current[shownTab] = placeOnShow();
-    const left = tabViews.current[tabKey];
+    const was = tabViews.current[tabKey];
     // A workspace opened anew comes back with the lanes this device last showed of it.
-    const kept = left ? undefined : lanesToOpen(currentKeptLanes(profile.id), profile.scopeIds);
+    const kept = was ? undefined : lanesToOpen(currentKeptLanes(profile.id), profile.scopeIds);
+    const left: TabPlace | undefined = at ? { lanes: kept?.lanes, ...was, ...at } : was;
     setBrainMode('files');
     setGitReview(false);
     setSources({});
@@ -2986,8 +2933,11 @@ function App() {
     setScene(undefined);
     levelNow.current = left?.level ?? 'brain';
     setLevel(left?.level ?? 'brain');
-    setOverviewView(left?.overviewView ?? 'map');
-    setOverviewFile(left?.overviewFile);
+    setIroriFrame(left?.iroriFrame);
+    setDialogueId(left?.dialogue);
+    setIroriFile(left?.iroriFile);
+    setIroriTask(undefined);
+    setTaskView(undefined);
     setView('note');
     // A tab left with a vault beside (ADR 038) comes back with it as a lane.
     setLaneIds(
@@ -3029,6 +2979,23 @@ function App() {
       setConnecting(false);
       bump();
     }
+  }
+  /** Opens a conversation from the home where it belongs: on a vault's screen, or in irori mode (ADR 113). */
+  function openFromHome(profile: WorkspaceProfile, to: HomeDestination) {
+    board.acknowledge(to.id);
+    const irori = to.owner === 'irori';
+    if (irori) chooseYour({ ...yourChoice, agent: to.agent });
+    else remember(to.scopeId, to.agent);
+    showConversation(irori ? `${to.scopeId}@${profile.id}` : to.scopeId, to.id, to.agent);
+    if (to.vault) openDock(to.owner, to.vault);
+    else setDialogueShown(true);
+    void openWorkspace(
+      profile,
+      undefined,
+      to.vault
+        ? { level: 'brain', scopeId: to.vault }
+        : { level: 'overview', dialogue: irori ? undefined : to.scopeId },
+    );
   }
   /** The open tabs take their workspaces' newest profiles; a workspace no longer saved stays as it was. */
   function renewTabs(profiles: WorkspaceProfile[]) {
@@ -3319,28 +3286,48 @@ function App() {
   // written under one name and looked for under another.
   const windowItems = useWindowItems();
   const boardShown = windowItems.sessions && !!workspace;
+  // A vault's right frame (ADR 113 decision 9): the page of what is open, and under it the
+  // Sandbox of the session on show. With nothing open there the Sandbox stands alone.
+  const sandboxOn = windowItems.sandbox;
+  // The task each conversation was opened in beside another, for its Sandbox to be on show at once.
+  const [joinedTasks, setJoinedTasks] = useState<Record<string, string>>({});
+  const [pageAway, setPageAway] = useState(false);
+  // As it was last asked, for a press that turns it round before the window has followed.
+  const pageAwayNow = useRef(false);
+  const putPageAway = (away: boolean) => {
+    pageAwayNow.current = away;
+    setPageAway(away);
+  };
+  const onPage = view !== 'note' || !!doc || !!gitReview || stageSet.columns.length > 1;
   // The window's web pages stand in a column of the vault's screen (ADR 100, 102).
   const [webOpen, setWebOpen] = useState(false);
   const [stageHidden, setStageHidden] = useState(false);
+  // The vault panel folds to nothing and comes back as wide as it was.
+  const [brainHidden, setBrainHidden] = useState(false);
   const [filesLayout, setFilesLayout] = useState<'normal' | 'auto-folded' | 'reopened'>('normal');
   const filesRequested = filesLayout === 'reopened';
+  // A row too narrow for all of it: the Sandbox with no page above it gives way first, until
+  // the person asks for it there.
+  const [sandboxLayout, setSandboxLayout] = useState<'normal' | 'auto-folded' | 'asked'>('normal');
   const filesMin = 220;
-  const usualStageMin = lanes.length > 1 ? 200 : 360;
+  const pageShown = !sandboxOn || !(panel || webOpen) || (onPage && !pageAway);
+  const sandboxMin = 220;
+  const sandboxYields = !pageShown && sandboxLayout === 'auto-folded';
+  const usualStageMin = pageShown ? (lanes.length > 1 ? 200 : 360) : sandboxMin;
   const stageMin = filesRequested ? 200 : usualStageMin;
-  // What stands beside the page at the least: the agents with their board, and the web pages.
-  const besideMin =
-    (panel ? 300 + (boardShown ? boardMinimum : 0) : 0) + (webOpen ? webMinimum : 0);
+  // What stands beside the page at the least: the agents, and the web pages.
+  const besideMin = (panel ? 300 : 0) + (webOpen ? webMinimum : 0);
   // Every column's least width with its handles: under that they would all be squeezed.
-  const agentsMin = columns.length * agentMinimum + (boardShown ? boardMinimum : 0);
+  const agentsMin = columns.length * agentMinimum;
   const rowMin =
     filesMin + stageMin + (webOpen ? webMinimum : 0) + (panel ? agentsMin : 0) + columns.length + 3;
   // A note is read at 480 px or more after the rail, handles and visible side panes. A second
   // stage column also needs its minimum of 200 px beside the active one.
   const readingMin = 480 + (stageSet.columns.length - 1) * 200 + filesMin + besideMin + 2;
-  const reading = view === 'note' && !!doc;
+  const reading = view === 'note' && !!doc && pageShown;
   // Without this much the tree folds away while anything stands beside the page. Judged
   // with the page's usual width, so that a tree opened again in a narrow window stays.
-  const usualRow = rowMin - stageMin + usualStageMin;
+  const usualRow = rowMin - stageMin + (sandboxYields ? 0 : usualStageMin);
   const treeBudget = reading ? Math.max(readingMin, usualRow) : usualRow;
   const besidePage = !startup && level === 'brain' && (panel || webOpen);
   // A distinct ID keeps the automatic fold out of the widths the person chose.
@@ -3352,27 +3339,23 @@ function App() {
   const columnOrder = useColumnOrder();
   const rowColumns = useMemo(() => {
     const agents = panel ? columns.map((column) => column.id) : [];
-    const usual = [
-      'files',
-      'page',
-      ...(webOpen ? ['web'] : []),
-      ...agents,
-      ...(panel && boardShown ? ['sessions'] : []),
-    ];
+    const usual = ['files', ...agents, ...(webOpen ? ['web'] : []), 'page'];
     return { usual, placed: orderColumns(usual, columnOrder) };
-  }, [columns, panel, boardShown, webOpen, columnOrder]);
+  }, [columns, panel, webOpen, columnOrder]);
   const placeOf = (key: ColumnKey) => rowColumns.placed.indexOf(key);
   const row = useColumnRow({
     storage: 'react-resizable-panels:irori-islands',
     beside: panel,
     compact: autoFoldFiles,
+    yielding: sandboxYields,
     columns: rowColumns.placed.map((key): RowColumn => {
       if (key === 'files')
         return { key, id: filesPaneId, min: autoFoldFiles ? 0 : filesMin, max: 480, width: 280 };
-      if (key === 'page') return { key, id: 'stage', min: stageMin, width: stageMin };
+      if (key === 'page')
+        return pageShown
+          ? { key, id: 'stage', min: stageMin, width: 'half' }
+          : { key, id: 'stage', min: stageMin, width: 340, as: 'sandbox' };
       if (key === 'web') return { key, id: 'web', min: webMinimum, width: 'half' };
-      if (key === 'sessions')
-        return { key, id: key, min: boardMinimum, max: boardMaximum, width: boardWidth };
       return { key, id: agentPane(key), min: agentMinimum, width: key === 'main' ? 352 : 340 };
     }),
   });
@@ -3399,46 +3382,25 @@ function App() {
     observer.observe(group);
     return () => observer.disconnect();
   }, [besidePage, treeBudget, rowMin, stageMin, stageHidden, filesRequested]);
+  // The files out of the row by the person's choice leave their room to the Sandbox.
+  const sandboxRow =
+    rowMin - stageMin + sandboxMin - (brainHidden && !autoFoldFiles ? filesMin : 0);
+  useEffect(() => {
+    const group = islandElement.current;
+    if (!besidePage || !group) return setSandboxLayout('normal');
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!width) return;
+      setSandboxLayout((now) =>
+        width >= sandboxRow ? 'normal' : now === 'asked' ? now : 'auto-folded',
+      );
+    });
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, [besidePage, sandboxRow]);
   // The stage's own columns keep their widths per set of columns (ADR 052).
   const stagePanes = useMemo(() => stageSet.columns.map((column) => column.id), [stageSet.columns]);
   const stageLayout = usePanelLayout('irori-stage-columns', stagePanes);
-  // Its columns are the irori agent's, or the vault agents' list, with the session board.
-  const yourPanes = useMemo(
-    () => [
-      ...(island === 'you' ? yourColumns.map((column) => column.id) : [vaultAgentsPane]),
-      ...(boardShown ? ['sessions'] : []),
-    ],
-    [yourColumns, island, boardShown],
-  );
-  // irori mode follows the same order (ADR 102): its main part stands as a vault's page does,
-  // on one side of the agents, and its columns as a vault's.
-  const yourRow = useMemo(() => {
-    const usual = yourPanes.map(placeKey);
-    const agents = orderColumns(usual, columnOrder);
-    const agentsFirst = orderColumns(['page', 'main'], columnOrder)[0] === 'main';
-    const main = yourMainHidden ? [] : ['page'];
-    return {
-      agents,
-      agentsFirst,
-      shown: agentsFirst ? [...agents, ...main] : [...main, ...agents],
-      usual: !agentsFirst && agents.join() === usual.join(),
-    };
-  }, [yourPanes, columnOrder, yourMainHidden]);
-  const yourLayout = usePanelLayout(
-    'irori-your-columns',
-    yourPanes,
-    { sessions: boardWidth },
-    undefined,
-    useMemo(
-      () =>
-        [...yourPanes].sort(
-          (a, b) => yourRow.agents.indexOf(placeKey(a)) - yourRow.agents.indexOf(placeKey(b)),
-        ),
-      [yourPanes, yourRow],
-    ),
-  );
-  // The vault panel folds to nothing and comes back as wide as it was.
-  const [brainHidden, setBrainHidden] = useState(false);
   // A run, a send, queued work or a connection holds what changes the brain on show.
   // The irori agent's run holds the vaults handed to it for what moves their files or
   // changes their connections; Git waits only for a run in the vault itself (ADR 114).
@@ -3515,7 +3477,8 @@ function App() {
   }
   /**
    * Puts what was taken from a web page (ADR 100) in the box of the agent beside it: the
-   * vault's first column, or irori mode's. The person writes what it is for and sends it.
+   * vault's first column, or irori mode's dialogue. The person writes what it is for and
+   * sends it.
    */
   function handToAgent({ text = '', files }: Handed): Promise<boolean> {
     if (level === 'brain') {
@@ -3527,15 +3490,14 @@ function App() {
       }
       return draftReview(active.scopeId, text, files);
     }
-    setIsland('you');
-    setYourAgents(true);
-    if (you?.state !== 'ready' || yourSeed) return Promise.resolve(false);
+    if ((!dialogueVault && you?.state !== 'ready') || dialogueSeed) return Promise.resolve(false);
     return new Promise((resolve) =>
-      setYourSeed({
+      setDialogueSeed({
+        vault: dialogueVault?.scopeId,
         text,
         files,
         placed: (saved) => {
-          setYourSeed(undefined);
+          setDialogueSeed(undefined);
           resolve(saved);
         },
       }),
@@ -3544,23 +3506,16 @@ function App() {
   function closeDock() {
     setPanel(false);
   }
-  /** Puts the session board on the window or takes it off, as its window item does. */
+  /** Puts the column of sessions on irori mode or takes it off, as its window item does. */
   function showBoard(on: boolean) {
     void chooseWindowItems({ sessions: on }).catch(report);
   }
-  /**
-   * The board's key takes it off where it shows, or brings it back there, opening the
-   * agents it stands beside first as Ctrl/⌘+Shift+P does for the page. irori mode's
-   * columns view has no place for it, so the key changes nothing there.
-   */
+  /** The sessions' key turns irori mode's column of them, and brings irori mode from a vault. */
   function toggleBoard() {
     const on = currentWindowItems().sessions;
-    const brain = level === 'brain';
-    if (on && (brain ? panel : yourBeside && yourAgents)) return showBoard(false);
-    if (!brain && !yourBeside) return;
-    if (brain && !panel) openDock();
-    if (!brain && !yourAgents) setYourAgents(true);
+    if (level !== 'brain') return showBoard(!on);
     if (!on) showBoard(true);
+    showOverview();
   }
   function toggleDock() {
     if (panel) closeDock();
@@ -3578,6 +3533,7 @@ function App() {
   function uncoverPage() {
     webCovers.current = false;
     if (row.away('page') && webOpen && !webFits()) setWebOpen(false);
+    putPageAway(false);
     row.fold({ page: false });
   }
   /** Folds the page away beside what else is open, once what is written on it is saved. */
@@ -3604,7 +3560,11 @@ function App() {
     const before = focusedBefore.current;
     focusedBefore.current = active.scopeId;
     if (!before || before === active.scopeId || !lanes.includes(before)) return;
-    const leaving = { files: !brainHidden, page: !stageHidden, agents: panel };
+    const leaving = {
+      files: !brainHidden,
+      page: !stageHidden || sandboxYields,
+      agents: panel,
+    };
     const coming = laneParts[active.scopeId];
     setLaneParts((all) => ({ ...all, [before]: leaving }));
     if (!coming) return;
@@ -3621,29 +3581,53 @@ function App() {
   }
   /** Folds the vault panel away, or brings it back. */
   function showBrain(on: boolean) {
-    if (on && autoFoldFiles) setFilesLayout('reopened');
+    if (on && autoFoldFiles) {
+      // The Sandbox the person asked for in its place goes before anything is squeezed.
+      if (!pageShown && sandboxLayout === 'asked') setSandboxLayout('auto-folded');
+      else setFilesLayout('reopened');
+    }
     row.fold({ files: !on });
   }
   function toggleBrain() {
     showBrain(row.away('files'));
   }
+  /** Whether the page is in sight, as last asked. */
+  const pageInSight = () =>
+    !row.away('page') && (!sandboxOn || !(panel || webOpen) || (onPage && !pageAwayNow.current));
   /** The lane header and keyboard both keep the page, the web pages or the agents open. */
   function togglePage() {
-    if (row.away('page')) return uncoverPage();
+    if (!pageInSight()) {
+      // With nothing open, the page is the vault's home.
+      if (!onPage) setView('home');
+      return uncoverPage();
+    }
     void saveFirst().then((saved) => {
       // A press made while the note was being saved has folded it: this one takes that back.
-      if (row.away('page')) return uncoverPage();
+      if (!pageInSight()) return uncoverPage();
       if (!saved) return;
       if (!panel && !webOpen) openDock();
-      row.fold({ page: true });
+      if (sandboxOn) putPageAway(true);
+      else row.fold({ page: true });
     });
+  }
+  /** The Sandbox takes the frame with it when no page stands above it, and brings it back. */
+  function toggleSandbox() {
+    const show = (on: boolean) => void chooseWindowItems({ sandbox: on }).catch(report);
+    if (sandboxOn && !row.away('page')) {
+      if (!pageInSight()) row.fold({ page: true });
+      return show(false);
+    }
+    // Only what was asked for comes back with the frame.
+    if (row.away('page')) putPageAway(true);
+    if (!sandboxOn) show(true);
+    setSandboxLayout((now) => (now === 'auto-folded' ? 'asked' : now));
+    row.fold({ page: false });
   }
   /**
    * Adds a column beside `after`, showing the same agent: in the vault on show, taking
    * its room from the page, or in a lane beside it (ADR 089).
    */
   function splitColumn(after: DockColumn, scopeId = active?.scopeId ?? '') {
-    if (isYourColumn(after.id)) return splitYourColumn(after);
     const used = (columnSets[scopeId] ?? firstColumns)
       .map((column) => Number(column.id))
       .filter(Number.isFinite);
@@ -3656,7 +3640,6 @@ function App() {
     }, scopeId);
   }
   function closeColumn(column: DockColumn, scopeId = active?.scopeId ?? '') {
-    if (isYourColumn(column.id)) return closeYourColumn(column);
     const here = scopeId === active?.scopeId;
     const columns = columnSets[scopeId] ?? firstColumns;
     const at = (id: string) => sourcesAt(id, scopeId);
@@ -3720,8 +3703,8 @@ function App() {
    * number had, unless one is open under that number elsewhere.
    */
   function forgetPlace(key: ColumnKey) {
-    const open = [...Object.values(columnSets), ...Object.values(yourColumnSets)].flat();
-    if (columnOrder.includes(key) && !open.some((column) => placeKey(column.id) === key))
+    const open = Object.values(columnSets).flat();
+    if (columnOrder.includes(key) && !open.some((column) => column.id === key))
       keepOrder(forgetColumn(columnOrder, key));
   }
   /** The column that goes on as the first one stays where it stands: only its name changes. */
@@ -3729,32 +3712,31 @@ function App() {
     if (columnOrder.includes(key)) keepOrder(renameColumn(columnOrder, key, 'main'));
   }
   function showOverview() {
-    if (!workspaceSpaces.length) return;
-    showMain('overview');
+    if (workspaceSpaces.length) goToLevel('overview');
   }
-  // Navigation to a map, file or routine should reveal it even if the main pane was folded.
-  function showMain(next: 'overview' | 'routines') {
-    yourMainPanel.current?.expand();
-    goToLevel(next);
+  /** Opens irori mode's right frame on its files or the web pages, or closes it. */
+  function toggleFrame(frame: IroriFrame) {
+    setIroriFrame(iroriFrame === frame ? undefined : frame);
   }
   /**
-   * Shows a file in irori mode's files view (ADR 068), so the irori agent's columns
-   * stay in view while it is read. From the routines page, irori mode comes back.
+   * Shows a file in irori mode's right frame (ADR 068), so the dialogue stays in view
+   * while it is read. From the routines page, irori mode comes back.
    */
   function readInIrori(scopeId: string, path: string, at?: Omit<PreviewTarget, 'n'>) {
     fileTargets.current += 1;
-    setOverviewFile({ scopeId, path, target: at && { ...at, n: fileTargets.current } });
-    setOverviewView('files');
-    showMain('overview');
+    setIroriFile({ scopeId, path, target: at && { ...at, n: fileTargets.current } });
+    setIroriTask(undefined);
+    setIroriFrame('files');
+    goToLevel('overview');
   }
-  /** A row chosen in the files view's trees: read here, or opened in its application. */
+  /** A row chosen in the right frame's trees: read there, or opened in its application. */
   function openInIrori(space: Space, entry: Entry) {
     if (entry.blocked) setStatus(entry.blocked);
     else if (!opensInIrori(entry.path))
       void host.openExternal(space.scopeId, entry.path).catch(report);
     else readInIrori(space.scopeId, entry.path);
   }
-  /** Opens a file in its vault, at the place it names: the files view's **vault で編集**, or a path. */
+  /** Opens a file in its vault, at the place it names: the right frame's **vault で編集**, or a path. */
   function openInVault(scopeId: string, path: string, at?: Omit<PreviewTarget, 'n'>) {
     const space = workspaceSpaces.find((item) => item.scopeId === scopeId);
     if (!space) return;
@@ -3804,19 +3786,18 @@ function App() {
     reorderTab: (tab: WorkspaceTab, index: number) =>
       setWorkspaceTabs((all) => reorderTab(all, tab.key, index)),
     showOverview,
-    showRoutines: () => showMain('routines'),
-    // A column stands after another, or first, in every vault and in irori mode (ADR 102).
+    showRoutines: () => goToLevel('routines'),
+    // A column stands after another, or first, in every vault (ADR 102).
     moveColumn: (column: ColumnKey, after?: ColumnKey) =>
       keepOrder(placeColumn(columnOrder, rowColumns.usual, column, after)),
-    moveYourColumn: (column: ColumnKey, after?: ColumnKey) =>
-      keepOrder(placeBeside(columnOrder, yourRow.shown, 'page', column, after)),
     resetColumns: () => keepOrder([]),
     // The web pages open where the person is: beside the vault's page, or in irori mode.
     showWeb: () => {
       if (level === 'brain' && active) toggleWeb();
+      else if (level === 'overview') toggleFrame('web');
       else {
-        setOverviewView('web');
-        showMain('overview');
+        setIroriFrame('web');
+        goToLevel('overview');
       }
     },
     // The vault on show, chosen again in the rail, folds its panel away or brings it back,
@@ -3868,7 +3849,7 @@ function App() {
       }
       if (!workspaceSpaces.some((item) => item.scopeId === target.scopeId)) return;
       const at = target.line ? { line: target.line } : undefined;
-      // From irori mode a file is read beside the columns; elsewhere it opens in its vault.
+      // From irori mode a file is read beside the dialogue; elsewhere it opens in its vault.
       if (
         (levelNow.current === 'overview' || levelNow.current === 'routines') &&
         opensInIrori(target.path)
@@ -3878,8 +3859,89 @@ function App() {
     },
     keepPage: (page: WrittenPage) => keepPage(page).catch(report),
     openInIrori,
-    closeOverviewFile: () => setOverviewFile(undefined),
-    editOverviewFile: (file: OverviewFile) =>
+    closeIroriFile: () => setIroriFile(undefined),
+    /** A vault's own Sandbox is a folder of it: its files open there as any other. */
+    openSandboxFile: (held: PlacedTask, file: string) => {
+      const space =
+        held.task.path === undefined
+          ? undefined
+          : workspaceSpaces.find((item) => item.scopeId === held.scopeId);
+      const path = `${held.task.path}/${file}`;
+      const entry = space && fileEntry(path, classify(space, path));
+      if (level !== 'brain') {
+        if (space && entry) return openInIrori(space, entry);
+        setIroriTask({ held, file });
+        return setIroriFrame('files');
+      }
+      if (space && entry && space.scopeId === active?.scopeId) return void open(space, entry);
+      if (space && entry && lanes.includes(space.scopeId)) return act.focusLane(space, entry);
+      setTaskView({ held, file });
+      showPage('task');
+    },
+    showTaskLog: (held: PlacedTask) => {
+      if (level === 'brain') {
+        setTaskView({ held });
+        showPage('task');
+      } else {
+        setIroriTask({ held });
+        setIroriFrame('files');
+      }
+    },
+    joined: (id: string, task: string) => setJoinedTasks((all) => ({ ...all, [id]: task })),
+    say: (said: string) => setStatus(said),
+    /** A page of the Sandbox's file goes on with the file where it went. */
+    takeOut: (held: PlacedTask, file: string, to: ResultPlace) =>
+      organize(async () => {
+        const placed = await host.takeOut(held.scopeId, held.task.id, file, to, held.workspaceId);
+        if (held.task.path === undefined) bump(placed.scopeId);
+        else
+          await entryChanged({
+            scopeId: held.scopeId,
+            toScopeId: placed.scopeId,
+            action: 'move',
+            from: `${held.task.path}/${file}`,
+            to: placed.path,
+          });
+        const moved = (path: string | undefined, from: string) =>
+          path === from || path?.startsWith(`${from}/`)
+            ? { scopeId: placed.scopeId, path: placed.path + path.slice(from.length) }
+            : undefined;
+        const ofTask = (page: TaskOnPage | undefined) =>
+          page?.held.task.id === held.task.id ? moved(page.file, file) : undefined;
+        const inFrame =
+          iroriFile?.scopeId === held.scopeId && held.task.path !== undefined
+            ? moved(iroriFile.path, `${held.task.path}/${file}`)
+            : undefined;
+        const onPage = level === 'brain' ? view === 'task' && taskView : iroriTask;
+        const next = ofTask(onPage || undefined) ?? (level === 'brain' ? undefined : inFrame);
+        if (next) act.openPath(next);
+        const { full } = placeWords(placed, workspaceSpaces);
+        setStatus(t(`取り出しました: ${full}`, `Taken out: ${full}`));
+        return placed;
+      }, true),
+    sandboxDeleted: async (held: PlacedTask) => {
+      const ofTask = (page: TaskOnPage | undefined) => page?.held.task.id === held.task.id;
+      if (ofTask(taskView)) setTaskView(undefined);
+      if (ofTask(iroriTask)) setIroriTask(undefined);
+      if (held.task.path !== undefined) {
+        if (iroriFile?.scopeId === held.scopeId && iroriFile.path.startsWith(`${held.task.path}/`))
+          setIroriFile(undefined);
+        await entryChanged({ scopeId: held.scopeId, action: 'delete', from: held.task.path });
+      }
+      setStatus(t('Sandbox を消しました', 'The Sandbox is deleted'));
+    },
+    takeOutInto: (space: Space, { held, file }: CarriedFile, directory: string) => {
+      const name = file.slice(file.lastIndexOf('/') + 1);
+      void act
+        .takeOut(held, file, {
+          scopeId: space.scopeId,
+          path: directory ? `${directory}/${name}` : name,
+        })
+        .catch(report);
+    },
+    useColumn: (scopeId: string, column: string) =>
+      setUsedColumns((all) => (all[scopeId] === column ? all : { ...all, [scopeId]: column })),
+    editIroriFile: (file: FileOnShow) =>
       openInVault(
         file.scopeId,
         file.path,
@@ -3915,12 +3977,12 @@ function App() {
         Object.fromEntries(Object.entries(all).filter(([id]) => !workspaceScopeIds.includes(id))),
       );
       setFilesLayout('normal');
+      setSandboxLayout((now) => (now === 'asked' ? 'auto-folded' : now));
       setWebOpen(false);
       keepOrder([]);
-      closeDock();
-      setYourAgents(true);
-      yourMainPanel.current?.expand();
-      setYourMainHidden(false);
+      openDock();
+      setDialogueShown(true);
+      setIroriFrame(undefined);
       applyLaneParts(firstParts);
     },
     createIn: (space: Space, directory: string, kind: CreateKind) => {
@@ -4126,7 +4188,7 @@ function App() {
       const card = counted.find((item) => onScreen.includes(item.id)) ?? counted[0];
       if (card) openSession(card);
     },
-    toggleYourMain,
+    showIroriAgent: () => setDialogueId(undefined),
     hideBoard: () => showBoard(false),
     chooseVault,
     environmentRestored,
@@ -4186,6 +4248,7 @@ function App() {
         rename: (entry, name) => act.renameEntry(active, entry, name),
         moveInto: (entry, directory) => act.moveInto(active, entry, directory),
         moveFrom: (scopeId, entry, directory) => act.moveFrom(active, scopeId, entry, directory),
+        takeOut: (carried, directory) => act.takeOutInto(active, carried, directory),
         reveal: (path) => act.reveal(active, path),
         download: (path) => act.download(active, path),
         copyPath: (path, absolute) => act.copyPath(active, path, absolute),
@@ -4213,6 +4276,7 @@ function App() {
       rename: (entry, name) => act.renameEntry(space, entry, name),
       moveInto: (entry, directory) => act.moveInto(space, entry, directory),
       moveFrom: (scopeId, entry, directory) => act.moveFrom(space, scopeId, entry, directory),
+      takeOut: (carried, directory) => act.takeOutInto(space, carried, directory),
       reveal: (path) => act.reveal(space, path),
       download: (path) => act.download(space, path),
       copyPath: (path, absolute) => act.copyPath(space, path, absolute),
@@ -4308,26 +4372,21 @@ function App() {
       pathOpener,
     ],
   );
-  // irori mode's columns are on show where the Overview and the routines page are.
-  const yourShared = useMemo<DockShared>(
-    () => ({ ...dockShared, hidden: level !== 'overview' && level !== 'routines' }),
-    [dockShared, level],
-  );
-  // The irori agent's conversations the map follows for hand-off lines: those on show
-  // in irori mode's columns, and those running in this workspace.
-  const yourWatched = useMemo(
-    () => [
-      ...new Set([
-        ...(yourKey
-          ? yourColumns.flatMap((column) => shown[slot(column.id, yourKey)]?.id ?? [])
-          : []),
-        ...(yourRows.data ?? []).map((row) => row.id),
-      ]),
-    ],
-    [yourKey, yourColumns, shown, yourRows.data],
+  // irori mode's dialogue is on show where irori mode and the routines page are. The note
+  // open in a vault is out of sight there, and goes with none of its instructions.
+  const dialogueShared = useMemo<DockShared>(
+    () => ({
+      ...dockShared,
+      doc: undefined,
+      docLayer: undefined,
+      referenceDocument: undefined,
+      personLineCount: 0,
+      hidden: !inIrori,
+    }),
+    [dockShared, inIrori],
   );
   // The session board (ADR 069): every conversation of the workspace that is doing
-  // something, as a card right of the agents' columns.
+  // something, as a card in irori mode's column and right of a vault's agents.
   const boardOwners = useMemo<BoardOwner[]>(
     () => [
       ...(you?.state === 'ready' ? [{ scopeId: you.id, irori: true }] : []),
@@ -4358,15 +4417,7 @@ function App() {
           if (owner) add(slot(column.id, owner));
         }
       }
-    } else if (
-      (level === 'overview' || level === 'routines') &&
-      yourBeside &&
-      yourAgents &&
-      island === 'you' &&
-      yourKey
-    ) {
-      for (const column of yourColumns) add(slot(column.id, yourKey));
-    }
+    } else if (level === 'overview' || (level === 'routines' && dialogueShown)) add(dialogueKey);
     return ids;
   }, [
     level,
@@ -4376,11 +4427,9 @@ function App() {
     columnSets,
     active?.scopeId,
     vaultAgent,
-    yourBeside,
-    yourAgents,
-    island,
     yourKey,
-    yourColumns,
+    dialogueKey,
+    dialogueShown,
     shown,
   ]);
   // The board follows runs in a store of its own, so the window does not draw again
@@ -4398,27 +4447,23 @@ function App() {
       visible={onScreen}
     />
   );
-  /** Shows a card's conversation in a column, going where its owner's columns are. */
+  /** Shows a card's conversation: in irori mode's dialogue, or in a vault's columns from there. */
   function openSession(card: Pick<SessionCard, 'id' | 'scopeId' | 'agent'>) {
     board.acknowledge(card.id);
+    if (level !== 'brain') {
+      void showInDialogue(card.scopeId, card.id, card.agent).catch(report);
+      return;
+    }
     if (you && card.scopeId === you.id) {
       void showOwnerConversation(card.scopeId, card.id, card.agent)
-        .then(() => {
-          if (level === 'brain') return openDock('irori');
-          // The vaults side by side have no place for the irori agent.
-          if (!yourBeside) setOverviewView('map');
-          setIsland('you');
-          setYourAgents(true);
-          if (level !== 'overview' && level !== 'routines') goToLevel('overview');
-        })
+        .then(() => openDock('irori'))
         .catch(report);
       return;
     }
     const space = workspaceSpaces.find((item) => item.scopeId === card.scopeId);
     if (!space) return;
     void showOwnerConversation(card.scopeId, card.id, card.agent).catch(report);
-    if (level === 'brain' && active?.scopeId === card.scopeId)
-      openDock(vaultAgent ? 'vault' : 'irori');
+    if (active?.scopeId === card.scopeId) openDock(vaultAgent ? 'vault' : 'irori');
     else void enterBrain(space, { ai: true }).catch(report);
   }
   /**
@@ -4457,115 +4502,152 @@ function App() {
       onReset: act.resetColumns,
     };
   }, [rowColumns, brainHidden, stageHidden]);
-  const yourMoves = useMemo<ColumnMoves>(
-    () => ({
-      shown: yourRow.shown,
-      usual: yourRow.usual,
-      onMove: act.moveYourColumn,
-      onReset: act.resetColumns,
-    }),
-    [yourRow],
+  // Where the tasks of a session may be, the place its own Sandbox would be in first, and the
+  // vaults its results may go to, the one on show first (ADR 112).
+  const sandboxPlaces = useMemo(() => {
+    const yours: TaskPlace[] =
+      you?.state === 'ready' && workspace ? [{ scopeId: you.id, workspaceId: workspace.id }] : [];
+    const first = <T extends { scopeId: string }>(all: T[], scopeId: string) => [
+      ...all.filter((item) => item.scopeId === scopeId),
+      ...all.filter((item) => item.scopeId !== scopeId),
+    ];
+    const vaults: TaskPlace[] = workspaceScopeIds.map((scopeId) => ({ scopeId }));
+    const byVault = <T,>(of: (scopeId: string) => T) =>
+      Object.fromEntries(workspaceScopeIds.map((scopeId) => [scopeId, of(scopeId)]));
+    return {
+      irori: [...yours, ...vaults],
+      vault: byVault((scopeId) => {
+        const [own, ...others] = first(vaults, scopeId);
+        return [own, ...yours, ...others];
+      }),
+      vaults: byVault((scopeId) => first(workspaceSpaces, scopeId)),
+    };
+  }, [you?.id, you?.state, workspace?.id, workspaceScopeIds, workspaceSpaces]);
+  // The file each Sandbox shows as the one on show: the page's, and irori mode's.
+  const onShowHere = onNote && doc ? doc.path : undefined;
+  const openedHere = useMemo<OpenedFile | undefined>(
+    () =>
+      onShowHere !== undefined && active
+        ? { scopeId: active.scopeId, path: onShowHere }
+        : view === 'task' && taskView?.file
+          ? { scopeId: taskView.held.scopeId, task: taskView.held.task.id, file: taskView.file }
+          : undefined,
+    [active?.scopeId, onShowHere, view, taskView],
   );
-  const sessionBoard = boardShown && (
-    <LiveSessionBoard
+  const openedInIrori = useMemo<OpenedFile | undefined>(
+    () =>
+      iroriTask
+        ? iroriTask.file
+          ? { scopeId: iroriTask.held.scopeId, task: iroriTask.held.task.id, file: iroriTask.file }
+          : undefined
+        : iroriFile,
+    [iroriTask, iroriFile],
+  );
+  /**
+   * The Sandbox of the session on show: in a vault, the one of the agent column last used
+   * there; without a vault, the one of irori mode's dialogue.
+   */
+  function sandboxFrame(space?: Space) {
+    const all = space && (columnSets[space.scopeId] ?? firstColumns);
+    const column =
+      space && all
+        ? (all.find((item) => item.id === usedColumns[space.scopeId]) ??
+          all.find((item) => item.id === 'main') ??
+          all[0])
+        : undefined;
+    const vault = column ? (ownerOf(column) === 'irori' ? undefined : space) : dialogueVault;
+    const owner = vault?.scopeId ?? yourKey;
+    const key = column ? owner && slot(column.id, owner) : dialogueKey;
+    const conversation = key ? shown[key]?.id : undefined;
+    return (
+      <SandboxFrame
+        conversationId={conversation}
+        joined={conversation && joinedTasks[conversation]}
+        places={(vault && sandboxPlaces.vault[vault.scopeId]) ?? sandboxPlaces.irori}
+        vaults={sandboxPlaces.vaults[(space ?? dialogueVault)?.scopeId ?? ''] ?? workspaceSpaces}
+        here={space?.scopeId}
+        opened={space ? openedHere : openedInIrori}
+        revisions={revisions}
+        unseen={space ? level !== 'brain' : level !== 'overview'}
+        onOpen={act.openSandboxFile}
+        onOpenResult={act.openPath}
+        onLog={act.showTaskLog}
+        onTakeOut={act.takeOut}
+        onDeleted={act.sandboxDeleted}
+        onSay={act.say}
+        onError={act.report}
+      />
+    );
+  }
+  /** What a Sandbox shows in place of a file of a vault: its log, or a file no vault has. */
+  const taskPage = ({ held, file }: TaskOnPage, here: string | undefined, onClose: () => void) => {
+    const key = `${held.scopeId}:${held.task.id}:${file ?? ''}`;
+    return file === undefined ? (
+      <TaskLogView
+        key={key}
+        held={held}
+        vaults={workspaceSpaces}
+        here={here}
+        onOpenFile={act.openPath}
+        onClose={onClose}
+      />
+    ) : (
+      <SandboxFileView
+        key={key}
+        held={held}
+        file={file}
+        unseen={here ? level !== 'brain' : level !== 'overview'}
+        onClose={onClose}
+        onError={act.report}
+      />
+    );
+  };
+  const sessionColumn = boardShown && (
+    <SessionColumn
       store={board}
+      workspaceId={workspace.id}
       spaces={workspaceSpaces}
-      youId={you?.id}
+      youId={you?.state === 'ready' ? you.id : undefined}
+      revisions={revisions}
       current={onScreen}
       onOpen={act.openSession}
       onClose={act.closeSession}
       onHide={act.hideBoard}
+      onExtendTask={host.extendTask}
+      onError={act.report}
     />
   );
-  const sessionPane = boardShown && (
-    <ColumnPane
-      key="sessions"
-      column="sessions"
-      place={yourRow.agents.indexOf('sessions')}
-      id="sessions"
-      className="session-board-pane"
-      // The board keeps its width as irori mode's side widens; the columns take it.
-      groupResizeBehavior="preserve-pixel-size"
-      defaultSize={boardWidth}
-      minSize={boardMinimum}
-      maxSize={boardMaximum}
-    >
-      <ColumnGrip column="sessions" {...yourMoves} />
-      {sessionBoard}
-    </ColumnPane>
-  );
-  // One row for both of its tabs, so a switch leaves the session board where it is.
-  const yourDock = (vaultAgents: ReactNode) => (
-    <PaneGroup
-      className={island === 'you' ? 'agent-dock your-dock' : 'agent-dock'}
-      orientation="horizontal"
-      {...yourLayout}
-    >
-      {island !== 'you' && (
-        <ColumnPane
-          key={vaultAgentsPane}
-          column="main"
-          place={yourRow.agents.indexOf('main')}
-          id={vaultAgentsPane}
-          className="overview-agents"
-          minSize={agentMinimum}
-        >
-          <ColumnGrip column="main" {...yourMoves} />
-          {vaultAgents}
-        </ColumnPane>
-      )}
-      {island === 'you' &&
-        yourColumns.map((column, index) => (
-          <ColumnPane
-            key={column.id}
-            column={placeKey(column.id)}
-            place={yourRow.agents.indexOf(placeKey(column.id))}
-            id={column.id}
-            className="dock-column-pane"
-            minSize={agentMinimum}
-          >
-            <ColumnGrip column={placeKey(column.id)} {...yourMoves} />
-            <DockColumnView
-              column={column}
-              owner="irori"
-              onShowMain={
-                index === 0 && yourBeside && yourMainHidden ? act.toggleYourMain : undefined
-              }
-              shared={yourShared}
-              active={active}
-              you={you}
-              shown={shown}
-              tabs={tabs}
-              agentChoice={agentChoice}
-              yourChoice={yourChoice}
-              accessChoice={accessChoice}
-              preferredAccess={agentAccess}
-              vaultModels={vaultModels}
-              modelChoice={modelChoice}
-              effortChoice={effortChoice}
-              skills={noSkills}
-              skillsRetired={noRetired}
-              skillProblems={noProblems}
-              sources={noSources}
-              vaultAgent={vaultAgent}
-              workspaceScopeIds={workspaceScopeIds}
-              workspaceId={workspace?.id}
-              yourKey={yourKey}
-              canSplit={yourColumns.length < yourColumnLimit}
-              alone={yourColumns.length === 1}
-              seed={column.id === yourFirst ? yourSeed : undefined}
-              act={act}
-            />
-          </ColumnPane>
-        ))}
-      {sessionPane}
-      {columnHandles(yourRow.agents, {
-        label: (left, right) =>
-          left === 'sessions' || right === 'sessions'
-            ? t('セッションボードの幅', 'Session board width')
-            : t('列の幅', 'Column width'),
-      })}
-    </PaneGroup>
+  // A vault's agent is here as its first column has it: its conversation, its tabs, and the
+  // words and references not sent yet.
+  const dialogue = (
+    <DockColumnView
+      key={dialogueVault?.scopeId ?? 'irori'}
+      column={dialogueVault ? vaultDialogue : iroriDialogue}
+      owner={dialogueVault ? 'vault' : 'irori'}
+      shared={dialogueShared}
+      active={dialogueVault}
+      you={you}
+      shown={shown}
+      tabs={tabs}
+      agentChoice={agentChoice}
+      yourChoice={yourChoice}
+      accessChoice={accessChoice}
+      preferredAccess={agentAccess}
+      vaultModels={vaultModels}
+      modelChoice={modelChoice}
+      effortChoice={effortChoice}
+      skills={dialogueComposerSkills}
+      skillsRetired={dialogueSkills.retired}
+      skillProblems={dialogueSkills.problems}
+      roots={dialogueRoots.data && { entries: dialogueRoots.data }}
+      sources={(dialogueVault && sources[sourcesAt('main', dialogueVault.scopeId)]) ?? noSources}
+      vaultAgent={vaultAgent}
+      workspaceScopeIds={workspaceScopeIds}
+      workspaceId={workspace?.id}
+      yourKey={yourKey}
+      seed={dialogueSeed?.vault === dialogueVault?.scopeId ? dialogueSeed : undefined}
+      act={act}
+    />
   );
   // What the rail shows of each brain's AI; the same function while nothing changed.
   const aiState = useMemo(() => (scopeId: string) => owners[scopeId], [owners]);
@@ -4637,24 +4719,21 @@ function App() {
     [active, gitDetailTarget, revision, act, language, running, unsavedHere],
   );
   /** Shows a brain, from the rail or the Overview: its note, or its vault agent. */
-  async function enterBrain(
-    space: Space,
-    options: { ai?: boolean; entry?: Entry; origin?: { x: number; y: number } } = {},
-  ) {
+  async function enterBrain(space: Space, options: { ai?: boolean; entry?: Entry } = {}) {
     const selected = options.entry ? await open(space, options.entry) : await selectSpace(space);
     if (!selected) return;
-    goToLevel('brain', options.origin);
+    goToLevel('brain');
     // The vault chosen above is not on show in this render yet: its columns are named.
     if (options.ai) openDock(vaultAgent ? 'vault' : 'irori', space.scopeId);
   }
-  // Home is reachable from anywhere: it shows the start screen, where another workspace
+  // The home is reachable from anywhere: there another workspace
   // opens as a tab. Agents go on running; open terminals close once the person agrees.
   function leaveWorkspace() {
     if (gitBusy || connecting || goingHome) return;
     if (terminalsOpen || iroriTerminal) setLeaving({ kind: 'home' });
     else void leave({ kind: 'home' });
   }
-  /** Brings another tab on show; from the start screen, at once. */
+  /** Brings another tab on show; from the home, at once. */
   function showTab(tab: WorkspaceTab) {
     if (gitBusy || connecting || goingHome || sending) return;
     if (startup) void openWorkspace(tab, tab.key);
@@ -4951,15 +5030,22 @@ function App() {
       <div className="app app-start">
         {boardFeed}
         <TitleBar onError={report}>{(workspaceTabs.length > 0 || tabOver) && tabStrip}</TitleBar>
-        <Startup
+        <Home
           spaces={spaces}
           refresh={refreshSpaces}
+          you={you}
+          infos={infos}
+          board={board}
           vaultAgent={vaultAgent}
           onVaultAgent={act.chooseVault}
           agentAccess={agentAccess}
           onAgentAccess={chooseAccess}
+          agentFor={agentFor}
+          onAgent={remember}
           onRestored={act.environmentRestored}
           onOpen={(profile) => void openWorkspace(profile)}
+          onShow={openFromHome}
+          launch={launch}
           open={[...workspaceTabs, ...otherTabs]}
           here={workspaceTabs}
           onCloseTabs={(ids, then) =>
@@ -5104,11 +5190,7 @@ function App() {
           onError={report}
         />
       </Suspense>
-    ) : (
-      <div className="lane-hint" role="img" aria-label={t('ページ未選択', 'No page open')}>
-        <Icon name="file" size={24} />
-      </div>
-    );
+    ) : undefined;
   }
   function laneAgentName(space: Space) {
     const first = (columnSets[space.scopeId] ?? firstColumns)[0];
@@ -5148,6 +5230,8 @@ function App() {
               id={agentPane(column.id)}
               className="dock-column-pane"
               minSize={240}
+              onPointerDownCapture={() => act.useColumn(space.scopeId, column.id)}
+              onFocusCapture={() => act.useColumn(space.scopeId, column.id)}
             >
               <DockColumnView
                 key={`${column.id}:${owner}`}
@@ -5184,12 +5268,14 @@ function App() {
       </PaneGroup>
     );
   }
-  const stageTop = !(gitReview || view === 'graph' || view === 'records' || view === 'schema');
+  const stageTop =
+    !gitReview && view !== 'graph' && view !== 'records' && view !== 'schema' && view !== 'task';
   // One place shows the web pages at a time: the vault's screen or irori mode (ADR 100).
   const webBeside = level === 'brain' && webOpen && !!active;
-  const webInIrori = level === 'overview' && overviewView === 'web';
-  const webShown = webBeside || (webInIrori && !yourMainHidden);
-  const errorOnStage = level === 'brain' && !stageHidden && stageTop;
+  const webInIrori = level === 'overview' && iroriFrame === 'web';
+  const webShown = webBeside || webInIrori;
+  const pageHidden = stageHidden || !pageShown;
+  const errorOnStage = level === 'brain' && !pageHidden && stageTop;
   return (
     <div
       className={`app ${panel ? 'panel-open' : ''} ${gitOpen ? 'source-control-open' : ''} ${terminalsOpen || iroriTerminal ? 'terminal-open' : ''}`}
@@ -5235,73 +5321,50 @@ function App() {
           workspace && (
             <Overview
               routines={level === 'routines'}
-              scene={
-                scene?.leaving === 'overview'
-                  ? { kind: 'leave', origin: scene.origin }
-                  : scene?.leaving === 'brain'
-                    ? { kind: 'return' }
-                    : undefined
-              }
+              scene={scene && (scene.leaving === 'overview' ? 'leave' : 'return')}
               workspace={workspace}
               spaces={workspaceSpaces}
-              view={overviewView}
               revisions={revisions}
-              agentFor={agentFor}
-              preferredAccess={agentAccess}
-              vaultAgent={vaultAgent}
-              owners={owners}
-              onView={setOverviewView}
-              onConnect={(space) => showConnections(space)}
-              onSend={sendToBrain}
-              sessions={board}
-              onOpen={(space, id, next) =>
-                act.openSession({ id, scopeId: space.scopeId, agent: next })
-              }
-              onResume={resumeQueue}
-              onStop={(scopeId, conversationId) => host.cancel(scopeId, conversationId)}
               you={you}
-              onShowYou={act.showYou}
-              yourDock={yourDock}
-              yourColumnCount={yourColumns.length}
-              agentsFirst={yourRow.agentsFirst}
-              moves={yourMoves}
-              mainPanel={yourMainPanel}
-              parts={{ main: !yourMainHidden, agents: yourAgents }}
-              onMainHidden={setYourMainHidden}
-              onToggleMain={toggleYourMain}
-              onToggleAgents={toggleYourAgents}
-              island={island}
-              onIslandChange={setIsland}
-              board={boardShown ? { width: boardWidth, minimum: boardMinimum } : undefined}
-              yourWatched={yourWatched}
+              board={board}
+              sessions={sessionColumn}
+              dialogue={dialogue}
+              dialogueShown={dialogueShown}
+              onToggleDialogue={() => setDialogueShown(!dialogueShown)}
+              frame={iroriFrame}
+              onToggleFrame={toggleFrame}
               files={
-                <VaultFiles
+                <FilesFrame
                   spaces={workspaceSpaces}
-                  file={overviewFile}
+                  file={iroriFile}
                   revisions={revisions}
                   onOpen={act.openInIrori}
-                  onEdit={act.editOverviewFile}
+                  onEdit={act.editIroriFile}
                   onOpenPath={act.openPath}
-                  onClose={act.closeOverviewFile}
+                  onClose={act.closeIroriFile}
+                  sandbox={sandboxFrame()}
+                  above={iroriTask && taskPage(iroriTask, undefined, () => setIroriTask(undefined))}
                   onError={report}
                 />
               }
               web={
                 webInIrori && (
                   <WebPane
-                    agentName="irori agent"
-                    reader={iroriReader}
+                    agentName={dialogueVault ? agentWord(dialogueVault) : 'irori agent'}
+                    reader={dialogueVault ? { scopeId: dialogueVault.scopeId } : iroriReader}
                     nameReader={nameReader}
                     onHand={handToAgent}
                     onError={report}
                   />
                 )
               }
-              onAskYou={(text) =>
-                setYourSeed({ text, fresh: true, placed: () => setYourSeed(undefined) })
-              }
+              onAskYou={(text) => {
+                setDialogueId(undefined);
+                setDialogueShown(true);
+                setDialogueSeed({ text, fresh: true, placed: () => setDialogueSeed(undefined) });
+              }}
               onShowConversation={(scopeId, id, next) =>
-                void showOwnerConversation(scopeId, id, next).catch(report)
+                void showInDialogue(scopeId, id, next).catch(report)
               }
               routineChoices={() => ({
                 ...Object.fromEntries(
@@ -5325,7 +5388,6 @@ function App() {
                   },
                 }),
               })}
-              onEnter={(space, options) => void enterBrain(space, options)}
               onError={report}
             />
           )}
@@ -5373,7 +5435,9 @@ function App() {
             {active && (
               <LaneHeader
                 space={active}
-                parts={{ files: !brainHidden, page: !stageHidden, agents: panel }}
+                parts={{ files: !brainHidden, page: !pageHidden, agents: panel }}
+                sandbox={sandboxOn && !stageHidden}
+                onSandbox={toggleSandbox}
                 order={columnOrder}
                 agentName={laneAgentName(active)}
                 onFiles={toggleBrain}
@@ -5468,644 +5532,688 @@ function App() {
                 onResize={(size) => setStageHidden(size.inPixels < 1)}
               >
                 <ColumnGrip column="page" {...columnMoves} />
-                <main id="editor-main" className="stage on-stage" tabIndex={-1} inert={stageHidden}>
-                  <div className="stage-top" hidden={!stageTop}>
-                    <header className="stage-bar">
-                      {onNote && doc && docLayer ? (
-                        <Crumbs
-                          space={docSpace}
-                          {...fileCrumbs(docSpace, docLayer, doc.path, schemaView)}
-                          // From the words in the editor, so an icon shows as it is chosen.
-                          hereMark={/\.md$/i.test(doc.path) ? iconOfText(buffer) : undefined}
-                          onBrain={
-                            docSpace && docSpace.scopeId === active?.scopeId
-                              ? () => setView('home')
-                              : undefined
-                          }
-                        />
-                      ) : (
-                        <Crumbs
-                          space={active}
-                          items={[]}
-                          here={active ? t('ホーム', 'Home') : t('ようこそ', 'Welcome')}
-                          hereIcon={active ? 'home' : undefined}
-                        />
-                      )}
-                      <div className="stage-actions">
-                        {connecting && (
-                          <small className="stage-note">
-                            {t('接続を準備中…', 'Preparing connection…')}
-                          </small>
-                        )}
-                        {onNote &&
-                          doc &&
-                          (doc.viewer ? (
-                            <span className="save-state" role="status">
-                              <Icon name="file" size={13} />
-                              {t('表示のみ', 'View only')}
-                            </span>
-                          ) : doc.readOnly ? (
-                            <span className="save-state" role="status">
-                              <Icon name="lock" size={13} />
-                              {t('読み取り専用', 'Read-only')}
-                            </span>
-                          ) : saveRunning ? (
-                            <span className="save-state" role="status">
-                              <Icon name="loader" size={13} />
-                              {t('保存中…', 'Saving…')}
-                            </span>
-                          ) : dirty ? (
-                            <button
-                              className="save-state pending"
-                              disabled={!!external}
-                              onClick={() => void save()}
-                            >
-                              <i />
-                              {t('保存', 'Save')}
-                            </button>
+                <PageFrame
+                  shown={pageShown}
+                  sandbox={sandboxOn && active && sandboxFrame(active)}
+                  page={
+                    <main
+                      id="editor-main"
+                      className="stage on-stage"
+                      tabIndex={-1}
+                      inert={pageHidden}
+                    >
+                      <div className="stage-top" hidden={!stageTop}>
+                        <header className="stage-bar">
+                          {onNote && doc && docLayer ? (
+                            <Crumbs
+                              space={docSpace}
+                              {...fileCrumbs(docSpace, docLayer, doc.path, schemaView)}
+                              // From the words in the editor, so an icon shows as it is chosen.
+                              hereMark={/\.md$/i.test(doc.path) ? iconOfText(buffer) : undefined}
+                              onBrain={
+                                docSpace && docSpace.scopeId === active?.scopeId
+                                  ? () => setView('home')
+                                  : undefined
+                              }
+                            />
                           ) : (
-                            <span className="save-state" role="status">
-                              <Icon name="check" size={13} strokeWidth={2.4} />
-                              {t('保存済み', 'Saved')}
-                            </span>
-                          ))}
-                        {onNote && <span className="stage-divider" aria-hidden="true" />}
-                        {onNote && doc && (
-                          <Backlinks
-                            key={`${doc.scopeId}:${doc.path}`}
-                            scopeId={doc.scopeId}
-                            path={doc.path}
-                            revision={docRevision}
-                            onOpen={async (hit, tab) => {
-                              const space = docSpace;
-                              const opened =
-                                space &&
-                                (await open(
-                                  space,
-                                  fileEntry(hit.path, 'Knowledge_Base', true),
-                                  // No label — an image, a reference definition — still opens the note
-                                  // and says so, since the line is known but the link is not selectable.
-                                  {
-                                    query: hit.label ?? '',
-                                    line: hit.line,
-                                    preview: hit.preview,
-                                    column: hit.column,
-                                    link: true,
-                                  },
-                                  'launch',
-                                  undefined,
-                                  tab,
-                                ));
-                              if (!opened)
-                                throw Error(
-                                  t('ノートを開けませんでした。', 'Could not open the note.'),
-                                );
-                            }}
-                          />
-                        )}
-                        {onNote &&
-                          doc &&
-                          !doc.cloud &&
-                          !doc.viewer &&
-                          docSpace &&
-                          /\.md$/i.test(doc.path) && (
-                            <NoteComments
-                              key={`comments:${doc.scopeId}:${doc.path}`}
-                              scopeId={doc.scopeId}
-                              path={doc.path}
-                              revision={docRevision}
-                              selection={() => editor.current?.selection()}
-                              request={commentRequest}
-                              onDraft={(comments) =>
-                                act.draftReview(
-                                  doc.scopeId,
-                                  noteReviewFeedback(docSpace, doc.path, comments),
-                                )
-                              }
-                              onReveal={(comment) =>
-                                !!comment.quote &&
-                                view === 'note' &&
-                                !!editor.current?.reveal(comment.quote, comment.line)
-                              }
+                            <Crumbs
+                              space={active}
+                              items={[]}
+                              here={active ? t('ホーム', 'Home') : t('ようこそ', 'Welcome')}
+                              hereIcon={active ? 'home' : undefined}
                             />
                           )}
-                        {onNote && doc && htmlPreviewPattern.test(doc.path) && !doc.viewer && (
-                          <PageTools
-                            view={mode === 'preview' ? 'preview' : 'source'}
-                            onView={switchView}
-                            onReload={() => pageFrame.current?.reload()}
-                            onFull={() => setFullPage(`${doc.scopeId}:${doc.path}`)}
-                            onExternal={() =>
-                              void host.openExternal(doc.scopeId, doc.path, true).catch(report)
-                            }
-                          />
-                        )}
-                        {onNote && doc && (
-                          <NoteInfo label={t('ノートの情報', 'Note details')}>
-                            <h3>{baseName(doc.path)}</h3>
-                            <dl>
-                              <dt>{t('場所', 'Location')}</dt>
-                              <dd className="mono">{doc.path}</dd>
-                              <dt>
-                                {docSpace ? kindName(docSpace) : t('ワークスペース', 'Workspace')}
-                              </dt>
-                              <dd>{docSpace?.name ?? workspace?.name}</dd>
-                              {docLayer && (
-                                <>
-                                  <dt>{t('層', 'Layer')}</dt>
-                                  <dd>{fileCrumbs(docSpace, docLayer, doc.path).items[0].label}</dd>
-                                </>
-                              )}
-                            </dl>
-                            {personLineCount > 0 && (
-                              <p className="authorship" role="status">
-                                <Icon name="penLine" size={13} />
-                                {t(
-                                  `人が書いた行 ${personLineCount}`,
-                                  `Human-written lines ${personLineCount}`,
-                                )}
-                              </p>
+                          <div className="stage-actions">
+                            {connecting && (
+                              <small className="stage-note">
+                                {t('接続を準備中…', 'Preparing connection…')}
+                              </small>
                             )}
-                          </NoteInfo>
-                        )}
-                        {onNote && doc && (
-                          <NoteMenu>
-                            {noteActionsApply(doc) && docLayer === 'Knowledge_Base' && (
-                              <>
-                                <DropdownMenuItem
-                                  icon={<Icon name="penLine" size={14} />}
-                                  label={t('名前・場所', 'Name & location')}
-                                  onClick={() => setNoteAction('move')}
-                                />
-                                <DropdownMenuItem
-                                  icon={<Icon name="trash" size={14} />}
-                                  label={t('削除', 'Delete')}
-                                  variant="destructive"
-                                  onClick={() => setNoteAction('trash')}
-                                />
-                              </>
-                            )}
-                            {/* A connected folder's file, or a file of knowledge that is not a note. */}
-                            {!doc.readOnly &&
-                              (doc.cloud ||
-                                (docLayer === 'Knowledge_Base' && !noteActionsApply(doc))) &&
-                              entryActions.map((action) => (
-                                <DropdownMenuItem
-                                  key={action}
-                                  icon={
-                                    <Icon
-                                      name={action === 'delete' ? 'trash' : 'penLine'}
-                                      size={14}
-                                    />
-                                  }
-                                  label={actionLabel(action)}
-                                  variant={action === 'delete' ? 'destructive' : 'default'}
-                                  onClick={() => {
-                                    const space = docSpace;
-                                    if (space)
-                                      setEntryAction({
-                                        space,
-                                        entry: {
-                                          ...fileEntry(
-                                            doc.path,
-                                            doc.cloud ? 'contents' : 'Knowledge_Base',
-                                          ),
-                                          writable: true,
-                                        },
-                                        action,
-                                      });
-                                  }}
-                                />
+                            {onNote &&
+                              doc &&
+                              (doc.viewer ? (
+                                <span className="save-state" role="status">
+                                  <Icon name="file" size={13} />
+                                  {t('表示のみ', 'View only')}
+                                </span>
+                              ) : doc.readOnly ? (
+                                <span className="save-state" role="status">
+                                  <Icon name="lock" size={13} />
+                                  {t('読み取り専用', 'Read-only')}
+                                </span>
+                              ) : saveRunning ? (
+                                <span className="save-state" role="status">
+                                  <Icon name="loader" size={13} />
+                                  {t('保存中…', 'Saving…')}
+                                </span>
+                              ) : dirty ? (
+                                <button
+                                  className="save-state pending"
+                                  disabled={!!external}
+                                  onClick={() => void save()}
+                                >
+                                  <i />
+                                  {t('保存', 'Save')}
+                                </button>
+                              ) : (
+                                <span className="save-state" role="status">
+                                  <Icon name="check" size={13} strokeWidth={2.4} />
+                                  {t('保存済み', 'Saved')}
+                                </span>
                               ))}
-                            {!doc.viewer && mode === 'rich' && /^\uFEFF?---/.test(buffer) && (
-                              <DropdownMenuItem
-                                icon={<Icon name="code" size={14} />}
-                                label={t('YAML で編集', 'Edit as YAML')}
-                                onClick={() => editor.current?.editYaml()}
+                            {onNote && <span className="stage-divider" aria-hidden="true" />}
+                            {onNote && doc && (
+                              <Backlinks
+                                key={`${doc.scopeId}:${doc.path}`}
+                                scopeId={doc.scopeId}
+                                path={doc.path}
+                                revision={docRevision}
+                                onOpen={async (hit, tab) => {
+                                  const space = docSpace;
+                                  const opened =
+                                    space &&
+                                    (await open(
+                                      space,
+                                      fileEntry(hit.path, 'Knowledge_Base', true),
+                                      // No label — an image, a reference definition — still opens the note
+                                      // and says so, since the line is known but the link is not selectable.
+                                      {
+                                        query: hit.label ?? '',
+                                        line: hit.line,
+                                        preview: hit.preview,
+                                        column: hit.column,
+                                        link: true,
+                                      },
+                                      'launch',
+                                      undefined,
+                                      tab,
+                                    ));
+                                  if (!opened)
+                                    throw Error(
+                                      t('ノートを開けませんでした。', 'Could not open the note.'),
+                                    );
+                                }}
                               />
                             )}
-                            {!doc.viewer && !doc.readOnly && (
-                              <DropdownMenuCheckboxItem
-                                label={t('開いてからの変更', 'Changes since opening')}
-                                value={changesOpen}
-                                onChange={setChangesOpen}
-                              />
-                            )}
-                            {doc.viewer !== 'image' && (
-                              <DropdownMenuItem
-                                icon={<Icon name="search" size={14} />}
-                                label={t('ファイル内を検索', 'Find in file')}
-                                endContent={<Kbd className="menu-key" keys="mod+f" />}
-                                onClick={() => findInFile.current?.open()}
-                              />
-                            )}
-                            <DropdownMenuItem
-                              icon={<Icon name="refresh" size={14} />}
-                              label={t('再読み込み', 'Reload')}
-                              isDisabled={gitBusy}
-                              onClick={() => void reconcile()}
-                            />
-                            {dirty && (
-                              <DropdownMenuItem
-                                icon={<Icon name="check" size={14} />}
-                                label={t('保存', 'Save')}
-                                isDisabled={!!external}
-                                onClick={() => void save()}
-                              />
-                            )}
-                            {!doc.viewer && (/\.csv$/i.test(doc.path) || mode !== 'table') && (
-                              <DropdownMenuDivider />
-                            )}
-                            {/\.md$/i.test(doc.path) && mode === 'source' && (
-                              <DropdownMenuItem
-                                icon={<Icon name="file" size={14} />}
-                                label={t('ノート表示に戻る', 'Return to rendered note')}
-                                onClick={() => switchView('rich')}
-                              />
-                            )}
-                            {/\.csv$/i.test(doc.path) && (
-                              <DropdownMenuRadioGroup
-                                label={t('表示', 'View')}
-                                value={mode}
-                                onChange={(value) => switchView(value as 'source' | 'table')}
-                              >
-                                <DropdownMenuRadioItem
-                                  value="table"
-                                  icon={<Icon name="table" size={14} />}
-                                  label={t('表', 'Table')}
+                            {onNote &&
+                              doc &&
+                              !doc.cloud &&
+                              !doc.viewer &&
+                              docSpace &&
+                              /\.md$/i.test(doc.path) && (
+                                <NoteComments
+                                  key={`comments:${doc.scopeId}:${doc.path}`}
+                                  scopeId={doc.scopeId}
+                                  path={doc.path}
+                                  revision={docRevision}
+                                  selection={() => editor.current?.selection()}
+                                  request={commentRequest}
+                                  onDraft={(comments) =>
+                                    act.draftReview(
+                                      doc.scopeId,
+                                      noteReviewFeedback(docSpace, doc.path, comments),
+                                    )
+                                  }
+                                  onReveal={(comment) =>
+                                    !!comment.quote &&
+                                    view === 'note' &&
+                                    !!editor.current?.reveal(comment.quote, comment.line)
+                                  }
                                 />
-                                <DropdownMenuRadioItem
-                                  value="source"
-                                  icon={<Icon name="code" size={14} />}
-                                  label={t('ソース', 'Source')}
-                                />
-                              </DropdownMenuRadioGroup>
-                            )}
-                            {mode !== 'table' && mode !== 'preview' && !doc.viewer && (
-                              <DropdownMenuCheckboxItem
-                                icon={<Icon name="code" size={14} />}
-                                label={t('コード支援', 'Code assistance')}
-                                value={editorAssistance}
-                                isDisabled={savingAssistance}
-                                onChange={chooseAssistance}
-                              />
-                            )}
-                            {active && (
-                              <>
-                                <DropdownMenuDivider />
-                                <DropdownMenuItem
-                                  icon={<Icon name="archive" size={14} />}
-                                  label={t('資料と成果物', 'Materials and outputs')}
-                                  onClick={openMaterials}
-                                />
-                              </>
-                            )}
-                          </NoteMenu>
-                        )}
-                        {onNote && doc && (
-                          <IconButton
-                            label={t('横に並べて開く', 'Open beside')}
-                            icon={<Icon name="split" size={16} />}
-                            disabled={stageSet.columns.length >= stageColumnLimit || gitBusy}
-                            onClick={() => void splitStage()}
-                          />
-                        )}
-                      </div>
-                    </header>
-                    {noteWarning && (!doc || view === 'home') && (
-                      <div className="error" role="alert">
-                        {noteWarning}
-                        <button type="button" onClick={() => openBrainSettings('notes')}>
-                          {t('ノート設定を確認', 'Review note settings')}
-                        </button>
-                      </div>
-                    )}
-                    {error && errorOnStage && (
-                      <div className="error" role="alert">
-                        {error}
-                        <button onClick={() => setError('')}>{t('閉じる', 'Close')}</button>
-                      </div>
-                    )}
-                    {/* What the note on show asks; behind the home a merge waits at its step. */}
-                    <div hidden={!onNote}>
-                      {external && !external.hash && (
-                        <NoteGone
-                          onSave={() => save(external)}
-                          onDiscard={() => giveUp(external)}
-                        />
-                      )}
-                      {external?.hash && (
-                        <NoteConflict
-                          key={external.hash}
-                          // The edit started from the note on show, unless it is a draft restored over
-                          // another version, whose text is gone.
-                          base={writtenOn === undefined ? doc?.text : undefined}
-                          buffer={buffer}
-                          disk={external.text}
-                          readOnly={!!doc?.readOnly || !!external.readOnly}
-                          onUseDisk={() => chooseDisk(external)}
-                          onReplace={() => save(external)}
-                        />
-                      )}
-                      {waitingDrafts > 0 && !external && (
-                        <div className="hint draft-hint">
-                          {waitingDrafts === 1
-                            ? t('下書きあり', 'Draft available')
-                            : t(`下書き ${waitingDrafts} 件`, `${waitingDrafts} drafts`)}
-                          <button onClick={() => void restoreDraft()}>
-                            {t('下書きを復元', 'Restore draft')}
-                          </button>
-                          <IconButton
-                            label={t('下書きを破棄', 'Discard draft')}
-                            icon={<Icon name="close" size={14} />}
-                            onClick={discardDraft}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="document-pane">
-                    <div className="git-detail-slot" ref={setGitDetailTarget} hidden={!gitReview} />
-                    {view === 'records' && active && !gitReview && (
-                      <KnowledgePanel
-                        key={active.scopeId}
-                        space={active}
-                        doc={doc}
-                        sourceNames={Object.fromEntries([
-                          ...spaces
-                            .filter((item) => workspace?.scopeIds.includes(item.scopeId))
-                            .map((item) => [item.scopeId, item.name]),
-                        ])}
-                        onOpen={async (source) => {
-                          const target = spaces.find(
-                            (item) =>
-                              item.scopeId === source.scopeId &&
-                              workspace?.scopeIds.includes(item.scopeId),
-                          );
-                          const entry = fileEntry(source.path, 'Knowledge_Base');
-                          if (!target)
-                            throw Error(
-                              t(
-                                'この vault はワークスペースにありません。',
-                                "This vault isn't in the workspace.",
-                              ),
-                            );
-                          const opened = await open(target, entry);
-                          if (!opened)
-                            throw Error(
-                              t('ファイルを開けませんでした。', 'Could not open the file.'),
-                            );
-                          setView('note');
-                        }}
-                        onClose={() => setView('note')}
-                      />
-                    )}
-                    {view === 'schema' &&
-                      active &&
-                      schemaTarget?.scopeId === active.scopeId &&
-                      !gitReview && (
-                        <SchemaEditor
-                          key={active.scopeId}
-                          scopeId={active.scopeId}
-                          space={active}
-                          target={schemaTarget}
-                          locked={connecting || gitBusy}
-                          revision={revision}
-                          onSelect={(target) => {
-                            if (target) setSchemaTarget({ ...target, scopeId: active.scopeId });
-                            else setView('note');
-                          }}
-                          onClose={() => setView('note')}
-                        />
-                      )}
-                    {view === 'graph' && active && !gitReview && (
-                      <Suspense
-                        fallback={
-                          <p className="hint">
-                            {t('オントロジーを開いています…', 'Opening the ontology…')}
-                          </p>
-                        }
-                      >
-                        <OntologyPanel
-                          space={active}
-                          revision={revision}
-                          held={brainHeld}
-                          onClose={() => setView('note')}
-                          onConfigure={
-                            vaultAgent
-                              ? () => {
-                                  setView('note');
-                                  openDock('vault');
-                                  const request = t(
-                                    'この KB のオントロジー（.property/property.json が宣言する種類と関係）を一緒に見直してください。まず宣言とページを調べ、宣言にない名前と、宣言と違う使い方を挙げてください。そのうえで、宣言を直すのかページを直すのかを、1 件ずつ理由を添えて提案してください。合意するまでは .property/property.json もページも変更しないでください。別の KB や contents は変更しないでください。',
-                                    "Please review this KB's ontology with me: the types and relations .property/property.json declares. First read the declaration and the pages, and list the names pages use that are not declared and the uses that differ from the declaration. Then propose, one at a time and with the reason, whether to change the declaration or the pages. Change neither .property/property.json nor any page before we agree. Do not change another KB or contents.",
-                                  );
-                                  setPrompt((previous) =>
-                                    previous ? `${previous}\n\n${request}` : request,
-                                  );
+                              )}
+                            {onNote && doc && htmlPreviewPattern.test(doc.path) && !doc.viewer && (
+                              <PageTools
+                                view={mode === 'preview' ? 'preview' : 'source'}
+                                onView={switchView}
+                                onReload={() => pageFrame.current?.reload()}
+                                onFull={() => setFullPage(`${doc.scopeId}:${doc.path}`)}
+                                onExternal={() =>
+                                  void host.openExternal(doc.scopeId, doc.path, true).catch(report)
                                 }
-                              : undefined
-                          }
-                          onOpen={(relative) => {
-                            setView('note');
-                            void open(active, fileEntry(relative, 'Knowledge_Base'));
-                          }}
-                        />
-                      </Suspense>
-                    )}
-                    <div className="note-surface" hidden={!stageTop}>
-                      {stageColumns(
-                        <>
-                          {doc && (
-                            <FindScope
-                              ref={findInFile}
-                              hidden={
-                                view !== 'note' || level !== 'brain' || stageHidden || gitReview
-                              }
-                            >
-                              <div className="document-scroll" hidden={view !== 'note'}>
-                                {!doc.viewer && mode === 'rich' && (
-                                  <Outline key={`${doc.scopeId}:${doc.path}:${editorKey}`} />
+                              />
+                            )}
+                            {onNote && doc && (
+                              <NoteInfo label={t('ノートの情報', 'Note details')}>
+                                <h3>{baseName(doc.path)}</h3>
+                                <dl>
+                                  <dt>{t('場所', 'Location')}</dt>
+                                  <dd className="mono">{doc.path}</dd>
+                                  <dt>
+                                    {docSpace
+                                      ? kindName(docSpace)
+                                      : t('ワークスペース', 'Workspace')}
+                                  </dt>
+                                  <dd>{docSpace?.name ?? workspace?.name}</dd>
+                                  {docLayer && (
+                                    <>
+                                      <dt>{t('層', 'Layer')}</dt>
+                                      <dd>
+                                        {fileCrumbs(docSpace, docLayer, doc.path).items[0].label}
+                                      </dd>
+                                    </>
+                                  )}
+                                </dl>
+                                {personLineCount > 0 && (
+                                  <p className="authorship" role="status">
+                                    <Icon name="penLine" size={13} />
+                                    {t(
+                                      `人が書いた行 ${personLineCount}`,
+                                      `Human-written lines ${personLineCount}`,
+                                    )}
+                                  </p>
                                 )}
-                                <Suspense
-                                  fallback={
-                                    <p className="hint">
-                                      {t('エディタを開いています…', 'Opening the editor…')}
-                                    </p>
+                              </NoteInfo>
+                            )}
+                            {onNote && doc && (
+                              <NoteMenu>
+                                {noteActionsApply(doc) && docLayer === 'Knowledge_Base' && (
+                                  <>
+                                    <DropdownMenuItem
+                                      icon={<Icon name="penLine" size={14} />}
+                                      label={t('名前・場所', 'Name & location')}
+                                      onClick={() => setNoteAction('move')}
+                                    />
+                                    <DropdownMenuItem
+                                      icon={<Icon name="trash" size={14} />}
+                                      label={t('削除', 'Delete')}
+                                      variant="destructive"
+                                      onClick={() => setNoteAction('trash')}
+                                    />
+                                  </>
+                                )}
+                                {/* A connected folder's file, or a file of knowledge that is not a note. */}
+                                {!doc.readOnly &&
+                                  (doc.cloud ||
+                                    (docLayer === 'Knowledge_Base' && !noteActionsApply(doc))) &&
+                                  entryActions.map((action) => (
+                                    <DropdownMenuItem
+                                      key={action}
+                                      icon={
+                                        <Icon
+                                          name={action === 'delete' ? 'trash' : 'penLine'}
+                                          size={14}
+                                        />
+                                      }
+                                      label={actionLabel(action)}
+                                      variant={action === 'delete' ? 'destructive' : 'default'}
+                                      onClick={() => {
+                                        const space = docSpace;
+                                        if (space)
+                                          setEntryAction({
+                                            space,
+                                            entry: {
+                                              ...fileEntry(
+                                                doc.path,
+                                                doc.cloud ? 'contents' : 'Knowledge_Base',
+                                              ),
+                                              writable: true,
+                                            },
+                                            action,
+                                          });
+                                      }}
+                                    />
+                                  ))}
+                                {!doc.viewer && mode === 'rich' && /^\uFEFF?---/.test(buffer) && (
+                                  <DropdownMenuItem
+                                    icon={<Icon name="code" size={14} />}
+                                    label={t('YAML で編集', 'Edit as YAML')}
+                                    onClick={() => editor.current?.editYaml()}
+                                  />
+                                )}
+                                {!doc.viewer && !doc.readOnly && (
+                                  <DropdownMenuCheckboxItem
+                                    label={t('開いてからの変更', 'Changes since opening')}
+                                    value={changesOpen}
+                                    onChange={setChangesOpen}
+                                  />
+                                )}
+                                {doc.viewer !== 'image' && (
+                                  <DropdownMenuItem
+                                    icon={<Icon name="search" size={14} />}
+                                    label={t('ファイル内を検索', 'Find in file')}
+                                    endContent={<Kbd className="menu-key" keys="mod+f" />}
+                                    onClick={() => findInFile.current?.open()}
+                                  />
+                                )}
+                                <DropdownMenuItem
+                                  icon={<Icon name="refresh" size={14} />}
+                                  label={t('再読み込み', 'Reload')}
+                                  isDisabled={gitBusy}
+                                  onClick={() => void reconcile()}
+                                />
+                                {dirty && (
+                                  <DropdownMenuItem
+                                    icon={<Icon name="check" size={14} />}
+                                    label={t('保存', 'Save')}
+                                    isDisabled={!!external}
+                                    onClick={() => void save()}
+                                  />
+                                )}
+                                {!doc.viewer && (/\.csv$/i.test(doc.path) || mode !== 'table') && (
+                                  <DropdownMenuDivider />
+                                )}
+                                {/\.md$/i.test(doc.path) && mode === 'source' && (
+                                  <DropdownMenuItem
+                                    icon={<Icon name="file" size={14} />}
+                                    label={t('ノート表示に戻る', 'Return to rendered note')}
+                                    onClick={() => switchView('rich')}
+                                  />
+                                )}
+                                {/\.csv$/i.test(doc.path) && (
+                                  <DropdownMenuRadioGroup
+                                    label={t('表示', 'View')}
+                                    value={mode}
+                                    onChange={(value) => switchView(value as 'source' | 'table')}
+                                  >
+                                    <DropdownMenuRadioItem
+                                      value="table"
+                                      icon={<Icon name="table" size={14} />}
+                                      label={t('表', 'Table')}
+                                    />
+                                    <DropdownMenuRadioItem
+                                      value="source"
+                                      icon={<Icon name="code" size={14} />}
+                                      label={t('ソース', 'Source')}
+                                    />
+                                  </DropdownMenuRadioGroup>
+                                )}
+                                {mode !== 'table' && mode !== 'preview' && !doc.viewer && (
+                                  <DropdownMenuCheckboxItem
+                                    icon={<Icon name="code" size={14} />}
+                                    label={t('コード支援', 'Code assistance')}
+                                    value={editorAssistance}
+                                    isDisabled={savingAssistance}
+                                    onChange={chooseAssistance}
+                                  />
+                                )}
+                                {active && (
+                                  <>
+                                    <DropdownMenuDivider />
+                                    <DropdownMenuItem
+                                      icon={<Icon name="archive" size={14} />}
+                                      label={t('資料と成果物', 'Materials and outputs')}
+                                      onClick={openMaterials}
+                                    />
+                                  </>
+                                )}
+                              </NoteMenu>
+                            )}
+                            {onNote && doc && (
+                              <IconButton
+                                label={t('横に並べて開く', 'Open beside')}
+                                icon={<Icon name="split" size={16} />}
+                                disabled={stageSet.columns.length >= stageColumnLimit || gitBusy}
+                                onClick={() => void splitStage()}
+                              />
+                            )}
+                            {(panel || webOpen) &&
+                              (onNote
+                                ? !!editingPath &&
+                                  stageSet.columns.length === 1 &&
+                                  stageSet.columns[0].tabs.length < 2
+                                : view === 'home') && (
+                                <IconButton
+                                  label={t('ページを閉じる', 'Close the page')}
+                                  icon={<Icon name="close" size={16} />}
+                                  disabled={gitBusy || connecting}
+                                  onClick={() =>
+                                    onNote
+                                      ? void closeStageTab(stageSet.focus, editingPath!)
+                                      : setView('note')
+                                  }
+                                />
+                              )}
+                          </div>
+                        </header>
+                        {noteWarning && (!doc || view === 'home') && (
+                          <div className="error" role="alert">
+                            {noteWarning}
+                            <button type="button" onClick={() => openBrainSettings('notes')}>
+                              {t('ノート設定を確認', 'Review note settings')}
+                            </button>
+                          </div>
+                        )}
+                        {error && errorOnStage && (
+                          <div className="error" role="alert">
+                            {error}
+                            <button onClick={() => setError('')}>{t('閉じる', 'Close')}</button>
+                          </div>
+                        )}
+                        {/* What the note on show asks; behind the home a merge waits at its step. */}
+                        <div hidden={!onNote}>
+                          {external && !external.hash && (
+                            <NoteGone
+                              onSave={() => save(external)}
+                              onDiscard={() => giveUp(external)}
+                            />
+                          )}
+                          {external?.hash && (
+                            <NoteConflict
+                              key={external.hash}
+                              // The edit started from the note on show, unless it is a draft restored over
+                              // another version, whose text is gone.
+                              base={writtenOn === undefined ? doc?.text : undefined}
+                              buffer={buffer}
+                              disk={external.text}
+                              readOnly={!!doc?.readOnly || !!external.readOnly}
+                              onUseDisk={() => chooseDisk(external)}
+                              onReplace={() => save(external)}
+                            />
+                          )}
+                          {waitingDrafts > 0 && !external && (
+                            <div className="hint draft-hint">
+                              {waitingDrafts === 1
+                                ? t('下書きあり', 'Draft available')
+                                : t(`下書き ${waitingDrafts} 件`, `${waitingDrafts} drafts`)}
+                              <button onClick={() => void restoreDraft()}>
+                                {t('下書きを復元', 'Restore draft')}
+                              </button>
+                              <IconButton
+                                label={t('下書きを破棄', 'Discard draft')}
+                                icon={<Icon name="close" size={14} />}
+                                onClick={discardDraft}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="document-pane">
+                        <div
+                          className="git-detail-slot"
+                          ref={setGitDetailTarget}
+                          hidden={!gitReview}
+                        />
+                        {view === 'records' && active && !gitReview && (
+                          <KnowledgePanel
+                            key={active.scopeId}
+                            space={active}
+                            doc={doc}
+                            sourceNames={Object.fromEntries([
+                              ...spaces
+                                .filter((item) => workspace?.scopeIds.includes(item.scopeId))
+                                .map((item) => [item.scopeId, item.name]),
+                            ])}
+                            onOpen={async (source) => {
+                              const target = spaces.find(
+                                (item) =>
+                                  item.scopeId === source.scopeId &&
+                                  workspace?.scopeIds.includes(item.scopeId),
+                              );
+                              const entry = fileEntry(source.path, 'Knowledge_Base');
+                              if (!target)
+                                throw Error(
+                                  t(
+                                    'この vault はワークスペースにありません。',
+                                    "This vault isn't in the workspace.",
+                                  ),
+                                );
+                              const opened = await open(target, entry);
+                              if (!opened)
+                                throw Error(
+                                  t('ファイルを開けませんでした。', 'Could not open the file.'),
+                                );
+                              setView('note');
+                            }}
+                            onClose={() => setView('note')}
+                          />
+                        )}
+                        {view === 'schema' &&
+                          active &&
+                          schemaTarget?.scopeId === active.scopeId &&
+                          !gitReview && (
+                            <SchemaEditor
+                              key={active.scopeId}
+                              scopeId={active.scopeId}
+                              space={active}
+                              target={schemaTarget}
+                              locked={connecting || gitBusy}
+                              revision={revision}
+                              onSelect={(target) => {
+                                if (target) setSchemaTarget({ ...target, scopeId: active.scopeId });
+                                else setView('note');
+                              }}
+                              onClose={() => setView('note')}
+                            />
+                          )}
+                        {view === 'graph' && active && !gitReview && (
+                          <Suspense
+                            fallback={
+                              <p className="hint">
+                                {t('オントロジーを開いています…', 'Opening the ontology…')}
+                              </p>
+                            }
+                          >
+                            <OntologyPanel
+                              space={active}
+                              revision={revision}
+                              held={brainHeld}
+                              onClose={() => setView('note')}
+                              onConfigure={
+                                vaultAgent
+                                  ? () => {
+                                      setView('note');
+                                      openDock('vault');
+                                      const request = t(
+                                        'この KB のオントロジー（.property/property.json が宣言する種類と関係）を一緒に見直してください。まず宣言とページを調べ、宣言にない名前と、宣言と違う使い方を挙げてください。そのうえで、宣言を直すのかページを直すのかを、1 件ずつ理由を添えて提案してください。合意するまでは .property/property.json もページも変更しないでください。別の KB や contents は変更しないでください。',
+                                        "Please review this KB's ontology with me: the types and relations .property/property.json declares. First read the declaration and the pages, and list the names pages use that are not declared and the uses that differ from the declaration. Then propose, one at a time and with the reason, whether to change the declaration or the pages. Change neither .property/property.json nor any page before we agree. Do not change another KB or contents.",
+                                      );
+                                      setPrompt((previous) =>
+                                        previous ? `${previous}\n\n${request}` : request,
+                                      );
+                                    }
+                                  : undefined
+                              }
+                              onOpen={(relative) => {
+                                setView('note');
+                                void open(active, fileEntry(relative, 'Knowledge_Base'));
+                              }}
+                            />
+                          </Suspense>
+                        )}
+                        {view === 'task' &&
+                          taskView &&
+                          taskPage(taskView, active?.scopeId, () => setView('note'))}
+                        <div className="note-surface" hidden={!stageTop}>
+                          {stageColumns(
+                            <>
+                              {doc && (
+                                <FindScope
+                                  ref={findInFile}
+                                  hidden={
+                                    view !== 'note' || level !== 'brain' || pageHidden || gitReview
                                   }
                                 >
-                                  {doc.viewer ? (
-                                    <FileViewer
-                                      key={`${doc.scopeId}:${doc.path}`}
-                                      doc={{ ...doc, viewer: doc.viewer }}
-                                      load={(scopeId, path) => host.viewerBytes(scopeId, path)}
-                                      onExternal={() =>
-                                        void host
-                                          .openExternal(doc.scopeId, doc.path, true)
-                                          .catch(report)
+                                  <div className="document-scroll" hidden={view !== 'note'}>
+                                    {!doc.viewer && mode === 'rich' && (
+                                      <Outline key={`${doc.scopeId}:${doc.path}:${editorKey}`} />
+                                    )}
+                                    <Suspense
+                                      fallback={
+                                        <p className="hint">
+                                          {t('エディタを開いています…', 'Opening the editor…')}
+                                        </p>
                                       }
-                                      onLink={(url) => void host.openUrl(url).catch(report)}
-                                    />
-                                  ) : mode === 'table' ? (
-                                    <CsvPreview
-                                      key={editorKey}
-                                      text={buffer}
-                                      onEdit={doc.readOnly ? undefined : () => switchView('source')}
-                                    />
-                                  ) : mode === 'preview' ? (
-                                    <HtmlFrame
-                                      key={`${doc.scopeId}:${doc.path}`}
-                                      ref={pageFrame}
-                                      shape="fill"
-                                      scopeId={doc.scopeId}
-                                      path={doc.path}
-                                      text={buffer}
-                                      version={docRevision}
-                                      full={fullPage === `${doc.scopeId}:${doc.path}`}
-                                      onLeaveFull={leaveFullPage}
-                                      onOpen={(path) =>
-                                        docSpace &&
-                                        void open(
-                                          docSpace,
-                                          fileEntry(path, classify(docSpace, path)),
-                                        )
-                                      }
-                                      onError={report}
-                                    />
-                                  ) : (
-                                    <PageEditor
-                                      ref={editor}
-                                      key={editorKey}
-                                      positionKey={JSON.stringify([doc.scopeId, doc.path])}
-                                      page={
-                                        !doc.cloud &&
-                                        !!docSpace &&
-                                        isPropertyPage(docSpace, doc.path)
-                                      }
-                                      properties={
-                                        propertiesRead.data ??
-                                        (propertiesRead.error ? null : undefined)
-                                      }
-                                      scopeId={doc.scopeId}
-                                      text={buffer}
-                                      mode={mode}
-                                      filename={doc.path}
-                                      assistance={editorAssistance}
-                                      readOnly={doc.readOnly}
-                                      // One that is on its way out has no say in the next note.
-                                      onChange={(text) => editor.current && setBuffer(text)}
-                                      onError={report}
-                                      searchTarget={searchTarget}
-                                      authorship={authorship}
-                                      onFollowLink={(href) => void followLink(href)}
-                                      onCreateLinked={(path) => void createLinked(path)}
-                                      mentions={mentions}
-                                      // Only where the note bar offers comments.
-                                      onComment={
-                                        onNote && !doc.cloud && docSpace && /\.md$/i.test(doc.path)
-                                          ? (rect) =>
-                                              setCommentRequest((last) => ({
-                                                rect,
-                                                sequence: (last?.sequence ?? 0) + 1,
-                                              }))
-                                          : undefined
-                                      }
-                                      onSearchResult={(shown) =>
-                                        searchTarget && sayJump(searchTarget, shown)
-                                      }
-                                      onJumpLeft={leaveJump}
-                                      onUpload={
-                                        doc.readOnly
-                                          ? undefined
-                                          : async (file) =>
-                                              host.saveImage(
-                                                doc.scopeId,
-                                                doc.path,
-                                                new Uint8Array(await file.arrayBuffer()),
-                                                pageExtension(file.name),
-                                              )
-                                      }
-                                      resolveImage={(url) =>
-                                        host.readImage(doc.scopeId, doc.path, url)
-                                      }
-                                      vault={{
-                                        scopeId: doc.scopeId,
-                                        version: docRevision,
-                                        open:
-                                          docSpace &&
-                                          ((path) =>
+                                    >
+                                      {doc.viewer ? (
+                                        <FileViewer
+                                          key={`${doc.scopeId}:${doc.path}`}
+                                          doc={{ ...doc, viewer: doc.viewer }}
+                                          load={(scopeId, path) => host.viewerBytes(scopeId, path)}
+                                          onExternal={() =>
+                                            void host
+                                              .openExternal(doc.scopeId, doc.path, true)
+                                              .catch(report)
+                                          }
+                                          onLink={(url) => void host.openUrl(url).catch(report)}
+                                        />
+                                      ) : mode === 'table' ? (
+                                        <CsvPreview
+                                          key={editorKey}
+                                          text={buffer}
+                                          onEdit={
+                                            doc.readOnly ? undefined : () => switchView('source')
+                                          }
+                                        />
+                                      ) : mode === 'preview' ? (
+                                        <HtmlFrame
+                                          key={`${doc.scopeId}:${doc.path}`}
+                                          ref={pageFrame}
+                                          shape="fill"
+                                          scopeId={doc.scopeId}
+                                          path={doc.path}
+                                          text={buffer}
+                                          version={docRevision}
+                                          full={fullPage === `${doc.scopeId}:${doc.path}`}
+                                          onLeaveFull={leaveFullPage}
+                                          onOpen={(path) =>
+                                            docSpace &&
                                             void open(
                                               docSpace,
                                               fileEntry(path, classify(docSpace, path)),
-                                            )),
+                                            )
+                                          }
+                                          onError={report}
+                                        />
+                                      ) : (
+                                        <PageEditor
+                                          ref={editor}
+                                          key={editorKey}
+                                          positionKey={JSON.stringify([doc.scopeId, doc.path])}
+                                          page={
+                                            !doc.cloud &&
+                                            !!docSpace &&
+                                            isPropertyPage(docSpace, doc.path)
+                                          }
+                                          properties={
+                                            propertiesRead.data ??
+                                            (propertiesRead.error ? null : undefined)
+                                          }
+                                          scopeId={doc.scopeId}
+                                          text={buffer}
+                                          mode={mode}
+                                          filename={doc.path}
+                                          assistance={editorAssistance}
+                                          readOnly={doc.readOnly}
+                                          // One that is on its way out has no say in the next note.
+                                          onChange={(text) => editor.current && setBuffer(text)}
+                                          onError={report}
+                                          searchTarget={searchTarget}
+                                          authorship={authorship}
+                                          onFollowLink={(href) => void followLink(href)}
+                                          onCreateLinked={(path) => void createLinked(path)}
+                                          mentions={mentions}
+                                          // Only where the note bar offers comments.
+                                          onComment={
+                                            onNote &&
+                                            !doc.cloud &&
+                                            docSpace &&
+                                            /\.md$/i.test(doc.path)
+                                              ? (rect) =>
+                                                  setCommentRequest((last) => ({
+                                                    rect,
+                                                    sequence: (last?.sequence ?? 0) + 1,
+                                                  }))
+                                              : undefined
+                                          }
+                                          onSearchResult={(shown) =>
+                                            searchTarget && sayJump(searchTarget, shown)
+                                          }
+                                          onJumpLeft={leaveJump}
+                                          onUpload={
+                                            doc.readOnly
+                                              ? undefined
+                                              : async (file) =>
+                                                  host.saveImage(
+                                                    doc.scopeId,
+                                                    doc.path,
+                                                    new Uint8Array(await file.arrayBuffer()),
+                                                    pageExtension(file.name),
+                                                  )
+                                          }
+                                          resolveImage={(url) =>
+                                            host.readImage(doc.scopeId, doc.path, url)
+                                          }
+                                          vault={{
+                                            scopeId: doc.scopeId,
+                                            version: docRevision,
+                                            open:
+                                              docSpace &&
+                                              ((path) =>
+                                                void open(
+                                                  docSpace,
+                                                  fileEntry(path, classify(docSpace, path)),
+                                                )),
+                                          }}
+                                        />
+                                      )}
+                                    </Suspense>
+                                  </div>
+                                  {changesOpen && onNote && !doc.viewer && (
+                                    <NoteChanges
+                                      original={openingText.current}
+                                      current={buffer}
+                                      onClose={() => setChangesOpen(false)}
+                                      onLine={(line) => {
+                                        const target: Navigation = {
+                                          line,
+                                          query: '',
+                                          preview: '',
+                                          sourceLineOnly: true,
+                                          pointed: true,
+                                        };
+                                        if (mode !== 'source') {
+                                          switchView('source');
+                                          setSearchTarget(target);
+                                        } else if (editor.current?.focusSourceLine(line))
+                                          sayJump(target, 'reached');
                                       }}
                                     />
                                   )}
-                                </Suspense>
-                              </div>
-                              {changesOpen && onNote && !doc.viewer && (
-                                <NoteChanges
-                                  original={openingText.current}
-                                  current={buffer}
-                                  onClose={() => setChangesOpen(false)}
-                                  onLine={(line) => {
-                                    const target: Navigation = {
-                                      line,
-                                      query: '',
-                                      preview: '',
-                                      sourceLineOnly: true,
-                                      pointed: true,
-                                    };
-                                    if (mode !== 'source') {
-                                      switchView('source');
-                                      setSearchTarget(target);
-                                    } else if (editor.current?.focusSourceLine(line))
-                                      sayJump(target, 'reached');
-                                  }}
-                                />
+                                </FindScope>
                               )}
-                            </FindScope>
-                          )}
-                          {active && (!doc || view === 'home') ? (
-                            <BrainHome
-                              space={active}
-                              roots={roots}
-                              git={gitRead.data}
-                              connections={connections}
-                              skills={skills}
-                              schemaLayer={vaultAgent}
-                              daily={dailyAvailable}
-                              locked={connecting || gitBusy}
-                              revision={revision}
-                              onOpen={(entry) => void open(active, entry)}
-                              onDaily={openDaily}
-                              onNewNote={() => newNoteIn(active)}
-                              explorer={explorer}
-                              onRefresh={act.refreshBrain}
-                              onGraph={act.showGraph}
-                              onConnect={act.connectHere}
-                              onChanges={() => act.changeBrainMode('changes')}
-                              onMaterials={act.openMaterials}
-                              onSettings={act.openBrainSettings}
-                            />
-                          ) : (
-                            !doc && (
-                              <div className="welcome">
-                                <img
-                                  className="welcome-mark"
-                                  src={appIcon}
-                                  alt=""
-                                  width="64"
-                                  height="64"
+                              {active && (!doc || view === 'home') ? (
+                                <BrainHome
+                                  space={active}
+                                  roots={roots}
+                                  git={gitRead.data}
+                                  connections={connections}
+                                  skills={vaultSkills.skills}
+                                  schemaLayer={vaultAgent}
+                                  daily={dailyAvailable}
+                                  locked={connecting || gitBusy}
+                                  revision={revision}
+                                  onOpen={(entry) => void open(active, entry)}
+                                  onDaily={openDaily}
+                                  onNewNote={() => newNoteIn(active)}
+                                  explorer={explorer}
+                                  onRefresh={act.refreshBrain}
+                                  onGraph={act.showGraph}
+                                  onConnect={act.connectHere}
+                                  onChanges={() => act.changeBrainMode('changes')}
+                                  onMaterials={act.openMaterials}
+                                  onSettings={act.openBrainSettings}
                                 />
-                              </div>
-                            )
+                              ) : (
+                                !doc && (
+                                  <div className="welcome">
+                                    <img
+                                      className="welcome-mark"
+                                      src={appIcon}
+                                      alt=""
+                                      width="64"
+                                      height="64"
+                                    />
+                                  </div>
+                                )
+                              )}
+                            </>,
                           )}
-                        </>,
-                      )}
-                    </div>
-                  </div>
-                </main>
+                        </div>
+                      </div>
+                    </main>
+                  }
+                />
               </ColumnPane>
               {webOpen && (
                 <ColumnPane
@@ -6141,6 +6249,10 @@ function App() {
                       className="dock-column-pane"
                       defaultSize={column.id === 'main' ? 352 : 340}
                       minSize={agentMinimum}
+                      onPointerDownCapture={() =>
+                        active && act.useColumn(active.scopeId, column.id)
+                      }
+                      onFocusCapture={() => active && act.useColumn(active.scopeId, column.id)}
                     >
                       <ColumnGrip column={column.id} {...columnMoves} />
                       <DockColumnView
@@ -6161,8 +6273,8 @@ function App() {
                         modelChoice={modelChoice}
                         effortChoice={effortChoice}
                         skills={composerSkills}
-                        skillsRetired={skillsRetired}
-                        skillProblems={skillProblems}
+                        skillsRetired={vaultSkills.retired}
+                        skillProblems={vaultSkills.problems}
                         roots={roots}
                         sources={sources[sourcesAt(column.id, active?.scopeId)] ?? noSources}
                         vaultAgent={vaultAgent}
@@ -6182,37 +6294,18 @@ function App() {
                     </ColumnPane>
                   );
                 })}
-              {panel && boardShown && (
-                <ColumnPane
-                  column="sessions"
-                  place={placeOf('sessions')}
-                  id="sessions"
-                  className="session-board-pane"
-                  // The board keeps its width as the window widens; the others take it.
-                  groupResizeBehavior="preserve-pixel-size"
-                  defaultSize={boardWidth}
-                  minSize={boardMinimum}
-                  maxSize={boardMaximum}
-                >
-                  <ColumnGrip column="sessions" {...columnMoves} />
-                  {sessionBoard}
-                </ColumnPane>
-              )}
               {columnHandles(rowColumns.placed, {
                 // Beside the tree folded for a narrow window there is nothing to take or give.
                 disabled: autoFoldFiles ? Math.max(0, placeOf('files') - 1) : undefined,
                 label: (left, right) => {
-                  const key =
-                    left === 'page' ? right : right === 'page' || left === 'files' ? left : right;
-                  return key === 'files'
+                  const sides = [left, right];
+                  return sides.includes('files')
                     ? t('vault パネルの幅', 'vault panel width')
-                    : key === 'main'
-                      ? t('エージェントの幅', 'Agents width')
-                      : key === 'sessions'
-                        ? t('セッションボードの幅', 'Session board width')
-                        : key === 'web'
-                          ? t('Web ページの幅', 'Web pages width')
-                          : t('列の幅', 'Column width');
+                    : sides.includes('page')
+                      ? t('右の枠の幅', 'Right frame width')
+                      : sides.includes('web')
+                        ? t('Web ページの幅', 'Web pages width')
+                        : t('列の幅', 'Column width');
                 },
               })}
             </PaneGroup>
@@ -6239,6 +6332,9 @@ function App() {
                   held={runningScopes.includes(id) || heldByYou(id)}
                   explorer={explorerFor(space)}
                   page={lanePage(space)}
+                  sandbox={sandboxOn && sandboxFrame(space)}
+                  sandboxYields={sandboxLayout === 'auto-folded'}
+                  onSandbox={toggleSandbox}
                   agents={laneDock(space)}
                   agentName={laneAgentName(space)}
                   onParts={(parts) => act.setLaneParts(id, parts)}
@@ -6562,7 +6658,7 @@ function App() {
             const navigation = hit.line
               ? { query, line: hit.line, preview: hit.preview }
               : undefined;
-            // A search from irori mode reads the hit beside the columns (ADR 068).
+            // A search from irori mode reads the hit beside the dialogue (ADR 068).
             if (levelNow.current === 'overview' || levelNow.current === 'routines') {
               readInIrori(scopeId, hit.path, navigation && { line: hit.line, search: navigation });
               setSearchOpen(false);

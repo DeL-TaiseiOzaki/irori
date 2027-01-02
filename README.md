@@ -12,7 +12,7 @@
 
 **日本語** | [English](README.en.md)
 
-<img src="docs/images/readme/ja-note-and-ai.png" alt="irori の画面。左に vault のファイル、中央にノート、右に AI パネル。" width="860">
+<img src="docs/images/readme/ja-note-and-ai.png" alt="irori の画面。左に vault のファイル、中央にエージェント、右にノートと Sandbox。" width="860">
 
 </div>
 

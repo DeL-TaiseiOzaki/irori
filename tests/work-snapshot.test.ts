@@ -122,7 +122,7 @@ test("A host keeps each session's work apart and takes it back once, unless it c
     await work.send(scopeId, session, 'input.bin', bytes),
     path.join(folder, 'incoming', 'input 2.bin'),
   );
-  await work.close(scopeId, opened.token, data, true);
+  await work.close(scopeId, opened.token, data);
   assert.deepEqual(new Uint8Array(await readFile(sent)), bytes);
   await assert.rejects(work.close(scopeId, opened.token, []), /lease/, 'a lease already used');
 
@@ -132,7 +132,6 @@ test("A host keeps each session's work apart and takes it back once, unless it c
 
   const reopened = await work.open(scopeId, session);
   assert.deepEqual(reopened.files, data);
-  assert.equal(reopened.protected, true);
   const unsafe = [{ path: '../escaped', bytes }];
   await assert.rejects(work.close(scopeId, reopened.token, unsafe), /送れない名前/);
 
@@ -141,11 +140,10 @@ test("A host keeps each session's work apart and takes it back once, unless it c
   const again = await work.open(scopeId, session);
   await assert.rejects(work.close(scopeId, lost.token, []), /lease/, 'a lease that was replaced');
   assert.deepEqual(again.files, data);
-  await work.close(scopeId, again.token, undefined, false);
+  await work.close(scopeId, again.token);
 
   const last = await work.open(scopeId, session);
   assert.deepEqual(last.files, data);
-  assert.equal(last.protected, false);
   const meanwhile = path.join(last.path, 'concurrent.txt');
   await writeFile(meanwhile, 'from a different process');
   await assert.rejects(work.close(scopeId, last.token, []), /SSH ホスト側の作業が変わりました/);

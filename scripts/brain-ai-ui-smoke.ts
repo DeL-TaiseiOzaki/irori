@@ -46,7 +46,7 @@ window.irori = {
 };
 const { useBrainAi, openRequest } = await import('./src/app/useBrainAi');
 function Fixture() {
-  const ai = useBrainAi('scope', 'codex', 0, 'conversation');
+  const ai = useBrainAi('scope', 'codex', 'conversation');
   const request = openRequest(ai);
   return <div><output>{request?.text ?? 'No request'}</output>
     <span data-ready={ai.ready}>{ai.events.map(event => event.text).join('|')}</span></div>;

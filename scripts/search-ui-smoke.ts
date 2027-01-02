@@ -415,8 +415,9 @@ try {
   await expect(panel).toHaveCount(0);
   await page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).click();
   await page.getByRole('button', { name: /を編集$/ }).click();
-  await page.getByRole('checkbox', { name: /参照KB/ }).uncheck();
-  await page.getByRole('button', { name: '変更を保存して開く', exact: true }).click();
+  const workspace = page.getByRole('dialog', { name: 'ワークスペースを編集' });
+  await workspace.getByRole('checkbox', { name: '参照KB' }).uncheck();
+  await workspace.getByRole('button', { name: '変更を保存して開く', exact: true }).click();
   await launcher.click();
   await expect(scope('検索対象KB')).toBeVisible();
   await expect(scope('参照KB')).toHaveCount(0);
