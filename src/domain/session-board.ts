@@ -35,6 +35,8 @@ export interface SessionLive {
   /** The end of the newest reply, cut where a line (or else a word) starts. */
   reply?: string;
   replyId?: string;
+  /** The beginning of the newest reply: what the agent says it is at, or how it ended. */
+  says?: string;
   /** What the latest open request asks: its questions, or the permission and what it is for. */
   ask?: string;
   /** The run's latest error, which says why a failed run failed. */
@@ -214,6 +216,7 @@ export function foldSubAgents(agents: SubAgent[], event: AgentEvent): SubAgent[]
 }
 
 const replyLimit = 600;
+const saysLimit = 240;
 const textLimit = 4000;
 const clip = (text: string, limit: number) =>
   text.length > limit ? `${clipStart(text, limit)}…` : text;
@@ -302,7 +305,13 @@ export function foldSession(
   if (event.type === 'text') {
     const reply =
       (running.replyId === event.id && event.id ? (running.reply ?? '') : '') + event.text;
-    return { ...running, reply: lastLines(reply, replyLimit), replyId: event.id };
+    const goesOn = running.replyId === event.id && !!event.id;
+    return {
+      ...running,
+      reply: lastLines(reply, replyLimit),
+      replyId: event.id,
+      says: ((goesOn && running.says) || '').concat(event.text).slice(0, saysLimit),
+    };
   }
   if (event.type === 'error' && event.text.trim())
     return { ...running, error: clip(event.text.trim(), 1000) };
@@ -389,6 +398,8 @@ export interface SessionCard {
   startedAt?: number;
   /** The end of its newest reply. */
   reply?: string;
+  /** The beginning of its newest reply, which the card shows under its state. */
+  says?: string;
   /** What the request it waits on asks. */
   ask?: string;
   /** Why its last run failed. */
@@ -469,6 +480,7 @@ function card(row: SessionRow, input: BoardInput): SessionCard {
     model: row.model,
     ...(live?.startedAt && { startedAt: live.startedAt }),
     ...(live?.reply && { reply: live.reply }),
+    ...(live?.says && { says: live.says }),
     ...(state === 'waiting' && live?.ask && { ask: live.ask }),
     ...(state === 'failed' && {
       error: live?.outcome ? live.error : (live?.error ?? row.failed?.error),

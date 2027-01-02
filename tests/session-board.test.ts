@@ -275,12 +275,16 @@ test('A card follows its run: the request, what it asks, its sub-agents, the end
     4,
   );
   assert.equal(live.reply, 'All tidy.');
-  // A long reply keeps its end, from the start of a line.
+  assert.equal(live.says, 'All tidy.');
+  // A long reply keeps its end, from the start of a line, and for the card its beginning.
   const lines = Array.from({ length: 60 }, (_, index) => `Step ${index + 1} of the work`);
-  assert.equal(
-    fold([event({ type: 'text', id: 'long', text: lines.join('\n') })], live, 4).reply,
-    lines.slice(-30).join('\n'),
+  const long = fold(
+    lines.map((line) => event({ type: 'text', id: 'long', text: line + '\n' })),
+    live,
+    4,
   );
+  assert.equal(long.reply?.trim(), lines.slice(-30).join('\n'));
+  assert.equal(long.says, (lines.join('\n') + '\n').slice(0, 240));
   assert.equal(live.runId, undefined);
   assert.equal(live.outcome, 'completed');
   assert.equal(live.changedAt, 4);
@@ -290,6 +294,7 @@ test('A card follows its run: the request, what it asks, its sub-agents, the end
   live = foldSession(live, event({ runId: 'next', role: 'user', text: 'Again' }), 5);
   assert.deepEqual(live.subAgents, []);
   assert.equal(live.outcome, undefined);
+  assert.equal(live.says, undefined);
   assert.equal(live.runId, 'next');
 });
 

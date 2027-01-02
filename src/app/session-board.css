@@ -223,7 +223,41 @@
 .session-card-head > .session-owner-mark {
   margin-top: var(--spacing-0-5);
 }
-/* What it was asked since it was named: one quiet line under the name. */
+/* What it says of itself under its state: two lines of its newest message, or the question
+   or the failure in the colour of its state. */
+.session-card-says {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--tx-2);
+  font-size: var(--type-label);
+  line-height: 1.4;
+}
+.session-card-says.waiting {
+  color: var(--attn-tx);
+}
+.session-card-says.failed {
+  color: var(--danger-tx);
+}
+.session-card-state {
+  color: var(--tx-2);
+  font-weight: 600;
+}
+.session-card-state.waiting,
+.session-card-state.paused {
+  color: var(--attn-tx);
+}
+.session-card-state.failed {
+  color: var(--danger-tx);
+}
+.session-card-cli {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* What it was asked since it was named, until it has said something: one quiet line. */
 .session-card-request {
   overflow: hidden;
   white-space: nowrap;

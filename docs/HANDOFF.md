@@ -93,9 +93,10 @@ requests are on GitHub and are not listed here.
   ahead of the rest of step 3: what is said, one line of work, a row per
   sub-agent, and the steps in 作業の詳細. Whether each CLI's agents keep to the
   asked rhythm of messages is not measured, and a turn whose steps have all left
-  the view cannot open them. Next of that study, in the dev-irori workspace
-  (`_research/session-design-2027-01-01/`): a session's name and its status in
-  two parts, then the share board and `files/` in the Sandbox. Step 6
+  the view cannot open them. A session's name and its state with what it says are out in
+  0.5.3 ([ADR 118](decisions/118-a-sessions-name-and-what-it-says.md)). Next of that
+  study, in the dev-irori workspace (`_research/session-design-2027-01-01/`): the
+  share board and `files/` in the Sandbox. Step 6
   has no decision record yet and needs one before it is built.
 
 ## Follow-ups to take up when asked

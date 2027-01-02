@@ -169,10 +169,10 @@ try {
     lane(page, '実行中').locator('.session-card').filter({ hasText: '最初の話題' }),
   ).toHaveCount(1);
   await expect(card(page, '最初の話題').getByRole('img', { name: '実行中' })).toHaveCount(1);
-  // A card names only the request and its CLI; pointing at it shows the rest beside it.
-  await expect(card(page, '最初の話題').locator('.session-card-foot')).toHaveText(
-    'Antigravity CLI',
-  );
+  // A card says its name, its state and its CLI; pointing at it shows the rest beside it.
+  const first = card(page, '最初の話題');
+  await expect(first.locator('.session-card-state')).toHaveText('実行中');
+  await expect(first.locator('.session-card-cli')).toHaveText('Antigravity CLI');
   await expect(card(page, '最初の話題')).not.toContainText('ボード検証');
   const detail = page.getByRole('tooltip');
   await card(page, '最初の話題').hover();

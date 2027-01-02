@@ -1726,6 +1726,19 @@ export class ConversationStore {
     const name = conversationName.parse(title);
     return this.update(id, (meta) => ({ ...meta, title: name, titleSource: 'person' }));
   }
+  /**
+   * Takes the CLI's own name for the session (ADR 118), which may change as the work does.
+   * A name the person gave stays, and so does a routine's; a copy's stays marked as one.
+   * Where the name came from is left as it was: an earlier irori reads no other source.
+   */
+  nameFromCli(id: string, title: string) {
+    return this.queued(id, async () => {
+      const meta = await this.meta(id);
+      if (meta.titleSource === 'person' || meta.titleSource === 'routine') return;
+      const name = conversationName.parse(meta.forkedFrom ? forkTitle(title) : title);
+      if (meta.title !== name) await this.writeMeta({ ...meta, title: name });
+    });
+  }
   pin(id: string, pinned: boolean) {
     return this.update(id, (meta) => ({ ...meta, pinned }));
   }
