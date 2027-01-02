@@ -108,7 +108,7 @@ The owner has not confirmed these. Numbers are those of the prototype's notes
   crosses no boundary between vaults, since it is on the device and in no vault.
 - (11) A vault on an SSH host logs to the same folder on the person's device.
   Its conversations are on its host today, so the facts have to come back over
-  the connection.
+  the connection. The owner confirmed it on 2027-01-02, and it is built.
 - (15) One file per task, holding the run entries, the results taken out and the
   summary. When a Sandbox is deleted, the entry lists the files that went with it.
 - (19) On disk a Sandbox stays under the vault's work folder (ADR 045's setting),
@@ -206,9 +206,8 @@ What follows was settled by whoever built it, where the decisions left it open.
   conversation that handed the task, and the person's device, where that
   conversation is, names its task. The task named may be in no list: a session
   that only hands work over has no used Sandbox of its own, and a screen that
-  groups by the part shows it under that session all the same. On an SSH host
-  the log of such a folder is in the host's data, under the id of the
-  conversation that handed the task.
+  groups by the part shows it under that session all the same. What is logged
+  of such a folder on an SSH host goes to the log of that task on the device.
 - **Deleting a conversation leaves its task**: the Sandbox, its name and its
   other sessions stay until the folder's time is over. Then the task's name
   goes with the last folder kept under its id, before any session can take a
@@ -251,8 +250,22 @@ What follows was settled by whoever built it, where the decisions left it open.
   is not always seen. The log of a task is one file,
   `~/irori/logs/<task id>.md`; a session with no task is logged by its own id,
   which is its task's once it has one, and a task handed to a vault's agent
-  with the session that handed it. A vault on an SSH host logs its own agent's
-  runs in its host's data. Deleting a conversation leaves the log.
+  with the session that handed it. Deleting a conversation leaves the log.
+- **The log of a vault on an SSH host is on the person's device too** (the
+  owner, 2027-01-02; built in 0.5.2, until which the host logged in its own
+  data). A run there ends whether a device is attached or not, so the host
+  keeps each entry, a file for each, until a device has written it down: one
+  that lists the vault asks for what waits as it connects, as an entry is
+  added and before it takes the vault off its list, and the host forgets an
+  entry once told that it was taken. An entry sent twice is written once. The
+  device gives an entry to the log of its task, which for handed work only the
+  device knows. It stands in the file where it arrived, which can be after what
+  was done here later, and irori reads the log in the order of the entries'
+  times. A device takes entries of the vaults it lists on that host and no
+  others. With several devices on one host, an entry is in the log of the one
+  that took it. What goes with a Sandbox whose session is on the device is
+  named by the device alone, not again for the host's copy. The logs a host
+  had kept in its own data are sent the same way.
 - **The log is Markdown throughout** (the owner, 2027-01-01: the facts of a
   run and the summary at closing in one form). An entry is a second-level
   heading with its time and kind, a list of what is known of it, and a section

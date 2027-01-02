@@ -15,9 +15,15 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs, readFileSync } from 'node:fs';
 import { setLanguage } from '../domain/i18n';
-import type { HostEvent } from '../domain/types';
 import { createVaultHost, type HostQuestion } from './host';
-import { attachRequest, attachedLine, busyLine, replacingLine, type AttachReply } from './protocol';
+import {
+  attachRequest,
+  attachedLine,
+  busyLine,
+  replacingLine,
+  type AttachReply,
+  type VaultHostEvent,
+} from './protocol';
 import { decode, lineLimit, readFrames, writeFrame } from './wire';
 import { connect, releasePlace, takePlace } from './host-place';
 
@@ -43,13 +49,13 @@ async function serve(dataDir: string) {
   await fs.rm(socketPath, { force: true });
 
   let seq = 0;
-  const recent: { seq: number; event: HostEvent }[] = [];
+  const recent: { seq: number; event: VaultHostEvent }[] = [];
   /** The device attached now; there is one at a time, the newest. */
   let device: net.Socket | undefined;
   let lastAttached = Date.now();
   let asked = 0;
   const questions = new Map<number, { question: HostQuestion; answer(value: unknown): void }>();
-  const emit = (event: HostEvent) => {
+  const emit = (event: VaultHostEvent) => {
     const frame = { seq: ++seq, event };
     recent.push(frame);
     if (recent.length > eventsKept) recent.shift();

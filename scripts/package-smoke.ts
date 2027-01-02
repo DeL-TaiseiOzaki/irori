@@ -206,10 +206,14 @@ try {
       (await stat(path.join(`${archive}.unpacked`, 'dist-host', 'irori-askpass.exe'))).size > 0,
       'irori-askpass.exe is not packaged outside the archive',
     );
-  const env = { ...process.env, IRORI_DATA_DIR: path.join(temporary, 'device') } as Record<
-    string,
-    string
-  >;
+  const env = {
+    ...process.env,
+    IRORI_DATA_DIR: path.join(temporary, 'device'),
+    // The conversation made below is kept in `~/irori`, which on a contributor's own
+    // computer is theirs. The other systems run this on their runners alone.
+    ...(process.platform === 'linux' && { HOME: path.join(temporary, 'home') }),
+  } as Record<string, string>;
+  if (process.platform === 'linux') await mkdir(env.HOME);
   // The packaged run exercises the vault agent, which is off until turned on (ADR 021).
   await mkdir(env.IRORI_DATA_DIR, { recursive: true });
   // The checks below read the interface in Japanese; a new device starts in English (ADR 011).

@@ -3,7 +3,6 @@ import { createReadStream, promises as fs } from 'node:fs';
 import { Readable } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import { t, type Language } from '../domain/i18n';
-import type { HostEvent } from '../domain/types';
 import { decode, encode, lineLimit, type Frame } from '../remote/wire';
 import {
   attachedLine,
@@ -13,6 +12,7 @@ import {
   needsLine,
   replacingLine,
   type AttachReply,
+  type VaultHostEvent,
 } from '../remote/protocol';
 
 /** Runs commands on one SSH host: each call is one login. */
@@ -107,7 +107,7 @@ export interface RemoteLinkOptions {
   launcher: RemoteLauncher;
   payload: RemotePayload;
   language(): Language;
-  onEvent(event: HostEvent): void;
+  onEvent(event: VaultHostEvent): void;
   /** Answers what the vault host asks the person. */
   ask(question: string, params: unknown): Promise<unknown>;
   /** What is being done to connect, to show while it takes time. */
@@ -301,7 +301,7 @@ export class RemoteLink {
     }
     if ('seq' in frame) {
       this.seq = frame.seq;
-      this.options.onEvent(frame.event as HostEvent);
+      this.options.onEvent(frame.event as VaultHostEvent);
     } else if ('ask' in frame) {
       const { ask } = frame;
       void this.options

@@ -18,7 +18,9 @@ import {
   loggedRequest,
   logsFolder,
   type RunLogEntry,
+  type WorkLogEntry,
 } from './work-log';
+import type { SentLogEntry } from '../remote/log-outbox';
 import { taskSummaries, type TaskSession, type TaskSummary } from '../domain/task';
 import { KnowledgeStore } from '../knowledge/store';
 import { within } from '../domain/scopes';
@@ -903,6 +905,33 @@ export class AgentService {
   private readonly lent = new Map<string, string>();
   /** What was done for each task, an entry a run (ADR 112 decision 9). */
   private readonly workLog: WorkLog;
+  /**
+   * On a vault's SSH host: takes a fact on its way to the log on the person's device,
+   * which is where it is written down. Without it the log is written here.
+   */
+  sendLog?: (fact: SentLogEntry) => Promise<void>;
+  /** Writes down one fact about a vault's or the irori agent's work. */
+  private async log(
+    scopeId: string | undefined,
+    task: string,
+    entry: WorkLogEntry,
+    title?: string,
+  ) {
+    if (!this.sendLog) return this.workLog.append(task, entry, title);
+    // No device would take the fact of a vault that nothing names any more.
+    if (!scopeId) return console.warn('A fact of no known vault was not logged', task);
+    await this.sendLog({ scopeId, task, entry, ...(title && { title }) });
+  }
+  /**
+   * Writes down a fact a vault's SSH host sent, once. The host names a conversation of
+   * this device that handed the work, and only here is known which task that one is of
+   * and what it is called.
+   */
+  async keepLog({ task, title, entry }: SentLogEntry) {
+    const own = (await this.conversations.taskOf(task).catch(() => undefined)) ?? task;
+    const named = await this.conversations.meta(own).catch(() => undefined);
+    await this.workLog.append(own, entry, (named && loggedName(named.title)) || title, true);
+  }
 
   /** Called once by each long-lived host. Only folders this device created can expire. */
   startWorkCleanup() {
@@ -911,8 +940,11 @@ export class AgentService {
         // What goes with a Sandbox is named in its task's log first (ADR 112 decision 9).
         .cleanup({
           before: async (item) => {
-            const files = this.filesIn(item, await this.placeOf(item));
-            const { files: named, more } = await listedFiles(files);
+            const place = await this.placeOf(item);
+            // A host's copy of a Sandbox of the person's device: what goes with the
+            // Sandbox is named there, from the files that device has.
+            if (place === 'hosted') return;
+            const { files: named, more } = await listedFiles(this.filesIn(item, place));
             if (!named.length) return;
             // In the log its runs are in: a handed task's is that of the session that handed
             // it, which its folder says; one from before says none, and its conversation does.
@@ -922,7 +954,7 @@ export class AgentService {
                 item.id,
                 await this.conversations.meta(item.id).catch(() => undefined),
               ));
-            await this.workLog.append(task, {
+            await this.log(this.sendLog && (await this.vaultOf(item)), task, {
               type: 'deleted',
               at: new Date().toISOString(),
               files: named,
@@ -1315,6 +1347,16 @@ export class AgentService {
     if (!meta) return undefined;
     return meta.centerId ? `remote:${meta.centerId}` : 'local';
   }
+  /** The vault a folder of its own agent's work is of, as its conversation or its place says. */
+  private async vaultOf(item: KeptWork) {
+    const meta = await this.conversations.meta(item.id).catch(() => undefined);
+    if (meta?.owner.kind === 'vault') return meta.owner.id;
+    for (const { scopeId } of this.files.list()) {
+      const folder = await this.workPlace?.(scopeId).catch(() => undefined);
+      if (folder && (await fs.realpath(folder).catch(() => undefined)) === item.base)
+        return scopeId;
+    }
+  }
   /** Where a kept folder's files are: a host's copy for a device keeps them in `center`. */
   private filesIn(item: KeptWork, place: string | undefined) {
     return place === 'hosted' ? path.join(item.path, 'center') : item.path;
@@ -1671,7 +1713,7 @@ export class AgentService {
       ...(held.files.length && { sandbox: held.files }),
       ...(Object.keys(more).length && { more }),
     };
-    await this.workLog.append(task, entry, heading);
+    await this.log(input.scopeId, task, entry, heading);
   }
   renameConversation(id: string, title: string) {
     return this.conversations.rename(id, title);

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { dispatchHost, type HostHandlers } from '../domain/host-requests';
-import type { AgentEvent, HostEvent, Space } from '../domain/types';
+import type { AgentEvent, Space } from '../domain/types';
 import type { RemoteFolders, RemoteHostAbout } from '../domain/remote-hosts';
 import { t } from '../domain/i18n';
 import { classify, ownContents, within } from '../domain/scopes';
@@ -62,8 +62,10 @@ import {
   type ForwardedSettings,
   type HandOffState,
   type HostOperation,
+  type VaultHostEvent,
 } from './protocol';
 import { inspectPaths } from '../agents/work-report';
+import { LogOutbox } from './log-outbox';
 import { HostedWork } from './session-work';
 import { trashOnHost } from './trash';
 import { devicePages, type PagesQuestion } from './web-pages';
@@ -81,7 +83,7 @@ export type HostQuestion =
 export interface VaultHostOptions {
   /** Where this host keeps its own records: its vaults, conversations and indexes. */
   dataDir: string;
-  emit(event: HostEvent): void;
+  emit(event: VaultHostEvent): void;
   /**
    * Asks the person's device; while none is attached the answer waits. With `within`, it is
    * nothing at once when none is attached, and when none came in that many milliseconds.
@@ -128,6 +130,16 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     knowledge,
     authorship,
   );
+  // What was done for each task is written down on the person's device (ADR 112 decision
+  // 9), also what this host logged in its own data before it sent it there.
+  const outbox = new LogOutbox(path.join(files.dataDir, 'log-outbox'));
+  await outbox
+    .adopt(path.join(files.dataDir, 'logs'))
+    .catch((error) => console.warn('An earlier work log could not be sent', String(error)));
+  agents.sendLog = async (fact) => {
+    await outbox.add(fact);
+    emit({ type: 'log' });
+  };
   agents.hooksChanged = (scopeId, conversationId, running) =>
     emit({ type: 'hooks', scopeId, conversationId, running });
   // As on the person's device, Git and the CLIs run configuration that runs
@@ -654,6 +666,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       return definition?.description ? { description: definition.description } : {};
     },
     locateAgentPath: (scopeId, written) => locateInVault(files, scopeId, written),
+    waitingLog: (scopeIds) => outbox.waiting(scopeIds),
+    takenLog: (ids) => outbox.taken(ids),
     checkResults: async (scopeId, paths) => {
       const { root } = files.get(scopeId);
       const base = (await work.folder(scopeId)).path;

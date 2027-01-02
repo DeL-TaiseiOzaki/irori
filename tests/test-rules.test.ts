@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
 import { test } from 'node:test';
 
 // The rules of docs/TESTING.md that a file's text can show. A wait or a skip that has to
@@ -34,6 +35,19 @@ test('every UI smoke takes its deadline, its first window and its way to quit fr
   }
   for (const file of smokes)
     assert.match(read(file), /from '\.\.\/tests\/fixtures\/smoke'/, `${file} does not use it`);
+});
+
+test('what a UI smoke starts has an empty home of its own, never that of the person running it', async () => {
+  const kept = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  try {
+    await import('./fixtures/smoke');
+    assert.notEqual(homedir(), userInfo().homedir);
+    assert.deepEqual(readdirSync(homedir()), []);
+  } finally {
+    for (const [name, value] of Object.entries(kept))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+  }
 });
 
 test('a wait by the clock is on this list with its reason', () => {
