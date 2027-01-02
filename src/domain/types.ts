@@ -672,6 +672,12 @@ export interface DeviceSettings {
   columnOrder: import('./columns').ColumnKey[];
 }
 
+/** Where the work logs are, the person's home shown as `~`. */
+export interface LogsFolder {
+  folder: string;
+  usual: boolean;
+}
+
 export interface HostAPI {
   draftRead(key: import('./drafts').DraftKey): Promise<import('./drafts').DraftRecord | null>;
   draftWrite(
@@ -1327,6 +1333,15 @@ export interface HostAPI {
   /** How many days a Sandbox is kept after its last use, on this device and its SSH hosts. */
   sandboxDays(): Promise<number>;
   chooseSandboxDays(days: number): Promise<number>;
+  /** Opens a task's log file in the application the system has for it. */
+  openTaskLog(scopeId: string, taskId: string, workspaceId?: string): Promise<void>;
+  /** The folder this device keeps the work logs in, and whether it is irori's own. */
+  logsFolder(): Promise<LogsFolder>;
+  /**
+   * Asks for another folder and moves the logs there, or with `usual` back to irori's own.
+   * Null when the person chose none.
+   */
+  chooseLogsFolder(usual?: boolean): Promise<LogsFolder | null>;
   /** Desktop-owned grants and jobs for local external tools; credentials are never returned here. */
   externalConnections(): Promise<import('./external-access').ExternalConnection[]>;
   createExternalConnection(

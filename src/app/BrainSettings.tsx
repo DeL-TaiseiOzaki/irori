@@ -952,12 +952,6 @@ function WorkFolderSection({ space }: { space: Space }) {
           <bdi dir="ltr">{current?.path}</bdi>
         </span>
       </div>
-      <small>
-        {t(
-          'irori が作るセッション別フォルダは、最終利用から 7 日後に削除',
-          'Session folders irori makes are deleted 7 days after last use',
-        )}
-      </small>
       {current?.missing && (
         <small role="alert">
           {t(

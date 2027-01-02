@@ -749,6 +749,10 @@ app
       closing: () => closing,
       error: (error) => console.warn('Watchers could not be refreshed', String(error)),
     });
+    const logsFolder = async () => {
+      const folder = await agents.workLog.folder();
+      return { folder: homeShortened(folder), usual: folder === agents.workLog.usual };
+    };
     const defaultParent = async () =>
       path.dirname((await you.load().catch(() => undefined))?.root ?? you.defaultFolderNow());
     const registerWatched = (
@@ -1745,6 +1749,26 @@ app
         const chosen = await agents.chooseSandboxDays(days);
         void remote.keepSandboxes(chosen);
         return chosen;
+      },
+      openTaskLog: async (...args) => {
+        const { file } = await agents.taskLog(...args);
+        if (!file) throw Error(t('ログはまだありません。', 'There is no log yet.'));
+        const error = await shell.openPath(file);
+        if (error) throw Error(error);
+      },
+      logsFolder: () => logsFolder(),
+      chooseLogsFolder: async (usual) => {
+        if (usual) await agents.workLog.move();
+        else {
+          const choice = await dialog.showOpenDialog(front(), {
+            defaultPath: await agents.workLog.folder(),
+            properties: ['openDirectory', 'createDirectory'],
+            title: t('ログのフォルダを選択', 'Choose a folder for the logs'),
+          });
+          if (choice.canceled || !choice.filePaths[0]) return null;
+          await agents.workLog.move(choice.filePaths[0]);
+        }
+        return logsFolder();
       },
       externalConnections: async () => external().connections(),
       createExternalConnection: (input) => external().createConnection(input),

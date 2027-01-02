@@ -18,6 +18,7 @@ import { shortcut } from './shortcuts';
 import { hostEvents } from './host-events';
 import { useAction } from './useAction';
 import { useChoice } from './useChoice';
+import { LogsFolderRow, SandboxDaysRow, useSandboxDays } from './SandboxSettings';
 import { TerminalShellSetting } from './TerminalShellSetting';
 import {
   fontLabels,
@@ -607,6 +608,7 @@ export function Settings({
   const hiddenFiles = useHiddenFiles();
   const javascript = useRuntime('javascript', onError);
   const python = useRuntime('python', onError);
+  const sandbox = useSandboxDays();
   const remote = useRemoteHosts().hosts ?? [];
   const remoteControl = useRemoteControl().status;
   const label = t(
@@ -692,6 +694,10 @@ export function Settings({
         };
       case 'irori-agent':
         return { text: '' };
+      case 'sandbox':
+        return {
+          text: t(`${sandbox.days} 日`, `${sandbox.days} day${sandbox.days === 1 ? '' : 's'}`),
+        };
       case 'external-tools':
         return { text: t('CLI・MCP の接続', 'CLI and MCP connections') };
       case 'remote-control':
@@ -837,6 +843,16 @@ export function Settings({
           onChange={(on) => void chooseHiddenFiles(on).catch(onError)}
         />
       </Group>
+    ),
+    sandbox: () => (
+      <>
+        <Group title="Sandbox">
+          <SandboxDaysRow days={sandbox.days} onChoose={sandbox.choose} onError={onError} />
+        </Group>
+        <Group title={t('ログ', 'Logs')}>
+          <LogsFolderRow />
+        </Group>
+      </>
     ),
     terminal: () => (
       <Group>

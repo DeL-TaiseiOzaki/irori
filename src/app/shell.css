@@ -1390,6 +1390,18 @@ label:focus-within > .file-button {
   line-height: 1.6;
   color: var(--ink-2);
 }
+/* A folder's path is cut at its start: its end tells it. */
+.settings-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.settings-row > .settings-days {
+  flex: none;
+  width: 84px;
+}
 /* What a choice means, under it; one that lets agents act without asking waits on
    the person. The start screen's own paragraphs have no margin; these keep theirs. */
 .settings-body .settings-note {

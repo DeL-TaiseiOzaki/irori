@@ -608,7 +608,7 @@ test(
     const logs = new WorkLog(path.join(home, 'irori', 'logs'));
     const logged = (await logs.read(first)).entries.at(-1)!;
     assert.ok(logged.type === 'run' && logged.session.id === copy);
-    assert.deepEqual(await readdir(logs.folder), [first + '.md']);
+    assert.deepEqual(await readdir(logs.usual), [first + '.md']);
     const after = await service.taskList(space.scopeId);
     assert.deepEqual(
       after.map((task) => [task.id, task.partOf]),
@@ -630,7 +630,7 @@ test(
       (await logs.read(plain)).entries.map((entry) => entry.type === 'run' && entry.session.id),
       [plain, twin],
     );
-    assert.deepEqual((await readdir(logs.folder)).sort(), [first + '.md', plain + '.md'].sort());
+    assert.deepEqual((await readdir(logs.usual)).sort(), [first + '.md', plain + '.md'].sort());
     // Deleting the conversation that began a task leaves the task and its other sessions.
     await service.deleteConversation(first);
     const left = (await service.taskList(space.scopeId)).find((task) => task.id === first)!;
@@ -1508,10 +1508,10 @@ test(
     // A task of the vault's own is known on the host alone, which says what it is called.
     const theirs = sent(randomUUID());
     await service.keepLog(theirs);
-    const text = await readFile(path.join(logs.folder, theirs.task + '.md'), 'utf8');
+    const text = await readFile(path.join(logs.usual, theirs.task + '.md'), 'utf8');
     assert.ok(text.startsWith('# Named on the host\n'));
     assert.deepEqual(
-      (await readdir(logs.folder)).sort(),
+      (await readdir(logs.usual)).sort(),
       [first, theirs.task].map((id) => id + '.md').sort(),
     );
   },

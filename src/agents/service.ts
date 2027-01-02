@@ -1085,6 +1085,7 @@ export class AgentService {
     // Beside the irori agent's folder on the person's device; in a vault host's own data.
     this.workLog = new WorkLog(
       you ? logsFolder(you.defaultFolderNow()) : path.join(files.dataDir, 'logs'),
+      path.join(files.dataDir, 'work-log.json'),
     );
     this.device = new DeviceIdentity(files.dataDir);
     this.accounts = new CliAccounts(files.dataDir);

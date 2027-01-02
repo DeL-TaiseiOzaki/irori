@@ -43,7 +43,8 @@ export function FileViewer({
 }: {
   doc: Document & { viewer: ViewerKind };
   load(scopeId: string, path: string): Promise<Uint8Array>;
-  onExternal(): void;
+  /** Opens it in the system's application; absent where irori alone can read the file. */
+  onExternal?(): void;
   onLink(url: string): void;
 }) {
   const [bytes, setBytes] = useState<Uint8Array>();
@@ -122,7 +123,7 @@ export function FileViewer({
             onClick={() => step(1)}
           />
         </span>
-        {picture ? (
+        {!onExternal ? null : picture ? (
           <IconButton
             label={t('外部アプリで開く', 'Open in an external app')}
             icon={<Icon name="external" size={14} />}

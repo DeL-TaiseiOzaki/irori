@@ -9,7 +9,7 @@ import {
   workLogEntry,
   type WorkLogEntry,
 } from '../domain/work-log';
-import { isMissing } from '../host/local-json';
+import { isMissing, readLocalJson, writeLocalJson } from '../host/local-json';
 import { SerialQueue } from '../host/serial-queue';
 
 // irori keeps what was done for each task as one Markdown file in `logs`, beside the
@@ -330,26 +330,68 @@ function entryOf(heading: string, under: string[]): WorkLogEntry {
 export class WorkLog {
   private readonly queue = new SerialQueue();
 
-  constructor(readonly folder: string) {}
+  /** `usual` is where the logs are until the person chooses another folder, kept in `setting`. */
+  constructor(
+    readonly usual: string,
+    private readonly setting?: string,
+  ) {}
+  /** The folder the logs are in. */
+  async folder() {
+    const kept =
+      this.setting &&
+      z
+        .object({ folder: z.string().refine(path.isAbsolute) })
+        .safeParse(await readLocalJson(this.setting, null).catch(() => null));
+    return kept && kept.success ? kept.data.folder : this.usual;
+  }
+  /**
+   * Keeps the logs in another folder from now on, or in the usual one, and takes those
+   * there are along. One the new folder has already, as from before the logs were moved
+   * away from it, is added to: a log is read in the order of its entries' times.
+   */
+  async move(to = this.usual) {
+    if (!this.setting) throw Error('This device keeps its logs in one place.');
+    const setting = this.setting;
+    return this.queue.run(async () => {
+      const from = await this.folder();
+      if (path.resolve(from) === path.resolve(to)) return;
+      await fs.mkdir(to, { recursive: true, mode: 0o700 });
+      const moved: string[] = [];
+      for (const id of await this.ids(from)) {
+        const [source, target] = [from, to].map((folder) => path.join(folder, `${id}.md`));
+        if (!(await this.regular(source))) continue;
+        const text = await fs.readFile(source, 'utf8');
+        const there = (await this.regular(target)) ? await fs.readFile(target, 'utf8') : undefined;
+        if (!there?.includes(text)) await fs.appendFile(target, text, { mode: 0o600 });
+        moved.push(source);
+      }
+      // The old ones go once every log is in the new folder and irori reads it there.
+      await writeLocalJson(setting, { folder: to });
+      for (const source of moved) await fs.rm(source, { force: true });
+    });
+  }
   /** The file of a task's log, when there is one. */
   async fileOf(taskId: string) {
-    const target = this.file(taskId);
+    const target = await this.file(taskId);
     return (await this.regular(target)) ? target : undefined;
   }
 
   /** The ids of the tasks that have a log, the one written last first. */
   async list() {
-    const names = await fs.readdir(this.folder).catch(() => [] as string[]);
-    const ids = names
-      .filter((name) => name.endsWith('.md') && z.uuid().safeParse(name.slice(0, -3)).success)
-      .map((name) => name.slice(0, -3));
+    const ids = await this.ids(await this.folder());
     const at = new Map<string, number>();
     for (const id of ids)
-      at.set(id, (await fs.lstat(this.file(id)).catch(() => undefined))?.mtimeMs ?? 0);
+      at.set(id, (await fs.lstat(await this.file(id)).catch(() => undefined))?.mtimeMs ?? 0);
     return ids.sort((a, b) => at.get(b)! - at.get(a)!);
   }
-  private file(taskId: string) {
-    return path.join(this.folder, z.uuid().parse(taskId).toLowerCase() + '.md');
+  private async ids(folder: string) {
+    const names = await fs.readdir(folder).catch(() => [] as string[]);
+    return names
+      .filter((name) => name.endsWith('.md') && z.uuid().safeParse(name.slice(0, -3)).success)
+      .map((name) => name.slice(0, -3));
+  }
+  private async file(taskId: string) {
+    return path.join(await this.folder(), z.uuid().parse(taskId).toLowerCase() + '.md');
   }
   /**
    * Adds one fact to a task's log. `title` is what the conversation the log is named
@@ -359,12 +401,13 @@ export class WorkLog {
    * to be taken: one the log holds already is not added.
    */
   append(taskId: string, entry: WorkLogEntry, title?: string, once = false) {
-    const target = this.file(taskId);
+    z.uuid().parse(taskId);
     // A blank line first: an entry begins on a line of its own, also after one cut short.
     const text = '\n' + logText(workLogEntry.parse(entry)) + '\n';
     const heading = loggedLine.optional().parse(title);
     return this.queue.run(async () => {
-      await fs.mkdir(this.folder, { recursive: true, mode: 0o700 });
+      const target = await this.file(taskId);
+      await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
       const begun = await this.regular(target);
       if (once && begun && (await fs.readFile(target, 'utf8')).includes(text)) return;
       await fs.appendFile(target, (begun || !heading ? '' : `# ${plain(heading)}\n`) + text, {
@@ -400,8 +443,9 @@ export class WorkLog {
    * before the first entry or after an entry's end is the person's own.
    */
   read(taskId: string) {
-    const target = this.file(taskId);
+    z.uuid().parse(taskId);
     return this.queue.run(async () => {
+      const target = await this.file(taskId);
       // One that goes between the two is not there.
       const text = (await this.regular(target))
         ? await fs.readFile(target, 'utf8').catch((error) => {

@@ -41,6 +41,7 @@ import { IconButton, NONE, Segmented } from './controls';
 import { VaultRepositories } from './VaultRepositories';
 import { usePanelLayout } from './usePanelLayout';
 import { useResource } from './useResource';
+import { carried, carry, sandboxDrag } from './sandbox-drag';
 import { useRowKeys } from './useRowKeys';
 import { useLanguage } from './useLanguage';
 import { RemoteVaultPlace, RemoteVaultState } from './RemoteHosts';
@@ -359,6 +360,8 @@ export function Tree({
             !!explorer?.moveFrom &&
             dragged.entry.layer === 'Knowledge_Base' &&
             layer === 'Knowledge_Base';
+    // What a task made goes into Knowledge or Contents, out of its Sandbox.
+    if (types.includes(sandboxDrag)) return !!explorer?.takeOut && layer !== 'schema';
     return types.includes('Files');
   };
   // A closed folder held under a drag opens, so a drop can reach the folders inside;
@@ -382,7 +385,9 @@ export function Tree({
     if (!explorer || !accepts(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    event.dataTransfer.dropEffect = event.dataTransfer.types.includes(entryDrag) ? 'move' : 'copy';
+    const { types } = event.dataTransfer;
+    event.dataTransfer.dropEffect =
+      types.includes(entryDrag) || types.includes(sandboxDrag) ? 'move' : 'copy';
     if (drop.over !== folder) drop.setOver(folder);
     openLater(folder !== directory && !expanded.includes(folder) ? folder : undefined);
   };
@@ -398,6 +403,10 @@ export function Tree({
       if (!from) return;
       if (from.scopeId !== space.scopeId) explorer.moveFrom?.(from.scopeId, from.entry, folder);
       else if (parentPath(from.entry.path) !== folder) explorer.moveInto(from.entry, folder);
+    } else if (event.dataTransfer.types.includes(sandboxDrag)) {
+      const from = carried();
+      carry(undefined);
+      if (from) explorer.takeOut?.(from, folder);
     } else {
       // The entries are taken during the drop; what they hold is read after it.
       const entries = [...event.dataTransfer.items]

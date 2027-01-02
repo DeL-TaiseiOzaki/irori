@@ -18,6 +18,7 @@ import { Button } from './controls';
 import { useHiddenFiles } from './useHiddenFiles';
 import { shortcut } from './shortcuts';
 import type { Brought } from './dropped';
+import type { CarriedFile } from './sandbox-drag';
 
 const host = window.irori;
 export const entryActions = ['rename', 'move', 'delete'] as const;
@@ -198,6 +199,8 @@ export interface Explorer {
    * they were put there after irori's own, or else what irori's clipboard holds.
    */
   paste?(directory: string, from?: DataTransfer): void;
+  /** Takes the file a drag carries out of a Sandbox into `directory` (ADR 112 decision 6). */
+  takeOut?(carried: CarriedFile, directory: string): void;
   /** What irori's clipboard holds, for the menu's paste and the look of a cut row. */
   clipped?: { scopeId: string; path: string; cut: boolean };
 }
@@ -317,7 +320,13 @@ export function ExplorerItems({
  * items come only once the row's button is reached: pointed at or focused, or at
  * the latest as it is pressed, before the menu opens.
  */
-export function EntryMenu({ entry, children }: { entry: Entry; children: ReactNode }) {
+export function EntryMenu({
+  entry,
+  children,
+}: {
+  entry: Pick<Entry, 'name'>;
+  children: ReactNode;
+}) {
   const label = t(`${entry.name} の操作`, `Actions for ${entry.name}`);
   const [reached, setReached] = useState(false);
   const reach = () => {

@@ -1697,7 +1697,7 @@ test('irori sessions applies the same scope to list and read, including hand-off
   assert.match(shared, /> 手伝う/);
   assert.doesNotMatch(shared, /まとめる|closed/);
   await assert.rejects(setup.run(['log', '../x'], base, { workspaceId: workspace.id }), /No work/);
-  await writeFile(path.join(logs.folder, `${foreign}.md`), '');
+  await writeFile(path.join(logs.usual, `${foreign}.md`), '');
   await check({ handedScopes: [member.id] }, [unscoped]);
   await assert.rejects(
     setup.run(['sessions'], base, { workspaceId: randomUUID() }),

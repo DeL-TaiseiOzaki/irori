@@ -105,6 +105,11 @@ export const iroriAgentFolderLabel = [
   'irori agent Schema folder',
 ] as const;
 
+export const sandboxLabels = {
+  days: ['最後に使ってから消すまでの日数', 'Days kept after last use'],
+  place: ['場所', 'Location'],
+} as const;
+
 export const terminalShellLabel = ['既定のローカルシェル', 'Default local shell'] as const;
 
 /** The groups of the side list, each a frame of its own. */
@@ -136,6 +141,12 @@ export const parts = [
   { id: 'agents', group: 'agents', icon: 'users', label: () => t('共通', 'Shared') },
   { id: 'irori-agent', group: 'agents', icon: 'agent', label: () => 'irori agent' },
   { id: 'vault-agent', group: 'agents', icon: 'layers', label: () => 'vault agent' },
+  {
+    id: 'sandbox',
+    group: 'agents',
+    icon: 'sandbox',
+    label: () => t('Sandbox とログ', 'Sandbox and logs'),
+  },
   {
     id: 'external-tools',
     group: 'agents',
@@ -224,6 +235,14 @@ const searchLabels = (): Record<PartId, readonly string[]> => ({
     '各 vault の Schema',
     "Each vault's Schema",
   ],
+  sandbox: [
+    ...Object.values(sandboxLabels).flat(),
+    'Sandbox',
+    'ログ',
+    'Logs',
+    'フォルダを選ぶ',
+    'Choose a folder',
+  ],
   routines: ['JavaScript', 'Python'],
   terminal: terminalShellLabel,
   'ssh-hosts': ['SSH ホスト', 'SSH hosts', 'ホストを追加', 'Add host'],
@@ -286,6 +305,8 @@ const partKeywords: Record<PartId, string> = {
   'irori-agent': 'workspace folder schema setup ワークスペース 全体',
   'vault-agent':
     'schema skills instructions vault スキル 指示 既定のモデル 思考量 effort thinking level',
+  sandbox:
+    'sandbox days delete expire log work history folder サンドボックス 日数 期限 削除 作業ログ 履歴 保存先',
   routines: 'routines node uv automation run ルーティン 自動化 定期実行 スクリプト 実行環境',
   terminal: 'terminal shell ターミナル シェル bash zsh powershell cmd',
   'ssh-hosts': 'remote server ssh host リモート サーバー 接続',

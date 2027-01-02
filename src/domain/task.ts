@@ -117,3 +117,36 @@ export const endsSoon = (task: Pick<TaskSummary, 'deletesAt' | 'remindsAt'>, now
 /** The whole days left until a Sandbox is deleted, the day it goes on being 0. */
 export const daysLeft = (deletesAt: string, now = Date.now()) =>
   Math.max(0, Math.ceil((Date.parse(deletesAt) - now) / day - 1e-6));
+
+/** Who answers for a task: its vault, or the irori agent for one in a workspace's work place. */
+export interface TaskPlace {
+  scopeId: string;
+  workspaceId?: string;
+}
+export interface PlacedTask extends TaskPlace {
+  task: TaskSummary;
+}
+/**
+ * The Sandboxes a conversation works in, out of the tasks of the places it may reach: its
+ * own task's, and the ones of the tasks it handed to vaults' agents, which are parts of it
+ * (ADR 112). The place named first answers where two list the same task.
+ */
+export function sandboxesOf(
+  conversationId: string,
+  places: (TaskPlace & { tasks: TaskSummary[] })[],
+): { own?: PlacedTask; parts: PlacedTask[] } {
+  const placed = places.flatMap(({ tasks, ...place }) => tasks.map((task) => ({ ...place, task })));
+  const own = placed.find(({ task }) => task.sessions.some(({ id }) => id === conversationId));
+  const whole = own?.task.id ?? conversationId;
+  const parts = placed.filter(
+    ({ scopeId, task }, index) =>
+      task.partOf === whole &&
+      task.id !== own?.task.id &&
+      placed.findIndex((item) => item.scopeId === scopeId && item.task.id === task.id) === index,
+  );
+  return { ...(own && { own }), parts };
+}
+
+/** What becomes of one file of a Sandbox as its task is closed, or when it is taken out. */
+export const resultOf = (task: Pick<TaskSummary, 'results'>, file: string) =>
+  task.results?.filter((result) => result.file === file).at(-1);

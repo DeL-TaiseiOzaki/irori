@@ -217,7 +217,7 @@ test(
     assert.deepEqual(first.session.owner, { kind: 'vault', id: vault.scopeId, name: 'Code' });
     assert.ok(second.changes.some((change) => change.path === 'done.txt'));
     assert.ok(second.changes.every((change) => change.vault === 'Code'));
-    assert.match(await readFile(path.join(logs.folder, id + '.md'), 'utf8'), /^# run: echo draft/);
+    assert.match(await readFile(path.join(logs.usual, id + '.md'), 'utf8'), /^# run: echo draft/);
     assert.deepEqual(await readdir(path.join(data, 'logs')).catch(() => []), []);
     // With no device attached the host goes on to its end; a Sandbox past its time goes as
     // the next one begins, and the device that comes back hears what went with it.
