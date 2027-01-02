@@ -4,6 +4,7 @@ import { t } from '../domain/i18n';
 import { classify } from '../domain/scopes';
 import { brokenLinks } from '../domain/vault-move';
 import type { NoteRef } from '../domain/note-operations';
+import type { ResultPlace } from '../domain/task';
 import type { EntryMove } from '../domain/types';
 import type { KnowledgeStore } from '../knowledge/store';
 import type { AuthorshipStore } from '../knowledge/authorship';
@@ -28,6 +29,34 @@ export interface KnowledgeEditServices {
   cloud: CloudService;
   /** Moves a file or folder that is not a note to the trash of the machine the vault is on. */
   trash(filename: string): Promise<void>;
+}
+
+/** The folder and the name a result is saved under. */
+export const resultName = ({ path: file }: ResultPlace) => {
+  const directory = path.posix.dirname(file);
+  return { directory: directory === '.' ? '' : directory, name: path.posix.basename(file) };
+};
+/** Makes the folders of `directory` that are not there, outermost first. */
+export async function makeFolders(
+  directory: string,
+  {
+    there,
+    make,
+  }: {
+    /** Settles when the folder is there. */
+    there: (folder: string) => Promise<unknown>;
+    make: (parent: string, name: string) => Promise<unknown>;
+  },
+) {
+  const parts = directory ? directory.split('/') : [];
+  let known = parts.length;
+  const isThere = (folder: string) =>
+    there(folder).then(
+      () => true,
+      () => false,
+    );
+  while (known > 0 && !(await isThere(parts.slice(0, known).join('/')))) known--;
+  for (; known < parts.length; known++) await make(parts.slice(0, known).join('/'), parts[known]);
 }
 
 /**
@@ -197,6 +226,22 @@ export function knowledgeEdits({
     );
   }
   /**
+   * Saves a file or folder of a Sandbox at `to`, a place in knowledge or contents, under the
+   * first free name there. Folders on the way that are not there are made.
+   */
+  async function saveResult(source: string, to: ResultPlace): Promise<ResultPlace> {
+    const { scopeId } = to;
+    const { directory, name } = resultName(to);
+    const into = (folder: string) =>
+      classify(files.get(scopeId), folder) === 'contents' ? cloud : files;
+    await makeFolders(directory, {
+      there: (folder) => files.entries(scopeId, folder),
+      make: (parent, name) => into(parent).createEntry(scopeId, parent, { kind: 'folder', name }),
+    });
+    const entry = await into(directory).copyEntry(scopeId, directory, source, name);
+    return { scopeId, path: entry.path };
+  }
+  /**
    * Deletes a note to irori's deleted notes. Its comments wait under the deleted
    * note's id (ADR 018), so a new note made at its path starts without them.
    */
@@ -243,6 +288,7 @@ export function knowledgeEdits({
     vaultMoveLinks,
     moveToVault,
     copyEntry,
+    saveResult,
     trashKnowledgeEntry,
     renameSchemaEntry,
     trashSchemaEntry,

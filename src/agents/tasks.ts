@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { ifPresent, readLocalJson, writeLocalJson } from '../host/local-json';
 import { SerialQueue } from '../host/serial-queue';
 import { t } from '../domain/i18n';
+import { taskResult, taskResultLimit, type ResultPlace, type TaskResult } from '../domain/task';
 
 const record = z.object({
   schemaVersion: z.literal(1),
@@ -13,6 +14,10 @@ const record = z.object({
   /** Named from the request it began with until the person names it. */
   titleSource: z.enum(['request', 'person']),
   createdAt: z.iso.datetime(),
+  /** The destinations its agents named and what was taken out of its Sandbox. */
+  results: z.array(taskResult).max(taskResultLimit).optional(),
+  /** When the person closed it, until a session of it is given something again. */
+  closedAt: z.iso.datetime().optional(),
 });
 export type TaskRecord = z.infer<typeof record>;
 
@@ -20,9 +25,15 @@ export type TaskRecord = z.infer<typeof record>;
 export const taskTitle = (title: string) =>
   [...title.replace(/\s+/g, ' ').trim()].slice(0, 200).join('');
 
+const samePlace = (a: ResultPlace | undefined, b: ResultPlace | undefined) =>
+  !!a && !!b && a.scopeId === b.scopeId && a.path === b.path;
+/** Whether two results are one: of the same file, or going to the same place. */
+const sameResult = (a: TaskResult, b: TaskResult) =>
+  (a.file !== undefined && a.file === b.file) || samePlace(a.to, b.to ?? b.taken);
+
 /**
  * What a device keeps of each task besides its Sandbox and its sessions (ADR 112): its
- * name. The Sandbox is the work folder of the same id, and the sessions are the
+ * name, where its results go and went, and whether it was closed. The Sandbox is the work folder of the same id, and the sessions are the
  * conversations that work there, so neither is written here. A record is a device's
  * own, as the folder it names is.
  */
@@ -75,6 +86,7 @@ export class TaskStore {
       if (!named) throw Error('A task needs a name');
       const existing = await this.read(id);
       const next: TaskRecord = {
+        ...existing,
         schemaVersion: 1,
         id: id.toLowerCase(),
         createdAt: existing?.createdAt ?? this.now(),
@@ -83,6 +95,48 @@ export class TaskStore {
       };
       await writeLocalJson(this.file(id), next);
       return next;
+    });
+  }
+  /**
+   * Writes down a result of a task that has a record: a destination named for a file, in
+   * place of the one named before, or where it was taken. The oldest go past the limit,
+   * those still in the Sandbox last.
+   */
+  result(id: string, result: TaskResult) {
+    return this.change(id, (existing) => {
+      const before = existing.results ?? [];
+      const known = before.find((item) => sameResult(item, result));
+      const merged = {
+        ...known,
+        ...result,
+        // A new destination is for what will be made: where an earlier one went is past.
+        ...(result.to && !result.taken && { taken: undefined }),
+      };
+      const results = [...before.filter((item) => item !== known), merged];
+      while (results.length > taskResultLimit) {
+        const taken = results.findIndex((item) => item.taken);
+        results.splice(Math.max(0, taken), 1);
+      }
+      return { ...existing, results };
+    });
+  }
+  /** Closes a task, or opens it again; says whether that changed it. */
+  async setClosed(id: string, closed: boolean) {
+    let changed = false;
+    await this.change(id, (existing) => {
+      changed = !!existing.closedAt !== closed;
+      const { closedAt: _before, ...open } = existing;
+      return changed ? { ...open, ...(closed && { closedAt: this.now() }) } : existing;
+    });
+    return changed;
+  }
+  private change(id: string, next: (existing: TaskRecord) => TaskRecord) {
+    return this.queue.run(async () => {
+      const existing = await this.read(id);
+      if (!existing) return undefined;
+      const made = next(existing);
+      if (made !== existing) await writeLocalJson(this.file(id), record.parse(made));
+      return made;
     });
   }
   /** Forgets a task whose Sandbox is gone. */

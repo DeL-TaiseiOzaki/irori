@@ -17,14 +17,16 @@ import path from 'node:path';
 import {
   WorkLog,
   listedFiles,
-  loggedFileLimit,
   loggedName,
   loggedRequest,
-  loggedRequestLimit,
   logsFolder,
+} from '../src/agents/work-log';
+import {
+  loggedFileLimit,
+  loggedRequestLimit,
   type RunLogEntry,
   type WorkLogEntry,
-} from '../src/agents/work-log';
+} from '../src/domain/work-log';
 
 async function folder(t: TestContext) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'irori work log ')));
@@ -230,6 +232,33 @@ test('what an entry holds is read back as it was, whatever marks it has', async 
       at: '2027-01-09T00:00:00.000Z',
       files: ['b.md', 'c/d.md'],
       session: randomUUID(),
+    },
+    {
+      type: 'destination',
+      at: '2027-01-10T00:00:00.000Z',
+      session: randomUUID(),
+      file: 'a `b`.md',
+      to: { scopeId: vault, vault: 'K · `B`', path: 'contents/a.md' },
+    },
+    {
+      type: 'taken-out',
+      at: '2027-01-11T00:00:00.000Z',
+      by: 'person',
+      file: ' lead.md',
+      to: { scopeId: other, path: 'contents/' },
+    },
+    {
+      type: 'taken-out',
+      at: '2027-01-12T00:00:00.000Z',
+      by: 'agent',
+      to: { scopeId: vault, vault: '', path: 'b.md' },
+    },
+    { type: 'closed', at: '2027-01-13T00:00:00.000Z' },
+    {
+      type: 'summary',
+      at: '2027-01-14T00:00:00.000Z',
+      session: randomUUID(),
+      text: 'Done.\n\n## 2027-01-01T00:00:00.000Z · run\n---\n> quoted\n- a\n### Files',
     },
   ];
   for (const entry of written) await log.append(task, entry);

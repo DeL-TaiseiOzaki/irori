@@ -135,6 +135,7 @@ export async function deviceWith(
       node: never,
     },
     language: () => 'en',
+    sandboxDays: async () => 7,
     localScopes: () => [],
     emit: (event) => events.push(event),
     ask: async () => false,

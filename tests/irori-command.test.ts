@@ -30,6 +30,7 @@ import { parseSkill } from '../src/host/skills';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { YourAiService } from '../src/host/you';
+import { WorkLog } from '../src/agents/work-log';
 import { AgentSetup } from '../src/host/agent-setup';
 import { addNoteComment, resolveNoteComment } from '../src/host/comments';
 import { AgentService } from '../src/agents/service';
@@ -306,6 +307,13 @@ const forms: Record<
       [['a', 'b'], /at most one session id/],
       [['--all'], /has no --all/],
     ],
+  },
+  log: {
+    reads: [
+      [[], {}],
+      [['0b9c'], { id: '0b9c' }],
+    ],
+    refuses: [[['a', 'b'], /at most one task's id/]],
   },
 };
 
@@ -1625,13 +1633,37 @@ test('irori sessions applies the same scope to list and read, including hand-off
     localCopy,
     foreignCopy,
   ];
+  // The log of each, as a task begun in that conversation alone.
+  const logs = new WorkLog(path.join(base, 'home', 'irori', 'logs'));
+  const run = (id: string, request: string) => ({
+    type: 'run' as const,
+    at: '2026-12-01T10:05:00.000Z',
+    runId: randomUUID(),
+    session: {
+      id,
+      title: 'Codex で話したこと',
+      agent: 'codex' as const,
+      model: null,
+      owner: { kind: 'irori-agent' as const, id: randomUUID(), name: 'irori' },
+    },
+    request,
+    outcome: 'completed' as const,
+    changes: [],
+  });
+  for (const id of all) await logs.append(id, run(id, 'まとめる'));
   await assert.rejects(new AgentSetup(deps).run(['sessions'], base), /not available here/);
-  const setup = new AgentSetup({ ...deps, sessions: async () => folder });
+  await assert.rejects(new AgentSetup(deps).run(['log'], base), /not available here/);
+  const setup = new AgentSetup({ ...deps, sessions: async () => folder, logs: () => logs });
   const check = async (context: Parameters<AgentSetup['run']>[2], visible: string[]) => {
     const list = await setup.run(['sessions'], base, context);
     assert.ok(!list.includes(folder));
+    const logged = await setup.run(['log'], base, context);
     for (const id of all) {
       assert.equal(list.includes(id), visible.includes(id), id);
+      assert.equal(logged.includes(id), visible.includes(id), id);
+      const log = setup.run(['log', id], base, context);
+      if (visible.includes(id)) assert.match(await log, /· run\n[^]*> まとめる/);
+      else await assert.rejects(log, /No work log/);
       const request = setup.run(['sessions', id], base, context);
       if (!visible.includes(id)) {
         await assert.rejects(request, /No session/);
@@ -1658,6 +1690,14 @@ test('irori sessions applies the same scope to list and read, including hand-off
     localCopy,
   ]);
   await check({ workspaceId: workspace.id }, [local]);
+  // A task with sessions of two places is read as far as its sessions are.
+  await logs.append(foreign, run(local, '手伝う'));
+  await logs.append(foreign, { type: 'closed', at: '2026-12-01T10:06:00.000Z' });
+  const shared = await setup.run(['log', foreign], base, { workspaceId: workspace.id });
+  assert.match(shared, /> 手伝う/);
+  assert.doesNotMatch(shared, /まとめる|closed/);
+  await assert.rejects(setup.run(['log', '../x'], base, { workspaceId: workspace.id }), /No work/);
+  await writeFile(path.join(logs.folder, `${foreign}.md`), '');
   await check({ handedScopes: [member.id] }, [unscoped]);
   await assert.rejects(
     setup.run(['sessions'], base, { workspaceId: randomUUID() }),

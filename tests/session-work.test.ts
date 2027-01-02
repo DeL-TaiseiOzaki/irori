@@ -270,22 +270,50 @@ test('Cleanup waits for a disconnected custom work folder to return', async (t) 
   await assert.rejects(lstat(session.path), { code: 'ENOENT' });
 });
 
-test('A rejected delivery outlives cleanup until a verified correction', async (t) => {
+test('The days a folder is kept are a setting, and its time can be counted anew', async (t) => {
   const { work, base, advance, start } = await device(t);
+  const day = 24 * 60 * 60 * 1000;
+  assert.equal(await work.days(), 7);
+  assert.equal(await work.chooseDays(2), 2);
+  await assert.rejects(work.chooseDays(0));
+  const [one, two] = await Promise.all([
+    work.acquire(base, randomUUID()),
+    work.acquire(base, randomUUID()),
+  ]);
+  await one.release();
+  await two.release();
+  advance(day);
+  await start().touch(one.id);
+  advance(day);
+  assert.deepEqual(await start().cleanup(), [two.id]);
+  assert.ok((await lstat(one.path)).isDirectory());
+  advance(day);
+  assert.deepEqual(await start().cleanup(), [one.id]);
+});
+
+test('The person deletes a folder at once, unless a session works there', async (t) => {
+  const { work, base, start } = await device(t);
   const id = randomUUID();
-  const a = await work.acquire(base, id);
-  await a.protect();
-  await a.release();
-  advance(2 * week);
-  const next = start();
-  await next.cleanup();
-  const b = await next.acquire(base, id);
-  assert.ok(b.protected);
-  await b.unprotect();
-  await b.release();
-  advance(week);
-  await next.cleanup();
-  await assert.rejects(lstat(a.path), { code: 'ENOENT' });
+  const held = await work.acquire(base, id);
+  await writeFile(path.join(held.path, 'draft.md'), 'notes');
+  await held.setPending('not sent yet');
+  await assert.rejects(start().remove(id), /Sandbox/);
+  assert.ok((await lstat(path.join(held.path, 'draft.md'))).isFile());
+  await held.release();
+  const heard: string[] = [];
+  await start().remove(id, {
+    before: async (item) => void heard.push(`before ${item.id}`),
+    gone: async (gone) => void heard.push(`gone ${gone}`),
+  });
+  assert.deepEqual(heard, [`before ${id}`, `gone ${id}`]);
+  await assert.rejects(lstat(held.path), { code: 'ENOENT' });
+  // A folder that is no longer the one this device made is left alone.
+  const other = await work.acquire(base, randomUUID());
+  await other.release();
+  await rm(other.path, { recursive: true });
+  await mkdir(other.path);
+  await start().remove(other.id);
+  assert.ok((await lstat(other.path)).isDirectory());
 });
 
 test('SSH copies keep unsent work on disconnect, retry and concurrent changes', async (t) => {

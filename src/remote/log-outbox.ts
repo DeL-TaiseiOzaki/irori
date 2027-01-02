@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { WorkLog, workLogEntry } from '../agents/work-log';
+import { WorkLog } from '../agents/work-log';
+import { workLogEntry } from '../domain/work-log';
 import { ifPresent, readRecord, setAside, writeLocalJson } from '../host/local-json';
 import { SerialQueue } from '../host/serial-queue';
 

@@ -309,6 +309,7 @@ test(
       launcher: () => far.launcher,
       payload: far.payload,
       language: () => 'en',
+      sandboxDays: async () => 7,
       localScopes: () => [],
       emit: () => {},
       ask: async () => false,
@@ -1140,6 +1141,7 @@ async function asking(t: TestContext, asks: { prompt: string; answer: string }[]
       ...(logins && { logins: askpass }),
       payload: far.payload,
       language: () => 'en',
+      sandboxDays: async () => 7,
       localScopes: () => [],
       emit: (event) => events.push(event),
       ask: async () => true,
@@ -1347,6 +1349,7 @@ test(
         packaged: false,
       }),
       language: () => 'en',
+      sandboxDays: async () => 7,
       localScopes: () => [],
       emit: (event) => {
         if (event.type !== 'hosts') return;
@@ -1389,6 +1392,7 @@ test(
         packaged: false,
       }),
       language: () => 'en',
+      sandboxDays: async () => 7,
       localScopes: () => [],
       emit: () => {},
       ask: async () => true,

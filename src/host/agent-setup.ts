@@ -36,6 +36,7 @@ import {
   strayRemoved,
   standardSkills,
   pythonInstalled,
+  logList,
   sessionList,
   sessionShown,
   workspaceRenamed,
@@ -86,7 +87,14 @@ import { renameLayerFolder } from './layer-folders';
 import type { WorkFolders } from './work-folders';
 import type { RemoteHosts } from './remote-hosts';
 import { sessionWorkNamespace } from '../agents/session-work';
-import { readSession, readSessions, type SessionScope } from '../agents/session-files';
+import {
+  readLog,
+  readLogs,
+  readSession,
+  readSessions,
+  type SessionScope,
+} from '../agents/session-files';
+import type { WorkLog } from '../agents/work-log';
 
 /** What the `irori` command reaches in the host. */
 export interface AgentSetupHost {
@@ -142,6 +150,8 @@ export interface AgentSetupHost {
   stopRoutine?: (ref: RoutineRef) => Promise<void>;
   /** Brings the session files of every conversation up to date and answers their folder. */
   sessions?: () => Promise<string | undefined>;
+  /** The work logs of this device. */
+  logs?: () => WorkLog;
   /** Downloads uv for the Python steps of routines, as the routines page does. */
   installPython?: () => Promise<void>;
   /** The irori agent's standard skills, as its screen adds them. */
@@ -421,6 +431,15 @@ export class AgentSetup {
         return command.id
           ? sessionShown(await readSession(folder, command.id, scope))
           : sessionList(await readSessions(folder, scope));
+      }
+      case 'log': {
+        const folder = await this.host.sessions?.();
+        const logs = this.host.logs?.();
+        if (!folder || !logs) throw Error('Work logs are not available here.');
+        const scope = await this.sessionScope(context);
+        return command.id
+          ? readLog(folder, logs, command.id.toLowerCase(), scope)
+          : logList(await readLogs(folder, logs, scope));
       }
     }
   }

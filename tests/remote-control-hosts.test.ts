@@ -227,6 +227,7 @@ test("a login for a phone asks nothing at the computer, where the person's own m
       node: async () => assert.fail('nothing is installed on a host that refuses'),
     },
     language: () => 'en',
+    sandboxDays: async () => 7,
     localScopes: () => [],
     emit: () => {},
     ask: async () => assert.fail('nobody is asked'),

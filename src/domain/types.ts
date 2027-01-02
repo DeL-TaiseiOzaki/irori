@@ -1280,6 +1280,53 @@ export interface HostAPI {
   ): Promise<string>;
   /** The name the person gives a task; until then it is named from the request it began with. */
   renameTask(scopeId: string, taskId: string, title: string, workspaceId?: string): Promise<void>;
+  /** A task with the files its Sandbox holds now (ADR 113 decision 10). */
+  taskSandbox(
+    scopeId: string,
+    taskId: string,
+    workspaceId?: string,
+  ): Promise<import('./task').TaskSandbox>;
+  /** A file of a Sandbox that no vault shows, as one in a workspace's work place, to be read. */
+  taskFileBytes(
+    scopeId: string,
+    taskId: string,
+    file: string,
+    workspaceId?: string,
+  ): Promise<Uint8Array>;
+  /**
+   * Moves a file or folder out of a Sandbox to `to`, a path in a vault's Knowledge or
+   * Contents. An entry already there is not written over.
+   */
+  takeOut(
+    scopeId: string,
+    taskId: string,
+    file: string,
+    to: import('./task').ResultPlace,
+    workspaceId?: string,
+  ): Promise<import('./task').ResultPlace>;
+  /**
+   * Asks the task's agent where what is left in the Sandbox should go, which uses its CLI.
+   * Answers when its turn has ended; `taskSandbox` then names what it declared.
+   */
+  proposeDestinations(scopeId: string, taskId: string, workspaceId?: string): Promise<void>;
+  /** Counts the days a Sandbox is kept from now. */
+  extendTask(scopeId: string, taskId: string, workspaceId?: string): Promise<void>;
+  /** Deletes a Sandbox at once, for good. Refused while a session works there. */
+  deleteSandbox(scopeId: string, taskId: string, workspaceId?: string): Promise<void>;
+  /**
+   * Closes a task: its Sandbox stays until its time. The task's agent then tidies the
+   * task's log into a summary, which uses its CLI.
+   */
+  closeTask(scopeId: string, taskId: string, workspaceId?: string): Promise<void>;
+  /** What was done for a task, oldest first, from the work log on this device. */
+  taskLog(
+    scopeId: string,
+    taskId: string,
+    workspaceId?: string,
+  ): Promise<import('./work-log').TaskLog>;
+  /** How many days a Sandbox is kept after its last use, on this device and its SSH hosts. */
+  sandboxDays(): Promise<number>;
+  chooseSandboxDays(days: number): Promise<number>;
   /** Desktop-owned grants and jobs for local external tools; credentials are never returned here. */
   externalConnections(): Promise<import('./external-access').ExternalConnection[]>;
   createExternalConnection(

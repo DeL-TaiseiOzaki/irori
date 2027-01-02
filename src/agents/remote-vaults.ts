@@ -71,8 +71,10 @@ export interface RemoteVaults {
   openWork(
     scopeId: string,
     conversationId: string,
-  ): Promise<{ token: string; path: string; files: WorkFile[]; protected?: boolean }>;
-  closeWork(scopeId: string, token: string, files?: WorkFile[], protect?: boolean): Promise<void>;
+  ): Promise<{ token: string; path: string; files: WorkFile[] }>;
+  closeWork(scopeId: string, token: string, files?: WorkFile[]): Promise<void>;
+  /** Deletes the host's copy of a Sandbox of this device, as the person deletes the Sandbox. */
+  removeWork(scopeId: string, conversationId: string): Promise<void>;
   /**
    * Starts the vault agent's run on its host. `from` is the irori agent's
    * conversation, so that its hand-offs continue in one conversation of the

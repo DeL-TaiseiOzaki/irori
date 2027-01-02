@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs, readFileSync } from 'node:fs';
 import { setLanguage } from '../domain/i18n';
+import { sandboxDaysDefault } from '../domain/task';
 import { createVaultHost, type HostQuestion } from './host';
 import {
   attachRequest,
@@ -123,6 +124,7 @@ async function serve(dataDir: string) {
             if (method === '$attach') {
               const request = attachRequest.parse(args[0]);
               setLanguage(request.language);
+              host.keepSandboxes(request.sandboxDays);
               if (device && device !== socket) device.destroy();
               device = socket;
               lastAttached = Date.now();
@@ -231,9 +233,9 @@ async function sameVersion(socketPath: string): Promise<'same' | 'busy' | 'none'
   if (!probe) return 'none';
   probe.setEncoding('utf8');
   const attaching = () =>
-    asked(probe, '$attach', [{ version: vaultHostVersion, language: 'en' }]) as Promise<
-      AttachReply | undefined
-    >;
+    asked(probe, '$attach', [
+      { version: vaultHostVersion, language: 'en', sandboxDays: sandboxDaysDefault },
+    ]) as Promise<AttachReply | undefined>;
   const said = (await asked(probe, '$version', [])) as
     { version?: string; running?: boolean } | undefined;
   if (said?.version === vaultHostVersion) {

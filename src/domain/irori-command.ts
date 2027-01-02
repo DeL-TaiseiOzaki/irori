@@ -119,7 +119,9 @@ export type IroriCommand =
   | { kind: 'index'; vault?: string }
   | { kind: 'check'; vault?: string }
   /** The conversations run through irori on this computer, or one of them, on every CLI. */
-  | { kind: 'sessions'; id?: string };
+  | { kind: 'sessions'; id?: string }
+  /** What was done for the tasks of those conversations, or for one of them. */
+  | { kind: 'log'; id?: string };
 
 /** The longest argument list and argument the command takes. */
 export const iroriArgumentLimit = { count: 20, length: 4096 };
@@ -160,6 +162,7 @@ const options: Record<Exclude<IroriCommand['kind'], 'help' | 'list' | 'routines'
   index: [],
   check: [],
   sessions: [],
+  log: [],
 };
 const flags = new Set([
   'read-only',
@@ -199,6 +202,7 @@ const positional: Record<keyof typeof options, [count: number, words: string]> =
   index: [1, 'at most one vault'],
   check: [1, 'at most one vault'],
   sessions: [1, 'at most one session id'],
+  log: [1, "at most one task's id"],
 };
 
 /**
@@ -257,7 +261,7 @@ export function parseIroriCommand(argv: unknown): IroriCommand {
   if (
     kind === 'workspace'
       ? !words.length
-      : kind === 'index' || kind === 'check' || kind === 'hosts' || kind === 'sessions'
+      : ['index', 'check', 'hosts', 'sessions', 'log'].includes(kind)
         ? words.length > (kind === 'hosts' && values.add ? 0 : count)
         : kind === 'work'
           ? words.length !== (values.default === true ? 1 : 2)
@@ -553,6 +557,7 @@ export function parseIroriCommand(argv: unknown): IroriCommand {
     case 'check':
       return { kind, ...(words[0] && { vault: words[0] }) };
     case 'sessions':
+    case 'log':
       return { kind, ...(words[0] && { id: words[0].trim() }) };
   }
 }

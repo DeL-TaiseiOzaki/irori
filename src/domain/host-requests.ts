@@ -30,6 +30,7 @@ import { attachmentByteLimit } from './attachments';
 import { broughtChunkBytes } from './connections';
 import { passphraseLength } from './environment';
 import { accountId, accountName } from './providers';
+import { resultPlace, sandboxDays } from './task';
 import { externalConnectionInput } from './external-access';
 import { remoteControlInput } from './remote-control';
 import { pageReader, webCaptures } from './web-pages';
@@ -432,6 +433,16 @@ export const hostArguments = {
   agentTasks: z.tuple([id, id.optional()]),
   createTaskConversation: z.tuple([id, z.enum(agentIds), id, id.optional()]),
   renameTask: z.tuple([id, id, z.string().max(1000), id.optional()]),
+  taskSandbox: z.tuple([id, id, id.optional()]),
+  taskFileBytes: z.tuple([id, id, path, id.optional()]),
+  takeOut: z.tuple([id, id, path, resultPlace, id.optional()]),
+  proposeDestinations: z.tuple([id, id, id.optional()]),
+  extendTask: z.tuple([id, id, id.optional()]),
+  deleteSandbox: z.tuple([id, id, id.optional()]),
+  closeTask: z.tuple([id, id, id.optional()]),
+  taskLog: z.tuple([id, id, id.optional()]),
+  sandboxDays: z.tuple([]),
+  chooseSandboxDays: z.tuple([sandboxDays]),
   renameConversation: z.tuple([id, z.string().max(1000)]),
   pinConversation: z.tuple([id, z.boolean()]),
   archiveConversation: z.tuple([id, z.boolean()]),

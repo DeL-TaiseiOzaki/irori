@@ -224,6 +224,7 @@ test(
       launcher: () => far.launcher,
       payload: far.payload,
       language: () => 'en',
+      sandboxDays: async () => 7,
       localScopes: () => [],
       emit: () => {},
       ask: async () => true,

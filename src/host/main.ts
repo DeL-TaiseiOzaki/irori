@@ -61,6 +61,7 @@ import { SshAskpass } from './ssh-askpass';
 import {
   isByConversation,
   isForwardedAgent,
+  isTaskChange,
   isForwardedConnection,
   isForwardedContents,
   isForwardedGit,
@@ -71,7 +72,8 @@ import {
 import { answerPagesQuestion } from '../remote/web-pages';
 import { SettingsService, type SettingsWrite } from './settings';
 import { SearchService } from './search';
-import { knowledgeEdits } from './knowledge-edits';
+import type { ResultPlace, TaskSandbox } from '../domain/task';
+import { knowledgeEdits, makeFolders, resultName } from './knowledge-edits';
 import { renameLayerFolder } from './layer-folders';
 import { saveVaultSettings } from './vault-settings';
 import {
@@ -379,6 +381,7 @@ app
         packaged: app.isPackaged,
       }),
       language: currentLanguage,
+      sandboxDays: () => agents.sandboxDays(),
       localScopes: () => files.list().map((space) => space.scopeId),
       emit: (event) => {
         // A phone follows a vault agent on a host as the windows do (ADR 110).
@@ -593,6 +596,8 @@ app
     agents.workPlace = async (scopeId) => (await work.folder(scopeId)).path;
     // Contents is not watched, and neither is a work folder elsewhere on the device.
     agents.tasksChanged = (scopeId) => emit({ type: 'files', scopeId });
+    agents.workspaceVaults = async (workspaceId) =>
+      (await workspaces.list()).find((profile) => profile.id === workspaceId)?.scopeIds ?? [];
     agents.workspaceContains = async (workspaceId, scopeId) =>
       (await workspaces.list()).some(
         (profile) => profile.id === workspaceId && profile.scopeIds.includes(scopeId),
@@ -888,6 +893,7 @@ app
       runRoutine: (ref, input) => routines.run(ref, input),
       running: (scopeId) => agents.running(scopeId),
       sessions: () => agents.sessions(),
+      logs: () => agents.workLog,
       announce: ({ workspace, scopeId }) =>
         emit(scopeId ? { type: 'files', scopeId } : { type: 'vaults', workspace }),
     });
@@ -1132,6 +1138,7 @@ app
       moveKnowledgeEntry,
       vaultMoveLinks,
       copyEntry,
+      saveResult,
       trashKnowledgeEntry,
       renameSchemaEntry,
       trashSchemaEntry,
@@ -1725,6 +1732,20 @@ app
       agentTasks: (scopeId, workspaceId) => agents.taskList(scopeId, workspaceId),
       createTaskConversation: (...args) => agents.createTaskConversation(...args),
       renameTask: (...args) => agents.renameTask(...args),
+      taskSandbox: (...args) => agents.taskSandbox(...args),
+      taskFileBytes: (...args) => agents.taskFileBytes(...args),
+      takeOut: (...args) => agents.takeOut(...args),
+      proposeDestinations: (...args) => agents.proposeDestinations(...args),
+      extendTask: (...args) => agents.extendTask(...args),
+      deleteSandbox: (...args) => agents.deleteSandbox(...args),
+      closeTask: (...args) => agents.closeTask(...args),
+      taskLog: (...args) => agents.taskLog(...args),
+      sandboxDays: () => agents.sandboxDays(),
+      chooseSandboxDays: async (days) => {
+        const chosen = await agents.chooseSandboxDays(days);
+        void remote.keepSandboxes(chosen);
+        return chosen;
+      },
       externalConnections: async () => external().connections(),
       createExternalConnection: (input) => external().createConnection(input),
       revokeExternalConnection: (id) => external().revokeConnection(id),
@@ -2018,8 +2039,11 @@ app
     ): Promise<Entry> {
       if (remote.has(scopeId) && remote.has(toScopeId) && remote.together(scopeId, toScopeId))
         return remote.forward(toScopeId, 'copyEntry', [scopeId, from, toScopeId, directory]);
-      const source = await copySourceOf(scopeId, from);
-      const target: CopyTarget = remote.has(toScopeId)
+      return writeCopy(await copySourceOf(scopeId, from), copyTargetOf(toScopeId), directory);
+    }
+    /** The folders of a vault as a copy writes into them, wherever the vault is. */
+    function copyTargetOf(toScopeId: string): CopyTarget {
+      return remote.has(toScopeId)
         ? {
             create: (folder, entry) =>
               remote.forward(toScopeId, 'createEntry', [toScopeId, folder, entry]),
@@ -2031,7 +2055,53 @@ app
             append: (upload, bytes) => handlers.appendEntry(upload, bytes),
             discard: (upload) => handlers.discardEntry(upload),
           };
-      return writeCopy(source, target, directory);
+    }
+    /** Saves a result of a Sandbox in a vault that is on another computer than the Sandbox. */
+    async function saveAcross(source: CopySource, to: ResultPlace): Promise<ResultPlace> {
+      const { scopeId } = to;
+      const { directory, name } = resultName(to);
+      const target = copyTargetOf(scopeId);
+      await makeFolders(directory, {
+        there: (folder) =>
+          remote.has(scopeId) ? remote.entries(scopeId, folder) : files.entries(scopeId, folder),
+        make: (parent, name) => target.create(parent, { kind: 'folder', name }),
+      });
+      const entry = await writeCopy(
+        { ...source, tree: { ...source.tree, name } },
+        target,
+        directory,
+      );
+      return { scopeId, path: entry.path };
+    }
+    agents.saveResult = async (source, to) =>
+      remote.has(to.scopeId)
+        ? saveAcross(
+            {
+              tree: await copiedTree(source, path.basename(source)),
+              piece: (inner, offset, length) => copiedPiece(source, inner, offset, length),
+            },
+            to,
+          )
+        : changeFiles(() => changed(to.scopeId, () => saveResult(source, to)));
+    /**
+     * Takes a result out of a Sandbox on an SSH host: the host does it within itself, and
+     * what goes to a vault elsewhere crosses through this device.
+     */
+    async function takeOutThere(...args: Parameters<HostHandlers['takeOut']>) {
+      const [scopeId, task, file, to] = args;
+      if (remote.has(to.scopeId) && remote.together(scopeId, to.scopeId))
+        return remote.agent<ResultPlace>('takeOut', args);
+      const { task: kept } = await remote.agent<TaskSandbox>('taskSandbox', [scopeId, task]);
+      if (!kept.path)
+        throw Error(
+          t(
+            'この Sandbox のファイルは、別のコンピューターへ取り出せません。',
+            'A file of this Sandbox cannot be taken out to another computer.',
+          ),
+        );
+      const saved = await saveAcross(await remote.copySource(scopeId, `${kept.path}/${file}`), to);
+      await remote.tookOut(scopeId, task, file, saved);
+      return saved;
     }
     /** A file or folder of a vault's knowledge or contents as a copy reads it, wherever the vault is. */
     async function copySourceOf(scopeId: string, from: string): Promise<CopySource> {
@@ -2072,7 +2142,8 @@ app
     // terminal is `ssh` started here (ADR 061).
     // A download is written here, read from wherever the vault is.
     // A page preview is served here; the files it refers to are read there (ADR 098).
-    const servedHere = new Set(['openTerminal', 'downloadEntry', 'htmlPreview']);
+    // The log of every task is on this device, a vault's on an SSH host too (ADR 112).
+    const servedHere = new Set(['openTerminal', 'downloadEntry', 'htmlPreview', 'taskLog']);
     /** `local` with each operation that names a vault on an SSH host answered for that vault. */
     function onHosts(local: HostHandlers): HostHandlers {
       const route = (method: string, handler: (...args: unknown[]) => unknown) => {
@@ -2132,6 +2203,20 @@ app
               return agents
                 .renameKept(vault, task, title)
                 .then((kept) => (kept ? undefined : remote.agent(method, args)));
+            }
+            // A task of the irori agent's sessions is kept here, and its files with it: the
+            // host holds their copy.
+            if (isTaskChange(method)) {
+              const [vault, task] = args as [string, string];
+              const there = () =>
+                method === 'takeOut'
+                  ? takeOutThere(...(args as Parameters<HostHandlers['takeOut']>))
+                  : method === 'taskSandbox'
+                    ? remote.agent(method, args).then((value) => agents.withOwnTask(value))
+                    : remote.agent(method, args);
+              return agents
+                .keepsTask(vault, task)
+                .then((kept) => (kept ? handler(...args) : there()));
             }
             const answer = remote.agent(method, args);
             // The irori agent's sessions of a task on an SSH host are kept on this device.

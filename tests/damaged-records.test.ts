@@ -240,6 +240,7 @@ test('an SSH host that cannot be read is left out and the others keep their vaul
     },
     payload: {} as never,
     language: () => 'en',
+    sandboxDays: async () => 7,
     localScopes: () => [],
     emit: () => {},
     ask: async () => false,

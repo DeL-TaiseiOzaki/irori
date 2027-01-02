@@ -14,6 +14,7 @@ import type {
   StartRun,
 } from '../domain/types';
 import type { WorkFile } from '../agents/work-snapshot';
+import type { ResultPlace } from '../domain/task';
 import type { KnowledgeSearch } from '../domain/search';
 import {
   remoteHostInput,
@@ -153,6 +154,8 @@ export interface RemoteHostsOptions {
   logins?: { session(ask: AskLogin): LoginSession | undefined };
   payload: RemotePayload;
   language(): Language;
+  /** How many days a Sandbox is kept, on the hosts as on this device. */
+  sandboxDays(): Promise<number>;
   /** The ids of the vaults on this device: a vault is registered in one place only. */
   localScopes(): string[];
   emit(event: HostEvent): void;
@@ -409,6 +412,7 @@ export class RemoteHosts implements RemoteVaults {
       launcher: this.options.launcher(record, session),
       payload: this.options.payload,
       language: this.options.language,
+      sandboxDays: this.options.sandboxDays,
       onEvent: (event) => this.event(id, event),
       ask: (question, params) => this.options.ask(this.shown(this.record(id)), question, params),
       onProgress: (detail) => this.set(id, 'connecting', detail),
@@ -954,8 +958,23 @@ export class RemoteHosts implements RemoteVaults {
   openWork(scopeId: string, conversationId: string): ReturnType<RemoteVaults['openWork']> {
     return this.request(scopeId, 'openWork', [scopeId, conversationId]);
   }
-  closeWork(scopeId: string, token: string, files?: WorkFile[], protect?: boolean): Promise<void> {
-    return this.request(scopeId, 'closeWork', [scopeId, token, files ?? null, protect ?? null]);
+  closeWork(scopeId: string, token: string, files?: WorkFile[]): Promise<void> {
+    return this.request(scopeId, 'closeWork', [scopeId, token, files ?? null]);
+  }
+  /** Tells the connected hosts how many days a Sandbox is kept; the others hear as they connect. */
+  async keepSandboxes(days: number) {
+    await Promise.allSettled(
+      [...this.live.values()].map(async ({ link }) => {
+        if (link?.connected) await link.request('chooseSandboxDays', [days]);
+      }),
+    );
+  }
+  /** What of a Sandbox on its host was saved on another computer leaves it. */
+  tookOut(scopeId: string, task: string, file: string, to: ResultPlace): Promise<void> {
+    return this.request(scopeId, 'tookOut', [scopeId, task, file, to]);
+  }
+  removeWork(scopeId: string, conversationId: string): Promise<void> {
+    return this.request(scopeId, 'removeWork', [scopeId, conversationId]);
   }
   async handOff(
     task: HandedTask,
