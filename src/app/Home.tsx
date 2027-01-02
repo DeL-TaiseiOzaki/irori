@@ -318,6 +318,8 @@ export function Home({
   }
   if (guide === undefined) return null;
   if (guide) return <SetupGuide onDone={guideFinished} onSkip={closeGuide} />;
+  // It may go while it is changed: with the vault adding it made, taken off the list.
+  const edited = profiles.find((profile) => profile.id === editing?.id);
   // A device with nothing yet has no session to begin: a vault comes first.
   const firstRun = !spaces.length && !profiles.length;
   return (
@@ -447,9 +449,9 @@ export function Home({
       {restoring && (
         <RestoreEnvironment onClose={() => setRestoring(false)} onRestored={restored} />
       )}
-      {editing && (
+      {editing && (!editing.id || edited) && (
         <WorkspaceDialog
-          profile={profiles.find((profile) => profile.id === editing.id)}
+          profile={edited}
           spaces={spaces}
           profiles={profiles}
           missing={missing}

@@ -26,7 +26,7 @@ await writeFile(
 );
 // This suite exercises the vault agent, which is off until turned on (ADR 021), reads
 // the interface in Japanese, which a new device no longer starts in (ADR 011), and adds
-// its first vault from the start screen rather than the first-run guide (ADR 080).
+// its first vault from the home rather than the first-run guide (ADR 080).
 await mkdir(path.join(base, 'device'), { recursive: true });
 await new SettingsService(path.join(base, 'device')).save({
   vaultAgent: true,
@@ -116,7 +116,7 @@ async function choose(theme: string) {
     expect(ratio, theme + ' ' + role + ' on ' + surface).toBeGreaterThanOrEqual(minimum);
 }
 try {
-  await expect(page.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'vault を追加' })).toBeVisible();
   await expect
     .poll(() =>
       page.locator('.brand-icon').evaluate((image) => (image as HTMLImageElement).naturalWidth),
@@ -182,7 +182,7 @@ try {
   // A new vault has all three layers unless chosen otherwise, and no category is asked (ADR 072).
   const layerChoice = page.getByRole('group', { name: 'この vault が持つ層' });
   await expect(layerChoice.getByRole('checkbox', { name: 'Knowledge' })).toBeChecked();
-  // The Hearth registration form is on paper even though the start screen is dark.
+  // The Hearth registration form is on paper even though the home is dark.
   const paperInk = await registration.evaluate((el) => getComputedStyle(el).color);
   await expect(layerChoice.locator('.layer-kind')).toHaveCSS('color', paperInk);
   await expect(layerChoice.locator('.layer-icon.Knowledge_Base')).toHaveCSS('color', paperInk);

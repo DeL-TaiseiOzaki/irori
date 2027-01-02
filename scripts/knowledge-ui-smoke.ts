@@ -144,8 +144,9 @@ try {
   // Once its vault is in the workspace, the file opens.
   await page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).click();
   await page.getByRole('button', { name: 'Record workspace を編集', exact: true }).click();
-  await page.getByRole('checkbox', { name: /参照KB/ }).check();
-  await page.getByRole('button', { name: '変更を保存して開く', exact: true }).click();
+  const workspace = page.getByRole('dialog', { name: 'ワークスペースを編集' });
+  await workspace.getByRole('checkbox', { name: '参照KB' }).check();
+  await workspace.getByRole('button', { name: '変更を保存して開く', exact: true }).click();
   await page.getByRole('button', { name: '移動先', exact: true }).click();
   await page.getByRole('button', { name: 'その他', exact: true }).click();
   await page.getByRole('menuitem', { name: '資料と成果物', exact: true }).click();

@@ -555,7 +555,7 @@ export function vaultRegistered(
       ? 'Added it to this workspace; it is handed to you from the next request.'
       : outcome.joined === 'member'
         ? 'It is already in this workspace.'
-        : 'No workspace sent this request, so it joined none; the person can add it on the start screen.',
+        : 'No workspace sent this request, so it joined none; the person can add it on the home.',
     ...(outcome.notice ? [`Note: ${outcome.notice}`] : []),
   ].join('\n');
 }
@@ -717,7 +717,7 @@ export function workspaceSaved(
     `${outcome.created ? 'Made the workspace' : 'The workspace'} "${workspace.name}" ${workspace.vaults.length ? `holds ${workspace.vaults.join(', ')}` : 'holds no vaults'}.`,
     outcome.current
       ? 'It is the workspace this request came from; the person sees the change now.'
-      : 'The person opens it from the start screen.',
+      : 'The person opens it from the home.',
   ].join('\n');
 }
 

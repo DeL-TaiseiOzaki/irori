@@ -34,7 +34,7 @@ export class WorkspaceService {
   constructor(private files: FileService) {}
   async list(): Promise<WorkspaceProfile[]> {
     // A workspace this version cannot read is left out and the file set aside with it;
-    // the others stay on the start screen.
+    // the others stay on the home.
     return readRecord(path.join(this.files.dataDir, 'workspaces.json'), [], (value) =>
       readableEntries(value, workspaceProfile, entryName),
     );

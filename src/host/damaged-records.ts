@@ -21,8 +21,8 @@ const records: Record<string, () => { what: string; next: string }> = {
   'workspaces.json': () => ({
     what: t('ワークスペースの一覧', 'the list of workspaces'),
     next: t(
-      '読めなかったワークスペースは、スタート画面で作り直してください。',
-      'Make the workspaces that could not be read again on the start screen.',
+      '読めなかったワークスペースは、ホームで作り直してください。',
+      'Make the workspaces that could not be read again on the home.',
     ),
   }),
   'remote-hosts.json': () => ({

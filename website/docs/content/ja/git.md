@@ -59,7 +59,7 @@ vault には、ほかの GitHub リポジトリを submodule として入れら�
 
 submodule がある vault では、**変更** の **リポジトリ** で vault か submodule を選びます。それぞれが別々にコミット・Push・Pull し、履歴とブランチを持ちます。submodule のブランチも、ブランチ名から[切り替え](#section-4)られます。切り替えると submodule のコミットが変わるので、vault でコミットして記録します。vault は、各 submodule がどのコミットにあるかを記録します。
 
-vault を Pull すると、コミットしていない変更のない submodule も記録どおりに進みます。進められない submodule はその場に残り、結果にそう表示されます。irori に vault としても追加した submodule は、外側の vault の **Pull**・**履歴を統合**・ブランチの切り替えでは動きません。外側だけが進むので、内側はその vault で Pull します。相手側にその submodule がないときや、irori が開けない内側の vault が変わるときは、操作は行われません。**Pull** や **履歴を統合** で vault から外れた submodule のフォルダは `.git/irori-set-aside` に残り、結果に場所が表示されます。起動画面の **GitHub から取得** で vault をクローンすると、submodule も取得します。まだ取得していない submodule は **未取得** と表示され、**取得** で取得できます。
+vault を Pull すると、コミットしていない変更のない submodule も記録どおりに進みます。進められない submodule はその場に残り、結果にそう表示されます。irori に vault としても追加した submodule は、外側の vault の **Pull**・**履歴を統合**・ブランチの切り替えでは動きません。外側だけが進むので、内側はその vault で Pull します。相手側にその submodule がないときや、irori が開けない内側の vault が変わるときは、操作は行われません。**Pull** や **履歴を統合** で vault から外れた submodule のフォルダは `.git/irori-set-aside` に残り、結果に場所が表示されます。ホームの **＋** の **GitHub から取得** で vault をクローンすると、submodule も取得します。まだ取得していない submodule は **未取得** と表示され、**取得** で取得できます。
 
 ## Contents の GitHub リポジトリ
 

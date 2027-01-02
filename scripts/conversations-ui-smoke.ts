@@ -268,25 +268,16 @@ try {
   await act(page, '以前の会話', 'アーカイブ');
   await expect(history(page).locator('details summary')).toHaveText('アーカイブ 1');
   await page.screenshot({ path: 'test-results/irori-conversation-history.png' });
-  // Deleting the conversation on show: the vault shows its latest other one.
-  await act(page, '二つ目の話題', '削除');
-  await expect(history(page).getByRole('group', { name: '削除の確認' })).toContainText(
-    'CLI 側の履歴は残ります',
-  );
-  const back = history(page).getByRole('button', { name: '戻る', exact: true });
-  await expect(back).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(back).toHaveCount(0);
-  await expect(history(page).getByRole('button', { name: '二つ目の話題 の操作' })).toBeFocused();
+  // The conversation on show goes to the trash, which the home gives it back from, so
+  // nothing is asked: the vault shows its latest other one.
+  await history(page).getByRole('button', { name: '二つ目の話題 の操作' }).focus();
   await page.keyboard.press('Enter');
   // Keyboard opening focuses the first item on the next animation frame.
   const actions = page.getByRole('menu', { name: '二つ目の話題 の操作' });
   await expect(actions.getByRole('menuitem', { name: '名前を変更' })).toBeFocused();
   await page.keyboard.press('End');
-  await expect(actions.getByRole('menuitem', { name: '削除', exact: true })).toBeFocused();
+  await expect(actions.getByRole('menuitem', { name: 'ゴミ箱に移す' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(back).toBeFocused();
-  await history(page).getByRole('button', { name: '削除する', exact: true }).click();
   await expect(row(page, '二つ目の話題')).toHaveCount(0);
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
   await expect(panel(page).locator('.message.user')).toHaveText([

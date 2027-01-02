@@ -15,11 +15,21 @@ A conversation shows your messages, what the agent says, its requests and the fi
 
 The **Session board** beside the agent columns shows the workspace's conversations as cards. A conversation has the name you give it, or else the title Claude Code gave its session, or else the first line of its first instruction. Claude Code's title is read again at the end of each run, until you rename the conversation. Under the name a card shows the state and the CLI, and under those the question it waits on, why it failed, or the beginning of its newest message. One that failed stays under **Needs you**, also after a restart, until it runs again or you close its card.
 
+## Start a session from the home
+
+irori opens on the home. **+** at the end of the tabs shows it too, and your other tabs keep working.
+
+Write what you want done under **New session** and send it: the session starts, and irori goes to its workspace's tab. Choose the vaults it is about below the box, all from one workspace at a time. With one vault it starts on that vault's screen. With several it starts in [irori mode](irori-mode.md), and you can choose where it **works in**. With none it belongs to the workspace you used last. If it cannot start, what you wrote and attached stays in the box, with the reason.
+
+**Sessions** lists the sessions of every workspace, newest first, with those of vaults on connected SSH hosts. Several sessions of one task share a row, which opens with the arrow at its start. A session waiting for your approval or answer is marked. Press a row to open its session, or use its **…** menu to rename, pin or archive it, or to **Move to trash**.
+
+You can also drag a row onto **Archive** or **Trash** below the list. Press either one to see what it holds and to **Put back** a session. A session in the trash is deleted after 30 days; choose **Delete for good** to remove it sooner.
+
 ## Organize history
 
-Rename, pin, or archive conversations. **By note** groups them by linked note, and **This note** shows those begun on the open note, sent about it, or that changed it.
+Rename, pin, or archive conversations, or move them to the trash. **By note** groups them by linked note, and **This note** shows those begun on the open note, sent about it, or that changed it.
 
-Deleting a conversation removes irori's saved copy with its attached files and pictures; stop a running conversation first. The CLI's own history stays, and so do the copies of notes and materials its runs used, in irori's data folder. Conversations live in `~/irori/sessions` on this computer. Choosing a storage folder and searching conversation text are not available yet.
+**Move to trash** takes a conversation out of the history, and the trash on the [home](#section-2) gives it back for 30 days; stop a running conversation first. Deleting one removes irori's saved copy with its attached files and pictures. Once every session of a task is deleted, its work folder goes too. The CLI's own history stays, and so do the copies of notes and materials its runs used, in irori's data folder. Conversations live in `~/irori/sessions` on this computer. Choosing a storage folder and searching conversation text are not available yet.
 
 irori also keeps a log of what each run did, in `~/irori/logs` on this computer: a Markdown file for each conversation, named by the conversation's id and beginning with its title, with an entry for each run under a heading with its time. A conversation made with **Branch from here** is logged in the file of the conversation it was copied from. An entry holds the conversation and its CLI, the beginning of what was asked, how the run ended, the files it changed in your vaults and the files then in the conversation's work folder. Work the irori agent hands to a vault's agent is logged with the conversation that handed it. What a vault on an SSH host did is logged here as well: the host keeps it until this computer is connected to it. When a work folder is removed at its time, an entry names the files that went with it. irori writes the log itself, so it uses no CLI allowance, and deleting a conversation leaves its entries. No screen shows the log yet; the file opens in any editor.
 
