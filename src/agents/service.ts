@@ -4213,8 +4213,7 @@ export class AgentService {
         if (!run.closing && (await this.tasks.setClosed(run.scratch.id, false)))
           this.tasksChanged?.(input.centerId ?? input.scopeId);
         const sessions = await this.metasOf(run.scratch.id);
-        if (sessions.some((meta) => meta.id !== placed.id && !meta.trashed))
-          run.sharedWork = {};
+        if (sessions.some((meta) => meta.id !== placed.id && !meta.trashed)) run.sharedWork = {};
       }
       if (you) {
         if (!run.scratch)
