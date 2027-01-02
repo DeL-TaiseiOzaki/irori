@@ -3296,11 +3296,18 @@ function App() {
   // The window's web pages stand in a column of the vault's screen (ADR 100, 102).
   const [webOpen, setWebOpen] = useState(false);
   const [stageHidden, setStageHidden] = useState(false);
+  // The vault panel folds to nothing and comes back as wide as it was.
+  const [brainHidden, setBrainHidden] = useState(false);
   const [filesLayout, setFilesLayout] = useState<'normal' | 'auto-folded' | 'reopened'>('normal');
   const filesRequested = filesLayout === 'reopened';
+  // A row too narrow for all of it: the Sandbox with no page above it gives way first, until
+  // the person asks for it there.
+  const [sandboxLayout, setSandboxLayout] = useState<'normal' | 'auto-folded' | 'asked'>('normal');
   const filesMin = 220;
   const pageShown = !sandboxOn || !(panel || webOpen) || (onPage && !pageAway);
-  const usualStageMin = pageShown ? (lanes.length > 1 ? 200 : 360) : 220;
+  const sandboxMin = 220;
+  const sandboxYields = !pageShown && sandboxLayout === 'auto-folded';
+  const usualStageMin = pageShown ? (lanes.length > 1 ? 200 : 360) : sandboxMin;
   const stageMin = filesRequested ? 200 : usualStageMin;
   // What stands beside the page at the least: the agents, and the web pages.
   const besideMin = (panel ? 300 : 0) + (webOpen ? webMinimum : 0);
@@ -3314,7 +3321,7 @@ function App() {
   const reading = view === 'note' && !!doc && pageShown;
   // Without this much the tree folds away while anything stands beside the page. Judged
   // with the page's usual width, so that a tree opened again in a narrow window stays.
-  const usualRow = rowMin - stageMin + usualStageMin;
+  const usualRow = rowMin - stageMin + (sandboxYields ? 0 : usualStageMin);
   const treeBudget = reading ? Math.max(readingMin, usualRow) : usualRow;
   const besidePage = !startup && level === 'brain' && (panel || webOpen);
   // A distinct ID keeps the automatic fold out of the widths the person chose.
@@ -3334,6 +3341,7 @@ function App() {
     storage: 'react-resizable-panels:irori-islands',
     beside: panel,
     compact: autoFoldFiles,
+    yielding: sandboxYields,
     columns: rowColumns.placed.map((key): RowColumn => {
       if (key === 'files')
         return { key, id: filesPaneId, min: autoFoldFiles ? 0 : filesMin, max: 480, width: 280 };
@@ -3368,11 +3376,25 @@ function App() {
     observer.observe(group);
     return () => observer.disconnect();
   }, [besidePage, treeBudget, rowMin, stageMin, stageHidden, filesRequested]);
+  // The files out of the row by the person's choice leave their room to the Sandbox.
+  const sandboxRow =
+    rowMin - stageMin + sandboxMin - (brainHidden && !autoFoldFiles ? filesMin : 0);
+  useEffect(() => {
+    const group = islandElement.current;
+    if (!besidePage || !group) return setSandboxLayout('normal');
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!width) return;
+      setSandboxLayout((now) =>
+        width >= sandboxRow ? 'normal' : now === 'asked' ? now : 'auto-folded',
+      );
+    });
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, [besidePage, sandboxRow]);
   // The stage's own columns keep their widths per set of columns (ADR 052).
   const stagePanes = useMemo(() => stageSet.columns.map((column) => column.id), [stageSet.columns]);
   const stageLayout = usePanelLayout('irori-stage-columns', stagePanes);
-  // The vault panel folds to nothing and comes back as wide as it was.
-  const [brainHidden, setBrainHidden] = useState(false);
   // A run, a send, queued work or a connection holds what changes the brain on show.
   // The irori agent's run holds the vaults handed to it for what moves their files or
   // changes their connections; Git waits only for a run in the vault itself (ADR 114).
@@ -3532,7 +3554,11 @@ function App() {
     const before = focusedBefore.current;
     focusedBefore.current = active.scopeId;
     if (!before || before === active.scopeId || !lanes.includes(before)) return;
-    const leaving = { files: !brainHidden, page: !stageHidden, agents: panel };
+    const leaving = {
+      files: !brainHidden,
+      page: !stageHidden || sandboxYields,
+      agents: panel,
+    };
     const coming = laneParts[active.scopeId];
     setLaneParts((all) => ({ ...all, [before]: leaving }));
     if (!coming) return;
@@ -3549,7 +3575,11 @@ function App() {
   }
   /** Folds the vault panel away, or brings it back. */
   function showBrain(on: boolean) {
-    if (on && autoFoldFiles) setFilesLayout('reopened');
+    if (on && autoFoldFiles) {
+      // The Sandbox the person asked for in its place goes before anything is squeezed.
+      if (!pageShown && sandboxLayout === 'asked') setSandboxLayout('auto-folded');
+      else setFilesLayout('reopened');
+    }
     row.fold({ files: !on });
   }
   function toggleBrain() {
@@ -3584,6 +3614,7 @@ function App() {
     // Only what was asked for comes back with the frame.
     if (row.away('page')) putPageAway(true);
     if (!sandboxOn) show(true);
+    setSandboxLayout((now) => (now === 'auto-folded' ? 'asked' : now));
     row.fold({ page: false });
   }
   /**
@@ -3939,6 +3970,7 @@ function App() {
         Object.fromEntries(Object.entries(all).filter(([id]) => !workspaceScopeIds.includes(id))),
       );
       setFilesLayout('normal');
+      setSandboxLayout((now) => (now === 'asked' ? 'auto-folded' : now));
       setWebOpen(false);
       keepOrder([]);
       openDock();
@@ -6286,6 +6318,7 @@ function App() {
                   explorer={explorerFor(space)}
                   page={lanePage(space)}
                   sandbox={sandboxOn && sandboxFrame(space)}
+                  sandboxYields={sandboxLayout === 'auto-folded'}
                   onSandbox={toggleSandbox}
                   agents={laneDock(space)}
                   agentName={laneAgentName(space)}

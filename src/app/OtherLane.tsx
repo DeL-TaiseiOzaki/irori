@@ -28,7 +28,8 @@ export function OtherLane({
   held,
   explorer,
   page,
-  sandbox,
+  sandbox: kept,
+  sandboxYields,
   onSandbox,
   agents,
   agentName,
@@ -51,6 +52,8 @@ export function OtherLane({
   page: ReactNode;
   /** The Sandbox of its session, while Sandboxes are on show; it stands under the page. */
   sandbox?: ReactNode;
+  /** The lanes are too narrow for one that stands alone. */
+  sandboxYields: boolean;
   onSandbox: () => void;
   /** Its agent columns. */
   agents: ReactNode;
@@ -84,7 +87,8 @@ export function OtherLane({
     onParts(next);
   };
   // With no page open there, its Sandbox stands alone.
-  const pageOn = parts.page && (!!page || !sandbox || !parts.agents);
+  const pageOn = parts.page && (!!page || !kept || !parts.agents);
+  const sandbox = pageOn || !sandboxYields ? kept : undefined;
   const places = orderColumns(['files', 'main', 'page'], order);
   const at = (column: ColumnKey) => ({ order: places.indexOf(column) });
   return (

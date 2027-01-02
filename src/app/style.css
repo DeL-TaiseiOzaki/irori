@@ -52,7 +52,8 @@
   --markdown-line: 1.9;
 }
 /* A note's page is a reading column unless the reader asks for less room at its
-   sides. The gutter keeps room there when the page reaches the stage's edges. */
+   sides. The gutter keeps room there when the page reaches the stage's edges, and never
+   more than the reading column has in a page of that width. */
 :root {
   --page-width: 696px;
   --page-gutter: 0px;
@@ -62,7 +63,7 @@
 }
 :root[data-page-margins='minimal'] {
   --page-width: none;
-  --page-gutter: 36px;
+  --page-gutter: clamp(0px, 50% - 348px, 36px);
 }
 body {
   margin: 0;

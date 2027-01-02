@@ -8,6 +8,7 @@ import {
   type HomePlace,
   type HomeRow,
   type HomeSession,
+  type HomeTask,
 } from '../domain/home';
 import { runStateWords, type RunState } from '../domain/run-state';
 import { daysLeft, endsSoon } from '../domain/task';
@@ -114,6 +115,8 @@ export function HomeSessions({
     void each(target, (id) => host.archiveConversation(id, on));
   const trash = (target: Target, on: boolean) =>
     void each(target, (id) => host.trashConversation(id, on));
+  const extend = ({ scopeId, id, workspace }: HomeTask) =>
+    void act(() => host.extendTask(scopeId, id, workspace));
   /** A task is pinned by its newest session, and let go by all of them. */
   const pin = (target: Target, on: boolean) =>
     void act(async () => {
@@ -207,6 +210,13 @@ export function HomeSessions({
         label={pinned ? t('ピン留めを外す', 'Unpin') : t('ピン留め', 'Pin')}
         onClick={() => pin(target, !pinned)}
       />
+      {target.row?.task?.deletesAt && (
+        <DropdownMenuItem
+          icon={<Icon name="clock" size={14} />}
+          label={t('Sandbox を延長', 'Extend the Sandbox')}
+          onClick={() => extend(target.row!.task!)}
+        />
+      )}
       <DropdownMenuItem
         icon={<Icon name="archive" size={14} />}
         label={t('アーカイブ', 'Archive')}

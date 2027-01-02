@@ -46,6 +46,7 @@ export function useColumnRow({
   columns,
   beside,
   compact,
+  yielding,
 }: {
   /** The device record's key for the row, without its state. */
   storage: string;
@@ -55,11 +56,13 @@ export function useColumnRow({
   beside: boolean;
   /** The files are out of the way for a narrow window: the agents take the least they can. */
   compact: boolean;
+  /** The page's column is out of the way: the Sandbox alone in it gives way to the files. */
+  yielding: boolean;
 }) {
   const groupRef = useGroupRef();
   const elementRef = useRef<HTMLDivElement>(null);
-  const latest = useRef({ columns, beside, compact });
-  latest.current = { columns, beside, compact };
+  const latest = useRef({ columns, beside, compact, yielding });
+  latest.current = { columns, beside, compact, yielding };
   // What the person chose, as shares of the row; a column absent here has its first width.
   const chosen = useRef<Record<ColumnKey, number>>({});
   const filesFolded = useRef<{ alone?: boolean; beside?: boolean }>({});
@@ -95,7 +98,7 @@ export function useColumnRow({
   }
   const folded = (key: ColumnKey) =>
     key === 'page'
-      ? pageFolded.current
+      ? latest.current.yielding || pageFolded.current
       : key === 'files' && (latest.current.compact || !!filesFolded.current[state()]);
   /** The row as it is laid out, which the panes report to the window only later. */
   function laidOut(): Layout {
@@ -168,7 +171,7 @@ export function useColumnRow({
     });
   }
   const signature = columns.map(({ id, min, as }) => `${id}/${min}/${as ?? ''}`).join();
-  useLayoutEffect(() => queueMicrotask(settleSoon), [signature, beside, compact]);
+  useLayoutEffect(() => queueMicrotask(settleSoon), [signature, beside, compact, yielding]);
   // The library squeezes a column that folds out of a row too narrow for it, and leaves it
   // so: with room again it comes back.
   const observed = useRef<{ element: Element; observer: ResizeObserver }>(undefined);
@@ -187,6 +190,8 @@ export function useColumnRow({
     });
     observer.observe(element);
     observed.current = { element, observer };
+    // A row that comes back, as from the home, has the library's widths and not the person's.
+    settleSoon();
   });
   useEffect(() => () => observed.current?.observer.disconnect(), []);
   usePanelReset(() => {
@@ -223,7 +228,8 @@ export function useColumnRow({
       return column && layout[column.id];
     };
     if (size('files') !== undefined) filesFolded.current[state()] = size('files')! < 0.01;
-    pageFolded.current = size('page') !== undefined && size('page')! < 0.01;
+    if (!latest.current.yielding)
+      pageFolded.current = size('page') !== undefined && size('page')! < 0.01;
     // What takes the rest is wider than it was given: several such columns keep the
     // proportion the person chose, and one alone has no width of its own.
     const rest = takers();

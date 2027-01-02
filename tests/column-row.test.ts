@@ -30,7 +30,7 @@ function open(columns = usual, storage = `row ${++opened}`) {
   frames = [];
   let row!: ReturnType<typeof useColumnRow>;
   function Row() {
-    row = useColumnRow({ storage, columns, beside: true, compact: false });
+    row = useColumnRow({ storage, columns, beside: true, compact: false, yielding: false });
     return null;
   }
   renderToStaticMarkup(createElement(Row));

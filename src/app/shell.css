@@ -320,15 +320,16 @@
   flex-direction: column;
   min-width: 0;
 }
-/* The window's error, over whatever shares that place when the stage is out of sight. */
+/* The window's error, over whatever shares that place when the stage is out of sight: under
+   the heads of the columns, where it covers neither their controls nor a message box. */
 .app-body > .window-error {
   grid-column: 2;
   grid-row: 1;
-  align-self: end;
+  align-self: start;
   justify-self: center;
   z-index: 30;
   max-width: min(560px, calc(100% - 32px));
-  margin: 0 0 var(--spacing-4);
+  margin: calc(var(--spacing-12) * 2 + var(--spacing-6)) 0 0;
   /* Its colours are a page's, so it brings the page: what it covers does not show through. */
   background: linear-gradient(var(--danger-surface), var(--danger-surface)) var(--stage);
   box-shadow: var(--label-shadow);
@@ -485,10 +486,18 @@
   gap: var(--spacing-1);
   margin-left: auto;
 }
-/* Keep all four controls and the close button reachable in a narrow split. */
+/* Every control and the close button stay in reach in a narrow split, with some of the name. */
 @container (max-width: 480px) {
   .lane-part-label {
     display: none;
+  }
+}
+@container (max-width: 360px) {
+  .lane-parts {
+    gap: 0;
+  }
+  .lane-parts > button {
+    padding-inline: var(--spacing-1);
   }
 }
 .islands {
