@@ -301,7 +301,7 @@ import { SandboxFrame, type OpenedFile } from './SandboxFrame';
 import { TaskLogView } from './TaskLogView';
 import { placeWords } from './result-place';
 import type { CarriedFile } from './sandbox-drag';
-import type { PlacedTask, TaskPlace } from '../domain/task';
+import type { PlacedTask, ResultPlace, TaskPlace } from '../domain/task';
 import { FilesFrame, type FileOnShow } from './FilesFrame';
 import { SessionColumn } from './SessionColumn';
 import { YourAiScreen } from './YourAiScreen';
@@ -490,6 +490,8 @@ interface DockActions {
     replace?: boolean,
   ) => Promise<string>;
   showConversation: (key: string, id: string, agent: AgentId, replace?: boolean) => void;
+  /** A conversation was opened in a task, beside one there. */
+  joined: (id: string, task: string) => void;
   closeTab: (key: string, id: string, onNeighbour: (agent: AgentId) => void) => void;
   splitColumn: (after: DockColumn) => void;
   closeColumn: (column: DockColumn) => void;
@@ -689,6 +691,7 @@ const DockColumnView = memo(function DockColumnView({
       onJoin={async (task) => {
         if (!scopeId) return;
         const id = await host.createTaskConversation(scopeId, columnAgent, task, workspaceId);
+        act.joined(id, task);
         act.showConversation(key, id, columnAgent);
         return id;
       }}
@@ -3257,6 +3260,8 @@ function App() {
   // A vault's right frame (ADR 113 decision 9): the page of what is open, and under it the
   // Sandbox of the session on show. With nothing open there the Sandbox stands alone.
   const sandboxOn = windowItems.sandbox;
+  // The task each conversation was opened in beside another, for its Sandbox to be on show at once.
+  const [joinedTasks, setJoinedTasks] = useState<Record<string, string>>({});
   const [pageAway, setPageAway] = useState(false);
   // As it was last asked, for a press that turns it round before the window has followed.
   const pageAwayNow = useRef(false);
@@ -3822,25 +3827,54 @@ function App() {
         setIroriFrame('files');
       }
     },
-    sandboxChanged: (said: string, scopeId?: string) => {
-      if (said) setStatus(said);
-      if (scopeId) bump(scopeId);
+    joined: (id: string, task: string) => setJoinedTasks((all) => ({ ...all, [id]: task })),
+    say: (said: string) => setStatus(said),
+    /** A page of the Sandbox's file goes on with the file where it went. */
+    takeOut: (held: PlacedTask, file: string, to: ResultPlace) =>
+      organize(async () => {
+        const placed = await host.takeOut(held.scopeId, held.task.id, file, to, held.workspaceId);
+        if (held.task.path === undefined) bump(placed.scopeId);
+        else
+          await entryChanged({
+            scopeId: held.scopeId,
+            toScopeId: placed.scopeId,
+            action: 'move',
+            from: `${held.task.path}/${file}`,
+            to: placed.path,
+          });
+        const moved = (path: string | undefined, from: string) =>
+          path === from || path?.startsWith(`${from}/`)
+            ? { scopeId: placed.scopeId, path: placed.path + path.slice(from.length) }
+            : undefined;
+        const ofTask = (page: TaskOnPage | undefined) =>
+          page?.held.task.id === held.task.id ? moved(page.file, file) : undefined;
+        const inFrame =
+          iroriFile?.scopeId === held.scopeId && held.task.path !== undefined
+            ? moved(iroriFile.path, `${held.task.path}/${file}`)
+            : undefined;
+        const next = level === 'brain' ? ofTask(taskView) : (ofTask(iroriTask) ?? inFrame);
+        if (next) act.openPath(next);
+        const { full } = placeWords(placed, workspaceSpaces);
+        setStatus(t(`取り出しました: ${full}`, `Taken out: ${full}`));
+        return placed;
+      }, true),
+    sandboxDeleted: async (held: PlacedTask) => {
+      const ofTask = (page: TaskOnPage | undefined) => page?.held.task.id === held.task.id;
+      if (ofTask(taskView)) setTaskView(undefined);
+      if (ofTask(iroriTask)) setIroriTask(undefined);
+      if (held.task.path !== undefined) {
+        if (iroriFile?.scopeId === held.scopeId && iroriFile.path.startsWith(`${held.task.path}/`))
+          setIroriFile(undefined);
+        await entryChanged({ scopeId: held.scopeId, action: 'delete', from: held.task.path });
+      }
+      setStatus(t('Sandbox を消しました', 'The Sandbox is deleted'));
     },
     takeOutInto: (space: Space, { held, file }: CarriedFile, directory: string) => {
       const name = file.slice(file.lastIndexOf('/') + 1);
-      void host
-        .takeOut(
-          held.scopeId,
-          held.task.id,
-          file,
-          { scopeId: space.scopeId, path: directory ? `${directory}/${name}` : name },
-          held.workspaceId,
-        )
-        .then((placed) => {
-          const { full } = placeWords(placed, workspaceSpaces);
-          setStatus(t(`取り出しました: ${full}`, `Taken out: ${full}`));
-          bump(space.scopeId);
-          if (held.scopeId !== space.scopeId) bump(held.scopeId);
+      void act
+        .takeOut(held, file, {
+          scopeId: space.scopeId,
+          path: directory ? `${directory}/${name}` : name,
         })
         .catch(report);
     },
@@ -4462,9 +4496,11 @@ function App() {
     const vault = column ? (ownerOf(column) === 'irori' ? undefined : space) : dialogueVault;
     const owner = vault?.scopeId ?? yourKey;
     const key = column ? owner && slot(column.id, owner) : dialogueKey;
+    const conversation = key ? shown[key]?.id : undefined;
     return (
       <SandboxFrame
-        conversationId={key ? shown[key]?.id : undefined}
+        conversationId={conversation}
+        joined={conversation && joinedTasks[conversation]}
         places={(vault && sandboxPlaces.vault[vault.scopeId]) ?? sandboxPlaces.irori}
         vaults={sandboxPlaces.vaults[(space ?? dialogueVault)?.scopeId ?? ''] ?? workspaceSpaces}
         here={space?.scopeId}
@@ -4473,7 +4509,9 @@ function App() {
         onOpen={act.openSandboxFile}
         onOpenResult={act.openPath}
         onLog={act.showTaskLog}
-        onChanged={act.sandboxChanged}
+        onTakeOut={act.takeOut}
+        onDeleted={act.sandboxDeleted}
+        onSay={act.say}
         onError={act.report}
       />
     );

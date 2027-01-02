@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { t } from '../domain/i18n';
+import { sessionWorkNamespace } from '../domain/paths';
 import { sandboxDays, sandboxDaysDefault } from '../domain/task';
 import {
   ifPresent,
@@ -13,7 +14,6 @@ import {
 } from '../host/local-json';
 import { SerialQueue } from '../host/serial-queue';
 
-export const sessionWorkNamespace = '.irori-sessions';
 const day = 24 * 60 * 60 * 1000;
 const record = z.object({
   base: z.string(),

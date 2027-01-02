@@ -35,6 +35,9 @@ test('a conversation has its own Sandbox and the ones it handed over', () => {
   assert.deepEqual(sandboxesOf('handed', places), { own: { ...vault, task: part }, parts: [] });
   assert.deepEqual(sandboxesOf('elsewhere', places).own?.task, other);
   assert.deepEqual(sandboxesOf('unknown', places), { parts: [] });
+  // One opened beside another is in no list yet.
+  assert.deepEqual(sandboxesOf('unknown', places, 'other').own?.task, other);
+  assert.deepEqual(sandboxesOf('first', places, 'other').own?.task, own);
 });
 
 test('a conversation without a Sandbox of its own still shows what it handed over', () => {

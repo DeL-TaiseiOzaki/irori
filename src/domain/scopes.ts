@@ -62,6 +62,19 @@ export function ownContents(space: Sorted, relative: string) {
   return classify(space, relative) === 'contents' && !inContentsFolder(space, relative);
 }
 
+/**
+ * Whether a result can be kept at a path: anywhere outside Contents, and in Contents among
+ * the vault's own files or inside one of its `connected` folders. What else a contents folder
+ * holds is no part of the vault (ADR 019), and irori would not open it again.
+ */
+export function keepsResult(space: Sorted, relative: string, connected: string[]) {
+  return (
+    classify(space, relative) !== 'contents' ||
+    ownContents(space, relative) ||
+    connected.some((folder) => relative.startsWith(`${folder}/`))
+  );
+}
+
 /** A knowledge page, which shows its properties above its body (ADR 015); a folder index does not. */
 export function isPropertyPage(space: Space, relative: string): boolean {
   const p = relative.replaceAll('\\', '/');

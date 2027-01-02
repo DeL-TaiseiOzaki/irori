@@ -178,6 +178,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
   cloud.workFolder = (scopeId) => work.folder(scopeId);
   agents.workPlace = async (scopeId) => (await work.folder(scopeId)).path;
   agents.tasksChanged = (scopeId) => emit({ type: 'files', scopeId });
+  agents.connectedFolders = (scopeId) => cloud.changeable(scopeId);
   agents.saveResult = (source, to) =>
     changeFiles(() => changed(to.scopeId, () => edits.saveResult(source, to)));
   agents.workFolder = async (scopeId) => {

@@ -37,6 +37,11 @@ export const closingAsked = (message: string) =>
 
 export const destinationUsage =
   "irori destination <file> <path> [--vault <vault>]: the file as it is or will be called in your work folder, and where it goes in the vault's knowledge or contents. A path that ends with / is the folder it goes into.";
+/** Refuses a place in Contents that irori could not show again, and names those it can. */
+export const destinationUnconnected = (path: string, vault: string, folders: string[]) =>
+  `${JSON.stringify(path)} is in no folder connected to the Contents of ${vault} that can be changed. Choose a place in Knowledge${
+    folders.length ? ` or inside ${folders.map((folder) => JSON.stringify(folder)).join(', ')}` : ''
+  }, or ask the person to connect a folder.`;
 /** What `irori destination` answers. */
 export const destinationNamed = (file: string, vault: string, path: string) =>
   `Noted: ${file} goes to ${path} in ${vault}. irori shows it to the person beside the file.`;

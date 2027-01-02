@@ -12,14 +12,19 @@ import { fileIcon } from './PageMark';
 import { firstPlace, placeWords } from './result-place';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
+import type { TakeOut } from './SandboxFrame';
 import type { HeldSandbox } from './useSandboxes';
 
 const host = window.irori;
 const baseName = (file: string) => file.slice(file.lastIndexOf('/') + 1);
 const folderOf = (file: string) => file.slice(0, Math.max(0, file.lastIndexOf('/')));
 
+/** A place as it is being chosen: in which vault, and the path there once one is known. */
+type Chosen = Pick<ResultPlace, 'scopeId'> & { path?: string };
+
 /** A place in a vault: which one, when there are several, and the path there. */
 function PlaceFields({
+  name,
   place,
   vaults,
   label,
@@ -27,32 +32,43 @@ function PlaceFields({
   autoFocus = false,
   onChange,
 }: {
-  place: ResultPlace;
+  /** The file's own name, for the place offered first. */
+  name: string;
+  place: Chosen;
   vaults: Space[];
   label: string;
   disabled?: boolean;
   autoFocus?: boolean;
-  onChange: (place: ResultPlace) => void;
+  onChange: (place: Chosen) => void;
 }) {
   const list = useId();
-  const name = baseName(place.path);
-  const folder = folderOf(place.path);
+  const { scopeId, path = '' } = place;
+  const folder = folderOf(path);
+  const open = place.path === undefined;
+  useEffect(() => {
+    const space = open && vaults.find((item) => item.scopeId === scopeId);
+    if (!space) return;
+    let current = true;
+    void firstPlace(space, name)
+      .catch(() => ({ scopeId, path: name }))
+      .then((first) => current && onChange(first));
+    return () => {
+      current = false;
+    };
+  }, [scopeId, open]);
   // The folders beside what is typed, each offered with the file's name in it.
   const folders = useResource(
-    () => host.entries(place.scopeId, folder).catch(() => []),
-    [place.scopeId, folder],
+    () => host.entries(scopeId, folder).catch(() => []),
+    [scopeId, folder],
   );
   return (
     <span className="sandbox-place-fields">
       {vaults.length > 1 && (
         <select
           aria-label={t('vault', 'Vault')}
-          value={place.scopeId}
+          value={scopeId}
           disabled={disabled}
-          onChange={(event) => {
-            const space = vaults.find((item) => item.scopeId === event.target.value)!;
-            onChange(firstPlace(space, name));
-          }}
+          onChange={(event) => onChange({ scopeId: event.target.value })}
         >
           {vaults.map((space) => (
             <option key={space.scopeId} value={space.scopeId}>
@@ -63,13 +79,13 @@ function PlaceFields({
       )}
       <input
         aria-label={label}
-        value={place.path}
+        value={path}
         list={list}
         disabled={disabled}
         autoFocus={autoFocus}
         spellCheck={false}
         required
-        onChange={(event) => onChange({ ...place, path: event.target.value })}
+        onChange={(event) => onChange({ scopeId, path: event.target.value })}
       />
       <datalist id={list}>
         {folders.data
@@ -83,23 +99,28 @@ function PlaceFields({
 }
 
 /** What is typed as a path inside the vault: no slash before it. */
-const typed = (place: ResultPlace) => ({ ...place, path: place.path.trim().replace(/^\/+/, '') });
+const typed = ({ scopeId, path = '' }: Chosen): ResultPlace => ({
+  scopeId,
+  path: path.trim().replace(/^\/+/, ''),
+});
 
 /** Where a file leaves the Sandbox to, when its agent named no place or the person wants another. */
 export function TakeOutDialog({
   file,
+  directory,
   vaults,
   named,
   onTake,
   onClose,
 }: {
   file: string;
+  directory: boolean;
   vaults: Space[];
   named?: ResultPlace;
   onTake: (to: ResultPlace) => Promise<void>;
   onClose: () => void;
 }) {
-  const [place, setPlace] = useState(() => named ?? firstPlace(vaults[0], baseName(file)));
+  const [place, setPlace] = useState<Chosen>(named ?? { scopeId: vaults[0].scopeId });
   const { busy, error, setError, run } = useAction();
   const title = t('取り出す', 'Take out');
   return (
@@ -113,12 +134,13 @@ export function TakeOutDialog({
       >
         <h2>{title}</h2>
         <p className="sandbox-from" title={file}>
-          <Icon name={fileIcon(file)} size={14} />
+          <Icon name={directory ? 'folder' : fileIcon(file)} size={14} />
           {file}
         </p>
         <label>
           {t('取り出す先', 'Destination')}
           <PlaceFields
+            name={baseName(file)}
             place={place}
             vaults={vaults}
             label={t('取り出す先', 'Destination')}
@@ -195,7 +217,7 @@ export function CloseTaskDialog({
   parts,
   vaults,
   here,
-  onTaken,
+  onTakeOut,
   onClosed,
   onClose,
 }: {
@@ -203,13 +225,13 @@ export function CloseTaskDialog({
   parts: HeldSandbox[];
   vaults: Space[];
   here?: string;
-  onTaken: (place: ResultPlace) => void;
+  onTakeOut: TakeOut;
   onClosed: () => void;
   onClose: () => void;
 }) {
   const rows = [own, ...parts].flatMap(rowsOf);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
-  const [others, setOthers] = useState<Record<string, ResultPlace>>({});
+  const [others, setOthers] = useState<Record<string, Chosen>>({});
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [asking, setAsking] = useState(false);
   const { busy, error, run } = useAction();
@@ -226,13 +248,11 @@ export function CloseTaskDialog({
     ).then(() => setAsking(false));
   }, []);
   const choiceOf = (row: Row): Choice => choices[keyOf(row)] ?? (row.named ? 'named' : 'leave');
-  const placeOf = (row: Row) =>
+  const placeOf = (row: Row): Chosen =>
     others[keyOf(row)] ??
-    row.named ??
-    firstPlace(
-      vaults.find((item) => item.scopeId === row.held.scopeId) ?? vaults[0],
-      baseName(row.file),
-    );
+    row.named ?? {
+      scopeId: (vaults.find((item) => item.scopeId === row.held.scopeId) ?? vaults[0]).scopeId,
+    };
   const title = t('タスクを閉じる', 'Close the task');
   async function submit() {
     const problems: Record<string, string> = {};
@@ -243,7 +263,7 @@ export function CloseTaskDialog({
       const { held, file } = row;
       const to = choice === 'named' ? row.named! : typed(placeOf(row));
       try {
-        onTaken(await host.takeOut(held.scopeId, held.task.id, file, to, held.workspaceId));
+        await onTakeOut(held, file, to);
       } catch (reason) {
         problems[keyOf(row)] = errorText(reason);
       }
@@ -297,6 +317,7 @@ export function CloseTaskDialog({
                   </div>
                   {choice === 'other' && (
                     <PlaceFields
+                      name={baseName(row.file)}
                       place={placeOf(row)}
                       vaults={vaults}
                       label={t(`${row.file} を置く場所`, `Where ${row.file} goes`)}

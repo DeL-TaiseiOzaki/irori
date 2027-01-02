@@ -1975,13 +1975,14 @@ test(
   async (t) => {
     const { space, service, run, vault } = await desk(t);
     const other = await vault('Other');
+    service.connectedFolders = async () => ['contents/shared'];
     const id = service.createConversation(space.scopeId, 'codex');
     const answers = await run(
       id,
       [
         'Draft\nrun: (irori destination a.md AGENTS.md; irori destination a.md contents/work/.irori-sessions/x/a.md;',
         `irori destination a.md ../out.md; irori destination ../a.md contents/; irori destination a.md "${other.root}/contents/a.md";`,
-        'irori destination a.md; true) 2>&1',
+        'irori destination a.md contents/loose/; irori destination a.md; true) 2>&1',
       ].join(' '),
     );
     const said = JSON.stringify(answers);
@@ -1989,6 +1990,7 @@ test(
       /AGENTS\.md.*is not a place/,
       /not a file in your work folder/,
       /not in a vault handed/,
+      /contents\/loose\/.*no folder connected.*contents\/shared/,
       /irori destination <file> <path>/,
     ])
       assert.match(said, words);

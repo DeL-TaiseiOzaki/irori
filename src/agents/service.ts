@@ -3,7 +3,6 @@ import { inspectWorkReport } from './work-report';
 import {
   SessionWork,
   sandboxUsed,
-  sessionWorkNamespace,
   workElsewhere,
   workInUse,
   workUnplaced,
@@ -20,6 +19,7 @@ import {
   logsFolder,
 } from './work-log';
 import type { SentLogEntry } from '../remote/log-outbox';
+import { sessionWorkNamespace } from '../domain/paths';
 import {
   loggedFileLimit,
   type RunLogEntry,
@@ -36,7 +36,7 @@ import {
   type TaskSummary,
 } from '../domain/task';
 import { KnowledgeStore } from '../knowledge/store';
-import { classify, within } from '../domain/scopes';
+import { classify, keepsResult, within } from '../domain/scopes';
 import { AuthorshipStore, personLinesNotice, warmPersonLines } from '../knowledge/authorship';
 import path from 'node:path';
 import os from 'node:os';
@@ -161,6 +161,7 @@ import {
   backgroundHookFeedback,
   closingAsked,
   destinationNamed,
+  destinationUnconnected,
   destinationUsage,
   backgroundHookParts,
   hookToolFeedback,
@@ -1729,6 +1730,8 @@ export class AgentService {
    * where it went. What holds the vaults' files gives it.
    */
   saveResult?: (source: string, to: ResultPlace) => Promise<ResultPlace>;
+  /** The folders connected to a vault's Contents that can be changed; none said for a vault elsewhere. */
+  connectedFolders?: (scopeId: string) => Promise<string[] | undefined>;
   /** Moves a file or folder out of a Sandbox, as the person asks (ADR 113 decision 10). */
   async takeOut(
     scopeId: string,
@@ -1950,6 +1953,9 @@ export class AgentService {
         `${JSON.stringify(target)} is not a place in the knowledge or the contents of ${space.name}.`,
       );
     const to = { scopeId: space.scopeId, path: inVault };
+    const connected = await this.connectedFolders?.(space.scopeId);
+    if (connected && !keepsResult(space, inVault, connected))
+      throw Error(destinationUnconnected(target, space.name, connected));
     if (!(await this.tasks.get(scratch.id))) await this.beginTask(run);
     await this.tasks.result(scratch.id, { file: name, to });
     await this.log(run.binding.scopeId, scratch.log, {
@@ -3812,7 +3818,8 @@ export class AgentService {
   /** A reply that relies on temporary files is corrected once, in the same session. */
   private async verifyReport(run: Run, input: StartRun, root: string, effort?: string) {
     const scratch = run.scratch;
-    if (!scratch || run.cancelled || run.halted) return;
+    // A closing question is about what is in the work folder, and its answer names that.
+    if (!scratch || run.closing || run.cancelled || run.halted) return;
     const local = run.delegation ? onThisDevice(run.delegation) : [];
     const locations = {
       schema: root,
@@ -3832,8 +3839,10 @@ export class AgentService {
         ...local.flatMap((brain) => (brain.work ? [brain.work] : [])),
       ],
     };
+    const record = await this.tasks.get(scratch.id);
+    const declared = (record?.results ?? []).flatMap(({ file, to }) => (to && file) || []);
     const reply = run.reply.toString();
-    if (!(await inspectWorkReport(reply, locations)).unsafe) return;
+    if (!(await inspectWorkReport(reply, { ...locations, declared })).unsafe) return;
     run.correcting = true;
     run.steering.close();
     const failure = t(

@@ -525,6 +525,8 @@ export function AgentColumn({
     settleAccountChoice(target.id, listedAccount || undefined, queued.length > 0);
   }, [listedAccount]);
   const started = row && !isDamaged(row) ? row : savedRun?.id === target?.id ? savedRun : undefined;
+  // Whoever's conversation it is, one that was made can have another beside it in its Sandbox.
+  const made = listed && !isDamaged(listed) ? listed : started;
   const centerId = started
     ? started.centerId
     : target && irori
@@ -1350,7 +1352,7 @@ export function AgentColumn({
           </span>
         )}
       </header>
-      {ready && (tabs.length > 1 || !!started) && (
+      {ready && (tabs.length > 1 || !!made) && (
         <div className="conversation-strip">
           <div
             ref={strip}
@@ -1398,7 +1400,7 @@ export function AgentColumn({
               );
             })}
           </div>
-          {started && (
+          {made && (
             <IconButton
               className="conversation-tab-add"
               label={t('同じ Sandbox で新しい会話', 'New conversation in the same Sandbox')}
@@ -1409,10 +1411,10 @@ export function AgentColumn({
                 void composer
                   .flush()
                   .then(async (saved) => {
-                    const id = saved && (await onJoin(started.task ?? started.id));
+                    const id = saved && (await onJoin(made.task ?? made.id));
                     // It works where the task's Sandbox is.
                     if (id && irori)
-                      shared.setCenterChoice((all) => ({ ...all, [id]: started.centerId ?? '' }));
+                      shared.setCenterChoice((all) => ({ ...all, [id]: made.centerId ?? '' }));
                     textarea.current?.focus();
                   })
                   .catch(report);

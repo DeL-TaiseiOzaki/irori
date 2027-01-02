@@ -48,6 +48,8 @@ export interface OpenedFile {
   task?: string;
   file?: string;
 }
+/** What the window does to take a file out: the pages that show it follow it. */
+export type TakeOut = (held: PlacedTask, file: string, to: ResultPlace) => Promise<ResultPlace>;
 interface RowActions {
   vaults: Space[];
   /** The vault on show, whose name a destination need not say. */
@@ -296,6 +298,7 @@ function TaskName({
  */
 export const SandboxFrame = memo(function SandboxFrame({
   conversationId,
+  joined,
   places,
   vaults,
   here,
@@ -304,10 +307,14 @@ export const SandboxFrame = memo(function SandboxFrame({
   onOpen,
   onOpenResult,
   onLog,
-  onChanged,
+  onTakeOut,
+  onDeleted,
+  onSay,
   onError,
 }: {
   conversationId?: string;
+  /** The task it was opened in beside another, until its first instruction makes it one of it. */
+  joined?: string;
   /** Where the session's tasks are, the place its own Sandbox would be in first. */
   places: TaskPlace[];
   /** The vaults a result may go to, the one on show first. */
@@ -318,14 +325,17 @@ export const SandboxFrame = memo(function SandboxFrame({
   onOpen: RowActions['onOpen'];
   onOpenResult: RowActions['onOpenResult'];
   onLog: (held: PlacedTask) => void;
-  /** Something was done: what to say of it, and the vault whose files it changed. */
-  onChanged: (said: string, scopeId?: string) => void;
+  /** Moves a file out of its Sandbox, and says where it went. */
+  onTakeOut: TakeOut;
+  /** A Sandbox is gone, with every file in it. */
+  onDeleted: (held: PlacedTask) => Promise<void>;
+  onSay: (said: string) => void;
   onError: (error: unknown) => void;
 }) {
   useLanguage();
   const far = places.some(({ scopeId }) => vaults.some((v) => v.scopeId === scopeId && v.host));
   const [again, setAgain] = useState(0);
-  const read = useSandboxes(conversationId, places, revisions, far, again);
+  const read = useSandboxes(conversationId, places, revisions, far, again, joined);
   const { busy, run } = useAction({ onError, after: () => setAgain((value) => value + 1) });
   const [renaming, setRenaming] = useState(false);
   const [taking, setTaking] = useState<{ held: HeldSandbox; file: string }>();
@@ -345,15 +355,11 @@ export const SandboxFrame = memo(function SandboxFrame({
   const leftWords =
     left === undefined ? '' : left ? t(`${left} 日`, inEnglish(left, 'day')) : t('今日', 'Today');
   const take = (held: HeldSandbox, file: string, to: ResultPlace) =>
-    run(async () => {
-      const placed = await host.takeOut(held.scopeId, held.task.id, file, to, held.workspaceId);
-      const { full } = placeWords(placed, vaults);
-      onChanged(t(`取り出しました: ${full}`, `Taken out: ${full}`), placed.scopeId);
-    });
+    run(async () => void (await onTakeOut(held, file, to)));
   const extend = () =>
     run(async () => {
       await host.extendTask(own!.scopeId, own!.task.id, own!.workspaceId);
-      onChanged(t('Sandbox の期限を延ばしました', 'The Sandbox is kept longer'));
+      onSay(t('Sandbox の期限を延ばしました', 'The Sandbox is kept longer'));
     });
   const rows: RowActions = {
     vaults,
@@ -496,20 +502,13 @@ export const SandboxFrame = memo(function SandboxFrame({
       {taking && (
         <TakeOutDialog
           file={taking.file}
+          directory={taking.held.files.some((item) => item.directory && item.path === taking.file)}
           vaults={vaults}
           named={resultOf(taking.held.task, taking.file)?.to}
           onClose={() => setTaking(undefined)}
           onTake={async (to) => {
-            const placed = await host.takeOut(
-              taking.held.scopeId,
-              taking.held.task.id,
-              taking.file,
-              to,
-              taking.held.workspaceId,
-            );
+            await onTakeOut(taking.held, taking.file, to);
             setTaking(undefined);
-            const { full } = placeWords(placed, vaults);
-            onChanged(t(`取り出しました: ${full}`, `Taken out: ${full}`), placed.scopeId);
           }}
         />
       )}
@@ -519,8 +518,8 @@ export const SandboxFrame = memo(function SandboxFrame({
           parts={parts}
           vaults={vaults}
           here={here}
-          onTaken={(placed) => onChanged('', placed.scopeId)}
-          onClosed={() => onChanged(t('タスクを閉じました', 'The task is closed'))}
+          onTakeOut={onTakeOut}
+          onClosed={() => onSay(t('タスクを閉じました', 'The task is closed'))}
           onClose={() => setClosing(false)}
         />
       )}
@@ -537,7 +536,7 @@ export const SandboxFrame = memo(function SandboxFrame({
               void run(() => host.deleteSandbox(own.scopeId, task.id, own.workspaceId)).then(
                 (done) => {
                   setDeleting(false);
-                  if (done) onChanged(t('Sandbox を消しました', 'The Sandbox is deleted'));
+                  if (done) void onDeleted(own).catch(onError);
                 },
               );
             }}

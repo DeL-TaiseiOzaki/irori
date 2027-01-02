@@ -86,7 +86,7 @@ import { githubRepository, repositoryFolder } from '../domain/git';
 import { renameLayerFolder } from './layer-folders';
 import type { WorkFolders } from './work-folders';
 import type { RemoteHosts } from './remote-hosts';
-import { sessionWorkNamespace } from '../agents/session-work';
+import { sessionWorkNamespace } from '../domain/paths';
 import {
   readLog,
   readLogs,

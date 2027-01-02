@@ -2097,6 +2097,8 @@ app
       );
       return { scopeId, path: entry.path };
     }
+    agents.connectedFolders = async (scopeId) =>
+      remote.has(scopeId) ? undefined : cloud.changeable(scopeId);
     agents.saveResult = async (source, to) =>
       remote.has(to.scopeId)
         ? saveAcross(

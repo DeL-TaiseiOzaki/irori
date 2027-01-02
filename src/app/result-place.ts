@@ -1,5 +1,5 @@
-import { contentsFolder, hasLayer, knowledgeFolder, underFolder } from '../domain/layers';
-import { classify } from '../domain/scopes';
+import { hasLayer, knowledgeFolder, underFolder } from '../domain/layers';
+import { classify, ownLayer } from '../domain/scopes';
 import type { ResultPlace } from '../domain/task';
 import type { Space } from '../domain/types';
 import type { IconName } from './Icon';
@@ -19,8 +19,20 @@ export function placeWords(to: ResultPlace, vaults: Space[], here?: string) {
   };
 }
 
-/** A first place for a file nobody named one for: the vault's contents, or its knowledge. */
-export function firstPlace(space: Space, name: string): ResultPlace {
-  const folder = hasLayer(space, 'contents') ? contentsFolder(space) : knowledgeFolder(space);
+/**
+ * A first place for a file nobody named one for: a note goes to Knowledge, and anything else
+ * to a folder connected to Contents that can be changed, where there is one.
+ */
+export async function firstPlace(space: Space, name: string): Promise<ResultPlace> {
+  const wanted =
+    hasLayer(space, 'contents') && !(/\.md$/i.test(name) && hasLayer(space, 'Knowledge_Base'));
+  const connected = wanted
+    ? (await window.irori.cloudConnections(space.scopeId)).find((item) => item.writable)
+    : undefined;
+  const folder = connected
+    ? `${connected.contentsRoot}/${connected.name}`
+    : wanted && ownLayer(space) === 'contents'
+      ? ''
+      : knowledgeFolder(space);
   return { scopeId: space.scopeId, path: folder ? `${folder}/${name}` : name };
 }

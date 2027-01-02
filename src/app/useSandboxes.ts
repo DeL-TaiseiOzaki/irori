@@ -29,6 +29,8 @@ export function useSandboxes(
   far: boolean,
   /** Counted up after something was done to one, which is then read at once. */
   again = 0,
+  /** The task it was opened in, while it has no instruction yet. */
+  joined?: string,
 ) {
   return useResource<SessionSandboxes>(
     async () => {
@@ -41,7 +43,7 @@ export function useSandboxes(
           }),
         })),
       );
-      const { own, parts } = sandboxesOf(conversationId!, listed);
+      const { own, parts } = sandboxesOf(conversationId!, listed, joined);
       const held = async (placed: PlacedTask): Promise<HeldSandbox> => ({
         ...placed,
         ...(await host.taskSandbox(placed.scopeId, placed.task.id, placed.workspaceId)),
@@ -56,7 +58,7 @@ export function useSandboxes(
         parts: others.filter((part) => part !== undefined),
       };
     },
-    [conversationId, JSON.stringify(places)],
+    [conversationId, joined, JSON.stringify(places)],
     {
       enabled: !!conversationId,
       refresh: places.reduce((sum, { scopeId }) => sum + scopeRevision(revisions, scopeId), again),

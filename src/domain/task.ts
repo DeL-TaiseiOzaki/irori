@@ -129,14 +129,18 @@ export interface PlacedTask extends TaskPlace {
 /**
  * The Sandboxes a conversation works in, out of the tasks of the places it may reach: its
  * own task's, and the ones of the tasks it handed to vaults' agents, which are parts of it
- * (ADR 112). The place named first answers where two list the same task.
+ * (ADR 112). The place named first answers where two list the same task. A conversation opened
+ * beside another has nothing in the list until its first instruction: `joined` is its task.
  */
 export function sandboxesOf(
   conversationId: string,
   places: (TaskPlace & { tasks: TaskSummary[] })[],
+  joined?: string,
 ): { own?: PlacedTask; parts: PlacedTask[] } {
   const placed = places.flatMap(({ tasks, ...place }) => tasks.map((task) => ({ ...place, task })));
-  const own = placed.find(({ task }) => task.sessions.some(({ id }) => id === conversationId));
+  const own =
+    placed.find(({ task }) => task.sessions.some(({ id }) => id === conversationId)) ??
+    placed.find(({ task }) => task.id === joined);
   const whole = own?.task.id ?? conversationId;
   const parts = placed.filter(
     ({ scopeId, task }, index) =>

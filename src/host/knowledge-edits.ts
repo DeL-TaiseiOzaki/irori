@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { lstat } from 'node:fs/promises';
 import { t } from '../domain/i18n';
-import { classify } from '../domain/scopes';
+import { classify, keepsResult } from '../domain/scopes';
 import { brokenLinks } from '../domain/vault-move';
 import type { NoteRef } from '../domain/note-operations';
 import type { ResultPlace } from '../domain/task';
@@ -232,6 +232,14 @@ export function knowledgeEdits({
   async function saveResult(source: string, to: ResultPlace): Promise<ResultPlace> {
     const { scopeId } = to;
     const { directory, name } = resultName(to);
+    const connected = await cloud.changeable(scopeId);
+    if (!keepsResult(files.get(scopeId), to.path, connected))
+      throw Error(
+        t(
+          'Contents では、接続した書き込めるフォルダの中を指定してください。',
+          'In Contents, choose a place inside a connected folder that can be changed.',
+        ),
+      );
     const into = (folder: string) =>
       classify(files.get(scopeId), folder) === 'contents' ? cloud : files;
     await makeFolders(directory, {

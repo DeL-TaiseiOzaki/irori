@@ -13,5 +13,5 @@
 /* The pane library wraps each classed element in its own [data-panel] element. */
 .page-frame.sandbox-alone > [data-panel]:has(> .page-frame-page),
 .page-frame.sandbox-alone > .section-handle {
-  display: none;
+  display: none !important; /* The library sets it in the element's own style. */
 }
