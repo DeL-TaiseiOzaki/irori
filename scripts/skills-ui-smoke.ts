@@ -115,6 +115,8 @@ try {
   for (const name of ['スキル検証', '素のKB'])
     await page.getByRole('checkbox', { name: new RegExp(name) }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
+  // The way to it is on the vault's home.
+  await page.getByRole('button', { name: 'ページ', exact: true }).click();
   // The reach view names home-relative directories only, never the machine path.
   await page.getByRole('button', { name: '到達確認' }).click();
   const reach = page.getByRole('dialog', { name: 'スキルの到達' });
@@ -142,7 +144,6 @@ try {
   await reach.getByRole('button', { name: '閉じる' }).click();
   await expect(reach).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await page
     .getByRole('combobox', { name: 'エージェント', exact: true })
     .selectOption('antigravity');

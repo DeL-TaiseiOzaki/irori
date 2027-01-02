@@ -217,6 +217,9 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /表示のKB/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
+  // The steps are about a note on the vault's whole width: the agents and the Sandbox give way.
+  for (const name of ['エージェント', 'Sandbox'])
+    await page.getByRole('button', { name, exact: true }).click();
   const editor = page.locator('.ProseMirror');
   const open = (name: string) =>
     page.locator('.brain-panel').getByRole('button', { name, exact: true }).click();

@@ -82,10 +82,16 @@ try {
   await expect.poll(() => laneNames(page)).toEqual(['Home', 'Data', 'Paper']);
   // With three lanes, the most there are, the vault panel offers no more.
   await expect(main(page).getByRole('button', { name: '横に vault を開く' })).toHaveCount(0);
+  // What is looked at here are the trees: beside the agents' columns, two lanes have no
+  // room for them in this window.
+  const headers = page.locator('.lane-header');
+  for (const toggle of await headers.getByRole('button', { name: 'エージェント' }).all()) {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  }
   // At minimum window width the three headers still fit, with the same accessible names.
   const fullSize = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   await page.setViewportSize({ width: 980, height: fullSize.height });
-  const headers = page.locator('.lane-header');
   for (const name of ['ツリー', 'ページ', 'エージェント'])
     await expect(headers.getByRole('button', { name, exact: true })).toHaveCount(3);
   await expect(headers.getByRole('button', { name: /のターミナル$/ })).toHaveCount(3);

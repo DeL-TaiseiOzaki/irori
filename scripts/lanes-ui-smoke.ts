@@ -50,14 +50,32 @@ try {
   const filesButton = parts.getByRole('button', { name: 'ツリー', exact: true });
   const pageButton = parts.getByRole('button', { name: 'ページ', exact: true });
   const agentsButton = parts.getByRole('button', { name: 'エージェント', exact: true });
-  // A vault opens with its files and page, and the agents closed.
+  const sandboxButton = parts.getByRole('button', { name: 'Sandbox', exact: true });
+  const sandbox = page.getByRole('region', { name: 'Sandbox', exact: true });
+  // A vault opens with its files, its agents and the Sandbox, and no page.
   await expect(filesButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(pageButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(agentsButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(sandboxButton).toHaveAttribute('aria-pressed', 'true');
+  // ページ shows the vault's home above the Sandbox, and takes only the page away again.
+  await pageButton.click();
   await expect(pageButton).toHaveAttribute('aria-pressed', 'true');
-  await expect(agentsButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.brain-home')).toBeVisible();
+  await expect(sandbox).toBeVisible();
+  await pageButton.click();
+  await expect(pageButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.brain-home')).toBeHidden();
+  await expect(sandbox).toBeVisible();
+  // Without the Sandbox the row is the files, the agents and the page.
+  await sandboxButton.click();
+  await expect(sandboxButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(sandbox).toHaveCount(0);
+  // The page that was put away stays away with it.
+  await expect(pageButton).toHaveAttribute('aria-pressed', 'false');
 
   // Files and agents, all three, then the agents alone.
-  await agentsButton.click();
-  await expect(agentsButton).toHaveAttribute('aria-pressed', 'true');
+  await pageButton.click();
+  await expect(pageButton).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.agent-panel').first()).toBeVisible();
   await pageButton.click();
   await expect(pageButton).toHaveAttribute('aria-pressed', 'false');
@@ -128,8 +146,10 @@ try {
     'true',
   );
   await expect(other.locator('.lane-files')).toBeVisible();
-  // Its agents show beside its page, and its files go, without moving the focus.
-  await otherParts.getByRole('button', { name: 'エージェント', exact: true }).click();
+  // Its agents are beside its page from the start; its files go without moving the focus.
+  await expect(
+    otherParts.getByRole('button', { name: 'エージェント', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await expect(other.locator('.agent-panel').first()).toBeVisible();
   await otherParts.getByRole('button', { name: 'ツリー', exact: true }).click();
   await expect(other.locator('.lane-files')).toHaveCount(0);
@@ -313,18 +333,18 @@ try {
       return files < note;
     }),
   });
-  const usual = ['ツリー', 'ページ', 'エージェント'];
+  // The Sandbox stands in the page's column, so its button follows the page's.
+  const usual = ['ツリー', 'エージェント', 'ページ', 'Sandbox'];
   await expect.poll(orders).toEqual({ focused: usual, beside: usual, filesFirst: true });
   await again.getByRole('button', { name: 'ページの列を動かす', exact: true }).focus();
   await again.keyboard.press('Enter');
   await again.getByRole('menuitem', { name: '左へ移動' }).click();
-  // The agents, which are not on show, keep their place behind the page.
-  const moved = ['ページ', 'エージェント', 'ツリー'];
+  // The agents, which are not on show, keep their place behind the files.
+  const moved = ['ページ', 'Sandbox', 'ツリー', 'エージェント'];
   await expect.poll(orders).toEqual({ focused: moved, beside: moved, filesFirst: false });
   const keptOrder = async () =>
     (await again.evaluate(() => window.irori.deviceSettings())).columnOrder;
   await expect.poll(async () => (await keptOrder())[0]).toBe('page');
-  await currentParts.getByRole('button', { name: 'エージェント', exact: true }).click();
   await again.keyboard.press('ControlOrMeta+,');
   await again
     .getByRole('navigation', { name: '設定の項目' })
@@ -336,7 +356,8 @@ try {
   );
   await again.keyboard.press('Escape');
   await expect(again.locator('.other-lane')).toHaveCount(0);
-  await expect.poll(() => shownParts(currentParts)).toEqual(['true', 'true', 'false']);
+  // The agents, closed until here, are back as a vault opens with them.
+  await expect.poll(() => shownParts(currentParts)).toEqual(['true', 'true', 'true']);
   // The columns are back in their usual order, on the screen and on the device (ADR 102 D4).
   await expect.poll(() => currentParts.getByRole('button').allInnerTexts()).toEqual(usual);
   await expect.poll(keptOrder).toEqual([]);

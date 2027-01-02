@@ -115,6 +115,8 @@ try {
       .poll(() => readFile(path.join(root, folder, name), 'utf8').catch(() => undefined))
       .toBe('');
   };
+  // With no file open, ページ shows the vault's home.
+  await page.getByRole('button', { name: 'ページ', exact: true }).click();
   await page.getByRole('button', { name: '新規作成', exact: true }).click();
   await menuItem('新しいファイル').click();
   await expect(destination).toHaveValue('Knowledge_Base');

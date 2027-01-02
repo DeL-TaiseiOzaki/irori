@@ -175,7 +175,6 @@ try {
   page.setDefaultTimeout(20000);
   await page.getByRole('checkbox', { name: /会話検証/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
 
   const composer = panel(page).getByLabel('エージェントへの指示');
   // A paste either fits in full, counting the selection it replaces, or leaves the draft intact.
@@ -432,7 +431,6 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
   await page.locator('.workspace-card').filter({ hasText: '会話検証' }).click();
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
   const titles = history(page).locator('.history-title');
   const everyTitle = [

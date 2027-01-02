@@ -65,7 +65,6 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /ハーネス検証/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   // The conversation's model, thinking level and access, in one menu under the instruction box.
   const run = runSettings(page);
   const instruction = page.getByLabel('エージェントへの指示');
@@ -260,7 +259,6 @@ try {
   await expect(page.locator('.request:not(.resolved)')).toBeVisible();
   await page.reload();
   await page.locator('.workspace-card').filter({ hasText: 'ハーネス検証' }).click();
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await chooseAgent('codex');
   await settled('codex');
   // The run ended with its request unanswered, and the request says so.

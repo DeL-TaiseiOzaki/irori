@@ -295,6 +295,8 @@ try {
   await page.screenshot({ path: 'test-results/irori-brain-settings-layers.png' });
   await close();
   await expect(brain.getByRole('region', { name: '知識', exact: true })).toBeVisible();
+  // The vault's home names the layer too; ページ shows it while no file is open.
+  await page.getByRole('button', { name: 'ページ', exact: true }).click();
   await expect(page.getByRole('heading', { name: '知識', level: 2, exact: true })).toBeVisible();
   await expect(
     brain.getByRole('region', { name: '知識', exact: true }).getByText('note', { exact: true }),

@@ -214,7 +214,6 @@ try {
   const instruction = (where: Page) => where.getByLabel('エージェントへの指示');
   await widen(next);
   for (const where of [page, next]) {
-    await where.getByRole('button', { name: 'エージェント', exact: true }).click();
     await expect(instruction(where)).toBeVisible();
   }
   await instruction(page).fill('From the first');
@@ -240,11 +239,11 @@ try {
     await where.getByRole('menuitem', { name: move, exact: true }).click();
   };
   const both = () => Promise.all([page, next].map(agentFirst));
-  await expect.poll(both).toEqual([false, false]);
-  await moveColumn(page, '右へ移動');
   await expect.poll(both).toEqual([true, true]);
-  await moveColumn(next, '列の並びを元に戻す');
+  await moveColumn(page, '左へ移動');
   await expect.poll(both).toEqual([false, false]);
+  await moveColumn(next, '列の並びを元に戻す');
+  await expect.poll(both).toEqual([true, true]);
   for (const where of [page, next]) {
     await where.getByRole('button', { name: 'エージェント', exact: true }).click();
     await expect(instruction(where)).toHaveCount(0);
@@ -380,7 +379,7 @@ try {
   moved.on('pageerror', (error) => errors.push(String(error)));
   const movedStrip = moved.getByRole('navigation', { name: 'ワークスペース' });
   await expect(tabOf(movedStrip, '次の作業')).toHaveAttribute('aria-current', 'page');
-  await expect(moved.getByRole('heading', { name: '二つ目のKB' }).first()).toBeVisible();
+  await expect(moved.locator('.brain-panel .brain-names strong')).toHaveText('二つ目のKB');
   await expect(strip).not.toContainText('次の作業');
   await expect(tabOf(strip, '最初の作業')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.workspace-tab-drag')).toHaveCount(0);
@@ -555,7 +554,7 @@ try {
     // The vault left on show in the other tab is the one shown here, when this one has it.
     const rail = page.getByRole('navigation', { name: 'vault' });
     await rail.getByRole('button', { name: /^三つ目のKB/ }).click();
-    await expect(page.getByRole('heading', { name: '三つ目のKB' }).first()).toBeVisible();
+    await expect(page.locator('.brain-panel .brain-names strong')).toHaveText('三つ目のKB');
   };
   for (const where of [page, empty]) await widen(where);
 

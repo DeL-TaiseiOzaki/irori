@@ -198,6 +198,8 @@ try {
     await page.getByRole('group', { name: '左右の余白' }).getByRole('radio', { name }).check();
     await page.keyboard.press('Escape');
   };
+  // A side margin shows where the page is wider than its text: the agents' column gives way.
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const standard = await pageEdges();
   expect(standard.width).toBeLessThanOrEqual(696);
   await chooseMargins('最小');

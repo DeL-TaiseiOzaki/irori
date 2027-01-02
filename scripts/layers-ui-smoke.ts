@@ -154,7 +154,6 @@ try {
   await page.locator('.ProseMirror').click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('\nNot saved before the reference.');
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const references = page.getByRole('dialog', { name: '参照するノート', exact: true });
   const referencePreview = references.getByRole('region', { name: '参照ノートのプレビュー' });
   await page.getByRole('button', { name: '参照に追加', exact: true }).click();
