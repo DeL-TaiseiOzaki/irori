@@ -101,6 +101,11 @@ try {
   await page.setViewportSize(fullSize);
   await expect.poll(() => laneNames(page)).toEqual(['Home', 'Paper']);
   await expect(filesToggle).toHaveAttribute('aria-pressed', 'true');
+  // Two lanes have room for the files and an agent: the Sandbox has given way to them.
+  const sandboxes = headers.getByRole('button', { name: 'Sandbox', exact: true });
+  await expect(sandboxes).toHaveCount(2);
+  for (const toggle of await sandboxes.all())
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
   // A note no other note links to moves at once.
   await row(main(page), 'quiet').dragTo(row(side(page), 'Knowledge_Base'));
@@ -120,6 +125,12 @@ try {
   await ask.getByRole('button', { name: '移動', exact: true }).click();
   await expect(row(side(page), 'moving')).toBeVisible();
   expect(await exists(knowledge('Home', 'moving.md'))).toBe(false);
+
+  // With a page on show two lanes have no room for the files beside an agent in this window.
+  for (const toggle of await headers.getByRole('button', { name: 'エージェント' }).all()) {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  }
 
   // A note opened in the other lane moves the focus there; the lanes keep their places.
   await row(side(page), 'moving').click();

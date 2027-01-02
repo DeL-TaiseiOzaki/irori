@@ -11,6 +11,7 @@ export const uiSmokeGroups = [
     'scripts/explorer-ui-smoke.ts',
     'scripts/vault-split-ui-smoke.ts',
     'scripts/stage-columns-ui-smoke.ts',
+    'scripts/sandbox-ui-smoke.ts',
     'scripts/harness-ui-smoke.ts',
     'scripts/skills-ui-smoke.ts',
     'scripts/layers-ui-smoke.ts',
