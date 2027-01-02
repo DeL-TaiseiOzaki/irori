@@ -218,17 +218,16 @@ for (const run of runs) {
     const rail = page.getByRole('navigation', { name: L('vault', 'vaults') });
     await step('overview', async () => {
       await rail.getByRole('button', { name: L('irori mode', 'irori mode'), exact: true }).click();
-      await shot(page, 'Atlas', run);
+      await shot(page, 'IroriMode', run);
     });
-    await step('columns', async () => {
-      await page.getByRole('radio', { name: L('並列', 'Columns'), exact: true }).click();
-      await shot(page, 'Columns', run);
-      await page.getByRole('radio', { name: L('マッピング', 'Mapping'), exact: true }).click();
+    await step('files', async () => {
+      const files = page.getByRole('button', { name: L('ファイル', 'Files'), exact: true });
+      await files.click();
+      await shot(page, 'IroriModeFiles', run);
+      await files.click();
     });
     await step('you', async () => {
-      // The map's hearth; each irori mode column's mark opens the same screen.
       await page
-        .getByRole('region', { name: L('vault マッピング', 'Vault mapping') })
         .getByRole('button', {
           name: L('irori agent の Schema を開く', "Open the irori agent's Schema"),
         })

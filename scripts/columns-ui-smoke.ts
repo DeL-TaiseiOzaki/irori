@@ -382,44 +382,6 @@ try {
     )
     .toEqual(['page', 'main', 'sessions']);
   await expect.poll(async () => (await settings()).columnOrder).toEqual([]);
-
-  // irori mode follows the same order: its main part on one side, the agents on the other.
-  await page
-    .getByRole('navigation', { name: 'vault' })
-    .getByRole('button', { name: 'irori mode', exact: true })
-    .click();
-  const yours = async (...order: string[]) =>
-    expect
-      .poll(async () => (await seen(page, '.overview-panes')).map((item) => item.column))
-      .toEqual(order);
-  await yours('page', 'main', 'sessions');
-  // The zoom into irori mode scales everything in it: a place read meanwhile is not where
-  // the pointer would find it.
-  await expect(page.locator('.overview')).not.toHaveClass(/level-return/);
-  await page.screenshot({ path: 'test-results/irori-columns-mode-usual.png' });
-  const part = page.locator('.overview-panes > [data-column="page"]');
-  const partRoom = () => part.evaluate((node) => (node as HTMLElement).offsetWidth);
-  const partWidth = await partRoom();
-  const yourGrip = page.locator('.overview-panes').getByRole('button', {
-    name: 'エージェントの列を動かす',
-    exact: true,
-  });
-  const from = (await yourGrip.boundingBox())!;
-  const goal = (await part.boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(goal.x + 100, goal.y + 200, { steps: 8 });
-  await expect(page.locator('.column-mark')).toBeVisible();
-  await page.screenshot({ path: 'test-results/irori-columns-mode-drag.png' });
-  await page.mouse.up();
-  await yours('main', 'sessions', 'page');
-  await expect.poll(async () => Math.abs((await partRoom()) - partWidth)).toBeLessThan(3);
-  await page.screenshot({ path: 'test-results/irori-columns-mode-moved.png' });
-  // The main part's menu calls it what irori mode does, and takes it back.
-  await page.getByRole('button', { name: 'メインの列を動かす', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', { name: '左へ移動' }).click();
-  await yours('page', 'main', 'sessions');
 } finally {
   await quit(app);
 }
