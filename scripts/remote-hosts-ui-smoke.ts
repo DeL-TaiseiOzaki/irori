@@ -465,7 +465,6 @@ try {
   await expect(editor).toContainText('This note lives on the SSH host.');
 
   // Its own agent runs on the host, in a conversation kept there (ADR 061, amended 0.2.79).
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const column = page.getByRole('complementary', { name: 'Remote notes agent' });
   await expect(column.getByRole('note')).toContainText('Lab server');
   await expect(column.getByRole('note')).toHaveAttribute('title', /Lab server/);
@@ -625,11 +624,10 @@ try {
   await expect(offline).toContainText('接続していません');
   await expect(offline).toContainText('Connection refused');
   // The vault panel owns the connection's failure: the column does not repeat it as
-  // the vault's skills failing to load. The vault a workspace opens on has it closed.
+  // the vault's skills failing to load. The vault a workspace opens on has it open.
   const column = page.getByRole('complementary', { name: 'Remote notes agent' });
   const agents = page.getByRole('button', { name: 'エージェント', exact: true });
-  await expect(agents).toHaveAttribute('aria-pressed', 'false');
-  await agents.click();
+  await expect(agents).toHaveAttribute('aria-pressed', 'true');
   await expect(column).toContainText('Connection refused');
   await expect(column.getByText('読み込めないスキル')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/remote-hosts-offline.png' });
@@ -656,6 +654,8 @@ try {
   await expect(offline).toHaveCount(0);
   await expect(banner(page)).toHaveCount(0);
   // Once the host answers, the vault's skills are read from it, with no reload.
+  // The vault's home, where its skills are listed, is the page once asked for.
+  await page.getByRole('button', { name: 'ページ', exact: true }).click();
   await expect(page.locator('.home-skills')).toContainText('gpu-check');
   await expect(column.getByText('読み込めないスキル')).toHaveCount(0);
   // The column reads its conversation again by itself, with no press of its 再試行.

@@ -131,12 +131,13 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await sources.getByRole('radio', { name: '新しく作る' }).click();
     await expect(page.locator('.setup-location code')).toHaveText(folder);
     await page.getByRole('button', { name: '作成して始める' }).click();
-    // The workspace of the new vault opens with the vault on show: its home, and its tile
-    // chosen in the rail, never a workspace that says it has no vault.
+    // The workspace of the new vault opens with the vault on show: its tile chosen in the
+    // rail and its home a press away, never a workspace that says it has no vault.
     await expect(
       page.getByRole('navigation', { name: 'ワークスペース' }).getByText('マイワークスペース'),
     ).toBeVisible();
     await expect(page.getByRole('heading', { name: '最初の vault を用意する' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'ページ', exact: true }).click();
     await expect(page.getByRole('button', { name: '新規作成', exact: true })).toBeVisible();
     await expect(
       page.getByRole('navigation', { name: 'vault' }).getByRole('button', { name: /^マイノート/ }),

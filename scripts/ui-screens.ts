@@ -147,11 +147,14 @@ for (const run of runs) {
     page.setDefaultTimeout(8000);
     await step('start', () => shot(page, 'Start', run));
     await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
-    await step('home', () => shot(page, 'Home', run));
+    await step('home', async () => {
+      // A vault opens with no page; its home is asked for.
+      await page.getByRole('button', { name: L('ページ', 'Page'), exact: true }).click();
+      await shot(page, 'Home', run);
+    });
     await step('note', async () => {
       await page.getByRole('button', { name: 'notes', exact: true }).click();
       await page.getByRole('button', { name: 'decision-001', exact: true }).click();
-      await page.getByRole('button', { name: L('エージェント', 'Agents'), exact: true }).click();
       await shot(page, 'Main', run);
     });
     await step('search', async () => {

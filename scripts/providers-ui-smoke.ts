@@ -130,7 +130,6 @@ try {
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
 
   // With no CLI on this device, the agent's column says the one it would run is missing.
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const missing = page.locator('.agent-panel').getByText(/^CLI が見つかりません/);
   await expect(missing).toBeVisible();
   // So does a second window's, which is left as it is while the first one installs.
@@ -140,7 +139,6 @@ try {
   ]);
   beside.on('pageerror', (error) => errors.push(String(error)));
   await beside.locator('.workspace-card').filter({ hasText: '画面のKB' }).click();
-  await beside.getByRole('button', { name: 'エージェント', exact: true }).click();
   const missingBeside = beside.locator('.agent-panel').getByText(/^CLI が見つかりません/);
   await expect(missingBeside).toBeVisible();
   await page.bringToFront();

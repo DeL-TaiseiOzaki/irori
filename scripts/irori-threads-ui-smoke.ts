@@ -564,10 +564,6 @@ try {
   await expect(agent.getByRole('button', { name: 'plan.txt を外す' })).toHaveCount(0);
 
   await rail.getByRole('button', { name: /^Alpha/ }).click();
-  await page
-    .locator('.focused-lane .lane-header')
-    .getByRole('button', { name: 'エージェント', exact: true })
-    .click();
   await expect(vault).toBeVisible();
   await vault.getByLabel('エージェント', { exact: true }).selectOption('codex');
   await ownAccess(vault, 'エージェントへの指示', roots.Alpha, 'vault');

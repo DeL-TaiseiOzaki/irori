@@ -391,7 +391,6 @@ try {
 
   // The conversation is the computer's own: the window lists it with the others.
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const panel = page.getByRole('complementary', { name: '📚 リモート検証 agent' });
   await panel.getByRole('button', { name: '履歴', exact: true }).click();
   await expect(

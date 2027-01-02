@@ -68,15 +68,18 @@ try {
   const brain = page.locator('.brain-panel');
   await expect(brain.getByRole('region', { name: 'Knowledge', exact: true })).toBeVisible();
   await expect(brain.getByRole('region', { name: 'Schema', exact: true })).toHaveCount(0);
-  await expect(page.locator('.home-card.schema')).toHaveCount(0);
   const showFiles = page.getByRole('button', { name: 'ツリー', exact: true });
   const agents = page.getByRole('button', { name: 'エージェント', exact: true });
   const showPage = page.getByRole('button', { name: 'ページ', exact: true });
   await expect(agents).toHaveAttribute('title', 'irori agent');
+  // A vault opens with its agents' column, and with its home once ページ is pressed.
+  await expect(agents).toHaveAttribute('aria-pressed', 'true');
+  await showPage.click();
+  await expect(page.locator('.brain-home')).toBeVisible();
+  await expect(page.locator('.home-card.schema')).toHaveCount(0);
   await expect(page.locator('.stage-bar').getByRole('button', { name: 'irori agent' })).toHaveCount(
     0,
   );
-  await agents.click();
   const columns = page.locator('.agent-panel');
   await expect(columns).toHaveCount(1);
   await expect(columns.first()).toHaveAttribute('aria-label', 'irori agent');
@@ -90,13 +93,15 @@ try {
   await expect(columns.first()).toHaveAttribute('aria-label', 'Research agent');
   await expect(columns.first().locator('[title*="AGENTS.md"]')).toHaveCount(1);
 
-  // A second column widens the dock past the old limit and keeps its own draft.
+  // A second column widens the agents' room, each stays readable, and it keeps its own draft.
   const agentsWidth = () =>
     columns.evaluateAll((all) => all.reduce((sum, item) => sum + item.clientWidth, 0));
   const before = await agentsWidth();
   await columns.first().getByRole('button', { name: '列を追加' }).click();
   await expect(columns).toHaveCount(2);
-  await expect.poll(agentsWidth).toBeGreaterThan(before + 200);
+  await expect.poll(agentsWidth).toBeGreaterThan(before);
+  for (const column of await columns.all())
+    await expect.poll(async () => (await column.boundingBox())!.width).toBeGreaterThan(298);
   await expect(columns.nth(1)).toHaveAttribute('aria-label', 'Research agent');
   const first = columns.first().getByRole('textbox', { name: 'エージェントへの指示' });
   const second = columns.nth(1).getByRole('textbox', { name: 'エージェントへの指示' });
@@ -163,7 +168,9 @@ try {
   await expect(showFiles).toHaveAttribute('aria-pressed', 'true');
   await expect(agents).toHaveAttribute('aria-pressed', 'true');
   await expect(showPage).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.session-board')).toBeVisible();
+  // The sessions' key would have turned to irori mode.
+  await expect(page.locator('.brain-pane')).toBeVisible();
+  await expect(page.locator('.overview')).toHaveCount(0);
   await expect(page.locator('.terminal-panel')).toHaveCount(0);
 
   const resizeWindow = (w: number) =>
@@ -248,7 +255,10 @@ try {
   const page = await firstWindow(app);
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
-  // The folded vault panel stays folded, and the rail brings it back.
+  // The fold was made without the agents, which a vault opens with: closed again, the vault
+  // panel stays folded, and the rail brings it back.
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
+  await expect(page.locator('.agent-panel')).toHaveCount(0);
   await expect.poll(() => width(page, '.brain-pane')).toBeLessThan(2);
   await page
     .getByRole('navigation', { name: 'vault' })

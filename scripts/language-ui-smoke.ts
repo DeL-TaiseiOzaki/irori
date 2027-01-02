@@ -144,7 +144,6 @@ try {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await expect(page.locator('.agent-panel')).toBeVisible();
   await japaneseLeft(page, 'the vault agent');
   await page.getByRole('button', { name: 'Close vault agent' }).click();
@@ -264,7 +263,6 @@ async function japaneseMessages() {
       await expect(where.first()).toBeVisible();
       read[what] = (await where.allInnerTexts()).join(' ');
     }
-    await page.getByRole('button', { name: 'エージェント', exact: true }).click();
     const skills = page.getByText('読み込めないスキル');
     await expect(skills).toBeVisible();
     read['skills'] = await skills.innerText();

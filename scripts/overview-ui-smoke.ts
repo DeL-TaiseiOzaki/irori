@@ -102,7 +102,6 @@ try {
   const rail = page.getByRole('navigation', { name: 'vault' });
 
   // Product's AI asks for permission and has a second instruction queued behind it.
-  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
   await page.getByLabel('エージェントへの指示').fill('dialog');
   await page.getByRole('button', { name: '送信', exact: true }).click();
@@ -131,7 +130,7 @@ try {
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(rail.getByRole('button', { name: 'Research・AI 実行中' })).toBeVisible();
   await expect(rail.getByRole('button', { name: 'Product・AI 要対応' })).toBeVisible();
-  // The status bar counts as the session board's lanes do: a run waiting on the
+  // The status bar counts as irori mode's lanes do: a run waiting on the
   // person needs them and is not also counted as running.
   await expect(page.locator('.status-bar')).toContainText('要対応 1');
   await expect(page.locator('.status-bar')).toContainText('実行中 1');
@@ -465,22 +464,6 @@ try {
   await expect(page.locator('.overview')).toHaveCount(0);
   await expect(page.locator('.brain-names strong')).toHaveText('Product');
   await expect(page.locator('.stage .ProseMirror')).toContainText('lantern');
-
-  // The board follows visible conversations, including the one in an adjacent lane.
-  const focused = page.locator('.focused-lane .lane-header');
-  const tree = focused.getByRole('button', { name: 'ツリー', exact: true });
-  if ((await tree.getAttribute('aria-pressed')) === 'false') await tree.click();
-  await page.getByRole('button', { name: '横に vault を開く' }).click();
-  const firstAgents = focused.getByRole('button', { name: 'エージェント', exact: true });
-  if ((await firstAgents.getAttribute('aria-pressed')) === 'false') await firstAgents.click();
-  const adjacent = page.locator('.other-lane .lane-header');
-  const secondAgents = adjacent.getByRole('button', { name: 'エージェント', exact: true });
-  const current = page.locator('.session-card.current');
-  await expect(current).toHaveCount(1);
-  await secondAgents.click();
-  await expect(current).toHaveCount(2);
-  await secondAgents.click();
-  await expect(current).toHaveCount(1);
 
   // A long vault name gives way to an ellipsis: in the frame's list, and in the dialogue with
   // its agent.

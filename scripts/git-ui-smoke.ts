@@ -1068,6 +1068,11 @@ try {
   await expect(panel.locator('.git-warning')).toHaveCount(0);
   expect(git(root, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ')).toHaveLength(3);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1024, 800));
+  // With the agent's column beside the page, a window this narrow folds the files away.
+  const files = page.getByRole('button', { name: 'ツリー', exact: true });
+  await expect(files).toHaveAttribute('aria-pressed', 'false');
+  await files.click();
+  await expect(files).toHaveAttribute('aria-pressed', 'true');
   const bounds = await sidebar.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(1024);
