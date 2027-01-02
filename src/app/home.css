@@ -101,7 +101,6 @@
   font-weight: 600;
   letter-spacing: -0.01em;
   font-feature-settings: 'palt';
-  margin-bottom: calc(var(--spacing-3) * -1);
 }
 .start-main h3 {
   font-size: var(--type-body);
@@ -143,7 +142,6 @@
   min-height: 0;
 }
 .start-grid h2 {
-  margin: 0;
   font-size: var(--type-body);
   color: var(--tx-2);
 }

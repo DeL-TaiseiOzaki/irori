@@ -155,7 +155,7 @@ export function useSessionBoard({
   );
 
   // The runs' events, folded into each conversation's state once per frame: also of those
-  // out of sight, on the start page or in another workspace, whose runs go on.
+  // out of sight, on the home or in another workspace, whose runs go on.
   useEffect(() => {
     let pending: AgentEvent[] = [];
     let frame: number | undefined;

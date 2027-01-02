@@ -30,7 +30,7 @@ const vault = async (name: string) => {
 const [notes, papers, team] = [await vault('ノート'), await vault('論文'), await vault('チーム')];
 const workspaces = new WorkspaceService(files);
 await workspaces.save('研究', [notes, papers]);
-await workspaces.save('仕事', [team]);
+await workspaces.save('仕事', [team, notes]);
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 // `run: wait-for <name>` works until the smoke lets it go on, and at most a minute.
@@ -72,7 +72,10 @@ try {
   const box = page.getByRole('region', { name: '新規セッション' });
   const field = box.getByLabel('新規セッションへの指示');
   const send = box.getByRole('button', { name: '送信', exact: true });
-  const tick = (name: string) => box.getByRole('checkbox', { name, exact: true });
+  const tick = (name: string, workspace = '研究') =>
+    box
+      .getByRole('group', { name: workspace, exact: true })
+      .getByRole('checkbox', { name, exact: true });
   const chips = box.getByLabel('相談の対象').locator('.context-chip-label');
   const center = box.getByLabel('作業の中心');
   const attached = box.getByRole('list', { name: '添付ファイル' });
@@ -86,6 +89,7 @@ try {
   const goHome = () => page.getByRole('button', { name: 'ワークスペースを開く' }).click();
   const bin = (name: string) => page.locator('.start-bin').filter({ hasText: name });
   const agent = page.getByRole('complementary', { name: 'irori agent', exact: true });
+  const iroriMode = page.getByRole('heading', { name: 'irori mode', level: 1 });
   const asked = agent.locator('.message.user');
   const sent = (text: string) => asked.filter({ hasText: text });
 
@@ -130,16 +134,17 @@ try {
 
   // Vaults are of one workspace at a time: one of another starts the choice anew. Several are
   // handed to the irori agent in irori mode, which works where the box says.
-  await tick('チーム').check();
+  await tick('チーム', '仕事').check();
   await tick('ノート').check();
-  await expect(tick('チーム')).not.toBeChecked();
+  await expect(tick('チーム', '仕事')).not.toBeChecked();
+  await expect(tick('ノート', '仕事')).not.toBeChecked();
   await tick('論文').check();
   await expect(chips).toHaveText(['ノート', '論文']);
   await center.selectOption({ value: papers });
   await field.fill('二つを比べて\nrun: echo compared');
   await page.screenshot({ path: 'test-results/irori-home.png' });
   await send.click();
-  await expect(page.getByRole('region', { name: 'vault マッピング' })).toBeVisible();
+  await expect(iroriMode).toBeVisible();
   await expect(sent('二つを比べて')).toHaveCount(1);
   await expect(agent.getByLabel('作業の中心')).toHaveValue(papers);
   // Its answer is seen here, so the list has nothing to tell of it.
@@ -169,12 +174,12 @@ try {
   // A row opens its session where it belongs.
   await row('下書きを作って').locator('.start-session-open').click();
   await expect(sent('下書きを作って')).toHaveCount(1);
-  await expect(page.getByRole('region', { name: 'vault マッピング' })).toHaveCount(0);
+  await expect(iroriMode).toHaveCount(0);
   await goHome();
   await expect(state('下書きを作って', '待機')).toBeVisible();
   await row('二つを比べて').locator('.start-session-open').click();
   await expect(sent('二つを比べて')).toHaveCount(1);
-  await expect(page.getByRole('region', { name: 'vault マッピング' })).toBeVisible();
+  await expect(iroriMode).toBeVisible();
   await goHome();
 
   // Its menu renames, pins and archives, by the keyboard too.
@@ -231,7 +236,7 @@ try {
   // A vault's own agent, when it is on, has the session of its vault, and a run that asks is
   // marked in the list.
   await page.evaluate(() => window.irori.saveDeviceSettings({ vaultAgent: true }));
-  await tick('チーム').check();
+  await tick('チーム', '仕事').check();
   await box.getByLabel('エージェント', { exact: true }).selectOption('codex');
   await field.fill('dialog を出して');
   await box.getByRole('button', { name: '消える.txt を外す' }).click();

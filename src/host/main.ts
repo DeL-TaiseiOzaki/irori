@@ -2543,7 +2543,7 @@ app
           height: titleBarHeight,
         });
     }
-    /** Opens a window at the start screen; `at` is where a tab dragged out to it was let go. */
+    /** Opens a window at the home; `at` is where a tab dragged out to it was let go. */
     function createWindow(at?: { x: number; y: number }) {
       const from = BrowserWindow.getFocusedWindow() ?? [...windows].at(-1);
       const bounds = from && !from.isMaximized() && !from.isFullScreen() && from.getBounds();

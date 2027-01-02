@@ -49,6 +49,7 @@ export function HomeVaults({
   groups,
   missing,
   last,
+  chosenIn,
   chosen,
   disabled,
   profiles,
@@ -69,6 +70,8 @@ export function HomeVaults({
   missing: UnavailableVault[];
   /** The workspace used last, where a session with no vault chosen begins. */
   last?: string;
+  /** The group the choice is of: a vault may be in others too, and is not ticked there. */
+  chosenIn?: HomeGroup;
   chosen: readonly string[];
   disabled: boolean;
   profiles: WorkspaceProfile[];
@@ -95,7 +98,7 @@ export function HomeVaults({
     <>
       {groups.map((group, index) => {
         const { profile, members } = group;
-        const ticked = members.filter((space) => chosen.includes(space.scopeId));
+        const ticked = group === chosenIn ? members.filter((m) => chosen.includes(m.scopeId)) : [];
         const absent = profile?.scopeIds.filter(
           (scopeId) => !members.some((space) => space.scopeId === scopeId),
         );
@@ -168,7 +171,7 @@ export function HomeVaults({
                       <span className="start-check">
                         <input
                           type="checkbox"
-                          checked={chosen.includes(space.scopeId)}
+                          checked={ticked.includes(space)}
                           disabled={disabled}
                           onChange={(event) => onChoose(group, space.scopeId, event.target.checked)}
                         />

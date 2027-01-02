@@ -2,8 +2,8 @@
 
 Date: 2026-12-29, with decisions 11 and 12 added on 2026-12-30. Status: the
 owner's three wireframes, answers in interviews of 2026-12-28 and 29, and what
-they said on seeing the prototype; **a draft, not implemented.** Nothing ships
-with this record.
+they said on seeing the prototype. **The home is built** ("The home as
+built" below); the rest is a draft.
 Would revise [ADR 037](037-workspace-tabs.md) decision 2 and
 [ADR 107](107-settings-apply-and-adding-asks-less.md) decisions 6 to 8 (the
 start screen), [ADR 034](034-irori-mode-threads.md) D1 and
@@ -167,3 +167,73 @@ The owner has not confirmed these. The prototype shows the numbered ones.
 - The home needs every workspace's conversations at once. They are already one
   folder of session files per device (ADR 081); a vault on an SSH host keeps its
   own, so the list has to ask the hosts that are connected.
+
+## The home as built
+
+Decisions 2 to 5, 11 and 12 and the assumptions 1, 4 and 7 in part. What
+follows was settled by whoever built it, where the decisions left it open. None
+of it is confirmed by the owner.
+
+**The box**
+
+- It is the agent column's composer: attachments, the CLI, `RunSettings`
+  (account, model, effort, access) and the command menu. What is written there is
+  a draft of the device, kept over a restart.
+- **Which agent has the session.** With one vault it is the vault's own agent
+  when those are on, otherwise the irori agent centred on that vault, as the panel
+  beside the vault's page is today (assumption 5 stays open). With several it is
+  the irori agent, and `chosen` in the conversation's metadata keeps which:
+  every later run is handed those alone. With none it is the irori agent with all
+  the vaults of the workspace used last, whose name the box shows.
+- **作業の中心** is asked with several vaults and with none, and not with one.
+- **Where it opens.** One vault: that vault's screen. Otherwise irori mode.
+- Vaults in no workspace are a group of their own. A session begun with them
+  makes a workspace of them first.
+- A session that could not start leaves its words and files in the box, with the
+  reason. Nothing of it is listed.
+
+**The list**
+
+- One host operation, `homeSessions`, answers every workspace's conversations
+  and tasks at once, from the index of the session files. Connected SSH hosts are
+  asked too, and no sign-in is begun for it. Sessions of a vault or workspace this
+  device no longer lists are left out, since they could not be opened.
+- A task with several sessions is a row that opens; one with a single session
+  looks like a session. Pinned rows come first, then the newest. A sub-session
+  handed to a vault's agent is under what handed it. A hundred rows are drawn at a
+  time.
+- A row's state is its card's (ADR 118). A task takes the state that most needs
+  the person. **あと N 日** shows once `endsSoon` says so.
+- An irori agent's session with one vault as its centre opens on that vault's
+  screen, another in irori mode. A vault agent's opens in the workspace used
+  last that has the vault, or in one made for it. While vault agents are off, a
+  sub-session opens what handed it.
+- What a row's menu does is done to every session of it. Renaming a task with one
+  session renames that session too.
+
+**The archive and the trash**
+
+- `trashed` in the metadata is when it was put there. A conversation in the
+  trash is in no other list, and cannot be one that runs. After 30 days it is
+  deleted for good, checked when the app starts and once an hour; a vault's host
+  does so for its own.
+- A task's Sandbox goes with its last session, and not while anything uses it.
+  Until then its own days go on. The log and what was taken out stay.
+- **削除** in the history menus is now **ゴミ箱に移す** and asks nothing. Deleting
+  for good is in the trash alone and asks once, naming the Sandbox when one goes.
+  A damaged record, which has nothing to bring back, is still deleted from the
+  history.
+
+**What the start screen did**
+
+- A workspace is made, renamed and given its vaults in one dialog, from **＋** or
+  the pen beside its name; its registration is removed there as before. A vault
+  that could not be opened is explained in that dialog. The ways to add a vault,
+  the restore and the guide are under **＋**. A device with nothing yet shows the
+  ways to add a vault alone, after the guide (ADR 080) or without it.
+
+**Not built**
+
+- A session dragged onto a task does not join it (assumption 4): a conversation
+  already begun cannot move to another task's Sandbox yet (ADR 112).
+- The phone (assumption 9).

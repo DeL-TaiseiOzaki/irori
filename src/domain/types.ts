@@ -661,10 +661,10 @@ export interface DeviceSettings {
   windowItems: import('./window-items').WindowItemChoices;
   /**
    * The first-run setup guide was finished or put aside on this device (ADR 080);
-   * until then a start screen with no vault and no workspace shows it.
+   * until then a home with no vault and no workspace shows it.
    */
   setupDone: boolean;
-  /** The workspace brought on show last, which the start screen marks (ADR 107). */
+  /** The workspace brought on show last, which the home marks (ADR 107). */
   lastWorkspace: string;
   /** The web pages open when this device last changed them (ADR 100), to open again. */
   webTabs: import('./web-pages').KeptWebTab[];

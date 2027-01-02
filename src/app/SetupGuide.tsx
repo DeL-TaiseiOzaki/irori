@@ -84,9 +84,9 @@ export function SetupGuide({
   onDone,
   onSkip,
 }: {
-  /** The vault is ready: the start screen opens a workspace of it. */
+  /** The vault is ready: the home opens a workspace of it. */
   onDone: (space: Space) => Promise<void>;
-  /** The person put the guide aside for the start screen. */
+  /** The person put the guide aside for the home. */
   onSkip: () => void;
 }) {
   useLanguage();

@@ -343,7 +343,7 @@ export function currentLastWorkspace() {
   return current.lastWorkspace;
 }
 
-/** Records the workspace on show, for the start screen to mark. */
+/** Records the workspace on show, for the home to mark. */
 export function keepLastWorkspace(lastWorkspace: string) {
   if (current.lastWorkspace === lastWorkspace) return;
   void save({ lastWorkspace }).catch(() => undefined);

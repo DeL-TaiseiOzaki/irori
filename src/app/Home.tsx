@@ -393,6 +393,7 @@ export function Home({
                   groups={groups}
                   missing={missing}
                   last={last?.id}
+                  chosenIn={chosenGroup}
                   chosen={chosen.map((space) => space.scopeId)}
                   disabled={busy}
                   profiles={profiles}
