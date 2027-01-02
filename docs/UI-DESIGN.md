@@ -205,9 +205,17 @@ What holds for one place, beyond the parts above.
 - **Lane header.** Files, Page, Agents and Terminal in one group. A narrow lane keeps
   them as icons. The vault panel is `collapsible` to 0 px and comes back from the rail
   or Ctrl/⌘+Shift+E; the page folds only beside the agents (Ctrl/⌘+Shift+P), the agents
-  with Ctrl/⌘+Shift+A. irori mode folds its main part and its columns the same way. The
-  session board hides with its own button and Ctrl/⌘+Shift+B; it is a window item, not a
-  collapsible pane.
+  with Ctrl/⌘+Shift+A. The session board hides with its own button and Ctrl/⌘+Shift+B; it
+  is a window item, not a collapsible pane.
+- **irori mode** ([ADR 113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md)). A
+  column of sessions, one dialogue and a right frame that is closed until **ファイル** or
+  **Web** in the header opens it. The dialogue takes what is left; the column and the frame
+  keep their width in pixels while the window changes, while they are closed and over a
+  restart (`useSidePane`). In the column what needs the person comes first and may take four
+  lines, what ended unseen is quieter (no fill, secondary ink, one line), and then the work
+  in hand; an empty part is not drawn. The card of the session in the dialogue takes the
+  fill of its state. A Sandbox that goes soon is a card with its days left and **延長**. In
+  the frame an opened file is above and the list below it; with no file the list fills it.
 - **Settings** ([ADR 055](decisions/055-settings-sheet.md),
   [ADR 057](decisions/057-settings-by-part.md)). A modal sheet on the dialog's own
   surface, in the stage's roles
@@ -331,15 +339,15 @@ What holds for one place, beyond the parts above.
 - A code block in a note shows its language and its copy button on hover, over the end of
   its first line. A run with no outcome recorded shows a dash beside a clock in a vault's
   home: unknown, not empty.
-- Forced narrower than the window can be, the right pane of the irori agent's folder and
-  the last column of irori mode's columns are cut by the window's edge.
+- Forced narrower than the window can be, the right pane of the irori agent's folder is cut
+  by the window's edge.
 - What folds (`details`) is drawn in more than one way. An error's detail in the settings
   and a run in the records view share one chevron (`shell.css`); a step of a run, a
   routine's output and the setup guide's extras keep their own.
 - The explorer's sections scroll one by one, each at the height the person gave it.
 - 14 z-index values and 12 container and media thresholds are not yet one scale.
-- At 980 px with the agent column and the session board both open, irori mode's files
-  view has about 450 px for its tree and page; names are cut there (each has a `title`).
+- At 980 px with irori mode's column and frame both open, the dialogue has 300 px and the
+  frame about 345 px; names are cut there (each has a `title`).
 - The rows of the explorer's trees are buttons in a list: a screen reader is not told
   their levels. No `tree` role is planned; the owner's view on 2026-12-31 was that
   reading aloud is probably not needed.

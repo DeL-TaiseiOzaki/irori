@@ -17,21 +17,23 @@ file.
   under their conversation's card ([ADR 069](decisions/069-session-board.md)).
   A hand-off's row names the conversation that handed it (`handedBy`). That
   conversation's card stands under 要対応 or 実行中 while a hand-off of it does,
-  also after its own turn has ended.
+  also after its own turn has ended. In irori mode the same cards are the column at
+  the left: 要対応, 完了 below it, then 実行中; a conversation that is only open is not
+  in it ([ADR 113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md)).
 - A failed run stays under 要対応 after a restart, until the conversation runs
   again or its card is closed; a closed card stays closed
   ([ADR 106](decisions/106-what-waits-failed-and-was-reviewed.md)).
 - A vault and the irori agent each have any number of conversations, and they
   run side by side ([ADR 020](decisions/020-parallel-conversations.md)). Each
-  column keeps the open ones as tabs, shown once there are two. irori mode shows
-  the irori agent in up to four columns of its own, and a conversation running
-  without a tab gets one in the first column
+  column keeps the open ones as tabs, shown once there are two. irori mode shows one
+  conversation at a time, the irori agent's or the one of a vault whose card was
+  pressed, as the first column of its owner has it: the same tabs, draft and files
+  not sent yet. A conversation running without a tab gets one there
   ([ADR 034](decisions/034-irori-mode-threads.md)). **新しい会話** starts an empty one on the same CLI; nothing
   is written until its first instruction. **履歴** lists the owner's own
   conversations: a vault's list never holds the irori agent's, and the reverse.
-- Sending from a vault's card in irori mode, and **irori agent に頼む**, begin a
-  new conversation; the card then shows it. To go on with a conversation, open
-  it and send there (ADR 106).
+- **irori agent に頼む** begins a new conversation. To go on with a conversation,
+  open it and send there (ADR 106).
 - The irori agent keeps a history per workspace (0.1.94). Its 履歴, the
   conversation a panel opens on, its queue and a new conversation are those of
   the workspace open; opening another workspace shows that one's. A conversation
