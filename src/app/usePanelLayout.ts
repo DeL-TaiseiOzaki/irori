@@ -158,10 +158,14 @@ export function useSidePane(name: string, shown: boolean, width: number) {
     },
     /** The row's `onLayoutChanged`: a handle the person moved says how wide they want it. */
     onLayoutChanged: (_: Layout, meta: LayoutChangedMeta) => {
-      const size = meta.isUserInteraction && panelRef.current?.getSize().inPixels;
-      if (!size) return;
-      chosen.current = Math.round(size);
-      layoutStorage.setItem(key, String(chosen.current));
+      if (!meta.isUserInteraction) return;
+      // A handle moved by a key says so before the row has its new widths.
+      requestAnimationFrame(() => {
+        const size = panelRef.current?.getSize().inPixels;
+        if (!size) return;
+        chosen.current = Math.round(size);
+        layoutStorage.setItem(key, String(chosen.current));
+      });
     },
   };
 }
