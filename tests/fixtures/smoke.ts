@@ -63,20 +63,20 @@ export function skip(reason: string): never {
   process.exit(process.env.IRORI_UI_SMOKE_RUNNER ? skippedStatus : 0);
 }
 
-/** The commands that still run under a process, as `ps` lists them. */
+/** What still runs under a process, as `ps` lists it. */
 function descendants(pid: number) {
   const rows = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' })
     .split('\n')
     .map((line) => line.trim().split(/\s+/));
   const under = new Set([String(pid)]);
-  const found: string[] = [];
+  const found: { pid: number; command: string }[] = [];
   // A process may stand before its parent in the list.
   for (let before = 0; before !== under.size;) {
     before = under.size;
     for (const [id, parent, ...args] of rows)
       if (under.has(parent) && !under.has(id)) {
         under.add(id);
-        found.push(args.join(' ').slice(0, 200));
+        found.push({ pid: Number(id), command: args.join(' ').slice(0, 200) });
       }
   }
   return found;
@@ -85,21 +85,31 @@ function descendants(pid: number) {
 /**
  * Quits irori. Quitting during a run asks first, and nobody answers that dialog in a smoke:
  * an app that does not quit is ended and fails the smoke, saying what still ran under it,
- * without hiding the failure that left the run going.
+ * without hiding the failure that left the run going. What ran under it is ended too: a
+ * stand-in left behind holds the app's output open, and `close` waits for that.
  */
 export async function quit(app: ElectronApplication) {
   const timer = setTimeout(() => {
-    let running: string[] = [];
+    let running: ReturnType<typeof descendants> = [];
     try {
       running = descendants(app.process().pid!);
     } catch {
       // No `ps` on this system: the message goes without the list.
     }
     console.error(
-      [`irori did not quit within ${deadline / 1000} s and was ended.`, ...running].join('\n'),
+      [
+        `irori did not quit within ${deadline / 1000} s and was ended.`,
+        ...running.map(({ command }) => command),
+      ].join('\n'),
     );
     process.exitCode = 1;
     app.process().kill('SIGKILL');
+    for (const { pid } of running)
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // It ended with the app.
+      }
   }, deadline);
   try {
     await app.close();

@@ -251,11 +251,15 @@ try {
   ).toHaveCount(1);
   await expect(card(page, '最初の話題')).toHaveClass(/current/);
 
-  // A follow-up leaves the card's name and says under it what was asked since.
-  await send(page, '続きの依頼');
-  await expect(card(page, '最初の話題').locator('.session-card-request')).toHaveText('続きの依頼');
+  // A follow-up leaves the card's name and says under it what was asked since, until the
+  // agent has said something.
+  await send(page, '続きの依頼\nrun: wait-for follow-up && echo 直しました');
+  await expect(first.locator('.session-card-request')).toHaveText(/^続きの依頼/);
   await expect(card(page, '最初の話題').locator('.session-card-title')).toHaveText('最初の話題');
   await expect(card(page, '最初の話題')).toHaveAccessibleName(/^最初の話題 · 続きの依頼/);
+  await release('follow-up');
+  await expect(first.locator('.session-card-says')).toHaveText('直しました');
+  await expect(first.locator('.session-card-request')).toHaveCount(0);
   await expect(lane(page, '開いている')).toContainText('最初の話題');
 
   // Stopping the second run ends its sub-agent with it.
