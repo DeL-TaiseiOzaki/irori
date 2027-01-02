@@ -78,6 +78,8 @@ async function metadata(folder: string, id: string) {
 }
 
 async function visible(folder: string, scope: SessionScope, meta: ConversationMeta) {
+  // In no list but the trash's own (ADR 113).
+  if (meta.trashed) return false;
   if ('vault' in scope) return meta.owner.kind === 'vault' && meta.owner.id === scope.vault;
   if (meta.owner.kind === 'irori-agent') return meta.workspace === scope.workspace;
   if (!scope.workspace || !scope.vaults.has(meta.owner.id)) return false;

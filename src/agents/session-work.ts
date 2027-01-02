@@ -197,6 +197,11 @@ export async function sandboxUsed(folder: string, visits = 2000) {
   return false;
 }
 
+/** Who is told of the folders that go. */
+interface Going {
+  before?: (item: KeptWork) => Promise<void>;
+  gone?: (id: string) => Promise<void>;
+}
 /** A work folder this device keeps: a task's Sandbox once it is used. */
 export interface KeptWork {
   id: string;
@@ -272,6 +277,10 @@ export class SessionWork {
   async under(base: string): Promise<KeptWork[]> {
     const real = await ifPresent(fs.realpath(base));
     return real ? this.kept((item) => item.base === real) : [];
+  }
+  /** Every folder kept that is there. */
+  all() {
+    return this.kept(() => true);
   }
   /** The folders kept by one id that are there, whichever work folder holds each. */
   find(id: string) {
@@ -449,12 +458,21 @@ export class SessionWork {
    * going; one it refuses stays. `gone` hears of an id once no folder of it is recorded any more, before
    * any session can take a folder of that id again.
    */
-  async cleanup(
-    hears: {
-      before?: (item: KeptWork) => Promise<void>;
-      gone?: (id: string) => Promise<void>;
-    } = {},
-  ) {
+  async cleanup(hears: Going = {}) {
+    return this.clear(
+      (item) => !item.pending && !item.protected && this.now() - item.lastUse >= lifetime,
+      hears,
+    );
+  }
+  /**
+   * Removes a task's folders before their time, as its last session is deleted for good.
+   * One in use stays, and so does one with files its SSH host does not have yet.
+   */
+  async remove(id: string, hears: Going = {}) {
+    const wanted = id.toLowerCase();
+    return this.clear((item) => item.id === wanted && !item.pending, hears);
+  }
+  private async clear(accept: (item: WorkRecord) => boolean, hears: Going) {
     const gone: string[] = [];
     if (!(await ifPresent(fs.lstat(this.records)))?.isDirectory()) return gone;
     for (const name of await fs.readdir(this.records)) {
@@ -464,7 +482,7 @@ export class SessionWork {
         if (active.has(file)) return;
         try {
           const item = await this.read(file);
-          if (item.pending || item.protected || this.now() - item.lastUse < lifetime) return;
+          if (!accept(item)) return;
           const folder = directory(item);
           // The work folder may be on a removable drive. Keep its ownership
           // record until the drive is present, even when a mount point remains.

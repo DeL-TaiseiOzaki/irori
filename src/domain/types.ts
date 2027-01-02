@@ -1264,7 +1264,19 @@ export interface HostAPI {
     workspaceId?: string,
   ): Promise<import('./conversation').Conversation>;
   /** An id for a new conversation; nothing is written before its first instruction. */
-  createConversation(scopeId: string, agent: AgentId, workspaceId?: string): Promise<string>;
+  createConversation(
+    scopeId: string,
+    agent: AgentId,
+    workspaceId?: string,
+    /** The vaults the irori agent is handed in it, when not every one of its workspace. */
+    chosen?: string[],
+  ): Promise<string>;
+  /**
+   * Every conversation and task of every vault and workspace, also those in the archive
+   * and the trash, with those of the SSH hosts that are connected (ADR 113): a login is
+   * never begun for it. `scopeId` asks for one vault's alone.
+   */
+  homeSessions(scopeId?: string): Promise<import('./home').HomeSessions>;
   /**
    * The tasks of a vault, latest first: each has one Sandbox and the sessions that
    * work in it (ADR 112). For the irori agent, those of `workspaceId`'s work place,
@@ -1313,7 +1325,16 @@ export interface HostAPI {
   ): Promise<import('./conversation').ConversationSummary>;
   /** Closed on the session board, or brought back; kept across restarts (ADR 106). */
   setConversationClosed(conversationId: string, closed: boolean): Promise<void>;
-  /** Removes irori's copy only; the CLI's own transcript stays where the CLI keeps it. */
+  /**
+   * Puts a conversation in the trash, or takes it out again, with the sub-sessions of it
+   * (ADR 113). There it is in no list but the home's own of the trash, and after
+   * `trashDays` it is deleted for good.
+   */
+  trashConversation(conversationId: string, trashed: boolean): Promise<void>;
+  /**
+   * Removes irori's copy only; the CLI's own transcript stays where the CLI keeps it. Out
+   * of the trash, the last session of a task takes the task's Sandbox with it.
+   */
   deleteConversation(conversationId: string): Promise<void>;
   queueAgentMessage(input: StartRun): Promise<import('./conversation').QueuedMessage[]>;
   removeQueuedMessage(

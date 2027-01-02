@@ -158,6 +158,7 @@ import {
 import type { RunFile } from '../domain/run-changes';
 import type { NoteRef } from '../domain/note-operations';
 import { isDamaged } from '../domain/conversation';
+import type { HomeSessions } from '../domain/home';
 import { WindowTabs, type MovedTab } from '../domain/workspace-tabs';
 import {
   droppedWindowBounds,
@@ -1722,7 +1723,37 @@ app
       agentConversations: (scopeId, workspaceId) => agents.conversationList(scopeId, workspaceId),
       agentConversation: (...args) => agents.conversation(...args),
       createConversation: (...args) => agents.createConversation(...args),
-      agentTasks: (scopeId, workspaceId) => agents.taskList(scopeId, workspaceId),
+      homeSessions: async (scopeId) => {
+        const own = await agents.homeSessions(scopeId);
+        if (scopeId) return own;
+        const there = await Promise.all(
+          remote
+            .list()
+            .filter((vault) => remote.connected(vault.scopeId))
+            .map((vault) =>
+              remote
+                .agent<HomeSessions>('homeSessions', [vault.scopeId])
+                .then(async ({ sessions, tasks }) => ({
+                  sessions,
+                  tasks: await agents.withOwnSessions(tasks),
+                  scopeId: vault.scopeId,
+                }))
+                // A host that went away meanwhile: its vault comes back with the connection.
+                .catch(() => undefined),
+            ),
+        );
+        for (const vault of there) {
+          if (!vault) continue;
+          own.sessions.push(...vault.sessions);
+          // A host's copy of a Sandbox of this device is that task, listed above.
+          for (const task of vault.tasks)
+            if (!own.tasks.some((known) => known.id === task.id))
+              own.tasks.push({ ...task, scopeId: vault.scopeId });
+        }
+        return own;
+      },
+      agentTasks: (scopeId, workspaceId) =>
+        agents.listedTasks(agents.taskList(scopeId, workspaceId)),
       createTaskConversation: (...args) => agents.createTaskConversation(...args),
       renameTask: (...args) => agents.renameTask(...args),
       externalConnections: async () => external().connections(),
@@ -1738,6 +1769,7 @@ app
       pinConversation: (...args) => agents.pinConversation(...args),
       archiveConversation: (...args) => agents.archiveConversation(...args),
       setConversationClosed: (...args) => agents.setConversationClosed(...args),
+      trashConversation: (...args) => agents.trashConversation(...args),
       deleteConversation: (id) => agents.deleteConversation(id),
       queueAgentMessage: (input) => agents.queueMessage(input),
       removeQueuedMessage: (...args) => agents.removeQueued(...args),
@@ -2136,7 +2168,7 @@ app
             const answer = remote.agent(method, args);
             // The irori agent's sessions of a task on an SSH host are kept on this device.
             return method === 'agentTasks'
-              ? answer.then((tasks) => agents.withOwnSessions(tasks))
+              ? agents.listedTasks(answer.then((tasks) => agents.withOwnSessions(tasks)))
               : answer;
           }
           throw Error(RemoteHosts.notYet());

@@ -207,6 +207,15 @@ export const stateFolder = (dataDir: string) => path.join(dataDir, 'conversation
 /** A checkout path as a conversation records it, so no local path enters its folder. */
 export const rootDigest = (root: string) => createHash('sha256').update(root).digest('hex');
 const uuidName = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Runs `act` on every item, at most `width` at a time. */
+async function inTurns<T>(items: readonly T[], width: number, act: (item: T) => Promise<void>) {
+  const left = items.values();
+  await Promise.all(
+    Array.from({ length: width }, async () => {
+      for (const item of left) await act(item);
+    }),
+  );
+}
 /** What `operation` gives, or undefined when the file it reaches is missing. */
 const ifExists = <T>(operation: Promise<T>) =>
   operation.catch((error: NodeJS.ErrnoException) => {
@@ -231,8 +240,9 @@ function historyFileError(error: NodeJS.ErrnoException): never {
 }
 const notQueued = () =>
   t('この指示は送信待ちにありません。', 'This instruction is not in the queue.');
-export const stopBeforeDeleting = () =>
-  t('実行を停止してから削除してください。', 'Stop the run before deleting.');
+export const stopFirst = () => t('実行を停止してから行ってください。', 'Stop the run first.');
+const emptyFirst = () =>
+  t('送信待ちを取り消してから行ってください。', 'Cancel the queued instructions first.');
 /** Said in place of the end of a run an earlier host left unfinished. */
 export const unconfirmedRun = () =>
   t(
@@ -552,7 +562,7 @@ export class ConversationStore {
   /** Ids given to new conversations that have not had an instruction yet. */
   private reserved = new Map<
     string,
-    { owner: string; agent: AgentId; workspace?: string; task?: string }
+    { owner: string; agent: AgentId; workspace?: string; task?: string; chosen?: string[] }
   >();
   private buffers = new Map<string, StoredEvent[]>();
   /** Ignore late output while the run whose history disappeared is stopping. */
@@ -857,11 +867,11 @@ export class ConversationStore {
   private scan() {
     this.scanned ??= (async () => {
       const entries = (await ifExists(fs.readdir(this.folder, { withFileTypes: true }))) ?? [];
-      for (const entry of entries) {
+      await inTurns(entries, 8, async (entry) => {
         const id = entry.name.slice(0, -'.jsonl'.length);
         if (entry.name.endsWith('.jsonl') && uuidName.test(id))
           await this.loadMeta(id).catch(() => {});
-      }
+      });
     })().catch((error) => {
       this.scanned = undefined;
       throw error;
@@ -1006,6 +1016,7 @@ export class ConversationStore {
         ...(placement.handedBy && { handedBy: placement.handedBy }),
         // A conversation begun in a task works in that task's Sandbox (ADR 112).
         ...(reserved?.task && { task: reserved.task }),
+        ...(reserved?.chosen && { chosen: reserved.chosen }),
       }),
       '',
     );
@@ -1156,6 +1167,7 @@ export class ConversationStore {
       }),
       pinned: meta.pinned,
       archived: meta.archived,
+      ...(meta.chosen && { chosen: meta.chosen }),
       ...(meta.routine
         ? { origin: 'routine' as const }
         : meta.handedBy
@@ -1180,18 +1192,14 @@ export class ConversationStore {
   async list(owner: string, workspace?: string): Promise<ConversationRow[]> {
     await this.init();
     await this.scan();
-    const rows: ConversationSummary[] = [];
-    const deviceId = await this.device.id();
-    // One after another: a long history is not opened all at once.
-    for (const meta of [...this.metas.values()].filter(
-      (meta) => meta.owner.id === owner && this.inWorkspace(meta.id, workspace),
-    )) {
-      const failed =
-        this.states.get(meta.id)?.active || this.settled.has(meta.id)
-          ? undefined
-          : await this.failure(meta.id).catch(() => undefined);
-      rows.push({ ...this.summary(meta, deviceId), ...(failed && { failed }) });
-    }
+    const rows = (
+      await this.rows(
+        [...this.metas.values()].filter(
+          (meta) =>
+            meta.owner.id === owner && !meta.trashed && this.inWorkspace(meta.id, workspace),
+        ),
+      )
+    ).map(({ row }) => row);
     rows.sort(
       (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt),
     );
@@ -1200,6 +1208,26 @@ export class ConversationStore {
       .filter(([, value]) => !value.owner || value.owner === owner)
       .map(([id, value]) => ({ id, damaged: value.reason }));
     return [...rows, ...damaged];
+  }
+  /** Each of these conversations as a list shows it, with how its last run failed. */
+  private async rows(metas: readonly ConversationMeta[]) {
+    const deviceId = await this.device.id();
+    const rows: { meta: ConversationMeta; row: ConversationSummary }[] = [];
+    // A few at a time: the files are not all opened at once.
+    await inTurns(metas, 8, async (meta) => {
+      const failed =
+        this.states.get(meta.id)?.active || this.settled.has(meta.id)
+          ? undefined
+          : await this.failure(meta.id).catch(() => undefined);
+      rows.push({ meta, row: { ...this.summary(meta, deviceId), ...(failed && { failed }) } });
+    });
+    return rows;
+  }
+  /** Every conversation kept here, in the trash too, whoever's it is: `owner` names one. */
+  async everywhere(owner?: string) {
+    await this.init();
+    await this.scan();
+    return this.rows([...this.metas.values()].filter((meta) => !owner || meta.owner.id === owner));
   }
   /** The owner's latest conversation of its own with this CLI: not a routine's or a hand-off's. */
   async latest(
@@ -1217,6 +1245,7 @@ export class ConversationStore {
           accept(meta.id) &&
           meta.agent === agent &&
           !meta.archived &&
+          !meta.trashed &&
           !meta.routine &&
           !meta.handedBy,
       )
@@ -1246,17 +1275,32 @@ export class ConversationStore {
     await this.scan();
     return [...this.metas.values()].find(
       (meta) =>
-        meta.owner.id === owner && meta.agent === agent && meta.handedBy?.conversationId === from,
+        meta.owner.id === owner &&
+        meta.agent === agent &&
+        !meta.trashed &&
+        meta.handedBy?.conversationId === from,
     )?.id;
   }
-  /** A conversation to be made by its first instruction; `task` begins it in that task. */
-  reserve(owner: string, agent: AgentId, workspace?: string, task?: string) {
+  /** The conversations kept here that work from this one went to. */
+  async handedFrom(id: string) {
+    await this.init();
+    await this.scan();
+    return [...this.metas.values()]
+      .filter((meta) => meta.handedBy?.conversationId === id)
+      .map((meta) => meta.id);
+  }
+  /**
+   * A conversation to be made by its first instruction; `task` begins it in that task, and
+   * `chosen` are the vaults the irori agent is handed in it.
+   */
+  reserve(owner: string, agent: AgentId, workspace?: string, task?: string, chosen?: string[]) {
     const id = randomUUID();
     this.reserved.set(id, {
       owner,
       agent,
       ...(workspace && { workspace }),
       ...(task && { task }),
+      ...(chosen?.length && { chosen }),
     });
     return id;
   }
@@ -1406,7 +1450,10 @@ export class ConversationStore {
       const state = this.stateOf(meta);
       await this.writeState({ ...state, queued: [...state.queued, message] });
       await this.unmark(id);
-      if (meta.archived) await this.writeMeta({ ...meta, archived: false });
+      if (meta.archived || meta.trashed) {
+        const { trashed: _, ...kept } = meta;
+        await this.writeMeta({ ...kept, archived: false });
+      }
       return structuredClone(queued);
     });
   }
@@ -1583,7 +1630,8 @@ export class ConversationStore {
         await this.unmark(id);
         // The run's model and level are the conversation's own from now on, the
         // CLI's default included: the next run keeps them (ADR 059 D2).
-        const { effort: _, accounts: kept, ...rest } = meta;
+        // An instruction takes it out of the archive and the trash.
+        const { effort: _, accounts: kept, trashed: _trashed, ...rest } = meta;
         // So is its account, on this device: other devices' stay as they are (ADR 115).
         const device = await this.device.id();
         const { [device]: _before, ...accounts } = kept ?? {};
@@ -1745,6 +1793,33 @@ export class ConversationStore {
   archive(id: string, archived: boolean) {
     return this.update(id, (meta) => ({ ...meta, archived }));
   }
+  /** Puts a conversation in the trash as of `at`, or without it takes it out (ADR 113). */
+  trash(id: string, at?: string) {
+    return this.queued(id, async () => {
+      await this.init();
+      if (at) this.rested(id);
+      const { trashed, ...meta } = await this.meta(id);
+      if (!at === !trashed) return;
+      await this.writeMeta(at ? { ...meta, trashed: at } : meta);
+    });
+  }
+  /** The conversations in the trash since before `at`. */
+  async trashedBefore(at: string) {
+    await this.scan();
+    return [...this.metas.values()].flatMap((meta) =>
+      meta.trashed && meta.trashed < at ? [meta.id] : [],
+    );
+  }
+  /** Whether a conversation is in the trash, as far as it was read. */
+  inTrash(id: string) {
+    return !!this.metas.get(id)?.trashed;
+  }
+  /** Refuses while the conversation runs or has instructions waiting. */
+  rested(id: string) {
+    const state = this.states.get(id);
+    if (state?.active) throw Error(stopFirst());
+    if (waiting(state).length) throw Error(emptyFirst());
+  }
   /** The event lines of the conversation's file as written, oldest first, each with what it parses to. */
   private async rawLines(id: string) {
     const text =
@@ -1892,6 +1967,7 @@ export class ConversationStore {
           linkedNote: meta.linkedNote,
           ...(meta.notes && { notes: meta.notes.map(({ scopeId, path }) => ({ scopeId, path })) }),
           vaults: meta.vaults,
+          ...(meta.chosen && { chosen: meta.chosen }),
           ...(meta.centerId && { centerId: meta.centerId }),
           ...(meta.workspace !== undefined && { workspace: meta.workspace }),
           // A copy keeps the access the conversation had (ADR 009), and its accounts.
@@ -1939,15 +2015,7 @@ export class ConversationStore {
   remove(id: string) {
     return this.queued(id, async () => {
       await this.init();
-      const state = this.states.get(id);
-      if (state?.active) throw Error(stopBeforeDeleting());
-      if (waiting(state).length)
-        throw Error(
-          t(
-            '送信待ちを取り消してから削除してください。',
-            'Cancel the queued instructions before deleting.',
-          ),
-        );
+      this.rested(id);
       const file = this.file(id);
       const stat = await ifExists(fs.lstat(file));
       // A link is removed as a link; what it points to is not irori's to delete.

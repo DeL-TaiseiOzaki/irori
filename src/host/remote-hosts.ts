@@ -51,6 +51,7 @@ import { waitingLogEntry, type SentLogEntry } from '../remote/log-outbox';
 import type { CopiedTree, CopySource } from './copy-across';
 import type { AttachmentRef } from '../domain/attachments';
 import type { Conversation, ConversationRow } from '../domain/conversation';
+import type { HomeSessions } from '../domain/home';
 import { taskSummaries } from '../domain/task';
 import { entryName, readableEntries, readRecord, writeLocalJson } from './local-json';
 import { SerialQueue } from './serial-queue';
@@ -895,6 +896,9 @@ export class RemoteHosts implements RemoteVaults {
   ) {
     if (method === 'agentConversations')
       for (const row of value as ConversationRow[])
+        this.keep(this.conversations, row.id, id, scopeId);
+    else if (method === 'homeSessions')
+      for (const row of (value as HomeSessions).sessions)
         this.keep(this.conversations, row.id, id, scopeId);
     else if (method === 'agentTasks') {
       // A session seen only in a task's row is renamed and archived on its host as well.

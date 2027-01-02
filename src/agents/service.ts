@@ -22,6 +22,7 @@ import {
 } from './work-log';
 import type { SentLogEntry } from '../remote/log-outbox';
 import { taskSummaries, type TaskSession, type TaskSummary } from '../domain/task';
+import { trashDays, type HomeSession, type HomeSessions, type HomeTask } from '../domain/home';
 import { KnowledgeStore } from '../knowledge/store';
 import { within } from '../domain/scopes';
 import { AuthorshipStore, personLinesNotice, warmPersonLines } from '../knowledge/authorship';
@@ -81,7 +82,7 @@ import {
   notYours,
   otherWorkspace,
   rootDigest,
-  stopBeforeDeleting,
+  stopFirst,
   viewDetails,
   type Placement,
 } from './conversations';
@@ -934,39 +935,44 @@ export class AgentService {
     await this.workLog.append(own, entry, (named && loggedName(named.title)) || title, true);
   }
 
-  /** Called once by each long-lived host. Only folders this device created can expire. */
+  /** What goes with a Sandbox is named in its task's log first (ADR 112 decision 9). */
+  private readonly sandboxGoes = {
+    before: async (item: KeptWork) => {
+      const place = await this.placeOf(item);
+      // A host's copy of a Sandbox of the person's device: what goes with the
+      // Sandbox is named there, from the files that device has.
+      if (place === 'hosted') return;
+      const { files: named, more } = await listedFiles(this.filesIn(item, place));
+      if (!named.length) return;
+      // In the log its runs are in: a handed task's is that of the session that handed
+      // it, which its folder says; one from before says none, and its conversation does.
+      const task =
+        item.log ??
+        (await this.logOf(item.id, await this.conversations.meta(item.id).catch(() => undefined)));
+      await this.log(this.sendLog && (await this.vaultOf(item)), task, {
+        type: 'deleted',
+        at: new Date().toISOString(),
+        files: named,
+        ...(more && { more }),
+        ...(task !== item.id && { session: item.id }),
+      });
+    },
+    // A task goes with its Sandbox, once no work folder keeps one of it.
+    gone: (id: string) => this.tasks.remove(id),
+  };
+  /**
+   * Called once by each long-lived host, for what has had its days: the Sandboxes, of
+   * which only folders this device created can expire, and the conversations in the trash.
+   */
   startWorkCleanup() {
-    const clean = () =>
+    const clean = () => {
       void this.scratch
-        // What goes with a Sandbox is named in its task's log first (ADR 112 decision 9).
-        .cleanup({
-          before: async (item) => {
-            const place = await this.placeOf(item);
-            // A host's copy of a Sandbox of the person's device: what goes with the
-            // Sandbox is named there, from the files that device has.
-            if (place === 'hosted') return;
-            const { files: named, more } = await listedFiles(this.filesIn(item, place));
-            if (!named.length) return;
-            // In the log its runs are in: a handed task's is that of the session that handed
-            // it, which its folder says; one from before says none, and its conversation does.
-            const task =
-              item.log ??
-              (await this.logOf(
-                item.id,
-                await this.conversations.meta(item.id).catch(() => undefined),
-              ));
-            await this.log(this.sendLog && (await this.vaultOf(item)), task, {
-              type: 'deleted',
-              at: new Date().toISOString(),
-              files: named,
-              ...(more && { more }),
-              ...(task !== item.id && { session: item.id }),
-            });
-          },
-          // A task goes with its Sandbox, once no work folder keeps one of it.
-          gone: (id) => this.tasks.remove(id),
-        })
+        .cleanup(this.sandboxGoes)
         .catch((error) => console.warn('Session work cleanup failed', String(error)));
+      void this.emptyTrash().catch((error) =>
+        console.warn('The trash was not emptied', String(error)),
+      );
+    };
     clean();
     setInterval(clean, 60 * 60 * 1000).unref();
   }
@@ -1283,9 +1289,15 @@ export class AgentService {
     return [...this.subSessions.values()].some((sub) => sub.parent === conversationId);
   }
   /** An id for the owner's next conversation; it is written with its first instruction. */
-  createConversation(scopeId: string, agent: AgentId, workspace?: string) {
+  createConversation(scopeId: string, agent: AgentId, workspace?: string, chosen?: string[]) {
     this.root(scopeId);
-    return this.conversations.reserve(scopeId, agent, this.historyOf(scopeId, workspace));
+    return this.conversations.reserve(
+      scopeId,
+      agent,
+      this.historyOf(scopeId, workspace),
+      undefined,
+      this.isYou(scopeId) ? chosen : undefined,
+    );
   }
   /**
    * An id for the owner's next conversation as a session of a task: it works in the
@@ -1555,6 +1567,16 @@ export class AgentService {
     return out;
   }
   /**
+   * The tasks of a place as its views list them: without the sessions in the trash, and
+   * without a task whose every session is there.
+   */
+  async listedTasks(tasks: Promise<TaskSummary[]>): Promise<TaskSummary[]> {
+    return (await tasks).flatMap((task) => {
+      const sessions = task.sessions.filter(({ id }) => !this.conversations.inTrash(id));
+      return task.sessions.length && !sessions.length ? [] : [{ ...task, sessions }];
+    });
+  }
+  /**
    * Tasks an SSH host listed, with what this device keeps of the copies the host holds
    * for it: the irori agent's conversations are here, and so is the task's one name.
    * What the host answered is read as a list of tasks and as nothing else.
@@ -1745,14 +1767,120 @@ export class AgentService {
   archiveConversation(id: string, archived: boolean) {
     return this.conversations.archive(id, archived);
   }
-  async deleteConversation(id: string) {
+  /** Refuses while the conversation, or a sub-session of it, is at work or has more to do. */
+  private rested(id: string) {
     if ([...this.runs.values()].some((run) => run.conversationId === id) || this.handing(id))
-      throw Error(stopBeforeDeleting());
-    await this.background.get(id)?.stop();
-    await this.conversations.remove(id);
-    await this.attachments.removeConversation(id);
-    await this.copies.removeConversation(id);
-    this.background.delete(id);
+      throw Error(stopFirst());
+    this.conversations.rested(id);
+  }
+  /**
+   * Puts a conversation in the trash, or takes it out again (ADR 113), with the
+   * sub-sessions of it that are kept here.
+   */
+  async trashConversation(id: string, trashed: boolean) {
+    const ids = [id, ...(await this.conversations.handedFrom(id))];
+    if (trashed) for (const each of ids) this.rested(each);
+    const at = trashed ? new Date().toISOString() : undefined;
+    for (const each of ids) {
+      if (trashed) await this.background.get(each)?.stop();
+      await this.conversations.trash(each, at);
+    }
+  }
+  /** Deletes for good: out of the trash, with the sub-sessions of it that are there too. */
+  async deleteConversation(id: string) {
+    const trashed = (await this.conversations.meta(id).catch(() => undefined))?.trashed;
+    const subs = trashed ? await this.conversations.handedFrom(id) : [];
+    const ids = [id, ...subs.filter((sub) => this.conversations.inTrash(sub))];
+    for (const each of ids) this.rested(each);
+    if (trashed) await this.deleteSandboxesOf(ids);
+    for (const each of ids) {
+      await this.background.get(each)?.stop();
+      await this.conversations.remove(each);
+      await this.attachments.removeConversation(each);
+      await this.copies.removeConversation(each);
+      this.background.delete(each);
+    }
+  }
+  /**
+   * Deletes the Sandbox of each task these conversations are the last sessions of: a task
+   * in the trash takes its Sandbox with it when it goes for good (ADR 113). The log and
+   * the results taken out stay. One that cannot go now is left to the cleanup.
+   */
+  private async deleteSandboxesOf(ids: string[]) {
+    const tasks = new Set(
+      await Promise.all(ids.map(async (id) => (await this.conversations.taskOf(id)) ?? id)),
+    );
+    const sessions = await this.conversations.sessionsOf(tasks);
+    for (const task of tasks)
+      if (sessions.get(task)?.every((meta) => ids.includes(meta.id)))
+        await this.scratch
+          .remove(task, this.sandboxGoes)
+          .catch((error) => console.warn('A Sandbox was not deleted', String(error)));
+  }
+  /** Deletes for good the conversations that have been in the trash for its days. */
+  private async emptyTrash() {
+    const before = new Date(Date.now() - trashDays * 24 * 60 * 60 * 1000).toISOString();
+    for (const id of await this.conversations.trashedBefore(before))
+      await this.deleteConversation(id).catch((error) =>
+        console.warn('A conversation stayed in the trash', String(error)),
+      );
+  }
+  /**
+   * Every conversation and task kept here, those in the archive and the trash too, for
+   * the home (ADR 113 decision 4): of all vaults and workspaces, or of one vault.
+   */
+  async homeSessions(scopeId?: string): Promise<HomeSessions> {
+    if (scopeId) this.root(scopeId);
+    // Who waits for the person: a run that asked, and the session that handed a task that asks.
+    const waiting = new Set<string | undefined>();
+    for (const { run } of this.requests.values()) waiting.add(run.conversationId);
+    for (const run of this.runs.values()) if (run.forwarded?.size) waiting.add(run.conversationId);
+    const sessions = (await this.conversations.everywhere(scopeId)).map(({ meta, row }) => {
+      // Neither is shown there, and thousands of rows are sent at a time.
+      const { request: _request, notes: _notes, ...shown } = row;
+      const vaults =
+        meta.owner.kind === 'vault'
+          ? [meta.owner.id]
+          : [
+              ...new Set([
+                ...(meta.chosen ?? []),
+                ...(meta.centerId ? [meta.centerId] : []),
+                ...meta.vaults,
+              ]),
+            ];
+      return {
+        ...shown,
+        scopeId: meta.owner.id,
+        vaults,
+        ...(meta.owner.kind === 'irori-agent' && { irori: true as const }),
+        ...(meta.workspace && { workspace: meta.workspace }),
+        ...(meta.trashed && { trashed: meta.trashed }),
+        ...(waiting.has(meta.id) && { waiting: true as const }),
+      };
+    });
+    return { sessions, tasks: await this.homeTasks(sessions, scopeId) };
+  }
+  /** The tasks of every place that has one, or of one vault. */
+  private async homeTasks(sessions: HomeSession[], scopeId?: string) {
+    const you = this.you?.id;
+    const places: { scopeId: string; workspace?: string }[] = scopeId
+      ? [{ scopeId }]
+      : [
+          ...this.files.list().map((space) => ({ scopeId: space.scopeId })),
+          ...[...new Set(sessions.flatMap((row) => (row.irori ? [row.workspace] : [])))].map(
+            (workspace) => ({ scopeId: you!, ...(workspace && { workspace }) }),
+          ),
+        ];
+    // Few work folders hold anything at a time: the others are not read.
+    const used = new Set((await this.scratch.all()).map((item) => item.base));
+    const tasks: HomeTask[] = [];
+    for (const place of places) {
+      const base = await this.taskBase(place.scopeId, place.workspace).catch(() => undefined);
+      if (!base || !used.has(base)) continue;
+      for (const task of await this.taskList(place.scopeId, place.workspace))
+        if (!tasks.some((known) => known.id === task.id)) tasks.push({ ...task, ...place });
+    }
+    return tasks;
   }
   runFiles(scopeId: string, runId: string) {
     return this.copies.list(scopeId, runId);
@@ -1868,6 +1996,9 @@ export class AgentService {
   private async resolveCenter(input: StartRun, id: string) {
     const you = this.isYou(input.scopeId);
     if (you && !input.centerId) input.centerId = await this.conversations.centerOf(id);
+    // A session begun with vaults the person chose is handed those alone (ADR 113).
+    const chosen = you && (await this.conversations.meta(id).catch(() => undefined))?.chosen;
+    if (chosen) input.brains = input.brains?.filter((scopeId) => chosen.includes(scopeId));
     const { centerId, workspace, brains } = input;
     if (!centerId) return;
     if (

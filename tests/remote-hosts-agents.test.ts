@@ -9,6 +9,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Conversation, ConversationSummary } from '../src/domain/conversation';
 import type { RunFile } from '../src/domain/run-changes';
+import type { HomeSessions } from '../src/domain/home';
 import type { TaskSummary } from '../src/domain/task';
 import { RemoteHosts } from '../src/host/remote-hosts';
 import { AttachmentStore } from '../src/agents/attachments';
@@ -210,6 +211,21 @@ test(
     assert.ok(remote.keeps(beside));
     await remote.agent('renameTask', [vault.scopeId, id, 'Kept there']);
     assert.deepEqual([(await task())?.title, (await task())?.named], ['Kept there', true]);
+    // The home's list has them from there too. In the trash there, one is in no other list.
+    await remote.agent('trashConversation', [copy, true]);
+    const home = await remote.agent<HomeSessions>('homeSessions', [vault.scopeId]);
+    assert.deepEqual(
+      home.sessions.filter((row) => row.trashed).map((row) => [row.id, row.scopeId]),
+      [[copy, vault.scopeId]],
+    );
+    assert.ok(home.sessions.some((row) => row.id === id));
+    assert.ok(home.tasks.some((item) => item.id === id));
+    assert.deepEqual(
+      (await task())?.sessions.map((session) => session.id),
+      [id],
+    );
+    await remote.agent('trashConversation', [copy, false]);
+    assert.equal((await task())?.sessions.length, 2);
     // Deleted there, the conversation is gone, and nothing here names it any more.
     await remote.agent('deleteConversation', [id]);
     assert.equal(remote.keeps(id), false);
