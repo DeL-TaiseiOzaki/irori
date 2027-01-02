@@ -11,6 +11,8 @@ Open earlier conversations from **History**. Choosing a different CLI starts a n
 
 Once a column has two or more conversations open, they show as tabs. A tab marks a conversation that is running or needs approval. **New conversation**, choosing another CLI, and opening a conversation from **History** add a tab. Closing a tab or a column (**Close this column**) never stops a run: a running conversation has no close button on its tab, and one still running in a closed column comes back as a tab in the first column. When you enable **Add a column** under **What the window shows** in the [settings](settings.md#section-3), the button in the conversation header puts another conversation beside the first. Each vault keeps its own columns: moving to another vault shows that vault's.
 
+A conversation shows your messages, what the agent says, its requests and the files it changed. While it works, one line says what it is doing now and for how long. Each command and each file read or written is in the **Work details**, which open in the conversation's place from that line, or from **Work details** at the end of a run. Everyone the agent passed work to is one row: what was asked, what is being done now, the state and the time. Press a row to see that one's assignment, steps and report alone. Once a run ends, what was said on the way folds into one row, such as **3 earlier messages**; press it to open it.
+
 The **Session board** beside the agent columns shows the workspace's conversations as cards. A conversation is named by its first instruction or the name you give it. One that failed stays under **Needs you**, also after a restart, until it runs again or you close its card.
 
 ## Organize history

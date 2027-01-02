@@ -1,7 +1,9 @@
 // Kept apart from agent-log, like event-target, so other views can read a step without zod.
 import { hookTool } from '../agents/tool-names';
 import { cutJson, inputTarget, type Target } from './event-target';
+import { clipStart } from './clip-text';
 import { t } from './i18n';
+import { pathsInside } from './path-links';
 import type { AgentEvent, AgentId } from './types';
 
 export { cutJson };
@@ -400,4 +402,37 @@ export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
           ended.success === false)),
     awaits: !!event.call && !event.result && codexCompleted.has(String(item.type)),
   };
+}
+
+/** What a step does, in the words of a sub-agent's row: what it reads, writes, runs or looks for. */
+export function doingWords(event: AgentEvent, root?: string): string {
+  const { verb, target, path } = stepView(event);
+  const about = path
+    ? pathsInside(target, root)
+        .split(' · ')
+        .map((file) => file.split(/[\\/]/).pop())
+        .join(' · ')
+    : clipStart(target.replace(/^cd [^&|;]+ && /, '').split('\n')[0], 80);
+  switch (verb) {
+    case 'Read':
+      if (!about) break;
+      return t(`${about} を読んでいます`, `Reading ${about}`);
+    case 'Write':
+    case 'Edit':
+    case 'MultiEdit':
+    case 'NotebookEdit':
+      if (!about) break;
+      return t(`${about} を書いています`, `Writing ${about}`);
+    case 'Bash':
+      if (!about) break;
+      return t(`${about} を実行しています`, `Running ${about}`);
+    case 'Grep':
+    case 'Glob':
+      if (!about) break;
+      return t(`${about} を探しています`, `Looking for ${about}`);
+    case 'WebSearch':
+    case 'WebFetch':
+      return t('Web を調べています', 'Searching the web');
+  }
+  return [verb, about].filter(Boolean).join(' ');
 }

@@ -53,6 +53,7 @@ export const uiSmokeGroups = [
     'scripts/routines-ui-smoke.ts',
     'scripts/comments-ui-smoke.ts',
     'scripts/conversations-ui-smoke.ts',
+    'scripts/work-details-ui-smoke.ts',
     'scripts/irori-threads-ui-smoke.ts',
     'scripts/session-board-ui-smoke.ts',
     'scripts/brain-ai-ui-smoke.ts',

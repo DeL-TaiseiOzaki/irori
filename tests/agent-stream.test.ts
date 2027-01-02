@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { AgentService, itemEnd, itemStart, ownCodexNotice } from '../src/agents/service';
 import { FileService } from '../src/host/files';
 import { logItems } from '../src/domain/agent-log';
+import { agentPart, agentRows } from '../src/domain/quiet-log';
 import { stepView } from '../src/domain/agent-steps';
 import type { AgentEvent } from '../src/domain/types';
 
@@ -315,5 +317,48 @@ test(
       ['Bash', true],
       ['Read', false],
     ]);
+  },
+);
+
+test(
+  "Claude Code's sub-agents keep their own steps, and one in the background ends when Claude Code says so, in the run and in its record",
+  posixOnly,
+  async (t) => {
+    const fixture = pathToFileURL(path.resolve('tests/fixtures/claude-sub-agents.mjs')).href;
+    const { events, read } = await runWith(
+      t,
+      'claude',
+      `#!/usr/bin/env node\nimport(${JSON.stringify(fixture)}).then((m) => m.run());\n`,
+    );
+    const shown = (log: AgentEvent[]) =>
+      agentRows(log).map((row) => {
+        const { brief, steps, report } = agentPart(log, row);
+        return [row.label, row.state, brief?.slice(0, 6), steps.map((step) => step.text), report];
+      });
+    const expected = [
+      [
+        'アカウントと接続の文言を点検',
+        'reported',
+        '設定の「アカ',
+        ['Read', 'Read の結果'],
+        '文言 61 組のうち、**直した方がよいもの 12 組**。',
+      ],
+      [
+        '表示とエディタの文言を点検',
+        'reported',
+        '設定の「表示',
+        ['Grep'],
+        '文言 48 組のうち、直した方がよいもの 11 組。',
+      ],
+    ];
+    assert.deepEqual(shown(events), expected);
+    assert.deepEqual(shown(await read()), expected);
+    // Its call answered at once, before it had worked: that is not how long it took.
+    const background = events.filter((event) => event.call === 'display');
+    assert.deepEqual(
+      background.map((event) => !!event.result),
+      [false, false, true],
+    );
+    assert.equal(agentRows(events)[1].endedAt, background[2].at);
   },
 );

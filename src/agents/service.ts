@@ -1787,6 +1787,7 @@ export class AgentService {
       queued: value.queued,
       pending,
       earlier: value.earlier,
+      ...(value.earlierSteps > 0 && { earlierSteps: value.earlierSteps }),
       damaged: value.damaged,
       activeRunId: value.activeRunId,
       requests,
@@ -2350,6 +2351,7 @@ export class AgentService {
       agent: run.binding.agent,
       type,
       text,
+      at: new Date().toISOString(),
       ...extra,
     };
     const shown =
@@ -5420,6 +5422,8 @@ export class AgentService {
     const delegation = run.delegation;
     // Each tool call's name by its id, for its result.
     const tools = new Map<string, string>();
+    // The calls whose sub-agent works in the background.
+    const behind = new Set<string>();
     // The folder's sub-agents in other formats, and those it must not use (ADR 050).
     const subAgents = run.subAgents?.foreign ?? [];
     const refused = run.subAgents?.refused ?? [];
@@ -5764,6 +5768,8 @@ export class AgentService {
             this.event(run, 'text', event.delta.text);
           }
         }
+        // A sub-agent's steps name the call that started it (ADR 117).
+        const parent = main ? undefined : msg.parent_tool_use_id!;
         if (msg.type === 'assistant')
           for (const block of msg.message.content) {
             if (block.type === 'text' && !streamed && main) this.event(run, 'text', block.text);
@@ -5772,20 +5778,40 @@ export class AgentService {
             this.event(run, 'tool', block.name, {
               details: JSON.stringify(block.input),
               call: block.id,
+              ...(parent && { parent }),
             });
           }
+        const resultOf = (call: string, extra: Partial<AgentEvent>) => {
+          const name = tools.get(call) ?? 'Tool';
+          this.event(run, 'tool', t(`${name} の結果`, `${name} result`), {
+            call,
+            result: true,
+            ...(parent && { parent }),
+            ...extra,
+          });
+        };
+        // A sub-agent in the background answers its call at once, before it has worked: it
+        // ends when Claude Code says so, with its report.
+        if (msg.type === 'system' && msg.subtype === 'task_started' && msg.tool_use_id) {
+          if (msg.is_backgrounded && tools.has(msg.tool_use_id)) behind.add(msg.tool_use_id);
+        } else if (msg.type === 'system' && msg.subtype === 'task_notification') {
+          if (msg.tool_use_id && behind.delete(msg.tool_use_id))
+            resultOf(msg.tool_use_id, {
+              details: msg.summary,
+              ...(msg.status === 'failed' && { outcome: 'failed' as const }),
+              ...(msg.status === 'stopped' && { outcome: 'cancelled' as const }),
+            });
+        }
         // Each tool's result comes back in the next user message; a hand-off's is its report.
         if (msg.type === 'user' && !('isReplay' in msg) && Array.isArray(msg.message.content))
           for (const block of msg.message.content) {
             if (block.type !== 'tool_result') continue;
-            const name = tools.get(block.tool_use_id) ?? 'Tool';
-            this.event(run, 'tool', t(`${name} の結果`, `${name} result`), {
+            resultOf(block.tool_use_id, {
               details:
                 typeof block.content === 'string' ? block.content : JSON.stringify(block.content),
-              call: block.tool_use_id,
-              result: true,
               // The tool failed or was refused, as Claude Code marks it.
               ...(block.is_error === true && { outcome: 'failed' as const }),
+              ...(behind.has(block.tool_use_id) && { result: undefined }),
             });
           }
         if (msg.type === 'result') {

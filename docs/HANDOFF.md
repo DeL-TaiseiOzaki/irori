@@ -88,9 +88,14 @@ requests are on GitHub and are not listed here.
   are not built. Decided for them on 2027-01-01: the agent declares a result's
   destination with a form of the `irori` command (ADR 112 decision 4), and the
   words of the log's form stay English. The owner gives the rest of step 3 to
-  another session. A proposal for what a session shows and what the Sandbox holds,
-  which overlaps with its screens, waits for the owner's answers; it is in the
-  dev-irori workspace (`_research/session-design-2027-01-01/`). Step 6
+  another session. What a session shows was decided by the owner on 2027-01-02
+  ([ADR 117](decisions/117-a-session-shows-what-is-said.md)) and is out in 0.5.1,
+  ahead of the rest of step 3: what is said, one line of work, a row per
+  sub-agent, and the steps in 作業の詳細. Whether each CLI's agents keep to the
+  asked rhythm of messages is not measured, and a turn whose steps have all left
+  the view cannot open them. Next of that study, in the dev-irori workspace
+  (`_research/session-design-2027-01-01/`): a session's name and its status in
+  two parts, then the share board and `files/` in the Sandbox. Step 6
   has no decision record yet and needs one before it is built.
 
 ## Follow-ups to take up when asked

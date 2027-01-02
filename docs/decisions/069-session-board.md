@@ -8,6 +8,9 @@ sub-agents) and [ADR 059](059-the-window-shows-the-work.md) (window items).
 Adds a meaning to the Identity role of
 [ADR 053](053-priority-and-colour-roles.md).
 
+> The steps of a session are in its details, and a sub-agent is a row of the session itself,
+> since [ADR 117](117-a-session-shows-what-is-said.md).
+
 ## Context
 
 On 2026-11-20 the owner asked for a kanban view of sessions, modelled closely on

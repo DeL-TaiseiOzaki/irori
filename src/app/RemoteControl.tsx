@@ -14,6 +14,7 @@ import { ErrorMessage, errorText } from './ErrorMessage';
 import { shortWhen } from './display';
 import { hostEvents } from './host-events';
 import { useAction } from './useAction';
+import { useNow } from './useNow';
 import './remote-control.css';
 
 const host = window.irori;
@@ -116,16 +117,6 @@ function QrCode({ text, label }: { text: string; label: string }) {
       <path d={path} fill="#000" />
     </svg>
   );
-}
-
-function useNow(on: boolean) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!on) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [on]);
-  return now;
 }
 
 function Pairing({

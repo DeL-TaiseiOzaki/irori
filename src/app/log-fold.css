@@ -1,21 +1,24 @@
-.redone-run > summary {
+/* One quiet row of the log that opens to what it stands for. */
+.log-fold > summary {
   display: flex;
   align-items: center;
   gap: var(--spacing-1-5);
-  min-height: 24px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--target-min);
   border-radius: var(--radius-element);
   list-style: none;
   cursor: pointer;
   font-size: var(--type-label);
   color: var(--tx-3);
 }
-.redone-run > summary::-webkit-details-marker {
+.log-fold > summary::-webkit-details-marker {
   display: none;
 }
-.redone-run > summary:hover {
+.log-fold > summary:hover {
   color: var(--tx-2);
 }
-.redone-run[open] .redone-chevron {
+.log-fold[open] > summary > .log-fold-chevron {
   transform: rotate(90deg);
 }
 .redone-files {
@@ -24,8 +27,8 @@
   gap: var(--spacing-1);
   font-variant-numeric: tabular-nums;
 }
-/* The old exchange, set apart by a rule and drawn quieter than what goes on. */
-.redone-log {
+/* What it holds, set apart by a rule and drawn quieter than what goes on. */
+.log-fold-content {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-3);
@@ -34,7 +37,7 @@
   border-left: 1px solid var(--hair-2);
   color: var(--tx-2);
 }
-.redone-log .message.user,
-.redone-log .message.text {
+.log-fold-content .message.user,
+.log-fold-content .message.text {
   color: var(--tx-2);
 }

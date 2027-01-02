@@ -13,8 +13,11 @@ export interface Reading {
   /** Why it could not be read. */
   error: string;
   events: AgentEvent[];
-  /** Events kept in the conversation but not sent to the view, and lines that could not be read. */
-  omitted: { earlier: number; damaged: number };
+  /**
+   * What the conversation shows and holds but the view was not sent, the steps of its work
+   * (ADR 117), and the lines that could not be read.
+   */
+  omitted: { earlier: number; steps: number; damaged: number };
   /** The conversation's own queue: it waits for that conversation's run alone. */
   queued: QueuedMessage[];
   /** The access its last run used, as the host keeps it. */
@@ -39,7 +42,7 @@ export const unread: Reading = {
   ready: false,
   error: '',
   events: [],
-  omitted: { earlier: 0, damaged: 0 },
+  omitted: { earlier: 0, steps: 0, damaged: 0 },
   queued: [],
   held: true,
   resumed: false,

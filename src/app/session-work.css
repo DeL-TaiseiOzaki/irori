@@ -1,0 +1,100 @@
+/* A conversation's own view of its work (ADR 117): one line for now, a row per sub-agent,
+   and the details that open in the log's place. */
+.agent-panel .live-line:not(:where(.astryx-button)) {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1-5);
+  width: calc(100% + var(--spacing-2));
+  min-height: var(--size-element-sm);
+  margin-inline: calc(var(--spacing-1) * -1);
+  padding: var(--spacing-0-5) var(--spacing-1);
+  border-radius: var(--radius-element);
+  background: none;
+  box-shadow: none;
+  color: var(--tx-2);
+  font-size: var(--type-body);
+  text-align: left;
+}
+.agent-panel .live-line:not(:where(.astryx-button)):hover {
+  background: var(--color-overlay-hover);
+}
+.live-line > time,
+.task-state > time {
+  flex: none;
+  color: var(--tx-3);
+  font-size: var(--type-caption);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.task-mark {
+  flex: none;
+  width: 22px;
+  color: var(--tx-3);
+}
+.task-text > .task-doing {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2-5);
+  padding: var(--spacing-2);
+  border-radius: var(--radius-element);
+  color: inherit;
+  text-align: left;
+}
+.agent-panel button.task-open:not(:where(.astryx-button)) {
+  background: none;
+  box-shadow: none;
+}
+.agent-panel button.task-open:not(:where(.astryx-button)):hover {
+  background: var(--color-overlay-hover);
+}
+.agent-panel .message-action.work {
+  opacity: 1;
+}
+/* The details: a head in the log's width, then the steps as the log lists them. */
+.work-details {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.work-details > header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1-5);
+  min-height: var(--bar-height);
+  padding: 0 var(--spacing-3) 0 var(--spacing-2);
+  border-bottom: 1px solid var(--hair);
+}
+.work-details > header > h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-strong);
+  font-weight: 600;
+}
+.work-details > header > select {
+  max-width: 55%;
+}
+.work-part > h3 {
+  margin: 0 0 var(--spacing-1);
+  color: var(--tx-3);
+  font-size: var(--type-label);
+  font-weight: 500;
+}
+.step-agent {
+  flex: none;
+  display: inline-flex;
+  align-self: center;
+  color: var(--tx-3);
+}

@@ -1,6 +1,6 @@
 import type { AgentEvent, AgentId, RunOutcome } from './types';
 import type { ConversationSummary } from './conversation';
-import { eventTarget } from './agent-log';
+import { cutJson, eventTarget } from './event-target';
 import { clipStart, lastLines } from './clip-text';
 import { t } from './i18n';
 import { vaultRunStates, type RunState } from './run-state';
@@ -91,21 +91,15 @@ function firstLine(value: unknown, limit = 120) {
   return line ? clipStart(line, limit) : undefined;
 }
 function inputOf(details?: string): Record<string, unknown> {
-  if (!details) return {};
-  try {
-    const value = JSON.parse(details) as unknown;
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      const record = value as Record<string, unknown>;
-      // Claude Code's call is its input; others wrap it as `input` or `args`.
-      for (const key of ['input', 'args'])
-        if (record[key] && typeof record[key] === 'object' && !Array.isArray(record[key]))
-          return record[key] as Record<string, unknown>;
-      return record;
-    }
-  } catch {
-    // Details that are not JSON say nothing about the sub-agent.
-  }
-  return {};
+  // A long assignment reaches a view cut short. Details that are not JSON say nothing of it.
+  const value = details ? cutJson(details) : undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const record = value as Record<string, unknown>;
+  // Claude Code's call is its input; others wrap it as `input` or `args`.
+  for (const key of ['input', 'args'])
+    if (record[key] && typeof record[key] === 'object' && !Array.isArray(record[key]))
+      return record[key] as Record<string, unknown>;
+  return record;
 }
 const objects = (value: unknown) =>
   Array.isArray(value)
@@ -135,8 +129,9 @@ function end(agents: SubAgent[], call: string, state: SubAgent['state']): SubAge
  * event says nothing of a sub-agent and is an ordinary step.
  */
 export function foldSubAgents(agents: SubAgent[], event: AgentEvent): SubAgent[] | undefined {
-  // A hand-off's steps, shown in the irori agent's log, belong to the vault's own conversation.
-  if (event.type !== 'tool' || event.delegate) return undefined;
+  // A hand-off's steps, shown in the irori agent's log, belong to the vault's own conversation,
+  // and a sub-agent's own steps to that sub-agent, those of one it started in turn included.
+  if (event.type !== 'tool' || event.delegate || event.parent) return undefined;
   const input = inputOf(event.details);
   if (input.type === codexActivity) {
     const thread = typeof input.agentThreadId === 'string' ? input.agentThreadId : undefined;
@@ -198,7 +193,11 @@ export function foldSubAgents(agents: SubAgent[], event: AgentEvent): SubAgent[]
     return end(
       agents,
       event.call,
-      input.status === 'failed' || input.is_error === true ? 'failed' : 'done',
+      event.outcome === 'cancelled'
+        ? 'stopped'
+        : event.outcome === 'failed' || input.status === 'failed' || input.is_error === true
+          ? 'failed'
+          : 'done',
     );
   }
   if (!event.call || !subAgentTools.has(event.text)) return undefined;
