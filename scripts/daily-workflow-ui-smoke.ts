@@ -382,14 +382,26 @@ try {
   await page.keyboard.insertText('今日の記録');
   await page.keyboard.press('ControlOrMeta+s');
   await expect.poll(() => readFile(dailyPath, 'utf8')).toContain('今日の記録');
+  const note = page.locator('.ProseMirror');
+  await knowledge.getByRole('button', { name: '作業', exact: true }).click();
+  await expect(note).toContainText('Daily fixture note.');
   await page.getByRole('button', { name: '今日のノート', exact: true }).click();
   await expect(page.locator('.crumbs')).toContainText('2026-01-02');
-  await expect(page.locator('.ProseMirror')).toContainText('今日の記録');
+  await expect(note).toContainText('今日の記録');
   expect(await readFile(dailyPath, 'utf8')).toContain('# Daily ');
   await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
+  // Another note chosen while today's is on its way stays on show.
+  await requests.hold('dailyNote', 'done');
+  await page.getByRole('button', { name: '今日のノート', exact: true }).click();
+  await requests.waiting(1);
+  await knowledge.getByRole('button', { name: '作業', exact: true }).click();
+  await expect(note).toContainText('Daily fixture note.');
+  await requests.release();
+  // The answer to a later request comes after that of today's note.
+  await page.evaluate((scopeId) => window.irori.trashedNotes(scopeId), spaces[0].scopeId);
+  await expect(note).toContainText('Daily fixture note.');
   // What is typed while the tree renames the open note goes on in the same editor, and is
   // saved under the new name; nothing is left under the old one.
-  const note = page.locator('.ProseMirror');
   const crumbs = page.locator('.crumbs');
   const renameRow = async (from: string, to: string) => {
     await knowledge.getByRole('button', { name: from, exact: true }).focus();
@@ -397,8 +409,6 @@ try {
     await page.getByRole('textbox', { name: `${from}.md の新しい名前` }).fill(to);
     await page.keyboard.press('Enter');
   };
-  await knowledge.getByRole('button', { name: '作業', exact: true }).click();
-  await expect(note).toContainText('Daily fixture note.');
   // A vault with many links takes a moment to rename a note in: the file has its new name
   // before the rename is through.
   await requests.hold('moveEntry', 'done');

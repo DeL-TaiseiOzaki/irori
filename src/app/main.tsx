@@ -1712,11 +1712,16 @@ function App() {
   function openDaily() {
     if (!active || lacksLayer(active, 'Knowledge_Base')) return;
     const scopeId = active.scopeId;
+    // As in `open`: a note chosen while this one is on its way stays on show, and what was
+    // typed meanwhile is saved before its note goes.
+    const generation = ++opening.current;
     void saveFirst()
       .then(async (saved) => {
         if (!saved) return;
-        show(await host.dailyNote(scopeId));
+        const note = await host.dailyNote(scopeId);
         bump(scopeId);
+        if (generation === opening.current && (await saveFirst()) && generation === opening.current)
+          show(note);
       })
       .catch(report);
   }
