@@ -126,31 +126,6 @@ try {
   await expect(columns.first()).toHaveAttribute('aria-label', 'Research agent');
   await expect(columns.nth(1)).toHaveAttribute('aria-label', 'Research agent');
   await expect(second).toHaveValue('二列目の下書き');
-  // Opening the Container's agent from irori mode shows it in the Container's first
-  // column, though that column was left showing the irori agent; Research's stay.
-  await rail.getByRole('button', { name: /^Code・AI/ }).click();
-  await columns
-    .first()
-    .getByRole('button', { name: /^表示するエージェント/ })
-    .click();
-  await page.getByRole('menuitemradio', { name: 'irori agent' }).click();
-  await expect(columns.first()).toHaveAttribute('aria-label', 'irori agent');
-  await rail.getByRole('button', { name: /^Research・AI/ }).click();
-  await expect(columns).toHaveCount(2);
-  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
-  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
-  await page
-    .getByRole('complementary', { name: 'vault agent' })
-    .getByRole('group', { name: 'Code agent' })
-    .getByRole('button', { name: '会話を開く', exact: true })
-    .click();
-  await expect(columns).toHaveCount(1);
-  await expect(columns.first()).toHaveAttribute('aria-label', 'Code agent');
-  await rail.getByRole('button', { name: /^Research・AI/ }).click();
-  await expect(columns).toHaveCount(2);
-  await expect(columns.first()).toHaveAttribute('aria-label', 'Research agent');
-  await expect(second).toHaveValue('二列目の下書き');
-
   // The column can show the irori agent instead.
   await columns
     .nth(1)

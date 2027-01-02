@@ -60,7 +60,7 @@ Put the files, the page, the web pages, each agent column and the session board 
 
 Click the grip, or focus it and press Enter, for **Move left**, **Move right** and **Reset the column order**. An unsent instruction, a running conversation, your place in a note and an open web page all stay as they are.
 
-The order is kept once for this device and shared by every vault and window. irori mode follows it too, with its agent columns together on one side of the main part.
+The order is kept once for this device and shared by every vault and window. irori mode keeps its own arrangement.
 
 ## Vaults side by side in lanes
 

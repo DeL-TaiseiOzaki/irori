@@ -5,11 +5,20 @@ description: See the workspace and ask for work that spans several vaults.
 
 ## See the whole workspace
 
-Open **irori mode** from the left rail. **Mapping** shows the workspace's vaults in its order, four to a row. [Vaults on an SSH host](ssh-hosts.md) stand below this computer's, in a box named after their host. **Columns** places each one's AI, Schema, Knowledge, and Contents beside the others.
+Open **irori mode** from the left rail. **Sessions**, at the left, lists the sessions of every vault in the workspace.
 
-**Files** lets you read a file beside the irori agent. Choose one from a vault's Knowledge or Contents tree, follow a vault file path in a reply, or open a workspace search result. To edit the file, open it in its vault.
+- **Needs you**: what waits for your permission or an answer, what failed, and what holds its queue. **Done** follows it: what ended and you have not looked at. A Sandbox that is deleted soon stands here too, with the days left.
+- **Working**: what runs now. Work that was handed on stands under the session that handed it.
 
-Change vault names, icons, and colors in [vault settings](workspaces.md#section-3).
+Press a card to open its session in the conversation beside the list. A vault agent's session works there too: answer its question, ask for more, or stop it. The mark at the conversation's top left brings back the irori agent. The × on a card stops its run and takes it off the list; the conversation stays in the [history](conversations.md).
+
+Hide the list with the button at its top or with `Ctrl+Shift+B` (`⌘⇧B` on Mac). Drag its edge to change its width, which is kept for the next time.
+
+## Open files and web pages beside it
+
+Choose **Files** at the top right to open a frame that lists the vaults as folders. A file you choose opens above the list. A file path in a reply and a workspace search result open there too. To change the file, choose **Edit in vault**.
+
+**Web** opens web pages in the same frame. `Ctrl+Shift+P` (`⌘⇧P` on Mac) opens and closes the frame as well.
 
 ## Ask the irori agent
 
@@ -33,9 +42,9 @@ The irori agent and the work it hands off to vault agents always use [**Full acc
 
 You can choose the irori agent's CLI and model and edit its [Schema](schema.md).
 
-With vault agents on, switch the agent column to **vault agents** to send an instruction straight to a vault you choose. Each one begins a new conversation. To continue one, open it from that vault's card.
+To ask a vault's agent yourself, open one of its sessions from a card and go on with it, or choose **New conversation** there. You can also ask it on the vault's own screen.
 
-Use [conversations and history](conversations.md) to separate jobs. When you enable **Add a column** under **What the window shows** in the [settings](settings.md#section-3), the button in the conversation header runs another conversation beside the first, up to four. Each workspace keeps its own conversations and columns. For a defined procedure, open the left rail's **Routines** button below irori mode and [run it](routines.md).
+Use [conversations and history](conversations.md) to separate jobs. Each workspace keeps its own conversations. For a defined procedure, open the left rail's **Routines** button below irori mode and [run it](routines.md).
 
 ## Set up vaults and move in
 

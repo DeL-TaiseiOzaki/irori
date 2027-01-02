@@ -557,20 +557,17 @@ try {
   await expect(terminal).toHaveCount(0);
   await expect(banner(page)).toHaveCount(0);
 
-  // irori mode's mapping draws the host's vault in a box named after the host, apart
-  // from this computer's vault, and reads the host with the vault's name.
+  // irori mode lists the host's vault beside this computer's, each as a folder of its own, and
+  // names the host beside the vault's name.
   await rail(page).getByRole('button', { name: 'irori mode', exact: true }).click();
-  const mapping = page.getByRole('region', { name: 'vault マッピング' });
-  await expect(mapping).toBeVisible();
-  await expect(page.locator('.lanes.level-exit, .overview.level-return')).toHaveCount(0);
-  const area = mapping.locator('.map-host');
-  await expect(area).toHaveCount(1);
-  await expect(area).toContainText('Lab server');
-  const remoteNode = mapping.getByRole('button', { name: 'Remote notes を開く', exact: true });
-  const homeNode = mapping.getByRole('button', { name: 'Home を開く', exact: true });
-  await expect(remoteNode).toHaveAccessibleDescription(/Lab server/);
-  await expect(homeNode).toHaveAccessibleDescription('');
-  await page.screenshot({ path: 'test-results/remote-hosts-mapping.png' });
+  await page.getByRole('button', { name: 'ファイル', exact: true }).click();
+  const folder = (name: string) =>
+    page.getByRole('region', { name: `${name} のファイル` }).locator('.vault-folder-row');
+  await expect(folder('Remote notes')).toContainText('Lab server');
+  await expect(folder('Home')).toBeVisible();
+  await expect(folder('Home')).not.toContainText('Lab server');
+  await page.screenshot({ path: 'test-results/remote-hosts-irori-mode.png' });
+  await page.getByRole('button', { name: 'ファイル', exact: true }).click();
 
   // The irori agent repeats an absolute path from the host in a Markdown link.
   const island = page.getByRole('complementary', { name: 'irori agent', exact: true });

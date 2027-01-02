@@ -10,7 +10,7 @@ const host = window.irori;
 /** What this view keeps of a conversation: its steps push no message out (ADR 117). */
 const newest = (events: AgentEvent[]) => trimConversation(events, 120, undefined, 120).events;
 
-export interface BrainAi {
+interface BrainAi {
   events: AgentEvent[];
   running: boolean;
   ready: boolean;

@@ -6,6 +6,9 @@ Date: 2026-12-25. Status: owner request; implemented for 0.3.95. Changes how
 [ADR 100](100-web-pages-beside-the-agents.md) D1 (web pages on the stage) place
 things; what they show is unchanged.
 
+> irori mode no longer follows this order: its column, dialogue and frame have their places
+> since [ADR 113](113-the-home-irori-mode-and-a-vaults-screen.md).
+
 ## Context
 
 The owner asked to put every column of the window in the order they like: the web

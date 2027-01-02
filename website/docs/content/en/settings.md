@@ -51,7 +51,7 @@ irori's window shows what a note and a conversation need. A conversation's model
 | Instruction box | Skill | On | No skill goes with a request |
 | Instruction box | Share human-written lines | Off | The agent receives no information about which lines you wrote |
 | Column header | Add a column | Off | The button for adding another conversation column is hidden |
-| Side pane | Session board | On | The list of sessions is hidden |
+| Side pane | Session board | On | The list of sessions is hidden, and so is **Sessions** in irori mode |
 | Status bar | Branch | Off | — |
 | Status bar | Version | Off | **Updates** names it |
 

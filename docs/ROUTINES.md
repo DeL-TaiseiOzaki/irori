@@ -117,11 +117,11 @@ The left rail's **ルーティン** / **Routines** button, between irori mode an
 vaults, opens the dedicated routines page. It lists the irori agent's routines
 and those of the workspace's vaults, grouped by owner. The page also holds
 the **シークレット** / **Secrets** list. The device's **JavaScript** switch is
-in **設定** under **ルーティン**. irori mode keeps its map and columns,
-remembering the chosen view when you return. The routines page also works in
-a workspace without vaults. The agent panel stays beside it, so a
-routine's agent steps can be followed in their conversations. The list is read
-again every five seconds and whenever a vault's files change.
+in **設定** under **ルーティン**. irori mode keeps its frame and the file in
+it for when you return. The routines page also works in a workspace without
+vaults. The column of sessions and the dialogue stay beside it: a step's
+**会話** opens there, also when it is a vault agent's. The list is read again
+every five seconds and whenever a vault's files change.
 
 - **実行** starts a routine, and so does the irori agent when the person asks
   it to (`irori run <routine>`, for a routine already reviewed on this device

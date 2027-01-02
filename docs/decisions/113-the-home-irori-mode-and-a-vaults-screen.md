@@ -2,8 +2,8 @@
 
 Date: 2026-12-29, with decisions 11 and 12 added on 2026-12-30. Status: the
 owner's three wireframes, answers in interviews of 2026-12-28 and 29, and what
-they said on seeing the prototype; **a draft, not implemented.** Nothing ships
-with this record.
+they said on seeing the prototype. **Decisions 6 and 8, and 11 and 12 for irori
+mode, are built** ("irori mode as built" below); the rest is a draft.
 Would revise [ADR 037](037-workspace-tabs.md) decision 2 and
 [ADR 107](107-settings-apply-and-adding-asks-less.md) decisions 6 to 8 (the
 start screen), [ADR 034](034-irori-mode-threads.md) D1 and
@@ -167,3 +167,39 @@ The owner has not confirmed these. The prototype shows the numbered ones.
 - The home needs every workspace's conversations at once. They are already one
   folder of session files per device (ADR 081); a vault on an SSH host keeps its
   own, so the list has to ask the hosts that are connected.
+
+## irori mode as built
+
+Decisions 6 and 8, in the manner decisions 11 and 12 ask for. Assumptions 2, 14, 16
+and 17 are built as they are written above and are still to be confirmed.
+
+- **The column** (`SessionColumn`) is the session board's cards (ADR 069, ADR 118) in
+  the lanes `columnLanes` names: 要対応, 完了 below it and quieter, then 実行中. An
+  empty part is not drawn. A session that is only open is in the dialogue's tabs and its
+  history, not in the column. Proposals (decision 7) have their place above 実行中, as one
+  more entry of that list. The window item and the key of the board show and hide it.
+- **The sub-agents' cards** (not decided above) stay under the session they work for,
+  with the hand-offs.
+- **A Sandbox that goes soon** (ADR 112 decision 8) is an entry of 要対応 after the
+  sessions: the task's name, its vault's tile, あと N 日, and **延長**. Pressed, it opens
+  the task's newest session. It counts in the lane and not in the status bar, which counts
+  sessions.
+- **The dialogue** has an owner, the irori agent or a vault's agent. A card gives it to
+  the card's agent, and its mark gives it back to the irori agent. A vault's agent is
+  there as the first column of its vault has it: conversation, tabs, CLI, access, and the
+  words and files not sent. It is not in the vault agent setting's hands (ADR 021): a
+  session that exists can be answered. The note open in the vault is not added to what
+  is sent from here, since it is out of sight.
+- **One dialogue** is all there is: no second column and no closing it. On the routines
+  page, where the same column and dialogue stand beside the routines, it can be put away.
+- **The right frame** (`FilesFrame`) is closed until **ファイル** or **Web** opens it, and
+  Ctrl/⌘+Shift+P closes what is open or opens the files. The list has the vaults as folders;
+  the first is open until a file is. The Sandbox's half is an element the frame is given,
+  and without one there is no switch.
+- **Widths** of the column and the frame are kept in pixels (`useSidePane`), per device.
+  What was kept for the earlier layouts is not read.
+- **What went** with マッピング and 並列: the map's hand-off lines (the nested cards show
+  a hand-off), the vault agents' list and its composer (a vault's agent is told more in
+  the dialogue, and asked anew with **新しい会話** there or on its vault's screen), and
+  resuming a vault's queue from its card there (its card in the column opens it in the
+  dialogue, which has **送信を再開** and **停止**).

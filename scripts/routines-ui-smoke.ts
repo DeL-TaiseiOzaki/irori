@@ -144,18 +144,21 @@ try {
     expect(card(name).locator(`.routine-head .routine-state.${state}`)).toBeVisible();
   await expect(view.getByRole('region', { name: 'irori agent' })).toContainText('Git version');
   await expect(view.getByRole('region', { name: 'Product' })).toContainText('Collect');
-  // The agent panel stands beside the routines, and irori mode keeps its layout over a visit to them.
+  // The agent panel stands beside the routines, and irori mode keeps its frame over a visit to them.
   const agentPanel = page.getByRole('complementary', { name: 'irori agent' });
   await expect(agentPanel).toBeVisible();
   await modeButton.click();
   await expect(view).toHaveCount(0);
-  const layouts = page.getByRole('radiogroup', { name: 'irori mode の表示' });
-  await layouts.getByRole('radio', { name: '並列', exact: true }).click();
+  const files = page.getByRole('button', { name: 'ファイル', exact: true });
+  await files.click();
+  await expect(files).toHaveAttribute('aria-pressed', 'true');
   await routinesButton.click();
   await expect(view).toBeVisible();
   await expect(agentPanel).toBeVisible();
+  await expect(files).toHaveCount(0);
   await modeButton.click();
-  await expect(layouts.getByRole('radio', { name: '並列', exact: true })).toBeChecked();
+  await expect(files).toHaveAttribute('aria-pressed', 'true');
+  await files.click();
   await routinesButton.click();
   await page.screenshot({ path: 'test-results/routines-navigation.png' });
 
@@ -316,8 +319,9 @@ try {
   await review.getByRole('button', { name: '閉じる' }).click();
   await expect(review).toHaveCount(0);
   // An explicit request reveals a folded panel and fills the prompt just once.
-  const parts = page.getByRole('group', { name: 'irori mode に出すもの' });
-  const agents = parts.getByRole('button', { name: 'エージェント', exact: true });
+  const agents = page
+    .locator('.overview-header')
+    .getByRole('button', { name: 'エージェント', exact: true });
   await agents.click();
   await expect(agentPanel).toHaveCount(0);
   await page.getByRole('button', { name: 'irori agent に頼む', exact: true }).click();
@@ -329,14 +333,6 @@ try {
   await expect(agentPanel).toHaveCount(0);
   await agents.click();
   await expect(instruction).toHaveValue('');
-  // Choosing a destination in the rail reveals it even after folding the main pane.
-  await parts.getByRole('button', { name: 'メイン', exact: true }).click();
-  const mainPane = page.locator('.overview-main-inner');
-  await expect(mainPane).toHaveAttribute('inert', '');
-  await routinesButton.click();
-  await expect(mainPane).not.toHaveAttribute('inert', '');
-  await expect(view).toBeVisible();
-
   // JavaScript is added from the row that needs it; nothing is downloaded.
   const collect = card('Collect');
   await expect(collect.getByRole('img', { name: '未確認' })).toBeVisible();
@@ -651,10 +647,11 @@ try {
   await expect(ask.locator('.routine-report .message-markdown')).toHaveText('日本語 の応答');
 
   await ask.getByRole('button', { name: '会話' }).click();
-  await expect(page.locator('.brain-names strong')).toHaveText('Product');
-  await expect(page.getByRole('log').first()).toContainText('ルーティン: Ask（ステップ 1）');
-  await expect(productButton).toHaveAttribute('aria-current', 'true');
-  await expect(routinesButton).not.toHaveAttribute('aria-current');
+  // Its conversation is in the dialogue beside the routines, with the vault's own agent.
+  await expect(
+    page.getByRole('complementary', { name: 'Product agent', exact: true }).getByRole('log'),
+  ).toContainText('ルーティン: Ask（ステップ 1）');
+  await expect(routinesButton).toHaveAttribute('aria-current', 'page');
 
   // An empty workspace still offers the irori agent's routines.
   await rail.getByRole('button', { name: 'ワークスペースを選択' }).click();

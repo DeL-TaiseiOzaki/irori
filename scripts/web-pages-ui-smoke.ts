@@ -295,12 +295,15 @@ try {
   await expect(shown).toBeHidden();
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
   await web().click();
-  await expect(page.getByRole('radio', { name: 'Web', exact: true })).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Web', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect.poll(over).toBe(true);
   expect(await inPage('/', "document.getElementById('state').textContent")).toBe('from popup');
   expect(count('/')).toBe(loads);
   await hand('irori agent', 'ページの文字');
-  await expect(page.locator('.your-dock .composer-attachments .attachment')).toHaveCount(1);
+  await expect(page.locator('.overview .composer-attachments .attachment')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/irori-web-irori-mode.png' });
 
   // A menu lies over the page, and a click on the page puts it away.
