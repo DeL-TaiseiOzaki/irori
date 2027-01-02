@@ -2,9 +2,11 @@
 
 Date: 2026-12-29, with decisions 11 and 12 added on 2026-12-30. Status: the
 owner's three wireframes, answers in interviews of 2026-12-28 and 29, and what
-they said on seeing the prototype. **Decisions 6 and 8, and 11 and 12 for irori
-mode, are built** ("irori mode as built" below); the rest is a draft.
-Would revise [ADR 037](037-workspace-tabs.md) decision 2 and
+they said on seeing the prototype. **Everything but decision 7 is built**, as "irori
+mode as built", "A vault's screen as built" and "The home as built" say. Decision 7,
+irori's own proposals, is a draft. What is listed under "Assumed, to confirm" is still
+to be confirmed.
+Revises [ADR 037](037-workspace-tabs.md) decision 2 and
 [ADR 107](107-settings-apply-and-adding-asks-less.md) decisions 6 to 8 (the
 start screen), [ADR 034](034-irori-mode-threads.md) D1 and
 [ADR 068](068-reading-files-in-irori-mode.md) (irori mode's layouts),
@@ -203,3 +205,32 @@ and 17 are built as they are written above and are still to be confirmed.
   the dialogue, and asked anew with **新しい会話** there or on its vault's screen), and
   resuming a vault's queue from its card there (its card in the column opens it in the
   dialogue, which has **送信を再開** and **停止**).
+
+## A vault's screen as built
+
+Decisions 9 and 10, in the manner decisions 11 and 12 ask for. Assumption 18 is built as it
+is written above: a note is edited in the right frame, and the order of the columns can
+still be changed (ADR 102).
+
+- **A vault opens with its files, its agent and the Sandbox of the session on show.** The
+  agents' columns take the room that is left, as the page did; the files and the right frame
+  keep their widths. **ツリー**, **エージェント**, **ページ**, **Sandbox** and the terminal are
+  switched in the lane's header.
+- **The right frame is one column**: a page that is opened stands above the Sandbox, and the
+  line between them is dragged. With no page the Sandbox fills the frame. The vault's home
+  is a page like another, shown by pressing the vault's name or **ページ**; it no longer
+  opens by itself.
+- **The Sandbox follows the agent column last used.** A session with no task shows an empty
+  one. A session opened with **＋** beside a task's session belongs to that task from its
+  first instruction, and shows its Sandbox at once. The Sandboxes of the tasks a session
+  handed to vaults' agents follow its own, each under its vault's name.
+- **The frame** has the task's name, which is renamed in its menu, the days left, its files
+  as a tree, and **タスクを閉じる**. A file's row names the destination its agent declared,
+  and one button takes it out there; with none, the button asks for a place. A file can be
+  dragged onto a folder of the explorer. What was taken out stays as a quiet row that opens
+  the result. The menu has the log, **延長** and **今すぐ消す**.
+- **The session's tabs are the sessions of its task**, with **＋** for one more.
+- **The session board left the vault's screen** (ADR 069). The same cards stand in irori
+  mode's column and on the home, and Ctrl/⌘+Shift+B goes to irori mode.
+- **A page of the work folder** says Sandbox in its path, and is not in the explorer's
+  Contents (decision 1 of ADR 112).

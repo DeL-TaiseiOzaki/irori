@@ -20,6 +20,7 @@ export const pages = [
   { slug: 'daily-notes', group: 'knowledge' },
   { slug: 'agents', group: 'agents' },
   { slug: 'conversations', group: 'agents' },
+  { slug: 'sandbox', group: 'agents' },
   { slug: 'irori-mode', group: 'agents' },
   { slug: 'schema', group: 'agents' },
   { slug: 'routines', group: 'agents' },

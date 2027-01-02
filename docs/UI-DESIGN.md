@@ -202,11 +202,16 @@ What holds for one place, beyond the parts above.
   (Windows, Linux), the workspace tabs and empty space that moves the window. The
   system's controls are laid over its end in `windowChrome` colours; nothing else goes
   there.
-- **Lane header.** Files, Page, Agents and Terminal in one group. A narrow lane keeps
-  them as icons. The vault panel is `collapsible` to 0 px and comes back from the rail
-  or Ctrl/⌘+Shift+E; the page folds only beside the agents (Ctrl/⌘+Shift+P), the agents
-  with Ctrl/⌘+Shift+A. The session board hides with its own button and Ctrl/⌘+Shift+B; it
-  is a window item, not a collapsible pane.
+- **Lane header.** Files, Agents, Page, Sandbox and Terminal in one group. A narrow lane
+  keeps them as icons. The vault panel is `collapsible` to 0 px and comes back from the rail
+  or Ctrl/⌘+Shift+E; the page folds with Ctrl/⌘+Shift+P, the agents with Ctrl/⌘+Shift+A.
+- **A vault's screen** ([ADR 113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md)).
+  The agents' columns take the room that is left; the files and the right frame keep their
+  widths. The frame holds the page above the Sandbox, or the Sandbox alone.
+- **Sandbox** (`SandboxFrame`). A chrome surface like the vault panel, with the tree's rows.
+  A destination is a quiet word at the end of a row with its layer's icon, what was taken
+  out a muted row with a check. The days left take the attention colour once they are few.
+  Deleting is in the menu and asks; nothing in the frame says what a Sandbox is for.
 - **irori mode** ([ADR 113](decisions/113-the-home-irori-mode-and-a-vaults-screen.md)). A
   column of sessions, one dialogue and a right frame that is closed until **ファイル** or
   **Web** in the header opens it. The dialogue takes what is left; the column and the frame

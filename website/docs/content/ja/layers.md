@@ -49,6 +49,6 @@ vault の設定の **層** で **フォルダ** に新しい名前を入力し�
 
 ## AI が使うもの
 
-vault agent（任意）は、その vault の Schema とノートを使って働きます。接続済みの Contents も、そのフォルダにアクセスできる範囲で利用できます。エージェントが作業中のファイルや結果を置く作業フォルダは、Contents に `work` として表示されます（[AI エージェント](agents.md)を参照）。
+vault agent（任意）は、その vault の Schema とノートを使って働きます。接続済みの Contents も、そのフォルダにアクセスできる範囲で利用できます。エージェントが作業中のファイルを置く場所は、Contents とは別の [Sandbox](sandbox.md) です。
 
 別の vault も使う依頼は[irori agent](irori-mode.md)に渡します。具体的な設定は[Schema の設定](schema.md)、資料の接続は[同期フォルダ](sync-folders.md)と[Contents の GitHub リポジトリ](git.md#section-8)を参照してください。

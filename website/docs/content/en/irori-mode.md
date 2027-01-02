@@ -30,11 +30,11 @@ Different vaults work at the same time; each vault takes one task of a conversat
 
 Choose **Work in** before the first message. Leave **Workspace** selected to add a vault or manage the workspace. To put the result in a particular project, select a Vault, Container or Corpus on this computer or an SSH host. A new conversation beside a vault defaults to that vault. The choice stays with the conversation. Start a new one to change it.
 
-Temporary files live in a separate directory per conversation in the workspace or selected vault's work folder. **They expire after seven days of inactivity.** The irori agent keeps its own Schema and asks the destination agent to save deliverables.
+The files it works on are in the [Sandbox](sandbox.md) of the workspace or the selected vault. Switch the lower part of the **Files** frame to **Sandbox** to see them. The irori agent keeps its own Schema and asks the destination agent to save deliverables.
 
 For an SSH vault, the irori agent uses a temporary copy in the workspace on this computer and syncs it back after each run. Use ordinary files up to 64 MiB in total, 2,048 entries and 32 levels deep. irori keeps unsent files on this computer and stops if both sides changed.
 
-If a reply points into work or a Markdown or HTML file links directly into work, irori asks once for a correction. If it cannot verify the corrected file, the run fails and irori protects the work folder from automatic cleanup.
+If a reply points into work or a Markdown or HTML file links directly into work, irori asks once for a correction. If it cannot verify the corrected file, the run fails.
 
 ## Manage instructions and conversations
 

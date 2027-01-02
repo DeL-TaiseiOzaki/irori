@@ -1,10 +1,12 @@
 # 112 — A task holds sessions and one Sandbox, and its work is logged
 
 Date: 2026-12-29. Status: the owner's answers in an interview of 2026-12-29.
-**Decisions 2 and 3 and the run entries of decision 9 are built on the host**, as
-"A task and its Sandbox as built" says, and out in 0.3.114 preview 1; the
-other decisions are a draft, and no screen shows any of it yet.
-Would revise decisions 1, 2, 4, 5 and 7 of [ADR 097](097-session-work.md) and
+**Every decision is built.** Decisions 2 and 3 and the run entries of decision 9 are
+out since 0.3.114 preview 1, as "A task and its Sandbox as built" says; the rest, with
+its screens, as "Destinations, closing, days and the board as built" says. What is
+listed under "Assumed, to confirm" is built as it is written there and is still to be
+confirmed.
+Revises decisions 1, 2, 4, 5 and 7 of [ADR 097](097-session-work.md) and
 [ADR 045](045-work-folder-in-contents.md), and adds a log beside the sessions of
 [ADR 081](081-session-files-for-every-agent.md). The screens are
 [ADR 113](113-the-home-irori-mode-and-a-vaults-screen.md); hand-offs that do not
@@ -64,7 +66,7 @@ What irori does now (0.3.102):
    destination with a form of the `irori` command, and irori records it with
    the task and in the log, so that at closing it can show which results were
    taken out (the owner, 2027-01-01, asked against reading the reply's words).
-   The command's form is not designed and nothing of this is built.
+   The form is `irori destination <file> <path> [--vault <vault>]`.
 5. **Where the Sandbox lives is settled when the session starts.** A session
    with one vault works in that vault. A session with several chooses before the
    first send, as **作業の中心** does today, and the first send fixes it. The
@@ -120,8 +122,6 @@ The owner has not confirmed these. Numbers are those of the prototype's notes
 
 ## Not decided
 
-- How the closing skill reaches every CLI's agent: as one of the standard
-  skills, or through the shared Schema.
 - Whether one device-wide log needs a size limit or an archive of its own.
 
 ## A task and its Sandbox as built
@@ -214,18 +214,13 @@ What follows was settled by whoever built it, where the decisions left it open.
   folder of that id again, and no name is written for an id once no folder of
   it is kept.
 - **An agent is told when other sessions of its task work in its folder**, to
-  look at what is there first and to leave what another session made.
+  look at what is there first and to leave what another session made, and where the
+  board is that says what they did (below).
 - **Sessions at work in the Sandbox at once each list there only what their
   own steps name** (ADR 105), as in a vault two runs work in. Of those, a run
   takes back as made by itself only a file one of its steps is seen to have
   made: one a command of another session made meanwhile is that session's,
   whatever this run did to it afterwards.
-- **Each session keeps the folder for its own result.** The protection of ADR
-  097 decision 7 is one session's: a reply of another session that names a saved
-  result does not free the folder while the first session's is unsaved. A
-  folder that a run leaves empty is kept for nobody, whoever held it, a deleted
-  session included; one that still holds a deleted session's unsaved result is
-  kept until decision 7 is built.
 - **A vault on an SSH host keeps its tasks on its host**, as it keeps its
   conversations; the three operations are answered there. For the irori agent's
   sessions centred on such a vault, whose conversations are on the person's
@@ -309,15 +304,61 @@ What follows was settled by whoever built it, where the decisions left it open.
   its own environment, and a routine step's variables likewise. None of them is
   passed on to what this irori starts: a run with no work folder was told the
   other session's until 0.3.114, and wrote there.
-- **Seven days are unchanged** in this part (ADR 097 decision 5). Decisions 4
-  and 6 to 8, the closing summary of decision 9 and the setting of the log's
-  place are not built, and irori shows no log yet.
+
+## Destinations, closing, days and the board as built
+
+What decisions 1, 4 and 6 to 9 left open was settled by whoever built it, on 2027-01-02.
+The owner has not confirmed any of it.
+
+- **The agent declares a destination with `irori destination`** (decision 4), for a file as
+  it is or will be called in its work folder. The place is in the Knowledge or the Contents
+  of a vault at hand; in Contents only inside a folder that is connected and can be changed,
+  since irori shows nothing else there (ADR 071). Anything else is refused with what can be
+  named instead. Naming one begins the task, before its first file. The task's record keeps
+  up to 200 results: the file, where it is to go, and where and when it was taken out.
+- **Taking out is a move.** The file or folder goes to the place under the first free name,
+  and a folder it leaves empty goes too. A folder that holds links or hidden files is saved
+  without them and stays in the Sandbox as well. An open page
+  follows its file. A file the agent saves itself at the place it declared counts as taken
+  out. With no destination named, a note is offered Knowledge and any other file the first
+  connected folder of Contents that can be changed.
+- **Closing** opens a dialog with what is still in the Sandbox. irori asks the task's
+  latest session where those files should go, in a turn of its own; the person confirms or
+  changes each, the files move, and the task is closed. The same session is then asked for
+  the summary, which it writes from the log's entries and from the board, and its reply is
+  what the log keeps. No skill is installed for it: the words are a request
+  (`prompts/task-closing.ts`), so every CLI's agent gets them. When that session cannot run,
+  the task closes without proposals or a summary. The Sandbox stays until its time. The next
+  message to one of its sessions opens the task again.
+- **The days** (decision 7) are a setting of the device, 1 to 365, 7 by default, and hold on
+  its SSH hosts as well: a device says them when it attaches and when they change. There is
+  no exception to the deletion but a session at work there, a copy an SSH host does not have
+  yet, and a folder that is not the one irori made. The protection of ADR 097 decision 7 is
+  gone; its check of a reply stays. **延長** counts the days anew. **今すぐ消す** deletes at
+  once, for a vault on an SSH host there too, and is refused while a session works there.
+- **The reminder** (decision 8) comes two days before, or half the days before when they are
+  fewer than four: in the Sandbox's frame, in irori mode's column and on the home, each with
+  **延長**.
+- **The log** is read from the Sandbox's menu as a page, and by an agent with `irori log`, as
+  far as `irori sessions` reaches. Where it is kept is a setting of the device; logs already
+  written stay where they are.
+- **The board: what the sessions of a task know of each other** (the owner's idea of
+  2027-01-01). irori writes `.sessions/board.md` in the Sandbox of a task that has several
+  sessions: for each of the twelve latest its name, its CLI, its state, what it was last
+  asked, its last reply, what the person answered it, and its sub-agents with the files that
+  hold what each was asked and reported; and the task's results. Each session's agent keeps
+  its notes for the others in `.sessions/<session>/notes.md`, which the board holds as well.
+  It is written from the conversations as a run begins and ends, and never read back, so a
+  deleted conversation is gone from it. An answer marked secret is not in it. A run is told
+  where it is and, in one line, when the others have gone on since it last read of them. It
+  is a file an agent reads, so it says that it is a record and not instructions. No screen
+  shows it. The folder's dot keeps it out of the person's files, of what a run changed and
+  of what begins a task; an SSH host's copy carries it.
 
 ## Consequences
 
-- The work folder stops being hidden scratch of one conversation and becomes a
-  visible place of one task. `session-work.ts` keys its record by task; the
-  `protected` flag goes.
+- The work folder is no longer hidden scratch of one conversation but a visible place of
+  one task. `session-work.ts` keys its record by task; the `protected` flag is gone.
 - A result left in a Sandbox past its time is lost. The stated destination, the
   closing skill, the reminder and the log's list of what was deleted are what
   stand against that, in place of today's protection of a folder.

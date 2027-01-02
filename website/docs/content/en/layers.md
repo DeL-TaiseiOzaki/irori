@@ -49,6 +49,6 @@ See [irori-template](https://github.com/DeL-TaiseiOzaki/irori-template) for a re
 
 ## What agents use
 
-The optional vault agent works with that vault's Schema and notes. It can also use connected Contents within its access to the folder. The work folder, where agents keep scratch files and results, shows in Contents as `work`; see [AI agents](agents.md).
+The optional vault agent works with that vault's Schema and notes. It can also use connected Contents within its access to the folder. The files agents are working on are in the [Sandbox](sandbox.md), which is apart from Contents.
 
 Give cross-vault work to the [irori agent](irori-mode.md). See [Schema settings](schema.md) for configuration, and [synced folders](sync-folders.md) and [GitHub repositories in Contents](git.md#section-8) for connecting materials.
