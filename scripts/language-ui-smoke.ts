@@ -157,17 +157,20 @@ try {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  // The Overview, as a map and side by side.
+  // irori mode, with its frame open on the files and on the web pages.
   await page.getByRole('button', { name: 'irori mode', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Vault mapping' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Sessions', exact: true })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Set up the irori agent' })).toBeVisible();
-  await page.getByRole('radio', { name: 'vault agents', exact: true }).click();
-  await expect(page.getByRole('complementary', { name: 'vault agents' })).toBeVisible();
-  await japaneseLeft(page, 'the Overview map');
-  await page.getByRole('radio', { name: 'Columns', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'vaults side by side' })).toBeVisible();
-  await japaneseLeft(page, 'the Overview columns');
+  const toggle = (name: string) =>
+    page.locator('.overview-header').getByRole('button', { name, exact: true });
+  await toggle('Files').click();
+  await expect(page.getByRole('region', { name: /^Files of / }).first()).toBeVisible();
+  await japaneseLeft(page, "irori mode's files");
+  await toggle('Web').click();
+  await expect(toggle('Web')).toHaveAttribute('aria-pressed', 'true');
+  await japaneseLeft(page, "irori mode's web pages");
+  await toggle('Web').click();
 
   // The host speaks the same language: a message it writes arrives in English.
   const hostMessage = await page.evaluate(() =>
