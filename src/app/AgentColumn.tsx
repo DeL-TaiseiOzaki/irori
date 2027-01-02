@@ -167,7 +167,7 @@ export interface DockShared {
   /** Marks a conversation as on show, so the window leaves its queue to the column. */
   display: (conversationId: string) => () => void;
   report: (error: unknown) => void;
-  /** Read the conversation again: back from the Overview, which may have changed it. */
+  /** Read the conversation again: back from irori mode, which may have changed it. */
   reload: number;
   /** A queue changed outside the column. */
   queueSignal: { n: number; scopeId?: string };
@@ -182,7 +182,7 @@ export interface DockShared {
   centerChoice: Record<string, string>;
   setCenterChoice: Dispatch<SetStateAction<Record<string, string>>>;
   refreshConversations: (scopeId: string) => void;
-  /** The brain's islands are off show (the Overview, routines or the irori agent's Schema is). */
+  /** The brain's islands are off show (irori mode, the routines or the irori agent's Schema is). */
   hidden: boolean;
   /** Where a path in a reply opens: a file of a vault in the workspace, on the stage. */
   paths: PathOpener;
@@ -217,7 +217,6 @@ export function AgentColumn({
   sources,
   ownerChoice,
   vaultAgentName,
-  onShowMain,
   closesDock = false,
   canSplit = true,
   seed,
@@ -281,9 +280,7 @@ export function AgentColumn({
   ownerChoice: boolean;
   /** What the agent of the vault on show is called by its kind, such as `container agent`. */
   vaultAgentName: string;
-  /** Only irori mode loses its header when its main pane is hidden. */
-  onShowMain?: () => void;
-  /** Closing the column hides the agents (a vault's dock, or irori mode's): it is the only one. */
+  /** Closing the column hides a vault's agents: it is the only one. */
   closesDock?: boolean;
   /** Another column fits beside this one. */
   canSplit?: boolean;
@@ -306,8 +303,9 @@ export function AgentColumn({
   onDeleted: (id: string) => void;
   onSources: (update: (all: SourceRef[]) => SourceRef[]) => void;
   onOwner: (owner: ColumnOwner) => void;
-  onSplit: () => void;
-  onClose: () => void;
+  /** Adds a column beside this one; irori mode's dialogue stands alone and is not closed. */
+  onSplit?: () => void;
+  onClose?: () => void;
   /** What the window needs to know: a send under way, and the queue's length. */
   onStatus: (status: { sending: boolean; queued: number }) => void;
   onCreateYou: () => Promise<void>;
@@ -853,7 +851,7 @@ export function AgentColumn({
     settleAccountChoice(target.id, value.account, value.queued.length > 0);
     return value;
   }
-  // The Overview changed this owner's queues.
+  // This owner's queues changed outside the column.
   useEffect(() => {
     const signal = shared.queueSignal;
     if (!signal.n || signal.scopeId !== scopeId || !reading.ready) return;
@@ -1171,7 +1169,7 @@ export function AgentColumn({
       : vaultAgentName;
   const mark = irori ? (
     <span className="agent-mark irori">
-      <span className="overview-orb" aria-hidden="true">
+      <span className="agent-orb" aria-hidden="true">
         <Icon name="agent" size={13} strokeWidth={2.1} />
       </span>
     </span>
@@ -1320,7 +1318,7 @@ export function AgentColumn({
             setHistoryOpen((value) => !value);
           }}
         />
-        {shown.columns && (
+        {shown.columns && onSplit && (
           <IconButton
             label={t('列を追加', 'Add a column')}
             icon={<Icon name="split" size={16} />}
@@ -1328,26 +1326,21 @@ export function AgentColumn({
             onClick={onSplit}
           />
         )}
-        {onShowMain && (
+        {onClose && (
           <IconButton
-            label={t('メインを表示', 'Show the main part')}
-            icon={<Icon name="stageShow" size={16} />}
-            onClick={onShowMain}
+            label={
+              closesDock
+                ? t(`${kind} を閉じる`, `Close ${kind}`)
+                : t('この列を閉じる', 'Close this column')
+            }
+            icon={<Icon name="close" size={16} />}
+            onClick={() => {
+              void composer.flush().then((saved) => {
+                if (saved) onClose();
+              });
+            }}
           />
         )}
-        <IconButton
-          label={
-            closesDock
-              ? t(`${kind} を閉じる`, `Close ${kind}`)
-              : t('この列を閉じる', 'Close this column')
-          }
-          icon={<Icon name="close" size={16} />}
-          onClick={() => {
-            void composer.flush().then((saved) => {
-              if (saved) onClose();
-            });
-          }}
-        />
         {shownRunning && (
           <span className="agent-progress" aria-hidden="true">
             <span />
@@ -1669,7 +1662,9 @@ export function AgentColumn({
             ) : (
               <span className="context-chip">
                 {space ? <BrainTile space={space} size={16} /> : <Icon name="folder" size={12} />}
-                {space?.name ?? t('vault 未選択', 'No vault selected')}
+                <span className="context-chip-label">
+                  {space?.name ?? t('vault 未選択', 'No vault selected')}
+                </span>
               </span>
             )}
             {noteInContext && (

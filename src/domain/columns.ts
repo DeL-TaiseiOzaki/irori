@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * The columns of the window (ADR 102): the vault's files, its page, the web pages, each
  * agent column (`main`, then `2`, `3`…) and the session board. They stand in the order the
- * person gave them, which is the device's: every vault, lane and irori mode follows it.
+ * person gave them, which is the device's: every vault and lane follows it.
  */
 export type ColumnKey = string;
 
@@ -50,33 +50,6 @@ export function placeColumn(
   const others = orderColumns(shown, order).filter((key) => key !== column);
   others.splice(after ? others.indexOf(after) + 1 : 0, 0, column);
   return fillIn(others, order);
-}
-
-/**
- * The order once a column moves in a row where `apart` stands only at either end, as irori
- * mode's main part does beside the agents. `shown` lists the row as it stands. A column
- * taken across `apart` takes the others along.
- */
-export function placeBeside(
-  order: ColumnKey[],
-  shown: ColumnKey[],
-  apart: ColumnKey,
-  column: ColumnKey,
-  after?: ColumnKey,
-): ColumnKey[] {
-  if (!shown.includes(apart)) return placeColumn(order, shown, column, after);
-  const others = shown.filter((key) => key !== apart);
-  const first = shown[0] === apart;
-  const crosses = column === apart || after === (first ? undefined : apart);
-  let next = order;
-  if (column !== apart) {
-    const last = others.filter((key) => key !== column).at(-1);
-    const beside = after === apart ? undefined : after;
-    next = placeColumn(order, others, column, crosses && !first ? last : beside);
-  }
-  if (!crosses) return next;
-  const now = orderColumns(others, next);
-  return placeColumn(next, [apart, ...now], apart, first ? now.at(-1) : undefined);
 }
 
 /** Whether the columns on show stand as they do by default. */

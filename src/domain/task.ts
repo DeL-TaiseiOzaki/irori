@@ -150,3 +150,17 @@ export function sandboxesOf(
 /** What becomes of one file of a Sandbox as its task is closed, or when it is taken out. */
 export const resultOf = (task: Pick<TaskSummary, 'results'>, file: string) =>
   task.results?.filter((result) => result.file === file).at(-1);
+
+/** A task with the list it is in: a vault's, or the irori agent's of one workspace. */
+export type ListedTask = TaskSummary & { scopeId: string; workspaceId?: string };
+/**
+ * The tasks whose Sandbox goes soon, the next to go first. The copy of a task's Sandbox on a
+ * vault's SSH host is listed with that vault too; it is one task and stands once.
+ */
+export const goingSoon = (tasks: readonly ListedTask[], now = Date.now()) =>
+  tasks
+    .filter(
+      (task, index) =>
+        endsSoon(task, now) && tasks.findIndex((other) => other.id === task.id) === index,
+    )
+    .sort((a, b) => Date.parse(a.deletesAt!) - Date.parse(b.deletesAt!));

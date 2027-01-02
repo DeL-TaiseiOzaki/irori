@@ -390,7 +390,7 @@ body {
 /* A chip names one thing in a small mark, in Astryx's token geometry: 24px, the inner
    radius, the label size, 4px between its parts. Each kind adds only its fill and ink,
    and `:where` lets it, whichever sheet comes first. */
-:where(.context-chip, .target-chip, .routine-chip, .you-chip, .properties-chip, .ontology-chip) {
+:where(.context-chip, .routine-chip, .you-chip, .properties-chip, .ontology-chip) {
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-1);

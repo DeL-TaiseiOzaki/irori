@@ -357,6 +357,12 @@ export function liveFromConversation(
 /** The lanes of the board, in the order they show. */
 export const sessionLanes = ['attention', 'working', 'done', 'open'] as const;
 export type SessionLane = (typeof sessionLanes)[number];
+/**
+ * The lanes of irori mode's column of sessions, in the order they show (ADR 113 decision 6):
+ * what waits for the person, what ended and was not looked at yet, and the work in hand. A
+ * conversation that is only open has its tab. Proposals will stand above the work in hand.
+ */
+export const columnLanes: readonly SessionLane[] = ['attention', 'done', 'working'];
 
 /** A lane's name, which the status bar's counts share. */
 export function sessionLaneWords(lane: SessionLane) {
@@ -586,10 +592,9 @@ export interface OwnerState extends StateMark {
 /**
  * Each owner's state as its cards on the board have it: the work in hand before what
  * has ended (`vaultRunStates`), and of two alike the latest to change. So a vault reads
- * the same on the map, on the rail and in irori mode as its conversations do on the
- * board. A failure or a held queue behind that state stands beside it, until its
- * conversation runs again or is closed. An owner whose cards are all idle, or who has
- * none, is idle and absent here.
+ * the same on the rail as its conversations do on the board. A failure or a held queue
+ * behind that state stands beside it, until its conversation runs again or is closed. An
+ * owner whose cards are all idle, or who has none, is idle and absent here.
  */
 export function ownerStates(lanes: Record<SessionLane, SessionCard[]>) {
   const owners = new Map<string, SessionCard[]>();

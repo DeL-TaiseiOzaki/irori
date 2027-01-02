@@ -1,0 +1,96 @@
+/* irori mode's right frame (ADR 113): the vaults' files as folders, or a Sandbox, and above
+   them the file that is read, on paper. */
+.files-frame {
+  flex: 1;
+  min-height: 0;
+}
+.frame-file-pane,
+.frame-list-pane {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.frame-file {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-container);
+  background: var(--stage);
+  color: var(--ink);
+}
+.frame-file .stage-bar {
+  container-type: inline-size;
+}
+/* A narrow page keeps room for its name: reload and browser go, and the edit button's
+   words are only read out. */
+@container (max-width: 440px) {
+  .frame-file :is(.page-reload, .page-external) {
+    display: none;
+  }
+  .vault-files-edit > span:first-child > span + span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* The switch stands in a band as high as a pane's head; the control itself is 28px high. */
+.frame-switch {
+  flex: none;
+  width: calc(100% - var(--spacing-3) * 2);
+  margin: calc((var(--bar-height) - var(--spacing-7)) / 2) auto;
+}
+.frame-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.frame-list[hidden] {
+  display: none;
+}
+.vault-folders {
+  padding: var(--spacing-1-5) var(--spacing-1);
+}
+/* The whole list scrolls, not one vault's trees in it. */
+.vault-folder .side-sections {
+  overflow: visible;
+  padding-left: var(--spacing-3);
+}
+.vault-folder > .vault-folder-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--spacing-2) 0 var(--spacing-1);
+  border: 0;
+  border-radius: var(--radius-element);
+  background: none;
+  box-shadow: none;
+  color: var(--tx);
+  font-size: var(--type-body);
+  text-align: left;
+}
+.vault-folder > .vault-folder-row:hover {
+  background: var(--color-overlay-hover);
+}
+.vault-folder > .vault-folder-row:focus-visible {
+  outline-offset: calc(-1 * var(--focus-outline-width));
+}
+.vault-folder-row > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.vault-folder-row > small {
+  flex: none;
+  margin-left: auto;
+  color: var(--tx-3);
+  font-size: var(--type-caption);
+}

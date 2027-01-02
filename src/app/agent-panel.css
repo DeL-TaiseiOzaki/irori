@@ -37,9 +37,15 @@
   display: flex;
   flex: none;
 }
-.agent-mark.irori .overview-orb {
+.agent-orb {
   width: 26px;
   height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-element);
+  background: var(--solid);
+  color: var(--on-solid);
 }
 /* With the vault agent on, the mark chooses which agent the column shows. */
 .agent-owner {
@@ -1072,6 +1078,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .context-chip .layer-icon {
   color: var(--know);
@@ -2027,4 +2034,42 @@
   .agent-header {
     gap: var(--spacing-0-5);
   }
+}
+
+/* A conversation with the irori agent before its folder is made. */
+.your-ai-setup {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-3);
+  padding: var(--spacing-6) var(--spacing-6);
+  text-align: center;
+}
+.your-ai-setup h2 {
+  margin: 0;
+  font-size: var(--type-title);
+}
+.your-ai-setup p {
+  margin: 0;
+  color: var(--tx-2);
+  font-size: var(--type-body);
+  line-height: 1.7;
+}
+.your-ai-setup .your-ai-setup-error {
+  max-width: 100%;
+  padding: var(--spacing-2-5) var(--spacing-3);
+  border-radius: var(--radius-element);
+  background: var(--del-wash);
+  color: var(--del-ink);
+  overflow-wrap: anywhere;
+}
+.your-ai-path {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx-3) !important;
+  font-size: var(--type-label) !important;
 }

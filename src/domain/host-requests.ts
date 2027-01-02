@@ -34,7 +34,7 @@ import { resultPlace, sandboxDays } from './task';
 import { externalConnectionInput } from './external-access';
 import { remoteControlInput } from './remote-control';
 import { pageReader, webCaptures } from './web-pages';
-import { overviewViews, tabLevels } from './workspace-tabs';
+import { iroriFrames, tabLevels } from './workspace-tabs';
 
 const id = z.uuid(),
   path = z.string().max(4096),
@@ -76,11 +76,12 @@ const movedTab = z
     place: z
       .object({
         level: z.enum(tabLevels),
-        overviewView: z.enum(overviewViews),
+        iroriFrame: z.enum(iroriFrames).optional(),
+        dialogue: id.optional(),
         scopeId: id.optional(),
         side: id.optional(),
         lanes: z.array(id).max(laneLimit).optional(),
-        overviewFile: z.object({ scopeId: id, path }).strict().optional(),
+        iroriFile: z.object({ scopeId: id, path }).strict().optional(),
       })
       .strict()
       .optional(),
