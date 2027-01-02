@@ -148,7 +148,7 @@ try {
   const over = async () => {
     const [slot, drawn] = [
       await page.locator('.web-slot').boundingBox(),
-      await shown.boundingBox(),
+      await page.locator('.web-page[data-on]').boundingBox(),
     ];
     return (
       !!slot &&
@@ -404,9 +404,90 @@ try {
   await strip.getByRole('tab').last().click();
   await expect.poll(inStrip).toBe('6: in view');
 
+  // A page is bookmarked under a name of the person's (ADR 119). Its bookmark brings the page
+  // back as it was left, without loading it; pressed again there, it returns to the address.
+  const bar = pane.getByRole('navigation', { name: 'ブックマーク' });
+  const named = page.getByRole('textbox', { name: 'ブックマーク名' });
+  const star = pane.getByRole('button', { name: 'ブックマークに追加' });
+  const path6 = '/page-6-with-a-long-title';
+  await expect(bar).toHaveCount(0);
+  await expect(address).toHaveValue(`http://${home}${path6}`);
+  await star.click();
+  await expect(named).toBeFocused();
+  await expect(named).toHaveValue('page-6-with-a-long-title');
+  await named.fill('研究室');
+  await named.press('Enter');
+  const lab = bar.getByRole('button', { name: '研究室' });
+  await expect(lab).toBeVisible();
+  await expect.poll(over).toBe(true);
+  await inPage(path6, "history.pushState({}, '', '/channel')");
+  await expect(address).toHaveValue(`http://${home}/channel`);
+  await strip.getByRole('tab').first().click();
+  await expect(address).toHaveValue(`http://${home}/me`);
+  const loads6 = count(path6);
+  await lab.click();
+  await expect(address).toHaveValue(`http://${home}/channel`);
+  await expect(strip.getByRole('tab')).toHaveCount(6);
+  expect(count(path6)).toBe(loads6);
+  await lab.click();
+  await expect(address).toHaveValue(`http://${home}${path6}`);
+  await expect.poll(() => count(path6)).toBe(loads6 + 1);
+
+  // Bookmarks without room are in the menu at the end of the line.
+  for (const number of [1, 2, 3, 4, 5]) {
+    await strip
+      .getByRole('tab')
+      .nth(number - 1)
+      .click();
+    await star.click();
+    await named.fill(`長い名前のブックマーク ${number}`);
+    await named.press('Enter');
+    await expect(pane.getByRole('button', { name: 'ブックマークを編集' })).toBeVisible();
+  }
+  await expect(bar.getByRole('button', { name: 'ほかのブックマーク' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: '長い名前のブックマーク 5' })).toHaveCount(0);
+  // Those in the line are whole in it: none is cut at its end.
+  await expect
+    .poll(() =>
+      bar.evaluate((line) => {
+        const { right } = line.getBoundingClientRect();
+        return [...line.querySelectorAll('button')]
+          .filter((button) => !button.closest('[inert]'))
+          .every((button) => button.getBoundingClientRect().right <= right);
+      }),
+    )
+    .toBe(true);
+  await page.screenshot({ path: 'test-results/irori-web-bookmarks.png' });
+  await lab.click();
+  await bar.getByRole('button', { name: 'ほかのブックマーク' }).click();
+  await page.getByRole('menuitem', { name: '長い名前のブックマーク 5' }).click();
+  await expect(address).toHaveValue(`http://${home}/page-5-with-a-long-title`);
+  await expect(strip.getByRole('tab')).toHaveCount(6);
+
+  // With its page closed a bookmark opens another; its own menu and the star edit it.
+  await strip.getByRole('tab').last().click();
+  await pane.getByRole('button', { name: /^page-6.* のタブを閉じる$/ }).click();
+  await expect(strip.getByRole('tab')).toHaveCount(5);
+  await lab.click();
+  await expect(strip.getByRole('tab')).toHaveCount(6);
+  await expect(address).toHaveValue(`http://${home}${path6}`);
+  await lab.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '編集' }).click();
+  await named.fill('ゼミ');
+  await named.press('Enter');
+  await expect(lab).toHaveCount(0);
+  await expect(bar.getByRole('button', { name: 'ゼミ' })).toBeVisible();
+  await pane.getByRole('button', { name: 'ブックマークを編集' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '削除' }).click();
+  await expect(bar.getByRole('button', { name: 'ゼミ' })).toHaveCount(0);
+  await expect(star).toBeEnabled();
+  await expect
+    .poll(async () => (await new SettingsService(files.dataDir).read()).webBookmarks.length)
+    .toBe(5);
+
   expect(errors).toEqual([]);
   console.log(
-    'Web pages UI passed: a page on the vault stage and in irori mode without loading again, its text, selection, picture and address placed in the vault agent’s and the irori agent’s box, no bridge and no other scheme in the page, new tabs and a sign-in window named by its site, menus over the page, reload and close keys kept to the page, a failed load, no page element in an HTML preview, and the pages and sign-in back after a restart until signed out, and the tab on show in view among more than the strip holds. Local server only.',
+    'Web pages UI passed: a page on the vault stage and in irori mode without loading again, its text, selection, picture and address placed in the vault agent’s and the irori agent’s box, no bridge and no other scheme in the page, new tabs and a sign-in window named by its site, menus over the page, reload and close keys kept to the page, a failed load, no page element in an HTML preview, and the pages and sign-in back after a restart until signed out, the tab on show in view among more than the strip holds, and bookmarks that bring their page back as it was left. Local server only.',
   );
 } finally {
   await quit(app).catch(() => {});

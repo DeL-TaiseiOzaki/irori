@@ -668,6 +668,8 @@ export interface DeviceSettings {
   lastWorkspace: string;
   /** The web pages open when this device last changed them (ADR 100), to open again. */
   webTabs: import('./web-pages').KeptWebTab[];
+  /** The web pages the person goes back to (ADR 119), in their order. */
+  webBookmarks: import('./web-pages').WebBookmark[];
   /** The order the person gave the window's columns (ADR 102); empty is the default one. */
   columnOrder: import('./columns').ColumnKey[];
 }

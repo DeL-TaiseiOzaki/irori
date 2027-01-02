@@ -208,6 +208,11 @@ What holds for one place, beyond the parts above.
   with Ctrl/⌘+Shift+A. irori mode folds its main part and its columns the same way. The
   session board hides with its own button and Ctrl/⌘+Shift+B; it is a window item, not a
   collapsible pane.
+- **Bookmarks of the web pages** ([ADR 119](decisions/119-bookmarks-of-web-pages.md)). One
+  line of ghost buttons under the address, 160 px wide at most, there once there is one. What
+  has no room goes to a menu at its end, through Astryx's `OverflowList`. It measures its
+  children one by one, so each is one element that does not shrink: a `ContextMenu` by itself
+  is two.
 - **Settings** ([ADR 055](decisions/055-settings-sheet.md),
   [ADR 057](decisions/057-settings-by-part.md)). A modal sheet on the dialog's own
   surface, in the stage's roles

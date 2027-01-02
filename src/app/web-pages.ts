@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { WebviewTag } from 'electron';
 import { t } from '../domain/i18n';
 import {
+  bookmarkGoes,
   closeWebTab,
   keptWebTabs,
   webPartition,
@@ -84,9 +85,9 @@ export function restoreWebPages() {
 }
 
 /** Opens a page after the one on show; without an address, an empty one to type it in. */
-export function openWebPage(url = '', background = false) {
+export function openWebPage(url = '', background = false, bookmark?: string) {
   if (state.tabs.length >= webTabLimit) return false;
-  const tab = { id: crypto.randomUUID(), url, title: '' };
+  const tab = { id: crypto.randomUUID(), url, title: '', bookmark };
   const at = state.tabs.findIndex((item) => item.id === state.on) + 1 || state.tabs.length;
   change({
     tabs: [...state.tabs.slice(0, at), tab, ...state.tabs.slice(at)],
@@ -103,15 +104,26 @@ export function closeWebPage(id: string) {
   change({ ...closeWebTab(state.tabs, state.on, id), pages });
   if (!state.tabs.length) openWebPage();
 }
-/** Takes the page on show to an address. */
-export function goTo(url: string) {
+/** Takes the page on show to an address, and to the bookmark it is of, if any. */
+export function goTo(url: string, bookmark?: string) {
   const id = state.on;
-  if (!id) return void openWebPage(url);
+  if (!id) return void openWebPage(url, false, bookmark);
   patchPage(id, { error: '' });
   const view = views.get(id);
-  change({ tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, url } : tab)) });
+  change({ tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, url, bookmark } : tab)) });
   // A failure is told by the page's own `did-fail-load`.
   if (view) void view.loadURL(url).catch(() => undefined);
+}
+/** Goes to a bookmark (ADR 119); a page that could not open is tried again. */
+export function goToBookmark(url: string) {
+  const { id, load } = bookmarkGoes(state.tabs, state.on, url);
+  if (!id) return void openWebPage(url, false, url);
+  showWebPage(id);
+  if (load || pageState(id).error) goTo(url, url);
+}
+/** The page on show is the one this bookmark brings back from now on. */
+export function bookmarkShown(url: string) {
+  if (state.on) patchTab(state.on, { bookmark: url });
 }
 export const goBack = () => shownView()?.goBack();
 export const goForward = () => shownView()?.goForward();

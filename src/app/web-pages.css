@@ -58,10 +58,45 @@
 .web-bar .web-read {
   background: var(--act-wash);
 }
+/* The star of a page that is bookmarked is filled. */
+.web-bar .web-bookmarked {
+  color: var(--act-ink);
+}
+.web-bookmarked svg {
+  fill: currentColor;
+}
+/* The bookmarks in one line, those without room in a menu at its end. */
+.web-bookmarks {
+  flex: none;
+  padding: var(--spacing-0-5) var(--spacing-2-5);
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+/* Its whole width is what is measured: one that gave way would be cut, not moved to the menu. */
+.web-bookmark {
+  flex: none;
+}
+.web-bookmark .astryx-button {
+  max-width: 160px;
+  color: var(--ink-2);
+}
+/* The line cuts what is drawn outside it: a ring is drawn inside its bookmark. */
+.web-bookmarks .astryx-button:focus-visible {
+  outline-offset: calc(-1 * var(--focus-outline-width));
+}
+.web-bookmark-delete {
+  margin-right: auto;
+}
 /* In a narrow pane the address keeps its room: the button keeps its icon and its name. */
 @container web-pane (max-width: 520px) {
   .web-hand-label {
     display: none;
+  }
+}
+/* At its narrowest the address gives way, so that the bar keeps every button. */
+@container web-pane (max-width: 380px) {
+  .web-address {
+    min-width: 40px;
+    margin: 0 var(--spacing-0-5);
   }
 }
 .web-place {

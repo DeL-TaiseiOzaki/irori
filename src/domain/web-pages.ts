@@ -47,11 +47,60 @@ export interface WebTab {
   id: string;
   url: string;
   title: string;
+  /** The address of the bookmark it was opened from, or that was made of it (ADR 119). */
+  bookmark?: string;
+}
+
+const address = z.string().refine((value) => !!webAddress(value));
+
+/** A page the person goes back to by its name (ADR 119); its address tells it from the others. */
+export const webBookmark = z.object({ url: address, name: z.string().trim().min(1).max(300) });
+export type WebBookmark = z.infer<typeof webBookmark>;
+/** The most bookmarks a device keeps. */
+export const webBookmarkLimit = 100;
+
+/** Adds a bookmark after the others, or names anew the one its address has. */
+export function keepBookmark(list: WebBookmark[], bookmark: WebBookmark) {
+  return list.some((item) => item.url === bookmark.url)
+    ? list.map((item) => (item.url === bookmark.url ? bookmark : item))
+    : [...list, bookmark];
+}
+
+/** Moves a bookmark one place among the others; at the end of them it stays. */
+export function moveBookmark(list: WebBookmark[], url: string, by: -1 | 1) {
+  const at = list.findIndex((item) => item.url === url);
+  const other = list[at + by];
+  if (at < 0 || !other) return list;
+  const moved = [...list];
+  moved[at + by] = list[at];
+  moved[at] = other;
+  return moved;
+}
+
+/**
+ * Where a bookmark goes: the page to bring on show, none for a new one, and whether that
+ * page then loads the bookmark's address. A page already open for it comes back as it was
+ * left, on another channel of the same Slack say; pressed again there, it returns to the
+ * address.
+ */
+export function bookmarkGoes(
+  tabs: WebTab[],
+  on: string | undefined,
+  url: string,
+): { id?: string; load: boolean } {
+  const shown = tabs.find((tab) => tab.id === on);
+  if (shown?.url === url) return { id: shown.id, load: false };
+  if (shown && (!shown.url || shown.bookmark === url)) return { id: shown.id, load: true };
+  const open =
+    tabs.find((tab) => tab.url === url) ??
+    tabs.find((tab) => tab.bookmark === url && webSite(tab.url) === webSite(url));
+  if (open) return { id: open.id, load: false };
+  return shown && tabs.length >= webTabLimit ? { id: shown.id, load: true } : { load: true };
 }
 
 /** A page as the device keeps it, to open again after a restart. */
 export const keptWebTab = z
-  .object({ url: z.string().refine((value) => !!webAddress(value)), title: z.string().max(300) })
+  .object({ url: address, title: z.string().max(300), bookmark: address.optional() })
   .strict();
 export type KeptWebTab = z.infer<typeof keptWebTab>;
 
@@ -60,7 +109,11 @@ export function keptWebTabs(tabs: WebTab[]): KeptWebTab[] {
   return tabs
     .filter((tab) => webAddress(tab.url))
     .slice(0, webTabLimit)
-    .map((tab) => ({ url: tab.url, title: tab.title.slice(0, 300) }));
+    .map((tab) => ({
+      url: tab.url,
+      title: tab.title.slice(0, 300),
+      ...(tab.bookmark && { bookmark: tab.bookmark }),
+    }));
 }
 
 /**
