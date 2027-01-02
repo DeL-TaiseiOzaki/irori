@@ -141,9 +141,7 @@ try {
   await expect(taken).toHaveCount(2);
   await stat(path.join(root, 'Knowledge_Base/cleaned.csv'));
   // Or to a place the person writes.
-  await sandbox
-    .getByRole('button', { name: '四半期の売上.md を取り出す' })
-    .click({ button: 'right' });
+  await row('四半期の売上.md').click({ button: 'right' });
   await page.getByRole('menuitem', { name: '別の場所へ取り出す…' }).click();
   const taking = page.getByRole('dialog', { name: '取り出す' });
   await taking.getByLabel('取り出す先').fill('AGENTS.md');

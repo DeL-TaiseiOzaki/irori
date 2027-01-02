@@ -1967,7 +1967,10 @@ test(
       to.path,
     ]);
     // The folder a file was alone in goes with it.
-    await run(id, `Keep a table\n${make('tables/a.csv')}`);
+    await run(
+      id,
+      'Keep a table\nrun: cd "$IRORI_SESSION_WORK" && mkdir tables && echo made > tables/a.csv',
+    );
     await service.takeOut(space.scopeId, id, 'tables/a.csv', {
       scopeId: space.scopeId,
       path: 'contents/a.csv',
