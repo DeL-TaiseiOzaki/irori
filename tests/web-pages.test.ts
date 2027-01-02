@@ -5,9 +5,13 @@ import type { BrowserWindow, Session, WebContents, WebPreferences } from 'electr
 import { webPageText } from '../prompts';
 import { deviceSettingsPatchSchema, deviceSettingsSchema } from '../src/domain/settings';
 import {
+  bookmarkGoes,
   closeWebTab,
   isWebPage,
+  keepBookmark,
   keptWebTabs,
+  moveBookmark,
+  webBookmarkLimit,
   webDestination,
   webFileName,
   webKey,
@@ -222,6 +226,68 @@ test('The device keeps pages with an address, and a record it cannot read opens 
   assert.deepEqual(deviceSettingsSchema.parse({}).webTabs, []);
   const damaged = deviceSettingsSchema.parse({ theme: 'dark', webTabs: [{ url: 1 }] });
   assert.deepEqual([damaged.theme, damaged.webTabs], ['dark', []]);
+});
+
+test('A bookmark goes to the page open for it, and loads its address only where none is (ADR 119)', () => {
+  const slack = 'https://app.slack.com/client/T1/C1';
+  const channel = { ...tab('slack', 'https://app.slack.com/client/T1/C9'), bookmark: slack };
+  const other = { ...tab('other', 'https://app.slack.com/client/T2/C1') };
+  const [mail, blank] = [tab('mail'), tab('blank', '')];
+  const cases: [string, Parameters<typeof bookmarkGoes>, ReturnType<typeof bookmarkGoes>][] = [
+    ['no page yet', [[], undefined, slack], { load: true }],
+    ['a page of something else stays', [[mail], 'mail', slack], { load: true }],
+    ['another workspace is not it', [[mail, other], 'mail', slack], { load: true }],
+    ['the empty page takes it', [[mail, blank], 'blank', slack], { id: 'blank', load: true }],
+    ['left on another channel', [[mail, channel], 'mail', slack], { id: 'slack', load: false }],
+    ['pressed again there', [[mail, channel], 'slack', slack], { id: 'slack', load: true }],
+    [
+      'opened by hand at the address',
+      [[mail, tab('hand', slack)], 'mail', slack],
+      { id: 'hand', load: false },
+    ],
+    [
+      'at the address already',
+      [[{ ...channel, url: slack }], 'slack', slack],
+      { id: 'slack', load: false },
+    ],
+    [
+      'its page went to another site',
+      [[mail, { ...channel, url: 'https://b.example/' }], 'mail', slack],
+      { load: true },
+    ],
+    [
+      'no room for another page',
+      [[mail, ...Array.from({ length: webTabLimit - 1 }, (_, i) => tab(`t${i}`))], 'mail', slack],
+      { id: 'mail', load: true },
+    ],
+  ];
+  for (const [name, args, goes] of cases) assert.deepEqual(bookmarkGoes(...args), goes, name);
+  // After a restart the page is still the bookmark's.
+  const [kept] = keptWebTabs([channel]);
+  assert.ok(deviceSettingsPatchSchema.safeParse({ webTabs: [kept] }).success);
+  assert.equal(kept.bookmark, slack);
+});
+
+test('Bookmarks keep their order, one for an address, and only web addresses', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map((name) => ({ url: `https://${name}.example/`, name }));
+  assert.deepEqual(keepBookmark([a, b], c), [a, b, c]);
+  assert.deepEqual(keepBookmark([a, b], { ...a, name: 'A' }), [{ ...a, name: 'A' }, b]);
+  assert.deepEqual(moveBookmark([a, b, c], c.url, -1), [a, c, b]);
+  assert.deepEqual(moveBookmark([a, b, c], a.url, 1), [b, a, c]);
+  for (const [url, by] of [
+    [a.url, -1],
+    [c.url, 1],
+    ['https://gone.example/', 1],
+  ] as const)
+    assert.deepEqual(moveBookmark([a, b, c], url, by), [a, b, c]);
+  const accepted = (webBookmarks: unknown) =>
+    deviceSettingsPatchSchema.safeParse({ webBookmarks }).success;
+  assert.ok(accepted(Array(webBookmarkLimit).fill(a)));
+  assert.ok(!accepted(Array(webBookmarkLimit + 1).fill(a)));
+  assert.ok(!accepted([{ url: 'file:///etc/passwd', name: 'x' }]));
+  assert.ok(!accepted([{ ...a, name: ' ' }]));
+  const damaged = deviceSettingsSchema.parse({ theme: 'dark', webBookmarks: [{ url: 1 }] });
+  assert.deepEqual([damaged.theme, damaged.webBookmarks], ['dark', []]);
 });
 
 test("A captured page's words stand under a line that says whose they are", () => {

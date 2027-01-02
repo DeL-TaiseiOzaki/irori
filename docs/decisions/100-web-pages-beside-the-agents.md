@@ -29,7 +29,8 @@ clicking and typing in a page, if it proves needed. This is the first.
    They have tabs, at most 20, and an address field that searches with Google
    when what is typed is not an address. Since 0.3.95 they are a column of the
    vault's screen, beside the page rather than on its stage
-   ([102](102-columns-in-any-order.md)).
+   ([102](102-columns-in-any-order.md)). Since 0.5.4 a page can be bookmarked
+   ([119](119-bookmarks-of-web-pages.md)).
 2. **The person hands a page over.** The button names the agent of the first
    column beside the page. It takes the selected text, the page's text, a
    screenshot or the address. The first three become files attached to the next

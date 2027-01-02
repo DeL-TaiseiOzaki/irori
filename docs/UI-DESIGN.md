@@ -229,6 +229,11 @@ What holds for one place, beyond the parts above.
   in hand; an empty part is not drawn. The card of the session in the dialogue takes the
   fill of its state. A Sandbox that goes soon is a card with its days left and **延長**. In
   the frame an opened file is above and the list below it; with no file the list fills it.
+- **Bookmarks of the web pages** ([ADR 119](decisions/119-bookmarks-of-web-pages.md)). One
+  line of ghost buttons under the address, 160 px wide at most, there once there is one. What
+  has no room goes to a menu at its end, through Astryx's `OverflowList`. It measures its
+  children one by one, so each is one element that does not shrink: a `ContextMenu` by itself
+  is two.
 - **Settings** ([ADR 055](decisions/055-settings-sheet.md),
   [ADR 057](decisions/057-settings-by-part.md)). A modal sheet on the dialog's own
   surface, in the stage's roles

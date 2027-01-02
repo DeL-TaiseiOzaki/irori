@@ -17,7 +17,7 @@ import { routineRuntimeList } from './routines';
 import { windowItemChoices } from './window-items';
 import { laneLimit } from './lanes';
 import { columnKey, columnOrderLimit } from './columns';
-import { keptWebTab, webTabLimit } from './web-pages';
+import { keptWebTab, webBookmark, webBookmarkLimit, webTabLimit } from './web-pages';
 
 const scope = z.string().max(64);
 const modelChoice = z
@@ -79,6 +79,7 @@ const deviceSettingsFields = {
   // The workspace brought on show last (ADR 107), by ID.
   lastWorkspace: z.string().max(100),
   webTabs: z.array(keptWebTab).max(webTabLimit),
+  webBookmarks: z.array(webBookmark).max(webBookmarkLimit),
   columnOrder: z.array(columnKey).max(columnOrderLimit),
 };
 
@@ -111,6 +112,7 @@ export const deviceSettingsSchema = z.object({
   lastWorkspace: deviceSettingsFields.lastWorkspace.catch('').default(''),
   // A page this version cannot read is not opened again; the other settings stand.
   webTabs: deviceSettingsFields.webTabs.catch([]).default([]),
+  webBookmarks: deviceSettingsFields.webBookmarks.catch([]).default([]),
   columnOrder: deviceSettingsFields.columnOrder.catch([]).default([]),
 });
 

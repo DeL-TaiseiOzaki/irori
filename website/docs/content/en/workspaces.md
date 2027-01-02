@@ -73,3 +73,15 @@ Use **Files**, **Page**, **Agents** and **Terminal** in each lane header to choo
 Under **Settings → Terminal → Default local shell**, choose which shell to use the next time you open a local terminal. **Automatic** uses the first shell detected on this device. If your choice becomes unavailable, irori uses the same fallback. Running terminals keep their shell, and SSH terminals use the host's login shell.
 
 Drag a note, file or folder from one Knowledge onto a folder of the other to move it. When links between it and the notes that stay would break, irori says how many and asks first. Images pasted into a note go with it, as do its comments. Opening a file in another lane moves editing focus there and keeps the lanes in place.
+
+## Web pages and bookmarks
+
+**Web pages** on the left rail opens Slack, your mail or any site beside your notes and agents. Type an address, or words to search for. Pages have tabs, and stay loaded while you look at something else. **Hand to** puts a page's text, a selection, a screenshot or the address in the agent's box.
+
+To come back to a site with one press, open it and choose the star beside the address (**Add bookmark**), then give it a name. Bookmarks are in a line under the address. Those without room are in the **⌄** menu at its end.
+
+- A bookmark opens its site in a tab of its own, and shows that tab again when you press it later. Slack comes back on the channel you left, without loading. Press the bookmark again there to go to the page you bookmarked.
+- Each Slack workspace can have a bookmark of its own, and so can a single channel.
+- Right-click a bookmark for **Edit**, **Move left**, **Move right** and **Delete**. The filled star of a bookmarked page edits or deletes its bookmark too.
+
+A device keeps up to 100 bookmarks, shared by every workspace and window. They are not saved to GitHub with your environment, and **Sign out of every site** leaves them.

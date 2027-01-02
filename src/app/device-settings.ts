@@ -376,6 +376,19 @@ export function chooseWebTabs(webTabs: DeviceSettings['webTabs']) {
   return save({ webTabs });
 }
 
+/** The bookmarks of the web pages (ADR 119). */
+export function currentWebBookmarks() {
+  return current.webBookmarks;
+}
+
+export function useWebBookmarks() {
+  return useSyncExternalStore(onDeviceSettingsChange, currentWebBookmarks);
+}
+
+export function chooseWebBookmarks(webBookmarks: DeviceSettings['webBookmarks']) {
+  return save({ webBookmarks });
+}
+
 /** The order the person gave the window's columns (ADR 102). */
 export function currentColumnOrder() {
   return current.columnOrder;

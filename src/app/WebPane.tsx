@@ -19,6 +19,7 @@ import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
 import { useTabInView } from './tab-strip';
 import { useLanguage } from './useLanguage';
+import { BookmarkButton, Bookmarks } from './WebBookmarks';
 import {
   closeWebPage,
   goBack,
@@ -236,6 +237,7 @@ export function WebPane({
             }}
           />
         </form>
+        <BookmarkButton page={tab} onError={onError} />
         {page.readers.length > 0 && (
           <DropdownMenu
             placement="below"
@@ -351,6 +353,7 @@ export function WebPane({
           />
         </DropdownMenu>
       </div>
+      <Bookmarks onError={onError} />
       <div className="web-place">
         {blank ? (
           <div className="web-blank">
@@ -373,7 +376,7 @@ export function WebPane({
             <Button
               label={t('もう一度開く', 'Try again')}
               icon={<Icon name="refresh" size={14} />}
-              onClick={() => tab && goTo(tab.url)}
+              onClick={() => tab && goTo(tab.url, tab.bookmark)}
             />
           </div>
         ) : (

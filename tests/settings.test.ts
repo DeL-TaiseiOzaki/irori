@@ -33,6 +33,7 @@ const defaults = {
   setupDone: false,
   lastWorkspace: '',
   webTabs: [],
+  webBookmarks: [],
   columnOrder: [],
 };
 
@@ -83,6 +84,7 @@ test('every setting chosen on this device is still chosen after a restart, whate
     setupDone: true,
     lastWorkspace: 'lab',
     webTabs: [{ url: 'https://a.example/', title: 'A' }],
+    webBookmarks: [{ url: 'https://app.slack.com/client/T1/C1', name: 'Lab Slack' }],
     columnOrder: ['main', '2', 'files'],
   };
   assert.deepEqual(
